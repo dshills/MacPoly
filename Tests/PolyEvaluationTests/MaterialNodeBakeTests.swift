@@ -357,6 +357,152 @@ final class MaterialNodeBakeTests: XCTestCase {
         }
     }
 
+    private func sharedGrain(_ left: MeshHandle, _ right: MeshHandle) -> (DocumentSnapshot, MaterialID) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let material = MaterialResource(name: "Shared Grain")
+        doc.materials[material.id] = material
+        for (name, mesh) in [("Left", left), ("Right", right)] {
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID,
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc.meshes[mesh.meshID] = mesh
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+        }
+        return (doc, material.id)
+    }
+
+    func testBlenderNoisePreflightResolvesEveryNamedMap() throws {
+        // Both named maps have ID 1, in different list positions. Neither is the edit map.
+        func plane(_ v: Float) throws -> MeshHandle {
+            try MeshHandle.plane().addingUVLayer(name: "Grain", coordinates: [[0.125, v], [1, 0], [1, 1], [0, 1]])
+        }
+        let left = try plane(0.75), right = try plane(0.25).movingLayer(1, to: 0)
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        let plan = try BlenderNoisePreflight(graph, uvMap: "Grain", for: id, in: doc)
+        XCTAssertEqual(plan.uvLayerID, 1)
+        var native = graph
+        native.nodes[1].parameters["sampling"] = nil
+        XCTAssertThrowsError(try BlenderNoisePreflight(native, uvMap: "Grain", for: id, in: doc))
+        XCTAssertEqual(plan.layers, [left.meshID: 1, right.meshID: 1])
+        let inputs = try [left, right].map { mesh -> SIMD2<Float> in
+            let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: plan.uvLayerID)?.first)
+            return [uv.x, 1 - uv.y]
+        }
+        let samples = try plan.program.samples(at: inputs)
+        XCTAssertEqual(samples[0].roughness, 0.541768074, accuracy: 1e-6)
+        XCTAssertEqual(samples[1].roughness, 0.437167674, accuracy: 1e-6)
+        doc.objectOrder.reverse()
+        doc.revision += 1
+        try plan.validate(graph, uvMap: "Grain", for: id, in: doc)
+        XCTAssertNil(doc.materials[id]?.shaderGraph)
+        XCTAssertTrue(doc.images.isEmpty)
+    }
+
+    func testBlenderNoisePreflightRequiresCompatibleRenderMapsWhenNumbersDiffer() throws {
+        let left = MeshHandle.plane()
+        let right = try MeshHandle.plane().renamingLayer(0, name: "Other").addingUVLayer(name: "UVMap")
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        func resolve() throws -> BlenderNoisePreflight {
+            try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        }
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = try right.settingRenderUVLayer(1)
+        let plan = try resolve()
+        XCTAssertNil(plan.uvLayerID)
+        XCTAssertEqual(plan.layers, [left.meshID: 0, right.meshID: 1])
+        doc.meshes[right.meshID] = right
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+        doc.meshes[right.meshID] = try right.renamingLayer(1, name: "Wrong")
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = nil
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = MeshHandle.empty(id: right.meshID)
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = try right.settingRenderUVLayer(1).replacingUVLayer(1, coordinates: [[0, 0], [1, 0], [1, 1], [0, 1.5]])
+        XCTAssertThrowsError(try resolve())
+        doc.objects.removeAll()
+        XCTAssertThrowsError(try resolve())
+    }
+
+    func testBlenderNoisePreflightChecksUnmappedCornersOnTheSelectedLayerOnly() throws {
+        // Missing imported UV data still supplies a full array of zero coordinates.
+        let bare = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                               faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let right = try bare.addingUVLayer(name: "Detail", coordinates: [[0, 0], [1, 0], [0, 1]])
+        let left = try MeshHandle.plane().addingUVLayer(name: "Detail")
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        XCTAssertThrowsError(try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertNoThrow(try BlenderNoisePreflight(graph, uvMap: "Detail", for: id, in: doc))
+        doc.meshes[right.meshID] = try right.activatingUVLayer(1)
+        XCTAssertThrowsError(try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertNoThrow(try BlenderNoisePreflight(graph, uvMap: "Detail", for: id, in: doc))
+    }
+
+    func testBlenderNoisePreflightChecksBothBindingsAndTheirImages() throws {
+        let left = try MeshHandle.plane().addingUVLayer(name: "Other")
+        var (doc, id) = sharedGrain(left, try MeshHandle.plane().addingUVLayer(name: "Other"))
+        let graph = grainGraph()
+        func packed(_ red: UInt8, id: ImageID = ImageID()) throws -> PolyCore.ImageResource {
+            let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([red, 0, 0, 255]), width: 1, height: 1).get()
+            return ImageResource(id: id, name: "Packed.png", format: .png, width: 1, height: 1, encodedBytes: bytes)
+        }
+        let image = try packed(32)
+        func resolve() throws -> BlenderNoisePreflight {
+            try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        }
+        doc.materials[id]?.baseColorTexture = TextureBinding(imageID: image.id)
+        XCTAssertThrowsError(try resolve())
+        doc.images[image.id] = image
+        doc.materials[id]?.metallicRoughnessTexture = TextureBinding(imageID: image.id, uvLayerID: 1)
+        XCTAssertThrowsError(try resolve())
+        doc.materials[id]?.metallicRoughnessTexture?.uvLayerID = 0
+        let plan = try resolve()
+        XCTAssertEqual(plan.uvLayerID, 0)
+        XCTAssertEqual(doc.images[image.id], image)
+        doc.materials[id]?.baseColorTexture?.udimTiles = [1001: image.id]
+        XCTAssertThrowsError(try resolve())
+        doc.materials[id]?.baseColorTexture?.udimTiles = nil
+        // A valid replacement under the old image ID is a new dependency.
+        doc.images[image.id] = try packed(128, id: image.id)
+        XCTAssertNoThrow(try resolve())
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+        doc.images[image.id] = image
+        try plan.validate(graph, uvMap: "UVMap", for: id, in: doc)
+        doc.images[image.id]?.isMissingOrCorrupt = true
+        XCTAssertThrowsError(try resolve())
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+    }
+
+    func testBlenderNoisePreflightRejectsStaleInputsAtTheSameRevision() throws {
+        let left = MeshHandle.plane(), right = MeshHandle.plane()
+        let (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph(), plan = try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        var edit = graph
+        edit.nodes[1].parameters["scale"] = .float(9.5)
+        XCTAssertThrowsError(try plan.validate(edit, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "Other", for: id, in: doc))
+        func stale(_ change: (inout DocumentSnapshot) throws -> Void, line: UInt = #line) throws {
+            var next = doc
+            try change(&next)
+            XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: next), line: line)
+        }
+        try stale { $0.documentID = DocumentID() }
+        try stale { $0.materials[id]?.metallicFactor = 0.75 }
+        try stale { $0.objects[doc.objectOrder[1]] = nil }
+        try stale { next in
+            let copy = SceneObject(name: "Instance", collectionID: next.rootCollectionID,
+                                   kind: .mesh(.init(meshID: right.meshID, materialSlots: [id])))
+            next.objects[copy.id] = copy
+            next.objectOrder.append(copy.id)
+        }
+        try stale { $0.objects[doc.objectOrder[0]]?.kind = .mesh(.init(meshID: right.meshID, materialSlots: [id])) }
+        try stale { $0.meshes[left.meshID] = try left.replacingUVLayer(0, coordinates: [[0.125, 0.75], [1, 0], [1, 1], [0, 1]]) }
+        try plan.validate(graph, uvMap: "UVMap", for: id, in: doc)
+    }
+
     func testBlenderNoiseGraphCannotBecomeLiveBeforeStorageSupport() throws {
         let graph = grainGraph()
         let (doc, id, _) = try scene(ShaderNodeGraph())

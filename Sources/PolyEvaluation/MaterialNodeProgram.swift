@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyGeometry
 import simd
 
 /// Values of a run of points, one row of memory for each register.
@@ -214,6 +215,115 @@ struct BlenderNoiseProgram: Sendable {
             }
         }
         return result
+    }
+}
+
+/// A CPU-only plan for one shared material on its authored meshes. The candidate
+/// stays separate from the document. Recheck the inputs after asynchronous work.
+struct BlenderNoisePreflight: Sendable {
+    let program: BlenderNoiseProgram
+    /// An explicit layer is stable across changes of render map. Nil is safe only
+    /// when the named layer is the render map on every mesh.
+    let uvLayerID: UInt32?
+    let layers: [MeshID: UInt32]
+
+    private let graph: ShaderNodeGraph
+    private let uvMap: String
+    private let document: DocumentID
+    private let material: MaterialResource
+    private let users: [ObjectID: MeshObjectData]
+    private let meshes: [MeshID: MeshHandle]
+    private let images: [ImageID: ImageResource]
+
+    private static func users(of id: MaterialID, in scene: DocumentSnapshot) throws -> [ObjectID: MeshObjectData] {
+        var users = [ObjectID: MeshObjectData]()
+        for (key, object) in scene.objects where object.referencedMaterialIDs.contains(id) {
+            guard key == object.id, let data = object.kind.meshData, data.materialSlots.contains(id) else {
+                throw PolyCoreError.invalidOperation("Blender Noise requires direct mesh material slots.")
+            }
+            users[key] = data
+        }
+        return users
+    }
+
+    init(_ graph: ShaderNodeGraph, uvMap: String, for id: MaterialID, in scene: DocumentSnapshot) throws {
+        func fail(_ message: String) -> PolyCoreError { .invalidOperation("Blender Noise UV. \(message)") }
+        program = try BlenderNoiseProgram(graph)
+        guard !uvMap.isEmpty else { throw fail("Choose a named UV map.") }
+        guard let material = scene.materials[id], material.id == id else { throw fail("Missing material.") }
+        let users = try Self.users(of: id, in: scene)
+        guard !users.isEmpty else { throw fail("The material has no mesh users.") }
+        let bindings = [material.baseColorTexture, material.metallicRoughnessTexture].compactMap { $0 }
+        guard bindings.allSatisfy({ $0.udimTiles == nil }) else { throw fail("UDIM bindings are unsupported.") }
+        var images = [ImageID: ImageResource]()
+        for key in material.referencedImageIDs.sorted() {
+            guard let image = scene.images[key], image.id == key, !image.isMissingOrCorrupt,
+                  image.width > 0, image.height > 0, !image.encodedBytes.isEmpty else {
+                throw fail("Missing or damaged material image \(key).")
+            }
+            images[key] = image
+        }
+
+        var meshes = [MeshID: MeshHandle](), layers = [MeshID: UInt32]()
+        var allRender = true
+        for key in Set(users.values.map(\.meshID)).sorted() {
+            try Task.checkCancellation()
+            guard let mesh = scene.meshes[key], mesh.meshID == key else { throw fail("Missing mesh \(key).") }
+            let named = mesh.uvLayers.filter { $0.name == uvMap }
+            guard named.count == 1, let layer = named.first else {
+                throw fail("Missing or ambiguous map ‘\(uvMap)’ on mesh \(key).")
+            }
+            for binding in bindings {
+                let matches = binding.uvLayerID.map { $0 == layer.id } ?? layer.render
+                guard matches else { throw fail("Color or finish uses a different UV map on mesh \(key).") }
+            }
+            // An absent UV can have finite (0, 0) coordinates. Only the active
+            // layer exposes corner flags, so inspect an immutable copy if needed.
+            let selected = try mesh.activatingUVLayer(layer.id)
+            try withExtendedLifetime(selected) {
+                let corners = selected.corners
+                guard !corners.isEmpty, corners.count == mesh.cornerCount else {
+                    throw fail("Incomplete corner data for ‘\(uvMap)’ on mesh \(key).")
+                }
+                for i in corners.indices {
+                    if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+                    let corner = corners[i]
+                    guard corner.flags & PG_CORNER_UNMAPPED_UV.rawValue == 0 else {
+                        throw fail("Unmapped corner in ‘\(uvMap)’ on mesh \(key).")
+                    }
+                    guard (0...1).contains(corner.uv.x), (0...1).contains(corner.uv.y) else {
+                        throw fail("‘\(uvMap)’ needs finite coordinates in one unit tile on mesh \(key).")
+                    }
+                }
+            }
+            allRender = allRender && layer.render
+            layers[key] = layer.id
+            meshes[key] = mesh
+        }
+        let channels = Set(layers.values)
+        guard channels.count == 1 || allRender else {
+            throw fail("‘\(uvMap)’ has different layer numbers and is not every mesh’s render map.")
+        }
+        uvLayerID = channels.count == 1 ? channels.first : nil
+        self.layers = layers
+        self.graph = graph
+        self.uvMap = uvMap
+        document = scene.documentID
+        self.material = material
+        self.users = users
+        self.meshes = meshes
+        self.images = images
+    }
+
+    /// Compare actual dependencies, including same-ID mesh edits and image relinks.
+    /// Unrelated edits can advance the revision without changing the result.
+    func validate(_ graph: ShaderNodeGraph, uvMap: String, for id: MaterialID, in scene: DocumentSnapshot) throws {
+        guard document == scene.documentID, self.graph == graph, self.uvMap == uvMap,
+              material.id == id, scene.materials[id] == material, try Self.users(of: id, in: scene) == users,
+              meshes.allSatisfy({ scene.meshes[$0.key] == $0.value }),
+              images.allSatisfy({ scene.images[$0.key] == $0.value }) else {
+            throw PolyCoreError.invalidOperation("Blender Noise inputs changed. Check the material and its UV maps again.")
+        }
     }
 }
 
