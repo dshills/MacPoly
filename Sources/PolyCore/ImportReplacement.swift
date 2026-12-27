@@ -71,6 +71,10 @@ public extension DocumentSnapshot {
             guard let data = objects[id]?.kind.meshData, let next = known.pairs[id].flatMap({ file.objects[$0]?.kind.meshData }) else { continue }
             let old = objects[id]?.importSource?.materials ?? data.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" }
             let new = next.materialSlots.map { $0.flatMap { file.materials[$0]?.name } ?? "" }
+            if Self.ambiguousMaterialPrefixes(old: old, new: new) {
+                let part = objects[id]?.name ?? "object"
+                throw PolyCoreError.invalidOperation("Cannot safely match the long material names on “\(part)” in “\(name)”. Shorten the names so their beginnings are distinct and import the file as a new copy.")
+            }
             let sources = Self.materialSlotSources(old: old, new: new)
             slots[id] = new.indices.map { i in
                 guard let from = sources[i], data.materialSlots.indices.contains(from) else { return next.materialSlots[i] }
@@ -194,6 +198,27 @@ public extension DocumentSnapshot {
         }
         result.snapshot = after
         return result
+    }
+
+    /// ImportSource keeps only the first maximumText Characters of a material name.
+    /// The saved label does not say whether it lost a suffix. A positional rename
+    /// cannot resolve competing prefixes, or a longer name moving between slots.
+    private static func ambiguousMaterialPrefixes(old: [String], new: [String]) -> Bool {
+        guard old.count > 1 || new.count > 1 else { return false }
+        let limit = ImportSource.maximumText
+        var saved = [Data: Int]()
+        for (slot, label) in old.enumerated() where label.utf8.count >= limit && label.count == limit {
+            if saved.updateValue(slot, forKey: Data(label.utf8)) != nil { return true }
+        }
+        var incoming = Set<Data>()
+        for (slot, name) in new.enumerated() where name.utf8.count >= limit {
+            guard let end = name.index(name.startIndex, offsetBy: limit, limitedBy: name.endIndex) else { continue }
+            let prefix = Data(name[..<end].utf8)
+            if !incoming.insert(prefix).inserted { return true }
+            // A unique extension in its original slot keeps the same binding.
+            if end != name.endIndex, let previous = saved[prefix], previous != slot { return true }
+        }
+        return false
     }
 
     /// Match source names by their authored bytes, independently of any material edits in the scene.

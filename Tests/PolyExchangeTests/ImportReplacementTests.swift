@@ -718,6 +718,23 @@ final class ImportReplacementTests: XCTestCase {
             }
             XCTAssertEqual(seen, [0, 1, 2], label)
         }
+        func assertRefused(_ incoming: ExchangeImportResult, in scene: DocumentSnapshot, _ label: String) {
+            let before = scene.semanticHash(), input = incoming.snapshot.semanticHash()
+            func checkError(_ error: Error) {
+                guard case PolyCoreError.invalidOperation(let message) = error else {
+                    return XCTFail("\(label) unexpected error \(error)")
+                }
+                for text in ["material", "Body", "Pair.obj", "new copy"] {
+                    XCTAssertTrue(message.contains(text), "\(label) missing \(text) in \(message)")
+                }
+            }
+            for choice in [SceneImportReplace(), .init(edited: .replace, addsNew: false)] {
+                XCTAssertThrowsError(try incoming.replacement(in: scene, choice), label, checkError)
+                XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: scene, replacing: [choice]), label, checkError)
+                XCTAssertEqual(scene.semanticHash(), before, label)
+                XCTAssertEqual(incoming.snapshot.semanticHash(), input, label)
+            }
+        }
         for length in [1023, 1024, 1025] {
             let prefix = String(repeating: "Q", count: length - 1)
             for (left, right) in [("A", "B"), ("\u{E9}", "e\u{301}")] {
@@ -736,7 +753,10 @@ final class ImportReplacementTests: XCTestCase {
                     try check(scene, body.id, ids, label)
                     let incoming = try readPair(a, b, reversed: !reverse, changed: true)
                     let before = scene.semanticHash(), input = incoming.snapshot.semanticHash()
-                    if length > 1024 && !reverse {
+                    if length > ImportSource.maximumText {
+                        assertRefused(incoming, in: scene, label)
+                        try check(scene, body.id, ids, label + " unchanged")
+                        if reverse { continue }
                         // Recreate the legacy note without any future long-name metadata.
                         var legacy = try run(.renameMaterial(materialID: ids[1], newName: "Other paint"), scene)
                         let note = try XCTUnwrap(legacy.objects[body.id]?.importSource)
@@ -746,26 +766,12 @@ final class ImportReplacementTests: XCTestCase {
                         raw["materials"] = [prefix, prefix]
                         legacy.objects[body.id]?.importSource = try JSONDecoder().decode(
                             ImportSource.self, from: JSONSerialization.data(withJSONObject: raw))
-                        let old = try reopen(legacy), hash = old.semanticHash()
-                        XCTAssertThrowsError(try incoming.replacement(in: old)) {
-                            XCTAssertTrue($0.localizedDescription.localizedCaseInsensitiveContains("material"), "\($0)")
-                        }
-                        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: old, replacing: [.init()]))
-                        XCTAssertEqual(old.semanticHash(), hash)
-                        XCTAssertEqual(incoming.snapshot.semanticHash(), input)
+                        let old = try reopen(legacy)
+                        assertRefused(incoming, in: old, label + " legacy")
                         try check(old, body.id, ids, label + " legacy")
-                    }
-                    let plan: ImportReplacement
-                    do {
-                        plan = try XCTUnwrap(incoming.replacement(in: scene))
-                    } catch {
-                        guard length > 1024 else { throw error }
-                        XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("material"), "\(error)")
-                        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: scene, replacing: [.init()]))
-                        XCTAssertEqual(scene.semanticHash(), before)
-                        XCTAssertEqual(incoming.snapshot.semanticHash(), input)
                         continue
                     }
+                    let plan = try XCTUnwrap(incoming.replacement(in: scene))
                     XCTAssertEqual(plan.replaced, [body.id], label)
                     try check(plan.snapshot, body.id, ids, label + " preview")
                     let history = TransactionHistory(initialSnapshot: scene)
@@ -785,6 +791,23 @@ final class ImportReplacementTests: XCTestCase {
                 }
             }
         }
+
+        // The prefix is unique, but the full name no longer matches the saved label.
+        // It can stay in place. Moving it would lose the artist's material.
+        let cap = String(repeating: "漢", count: ImportSource.maximumText)
+        let original = try readPair(cap + "A", "Blue", reversed: false, changed: false).snapshot
+        let body = try object("Body", original)
+        let slots = try XCTUnwrap(body.kind.meshData).materialSlots
+        let ids = try slots.map { try XCTUnwrap($0) }
+        let scene = try reopen(run(.renameMaterial(materialID: ids[0], newName: "My paint"), original))
+        let stable = try readPair(cap + "A", "Blue", reversed: false, changed: true)
+        let plan = try XCTUnwrap(stable.replacement(in: scene))
+        XCTAssertEqual(plan.replaced, [body.id])
+        try check(run(plan.command(), scene), body.id, ids, "stationary extension")
+        assertRefused(try readPair(cap + "A", "Blue", reversed: true, changed: true), in: scene, "moved extension")
+
+        let ordinary = try readPair("Red", "Blue", reversed: false, changed: false).snapshot
+        assertRefused(try readPair(cap, cap + "B", reversed: false, changed: true), in: ordinary, "incoming collision")
     }
 
     func testOBJSectionTailMarkersAtSourceNoteBoundary() throws {
@@ -912,13 +935,16 @@ final class ImportReplacementTests: XCTestCase {
             scene.objects[body.id]?.kind = .mesh(data)
             return scene.rememberingImport(of: file)
         }
-        let scene = try model(["A", "A", "C"], change: 0)
-        let body = try object("Body", scene), old = try XCTUnwrap(body.kind.meshData).materialSlots
-        for order in [[0, 2, 1], [2, 1, 0], [0, 1, 2]] {
-            let incoming = try model(order.map { $0 == 2 ? "C" : "A" }, change: 0.5)
-            let plan = try XCTUnwrap(scene.replacingImport(with: incoming))
-            let after = try run(plan.command(), scene)
-            XCTAssertEqual(after.objects[body.id]?.kind.meshData?.materialSlots, order.map { old[$0] })
+        for repeated in ["A", String(repeating: "漢", count: ImportSource.maximumText - 1)] {
+            let names = [repeated, repeated, "C"]
+            let scene = try model(names, change: 0)
+            let body = try object("Body", scene), old = try XCTUnwrap(body.kind.meshData).materialSlots
+            for order in [[0, 2, 1], [2, 1, 0], [0, 1, 2]] {
+                let incoming = try model(order.map { names[$0] }, change: 0.5)
+                let plan = try XCTUnwrap(scene.replacingImport(with: incoming))
+                let after = try run(plan.command(), scene)
+                XCTAssertEqual(after.objects[body.id]?.kind.meshData?.materialSlots, order.map { old[$0] })
+            }
         }
     }
 
