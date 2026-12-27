@@ -26,6 +26,115 @@ final class ReplicaModifierTests: XCTestCase {
         return try XCTUnwrap(marked)
     }
 
+    private func preview(_ mesh: PGMeshRef, slide: Double, lift: Double = 0) throws -> PGMeshRef {
+        var matrix = PGMat4d()
+        matrix.m.0 = 1
+        matrix.m.5 = 1
+        matrix.m.10 = 1
+        matrix.m.15 = 1
+        matrix.m.12 = slide
+        matrix.m.14 = lift
+        let id = try XCTUnwrap(pg_mesh_vertices(mesh))[1].id
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_mesh_transform_vertices(mesh, [id], 1, matrix, .init(), false, 0, PG_FALLOFF_SMOOTH,
+                                                  &output, nil, nil), PG_OK)
+        return try XCTUnwrap(output)
+    }
+
+    private func stack(_ mesh: PGMeshRef, weld: Bool = false, scale: Double = 1, copies: UInt32 = 2) throws -> PGMeshRef {
+        var mirror: PGMeshRef?, subdivided: PGMeshRef?, result: PGMeshRef?
+        defer { pg_mesh_release(mirror); pg_mesh_release(subdivided) }
+        XCTAssertEqual(pg_modifier_mirror(mesh, PG_AXIS_X, weld, 1e-6, false, 0, &mirror, nil), PG_OK)
+        XCTAssertEqual(pg_modifier_subdivide(mirror, 1, true, 0, &subdivided, nil), PG_OK)
+        XCTAssertEqual(pg_modifier_array(subdivided, copies, .init(x: 8, y: 0, z: 0), .init(),
+                                         .init(x: scale, y: 1, z: 1), 0, &result, nil), PG_OK)
+        return try XCTUnwrap(result)
+    }
+
+    private func digest(_ mesh: PGMeshRef) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(mesh, &bytes)
+        return bytes
+    }
+
+    // Round-tripping creates unrelated topology with the same IDs and attributes.
+    // Compare against a cold stack, including all records and the next element ID.
+    private func checkCold(_ mesh: PGMeshRef, weld: Bool = false, scale: Double = 1, copies: UInt32 = 2) throws {
+        var buffer = PGByteBuffer(), decoded: PGMeshRef?
+        defer { pg_byte_buffer_free(&buffer); pg_mesh_release(decoded) }
+        XCTAssertEqual(pg_mesh_encode_mpmesh(mesh, &buffer, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_decode_mpmesh(buffer.data, buffer.size, false, &decoded, nil), PG_OK)
+        let warm = try stack(mesh, weld: weld, scale: scale, copies: copies)
+        defer { pg_mesh_release(warm) }
+        let cold = try stack(XCTUnwrap(decoded), weld: weld, scale: scale, copies: copies)
+        defer { pg_mesh_release(cold) }
+        XCTAssertEqual(pg_mesh_validate(warm, nil), PG_OK)
+        XCTAssertEqual(digest(warm), digest(cold))
+
+        // The record hash alone cannot detect stale cached corner and edge indices.
+        var warmChild: PGMeshRef?, coldChild: PGMeshRef?
+        defer { pg_mesh_release(warmChild); pg_mesh_release(coldChild) }
+        XCTAssertEqual(pg_modifier_subdivide(warm, 1, true, 0, &warmChild, nil), PG_OK)
+        XCTAssertEqual(pg_modifier_subdivide(cold, 1, true, 0, &coldChild, nil), PG_OK)
+        XCTAssertEqual(digest(try XCTUnwrap(warmChild)), digest(try XCTUnwrap(coldChild)))
+    }
+
+    func testSiblingSlidesRefreshSurfaceAndAllowUndoAfterIntermediateRelease() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let held: PGMeshRef
+        do {
+            let first = try preview(base, slide: 0.1)
+            defer { pg_mesh_release(first) }
+            held = try stack(first)
+        }
+        defer { pg_mesh_release(held) }
+        let original = digest(held)
+        let next = try preview(base, slide: -0.2)
+        defer { pg_mesh_release(next) }
+        let moved = try stack(next)
+        defer { pg_mesh_release(moved) }
+        XCTAssertNotEqual(digest(moved), original)
+        try checkCold(next)
+
+        let corner = try XCTUnwrap(pg_mesh_corners(next))[1]
+        var marked: PGMeshRef?, shifted: PGMeshRef?, masked: PGMeshRef?
+        defer { pg_mesh_release(marked); pg_mesh_release(shifted); pg_mesh_release(masked) }
+        XCTAssertEqual(pg_mesh_set_edge_flags(next, [corner.edgeID], 1, 0, UInt32(PG_EDGE_SEAM.rawValue), &marked, nil), PG_OK)
+        XCTAssertEqual(pg_uv_transform_corners(marked, [corner.id], 1, .init(x: 0.25, y: 0), 0,
+                                               .init(x: 1, y: 1), .init(), &shifted, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_mask_invert(shifted, &masked), PG_OK)
+        try checkCold(XCTUnwrap(masked))
+
+        let undo = try preview(base, slide: 0.1)
+        defer { pg_mesh_release(undo) }
+        let restored = try stack(undo)
+        defer { pg_mesh_release(restored) }
+        XCTAssertEqual(digest(restored), original)
+        XCTAssertEqual(digest(held), original)
+    }
+
+    func testReplicaChangesRecheckWindingWeldSplitsAndBudgets() throws {
+        let base = try twoSeamedQuads(offset: -1)
+        defer { pg_mesh_release(base) }
+        let held = try stack(base)
+        defer { pg_mesh_release(held) }
+        let moved = try preview(base, slide: 0.1)
+        defer { pg_mesh_release(moved) }
+        try checkCold(moved, scale: 2)
+        try checkCold(moved, scale: -1)
+        try checkCold(moved, scale: -1, copies: 3)
+        try checkCold(moved, weld: true)
+        let split = try preview(base, slide: 0, lift: 0.2)
+        defer { pg_mesh_release(split) }
+        XCTAssertGreaterThan(pg_mesh_face_count(split), pg_mesh_face_count(base))
+        try checkCold(split)
+        var rejected: PGMeshRef?
+        XCTAssertEqual(pg_modifier_mirror(moved, PG_AXIS_X, false, 0, false, 7, &rejected, nil), PG_ERR_LIMIT_EXCEEDED)
+        XCTAssertNil(rejected)
+        try checkCold(moved)
+    }
+
     func testQ08ReplicaWindingEdgesNormalsUVsMaterialsAndTangentSigns() throws {
         let source = try twoSeamedQuads()
         defer { pg_mesh_release(source) }
