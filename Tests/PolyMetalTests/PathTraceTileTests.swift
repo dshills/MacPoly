@@ -128,6 +128,95 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testCPULightingCheckpointRevisions() throws {
+        let cpu = CPUPathTracer()
+        try checkLightingCheckpoints(backend: "cpu", temporal: false) { _, packet, settings, plan, folder, consume in
+            try cpu.renderTiles(packet: packet, settings: settings, plan: plan, checkpointDirectory: folder, consume: consume)
+        }
+    }
+
+    func testMetalLightingCheckpointRevisions() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        try checkLightingCheckpoints(backend: "metal-\(device.registryID)", temporal: false) { _, packet, settings, plan, folder, consume in
+            try tracer.renderTiles(packet: packet, settings: settings, plan: plan, checkpointDirectory: folder, consume: consume)
+        }
+    }
+
+    func testTemporalLightingCheckpointRevisions() throws {
+        // Exercise both shutter identities without a device. Only the subframe colors are synthetic.
+        for backend in ["cpu", "metal-42"] {
+            var traces = 0
+            try checkLightingCheckpoints(backend: backend, temporal: true) { scene, _, settings, plan, folder, consume in
+                let before = traces
+                let metrics = try TemporalTransport.render(snapshot: scene, frame: 0, settings: settings, plan: plan,
+                    backend: backend, strata: 2, checkpointDirectory: folder, consume: consume) { _, _, crop, deliver in
+                    traces += 1
+                    try deliver(self.checkpointTile(crop, color: [0.5, 0, 0, 1]))
+                }
+                XCTAssertEqual(traces - before, metrics.resumedTiles == 0 ? 2 : 0, backend)
+                return metrics
+            }
+        }
+    }
+
+    private func checkpointTile(_ plan: PathTraceTilePlan, color: SIMD4<Float>) -> PathTraceTile {
+        let count = plan.cropWidth * plan.cropHeight
+        let plane = [SIMD4<Float>](repeating: color, count: count)
+        return PathTraceTile(x: 0, y: 0, width: plan.cropWidth, height: plan.cropHeight, beauty: plane,
+            albedo: plane, normal: plane, depth: .init(repeating: 1, count: count), rgba8: .init(repeating: 0, count: count * 4))
+    }
+
+    private func checkLightingCheckpoints(backend: String, temporal: Bool,
+        render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
+                 (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
+        let cpu = backend == "cpu"
+        let (old, new) = cpu ? (temporal ? ("v3", "v4") : ("v4", "v5")) : ("v2", "v3")
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
+                                          motionBlurShutter: temporal ? 0.5 : 0)
+        for (surfaces, sceneUnits, planUnits, previous, current) in [
+            (false, false, false, old, new),
+            (true, false, false, temporal ? old + "-surfaces" : "v8-surfaces", temporal ? new + "-surfaces" : "v9-surfaces"),
+            (true, true, false, "v8", "v9"),
+            (true, false, true, "v8", "v9")
+        ] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.realisticSurfaces = surfaces
+            scene.calibratedLighting = sceneUnits
+            scene.environment.fullSkyLight = false
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+            let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, calibrated: planUnits, sourceIdentity: scene.semanticHash())
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let camera = try XCTUnwrap(packet.activeCamera.objectID).uuidString
+            func engine(_ revision: String) -> String {
+                if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
+                if cpu { return "cpu-\(revision)" }
+                let registryID = backend.dropFirst("metal-".count)
+                return "metal-visibility-\(revision)-\(registryID)-\(sceneUnits)-stationary"
+            }
+
+            // Seed a valid but unmistakably stale tile, then verify the exact replacement key independently.
+            let stale = checkpointTile(plan, color: [42, 0, 42, 1])
+            func probe(_ revision: String) throws -> Int {
+                try plan.render(packet: packet, settings: settings, engine: engine(revision),
+                    checkpointDirectory: folder, consume: { _ in }, trace: { _ in stale }).resumedTiles
+            }
+            XCTAssertEqual(try probe(previous), 0)
+            XCTAssertEqual(try probe(previous), 1, engine(previous))
+            var first: PathTraceTile?
+            let fresh = try render(scene, packet, settings, plan, folder) { first = $0 }
+            XCTAssertEqual(fresh.resumedTiles, 0, engine(previous))
+            let beauty = try XCTUnwrap(first).beauty
+            XCTAssertFalse(beauty == stale.beauty, engine(previous))
+            let repeatRun = try render(scene, packet, settings, plan, folder) { XCTAssertTrue($0.beauty == beauty, engine(current)) }
+            XCTAssertEqual(repeatRun.resumedTiles, 1, engine(current))
+            XCTAssertEqual(try probe(current), 1, engine(current))
+        }
+    }
+
     func testRestartVerifiesPayloadAndIdentity() throws {
         let scene = DocumentSnapshot.makeDefault()
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
