@@ -462,6 +462,13 @@ final class RuffleMotionTests: XCTestCase {
                 return (1..<(p.count - 1)).map { (p[0], p[$0], p[$0 + 1]) }
             })
         }
+        // A nearby moving fold must not pull the top seam away from the hips.
+        let outer = parts[1], waist = outer.points.map { simd_dot($0, up) }.max()!
+        let seam = outer.points.indices.filter { abs(simd_dot(outer.points[$0], up) - waist) < 1e-6 }
+        XCTAssertGreaterThan(seam.count, 1)
+        XCTAssertTrue(seam.allSatisfy { i in
+            outer.pulls[i].shares.allSatisfy { rig.joints[Int($0.bone)].id == body.hips }
+        }, "the overskirt seam follows only the hips")
         /// The points of the skirt that have the overskirt outside of them, and how far.
         func covered(_ skirt: [SIMD3<Double>], _ over: [SIMD3<Double>], _ center: SIMD3<Double>, _ up: SIMD3<Double>, _ wanted: [Int]) -> Set<Int> {
             let boxes = parts[1].triangles.map { t in (simd_min(simd_min(over[t.0], over[t.1]), over[t.2]), simd_max(simd_max(over[t.0], over[t.1]), over[t.2])) }
@@ -515,7 +522,7 @@ final class RuffleMotionTests: XCTestCase {
             for (k, part) in parts.enumerated() {
                 let top = part.points.map { simd_dot($0, up) }.max()!, high = part.points.indices.filter { simd_dot(part.points[$0], up) > top - 0.02 }
                 let most = high.map { i in simd_distance(now[k][i], hips.transformPoint(part.points[i])) }.max()!
-                print("BELT", build, size, k == 0 ? "skirt" : "overskirt", (most * 1000).rounded(), "mm of", high.count)
+                print("BELT", build, size, k == 0 ? "skirt" : "overskirt", most * 1000, "mm of", high.count)
                 XCTAssertLessThan(most, 0.01, "the belt stays, lunge \(size)")
             }
         }
