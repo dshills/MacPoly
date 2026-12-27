@@ -127,6 +127,32 @@ struct BlendMotion {
          "Frames \(clip.startFrame)–\(clip.endFrame) at \(clip.fps) fps. Linear quaternion arcs split at two degrees."]
     }
 
+    /// Tracks in referenced actions can move owners with no channels on the
+    /// composition itself. Resolve slots before deciding which owners to sample.
+    static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
+        guard let layers = clip.action?.layers, !layers.isEmpty else { return [] }
+        var owners = Set(clip.actionTargets(in:doc).map(BlendMotionOwner.init))
+        // Scalar curves are stored outside the clip. Apply the same slot
+        // filtering as PropertyDriverEvaluator when a strip rebinds an object.
+        if let curves = doc.propertyAnimation?.curves, !curves.isEmpty {
+            let byClip = Dictionary(grouping:curves,by:\.clipID)
+            for strip in layers.lazy.flatMap(\.strips) {
+                for curve in byClip[strip.clipID] ?? [] {
+                    var path = curve.target
+                    if let slot = strip.slot {
+                        guard path.channel.isObjectProperty, path.owner == slot.source.rawValue else { continue }
+                        path = AnimatedPath(slot.target.rawValue,path.channel,element:path.element,key:path.key)
+                    }
+                    if let owner = BlendMotionOwner(path) { owners.insert(owner) }
+                }
+            }
+        }
+        // Direct tracks, properties and drivers use the ordinary projection
+        // rules, including baking animated constraint influences.
+        owners.subtract(try BlendMotion(doc,clip:clip).needs.keys)
+        return owners
+    }
+
     init(_ doc: DocumentSnapshot, clip c: AnimationClip, armatures: [SkeletonID:BlendArmature] = [:],
          samples: BlendSamples? = nil) throws {
         guard (0...1_048_574).contains(c.startFrame), (c.startFrame...1_048_574).contains(c.endFrame),
@@ -294,11 +320,29 @@ struct BlendMotion {
 
     // MARK: - Sampled keys
 
-    /// One key per frame. Channels that never leave their static value stay
+    /// Sample every frame. Channels that never leave their static value stay
     /// unkeyed, so sampled armatures remain readable.
     private mutating func sampled(_ owner: BlendMotionOwner, _ samples: BlendSamples) throws {
         func keys(_ values: [KeyframeValue]) -> [Keyframe] {
             zip(samples.frames,values).map { .init(tick:TimeClock.frameToTicks(frame:$0,fps:clip.fps),value:$1) }
+        }
+        // On linear light and lens ramps a float key at every frame rounds
+        // values that interpolation between the endpoints can recover exactly.
+        func opticalKeys(_ values: [Double]) -> [Keyframe] {
+            guard clip.action?.layers.isEmpty == false else { return keys(values.map { .scalar($0) }) }
+            var anchor = 0
+            return values.indices.compactMap { i in
+                if i > anchor, i+1 < values.count {
+                    // Samples are consecutive. Allow only the rounding from
+                    // evaluating the same straight line in double precision.
+                    let next = values[i+1]
+                    let interpolated = next + (values[anchor]-next)/Double(i+1-anchor)
+                    if abs(values[i]-interpolated) <= 2*values[i].ulp { return nil }
+                }
+                anchor = i
+                return Keyframe(tick:TimeClock.frameToTicks(frame:samples.frames[i],fps:clip.fps),
+                                value:.scalar(values[i]),interpolation:.linear)
+            }
         }
         func moves(_ values: [Transform], _ rest: Transform) -> (t: Bool, r: Bool, s: Bool) {
             (values.contains { simd_distance($0.translation,rest.translation) > 1e-9 },
@@ -315,6 +359,12 @@ struct BlendMotion {
             if active.t { try add(owner,.init(target:.objectTranslation(id),keyframes:keys(values.map { .vec3($0.translation) }))) }
             if active.r { try add(owner,.init(target:.objectRotation(id),keyframes:keys(values.map { .quat($0.rotation) })),split:false) }
             if active.s { try add(owner,.init(target:.objectScale(id),keyframes:keys(values.map { .vec3($0.scale) }))) }
+            for item in object.constraints {
+                let path = AnimatedPath(id.rawValue,.constraintInfluence,element:item.id)
+                guard let weights = samples.influences[path] else { continue }
+                try scalar(keys(weights.map { .scalar($0) }),owner:owner,
+                           path:"constraints[\(BlendAxes.quoted(item.name))].influence",axis:0)
+            }
         case .rig(let id):
             guard let rig = armatures[id], let skeleton = doc.skeletons[id], let poses = samples.rigs[id] else { return }
             for i in rig.bones.indices {
@@ -333,10 +383,10 @@ struct BlendMotion {
             }
         case .lamp(let id):
             guard let values = samples.powers[id] else { throw ExchangeError.invalidInput("Missing sampled power.") }
-            try power(keys(values.map { .scalar($0) }),id,[])
+            try power(opticalKeys(values),id,[])
         case .lens(let id):
             guard let values = samples.lenses[id] else { throw ExchangeError.invalidInput("Missing sampled lens.") }
-            try lens(keys(values.map { .scalar($0) }),id,[])
+            try lens(opticalKeys(values),id,[])
         case .shapes(let id):
             guard let shapes = doc.objects[id]?.kind.meshData?.shapeKeys, let weights = samples.shapes[id] else { return }
             for (i,key) in shapes.enumerated() where weights.contains(where: { abs($0[i]-key.weight) > 1e-9 }) {

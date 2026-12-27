@@ -6,9 +6,11 @@ import simd
 /// Evaluated motion of selected owners at every frame of a clip, or the single
 /// current pose when there is no clip.
 struct BlendSamples {
+    private let settledOwners: Set<BlendMotionOwner>
     var owners: Set<BlendMotionOwner>
     var frames = [Int]()
     var objects = [ObjectID:[Transform]]()
+    var influences = [AnimatedPath:[Double]]()
     /// Local joint transforms in skeleton order, after constraints and IK.
     var rigs = [SkeletonID:[[Transform]]]()
     /// Weights in shape key order, after pose correctives.
@@ -16,8 +18,10 @@ struct BlendSamples {
     var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
-    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners: Set<BlendMotionOwner>) throws {
-        self.owners = owners
+    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
+         stripOwners: Set<BlendMotionOwner> = []) throws {
+        settledOwners = forced.subtracting(stripOwners)
+        owners = forced.union(stripOwners)
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
         let curves = doc.rigCurves
@@ -34,9 +38,23 @@ struct BlendSamples {
                 case .object(let id):
                     guard let object = doc.objects[id], let world = worlds[id] else { continue }
                     let parent = object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
-                    let local = object.constraints.isEmpty ? result.pose.objectTransforms[id] ?? object.transform
-                                                           : try Transform.reparent(worldMatrix:world,newParentWorld:parent)
+                    // Only forced objects lose their constraints in the projection.
+                    // Strip-driven controls keep theirs, so key the unconstrained local pose.
+                    let bake = forced.contains(owner) && !object.constraints.isEmpty
+                    let local = bake ? try Transform.reparent(worldMatrix:world,newParentWorld:parent)
+                                     : result.pose.objectTransforms[id] ?? object.transform
                     objects[id,default:[]].append(local)
+                    // A strip can key Child Of without moving the local transform.
+                    // Keep the constraint and fill gaps with its authored influence.
+                    if !bake {
+                        for item in object.constraints where item.kind.influenceTakesKeys {
+                            let path = AnimatedPath(id.rawValue,.constraintInfluence,element:item.id)
+                            let value = result.pose.propertyValues[path] ?? item.influence
+                            if value != item.influence || influences[path] != nil {
+                                influences[path,default:Array(repeating:item.influence,count:frames.count-1)].append(value)
+                            }
+                        }
+                    }
                 case .rig(let id):
                     guard let rig = doc.skeletons[id] else { continue }
                     let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:result.pose,objectWorldMatrices:worlds,curves:curves)
@@ -70,24 +88,27 @@ struct BlendSamples {
         }
     }
 
-    /// Give a document the first sampled pose of every owner.
+    /// Set the first pose for baked motion. Strip owners share their authored
+    /// defaults with other actions, so key even a constant offset from rest.
     func settle(_ doc: inout DocumentSnapshot) {
-        for (id,values) in objects { if let first = values.first { doc.objects[id]?.transform = first } }
-        for (id,poses) in rigs {
+        for (id,values) in objects where settledOwners.contains(.object(id)) {
+            if let first = values.first { doc.objects[id]?.transform = first }
+        }
+        for (id,poses) in rigs where settledOwners.contains(.rig(id)) {
             guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
             for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
         }
-        for (id,values) in powers {
+        for (id,values) in powers where settledOwners.contains(.lamp(id)) {
             guard let first = values.first, var light = doc.objects[id]?.kind.lightData else { continue }
             light.intensity = first
             doc.objects[id]?.kind = .light(light)
         }
-        for (id,values) in lenses {
+        for (id,values) in lenses where settledOwners.contains(.lens(id)) {
             guard let first = values.first, var camera = doc.objects[id]?.kind.cameraData else { continue }
             camera.projection = .perspective(focalLengthMM:first)
             doc.objects[id]?.kind = .camera(camera)
         }
-        for (id,values) in shapes {
+        for (id,values) in shapes where settledOwners.contains(.shapes(id)) {
             guard let first = values.first, var object = doc.objects[id], var mesh = object.kind.meshData else { continue }
             for i in mesh.shapeKeys.indices { mesh.shapeKeys[i].weight = first[i] }
             object.kind = .mesh(mesh)
@@ -160,6 +181,9 @@ struct BlendProjection {
         if let i = clips.firstIndex(where: { $0.id == active }) { clips.swapAt(0,i) }
         let composition = clips.first.flatMap { editableMotion && $0.action?.layers.isEmpty == false ? $0 : nil }
         if composition != nil { clips[0].action = nil }
+        // Strip-only motion belongs to the composition. Forcing these owners
+        // globally would also replace the original keys of the source actions.
+        let stripOwners = try clips.map { try editableMotion ? [] : BlendMotion.stripOwners($0,in:source) }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
         var origins = [BlendMotionOwner:String]()
         // Sampling one owner never changes another, so this settles in a few
@@ -174,7 +198,10 @@ struct BlendProjection {
                 break
             }
             var missing = [BlendMotionOwner:String]()
-            let samples = try clips.map { try owners.isEmpty ? nil : BlendSamples(source,clip:$0,owners:owners) }
+            let samples = try zip(clips,stripOwners).map { clip,extra -> BlendSamples? in
+                guard !owners.isEmpty || !extra.isEmpty else { return nil }
+                return try BlendSamples(source,clip:clip,owners:owners,stripOwners:extra)
+            }
             samples[0]?.settle(&doc)
             for (clip,sample) in zip(clips,samples) {
                 let motion = try BlendMotion(doc,clip:clip,armatures:lookup,samples:sample)

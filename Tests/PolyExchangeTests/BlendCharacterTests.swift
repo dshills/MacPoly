@@ -366,6 +366,437 @@ extension BlendCharacterTests {
         return doc
     }
 
+    private enum PulseAction { case direct, strip, scalar, reboundScalar }
+
+    private func pulse(_ action: PulseAction, offset: Double = 0) -> DocumentSnapshot {
+        var doc = empty()
+        let goal = add(&doc,"Goal",Transform(translation:[-offset,0,0]))
+        if offset != 0 {
+            let parent = add(&doc,"Parent",Transform(translation:[offset,0,0]))
+            doc.objects[goal]?.parentID = parent
+        }
+        let scalar = action == .scalar || action == .reboundScalar
+        let slot = action == .reboundScalar ? ActionSlot(source:add(&doc,"Original"),target:goal) : nil
+        var pulse = AnimationClip(name:"Pulse",fps:24,startFrame:0,endFrame:48)
+        let keys: [Keyframe] = [0,12,24,36,48].map { frame in
+            let x: Double = (frame.isMultiple(of:24) ? 0 : 3) - offset
+            return .init(tick:pulse.tick(atFrame:frame),value:scalar ? .scalar(x) : .vec3([x,0,0]),interpolation:.linear)
+        }
+        if scalar {
+            doc.propertyAnimation = .init(curves:[.init(clipID:pulse.id,target:.init((slot?.source ?? goal).rawValue,.locationX),keys:keys)])
+        } else {
+            pulse.tracks = [.init(target:.objectTranslation(goal),keyframes:keys)]
+        }
+        doc.clips[pulse.id] = pulse
+        doc.renderSettings.activeClipID = pulse.id
+        if action != .direct {
+            var clip = AnimationClip(name:"Layered",fps:24,startFrame:0,endFrame:48)
+            clip.action = .init(layers:[.init(name:"Layer",strips:[.init(clip:pulse,slot:slot)])])
+            doc.clips[clip.id] = clip
+            doc.renderSettings.activeClipID = clip.id
+        }
+        return doc
+    }
+
+    func testKeepPosesPreservesPulseBetweenRestFrames() throws {
+        for action in [PulseAction.direct,.strip,.scalar,.reboundScalar] {
+            let source = pulse(action)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertFalse(BlendSave.preflight(snapshot:source,editableMotion:false).isBlocked)
+            try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+            let project = try BlendProject(from:url)
+            let copy = try project.convert(acceptLosses:true)
+            for doc in [source,copy] {
+                let goal = try XCTUnwrap(doc.objects.values.first { $0.name == "Goal" })
+                let clip = try XCTUnwrap(doc.clips[try XCTUnwrap(doc.renderSettings.activeClipID)])
+                XCTAssertEqual([clip.startFrame,clip.endFrame,clip.fps],[0,48,24])
+                for frame in 0...48 {
+                    let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip.id,frame:frame)
+                    XCTAssertFalse(result.hasErrors)
+                    let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:result.pose)
+                    let expected = Double(12 - abs(12 - frame % 24)) / 4
+                    XCTAssertEqual(try XCTUnwrap(worlds[goal.id])[3].x,expected,accuracy:1e-6,"\(action) at frame \(frame)")
+                }
+            }
+            let layered = action != .direct
+            let count = layered ? 49 : 5
+            XCTAssertEqual(copy.propertyAnimation?.curves.map(\.keys.count),[count,count,count])
+            if layered {
+                // The original action and its five keys per channel stay on disk.
+                let sourceKeys = action == .strip ? 15 : 5
+                XCTAssertEqual(project.inventory.structures["bAction"],2)
+                XCTAssertEqual(project.inventory.structures["BezTriple"],3 * count + sourceKeys)
+                // Timing and the three rest frames still match if all motion disappears.
+                var frozen = copy
+                frozen.propertyAnimation = nil
+                XCTAssertThrowsError(try BlendSavePlan(source).verifyCharacters(source:source,reopened:frozen)) {
+                    XCTAssertTrue($0.localizedDescription.contains("Placement of Goal at frame 1"))
+                }
+            }
+        }
+    }
+
+    func testKeepPosesRejectsInaccuratePulseBeforePublishing() throws {
+        // A 0.25 m step is lost at this local float precision even though the
+        // parent cancels the offset and the world position stays near zero.
+        let doc = pulse(.strip,offset:8_388_608)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+        defer { try? FileManager.default.removeItem(at:url) }
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc,editableMotion:false).isBlocked)
+        XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)) {
+            XCTAssertTrue($0.localizedDescription.contains("Placement of Goal at frame 1"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+    }
+
+    private func stripData(scalar: Bool) -> DocumentSnapshot {
+        var doc = empty()
+        let mesh = MeshHandle.cube()
+        doc.meshes[mesh.meshID] = mesh
+        doc.meshNames[mesh.meshID] = "Cube"
+        let shape = ShapeKey(name:"Rise",weight:0.125,vertexDeltas:[mesh.vertices[0].id:[0,0.1,0]])
+        let face = add(&doc,"Face",kind:.mesh(.init(meshID:mesh.meshID,shapeKeys:[shape])))
+        var lamp = LightData(kind:.point,intensity:4)
+        lamp.shaping.exposureStops = 2
+        let glow = add(&doc,"Glow",kind:.light(lamp))
+        var camera = CameraData(projection:.perspective(focalLengthMM:32))
+        camera.optics = .init(sensorWidthMM:24)
+        let lens = add(&doc,"Lens",kind:.camera(camera))
+        let rig = SkeletonResource.makeTwoBoneRig()
+        doc.skeletons[rig.id] = rig
+        let root = rig.joints[0].id
+        var pulse = AnimationClip(name:"Pulse",fps:24,startFrame:0,endFrame:48)
+        func keys(_ value: (Double) -> KeyframeValue) -> [Keyframe] {
+            [0,12,24,36,48].map { frame in
+                .init(tick:pulse.tick(atFrame:frame),value:value(frame.isMultiple(of:24) ? 0 : 1),interpolation:.linear)
+            }
+        }
+        let weights = keys { .scalar(0.25 + 0.5 * $0) }
+        // With exposure this ramps from 100 to 500. Rounding each
+        // intermediate key to float would miss the 1e-5 check below.
+        let power = keys { .scalar(25 + 100 * $0) }
+        let zoom = keys { .scalar(24 + 24 * $0) }
+        if scalar {
+            doc.propertyAnimation = .init(curves:[
+                .init(clipID:pulse.id,target:.init(face.rawValue,.shapeWeight,element:shape.id.rawValue),keys:weights),
+                .init(clipID:pulse.id,target:.init(glow.rawValue,.lightIntensity),keys:power),
+                .init(clipID:pulse.id,target:.init(lens.rawValue,.cameraFocalLength),keys:zoom),
+                .init(clipID:pulse.id,target:.init(rig.id.rawValue,.jointX,element:root.rawValue),keys:keys { .scalar(0.25 + $0) })])
+        } else {
+            pulse.tracks = [
+                .init(target:.shapeKeyWeight(face,shape.id),keyframes:weights),
+                .init(target:.lightIntensity(glow),keyframes:power),
+                .init(target:.cameraFocalLength(lens),keyframes:zoom),
+                .init(target:.jointTranslation(rig.id,root),keyframes:keys { .vec3([0.25 + $0,0,0]) }),
+                .init(target:.jointRotation(rig.id,root),keyframes:keys { .quat(.fromEulerXYZDegrees([0,0,30 * $0])) }),
+                .init(target:.jointScale(rig.id,root),keyframes:keys { .vec3(.init(repeating:1 + 0.25 * $0)) })]
+        }
+        let active = AnimationClip(name:"Layered",endFrame:48,action:.init(layers:[
+            .init(name:"Layer",strips:[.init(clip:pulse)])]))
+        doc.clips = [pulse.id:pulse,active.id:active]
+        doc.renderSettings.activeClipID = active.id
+        return doc
+    }
+
+    func testKeepPosesSamplesStripDataAndJointChannels() throws {
+        for scalar in [false,true] {
+            let source = stripData(scalar:scalar)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            XCTAssertTrue(BlendSave.preflight(snapshot:source,editableMotion:true).isBlocked)
+            XCTAssertThrowsError(try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:true))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+            try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+            defer { try? FileManager.default.removeItem(at:url) }
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            let glow = try XCTUnwrap(copy.objects.values.first { $0.name == "Glow" })
+            let lens = try XCTUnwrap(copy.objects.values.first { $0.name == "Lens" })
+            let shape = try XCTUnwrap(copy.objects.values.first { $0.name == "Face" }?.kind.meshData?.shapeKeys.first)
+            let rig = try XCTUnwrap(copy.skeletons.values.first)
+            let root = rig.joints[0]
+            XCTAssertEqual(glow.kind.lightData?.intensity,16)
+            XCTAssertEqual(lens.kind.cameraData?.projection,.perspective(focalLengthMM:48))
+            XCTAssertEqual(shape.weight,0.125,accuracy:1e-6)
+            XCTAssertEqual((rig.poseOverrides[root.id] ?? root.restLocalTransform).translation.x,0,accuracy:1e-6)
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            for frame in 0...48 {
+                let t = Double(12 - abs(12 - frame % 24)) / 12
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,frame:frame)
+                XCTAssertFalse(result.hasErrors)
+                let pose = result.pose
+                XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[glow.id]),100 + 400 * t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]),36 + 36 * t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(pose.shapeKeyWeights[shape.id]),0.25 + 0.5 * t,accuracy:1e-6)
+                XCTAssertEqual(try XCTUnwrap(pose.jointTranslations[root.id]).x,0.25 + t,accuracy:1e-6)
+                if !scalar {
+                    let q = Quatd.fromEulerXYZDegrees([0,0,30 * t])
+                    XCTAssertLessThan(try XCTUnwrap(pose.jointRotations[root.id]).angularDistanceRadians(to:q),1e-5)
+                    XCTAssertEqual(try XCTUnwrap(pose.jointScales[root.id]).x,1 + 0.25 * t,accuracy:1e-6)
+                }
+            }
+            for channel in [AnimatedChannel.lightIntensity,.cameraFocalLength] {
+                var altered = copy
+                let lane = try XCTUnwrap(altered.propertyAnimation?.curves.firstIndex { $0.target.channel == channel })
+                let ticks = [0,12,24,36,48].map { TimeClock.frameToTicks(frame:$0,fps:24) }
+                let keys = try XCTUnwrap(altered.propertyAnimation?.curves[lane].keys)
+                XCTAssertEqual(keys.map(\.tick),ticks)
+                // Changing the first peak now changes interpolation from frame 1.
+                let peak = try XCTUnwrap(keys.firstIndex { $0.tick == ticks[1] })
+                altered.propertyAnimation?.curves[lane].keys[peak].value = .scalar(1)
+                let detail = channel == .lightIntensity ? "Light power of Glow" : "Focal length of Lens"
+                XCTAssertThrowsError(try BlendSavePlan(source).verifyCharacters(source:source,reopened:altered)) {
+                    XCTAssertTrue($0.localizedDescription.contains("\(detail) at frame 1 changed"),$0.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func testKeepPosesSamplesConstraintInfluenceInReferencedAction() throws {
+        var source = empty()
+        let target = add(&source,"Parent",.init(translation:[1,0,0]))
+        let carry = ObjectConstraint(name:"Carry",influence:0.25,kind:.childOf(targetObjectID:target))
+        let goal = add(&source,"Goal",.identity,[carry])
+        let motion = AnimationClip(name:"Carry",endFrame:24)
+        let start = motion.tick(atFrame:6), end = motion.tick(atFrame:42)
+        let clip = AnimationClip(name:"Layered",endFrame:48,action:.init(layers:[
+            .init(name:"Layer",strips:[.init(clip:motion,start:start,end:end)])]))
+        source.clips = [motion.id:motion,clip.id:clip]
+        source.renderSettings.activeClipID = clip.id
+        let path = AnimatedPath(goal.rawValue,.constraintInfluence,element:carry.id)
+        source.propertyAnimation = .init(curves:[.init(clipID:motion.id,target:path,keys:[
+            .init(tick:0,value:.scalar(0)),.init(tick:motion.endTick,value:.scalar(1))])])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+        try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let copy = try BlendProject(from:url).convert(acceptLosses:true)
+        let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "Goal" })
+        XCTAssertEqual(saved.constraints.map(\.name),["Carry"])
+        for frame in 0...48 {
+            let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:copy.renderSettings.activeClipID,frame:frame)
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:pose)
+            let expected = (6...42).contains(frame) ? Double(frame - 6) / 36 : carry.influence
+            XCTAssertEqual(try XCTUnwrap(worlds[saved.id])[3].x,expected,accuracy:1e-6)
+        }
+    }
+
+    private enum GoalAction { case layered, locomotion, forward, direct, walk }
+
+    func testKeepPosesFollowsStripOnlyGoalWithAndWithoutIK() throws {
+        for action in [GoalAction.locomotion,.forward,.layered,.direct] {
+            for weight: Double? in [nil,1,0.375] {
+                XCTAssertNoThrow(try checkGoal(action,weight:weight),"\(action), weight \(String(describing:weight))")
+            }
+        }
+        try checkGoal(.locomotion,weight:1,live:true)
+        try checkGoal(.layered,weight:1,live:true)
+    }
+
+    func testKeepPosesFollowsLayeredIKGoal() throws {
+        for skins in 1...2 {
+            XCTAssertNoThrow(try checkGoal(.layered,weight:0.375,skins:skins),"\(skins) skins")
+        }
+        try checkGoal(.walk,weight:0.375)
+    }
+
+    func testStripControlKeepsItsRestTransformForSpareActions() throws {
+        enum Mode { case constant, moving, noIK, direct, editable }
+        for mode in [Mode.constant,.moving,.noIK,.direct,.editable] {
+            var source = try editableRig()
+            let rig = try XCTUnwrap(source.skeletons.keys.first)
+            let goal = try XCTUnwrap(source.skeletons[rig]?.ikConstraints.first?.targetObjectID)
+            if mode == .noIK { source.skeletons[rig]?.ikConstraints = [] }
+            let parent = add(&source,"Parent")
+            source.objects[goal]?.parentID = parent
+            source.objects[goal]?.constraints = [.init(name:"Cap",kind:.limitLocation(min:nil,max:[0.2,10,10]))]
+            func movement(_ name: String, _ id: ObjectID, _ a: SIMD3<Double>, _ b: SIMD3<Double>) -> AnimationClip {
+                .init(name:name,fps:24,startFrame:0,endFrame:48,tracks:[
+                    .init(target:.objectTranslation(id),keyframes:[
+                        .init(tick:0,value:.vec3(a),interpolation:.linear),
+                        .init(tick:TimeClock.frameToTicks(frame:48,fps:24),value:.vec3(b),interpolation:.linear)])])
+            }
+            let lift = movement("Lift",goal,[0.9,1.4,0],[mode == .moving ? 0.3 : 0.9,1.4,0])
+            let spare = movement("Spare",parent,.zero,[-1,0,0])
+            source.clips = [lift.id:lift,spare.id:spare]
+            source.renderSettings.activeClipID = lift.id
+            if mode != .direct {
+                var active = AnimationClip(name:"Layered",fps:24,startFrame:0,endFrame:48)
+                active.action = .init(layers:[.init(name:"Layer",strips:[.init(clip:lift)])])
+                source.clips[active.id] = active
+                source.renderSettings.activeClipID = active.id
+            }
+
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:mode == .editable)
+            let project = try BlendProject(from:url)
+            var copy = try project.convert(acceptLosses:true)
+            let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "Goal" })
+            XCTAssertEqual(saved.transform.translation.x,0.2,accuracy:1e-6,"\(mode)")
+            XCTAssertEqual(saved.constraints.map(\.name),["Cap"])
+            let active = try XCTUnwrap(copy.clips[try XCTUnwrap(copy.renderSettings.activeClipID)])
+            XCTAssertEqual(active.action?.layers.isEmpty == false,mode == .editable)
+            if mode != .editable {
+                let keys = project.inventory.controls.filter { $0.path.hasPrefix("ACGoal/location[0]@") }
+                XCTAssertEqual(keys.count,mode == .direct ? 2 : 49,"\(mode)")
+            }
+
+            // The native reader imports only the active action. Rebind the spare
+            // parent's actual on-disk keys to the reopened hierarchy.
+            let savedParent = try XCTUnwrap(saved.parentID)
+            func parentKey(_ frame: Int) throws -> SIMD3<Double> {
+                let key = try XCTUnwrap(project.inventory.controls.first { $0.path == "ACSpare Parent/location[0]@\(frame).0" })
+                return [key.value,0,0]
+            }
+            let rebound = try movement("Spare",savedParent,parentKey(0),parentKey(48))
+            copy.clips[rebound.id] = rebound
+            for frame in 0...48 {
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:active.id,frame:frame)
+                let local = try XCTUnwrap(pose.objectTransforms[saved.id])
+                let expected = mode == .moving ? 0.9 - 0.6 * Double(frame) / 48 : 0.9
+                XCTAssertEqual(local.translation.x,expected,accuracy:1e-6,"\(mode) at \(frame)")
+                let activeWorld = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:pose)
+                XCTAssertEqual(try XCTUnwrap(activeWorld[saved.id])[3].x,0.2,accuracy:1e-6)
+                let other = AnimationEvaluator.evaluate(snapshot:copy,clipID:rebound.id,frame:frame)
+                let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:other)
+                XCTAssertEqual(try XCTUnwrap(world[saved.id])[3].x,0.2 - Double(frame)/48,accuracy:1e-6,"\(mode) at \(frame)")
+            }
+        }
+    }
+
+    func testKeepPosesRetainsLayeredGoalConstraintAndSourceKeys() throws {
+        var source = try editableRig()
+        let reach = try XCTUnwrap(source.skeletons.values.first?.ikConstraints.first)
+        let goal = try XCTUnwrap(reach.targetObjectID), pole = try XCTUnwrap(reach.poleObjectID)
+        source.objects[goal]?.name = "手 🎯"
+        source.objects[goal]?.constraints = [.init(name:"Décalage",influence:0.25,
+            kind:.copyLocation(targetObjectID:pole,useX:true,useY:false,useZ:false,offset:.zero))]
+        let (plan,bytes) = try write(source)
+        let copy = try read(bytes)
+        try plan.verifyCharacters(source:source,reopened:copy)
+        let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "手 🎯" })
+        XCTAssertEqual(saved.constraints.map(\.name),["Décalage"])
+        let sources = try XCTUnwrap(plan.projection?.motions).dropFirst()
+        XCTAssertEqual(Set(sources.map { $0.clip.name }),["Walk","Wave"])
+        for motion in sources {
+            let curves = try XCTUnwrap(motion.channels[.object(goal)])
+            XCTAssertEqual(curves.map(\.keys.count),[2,2,2],motion.clip.name)
+        }
+    }
+
+    func testKeepPosesStillBakesKeyedGoalConstraintInfluence() throws {
+        var source = try editableRig()
+        let reach = try XCTUnwrap(source.skeletons.values.first?.ikConstraints.first)
+        let goal = try XCTUnwrap(reach.targetObjectID), pole = try XCTUnwrap(reach.poleObjectID)
+        let carry = ObjectConstraint(kind:.childOf(targetObjectID:pole))
+        source.objects[goal]?.constraints = [carry]
+        var walk = try XCTUnwrap(source.clips.values.first { $0.name == "Walk" })
+        walk.action = walk.layered()
+        source.clips = [walk.id:walk]
+        source.renderSettings.activeClipID = walk.id
+        let path = AnimatedPath(goal.rawValue,.constraintInfluence,element:carry.id)
+        source.propertyAnimation = .init(curves:[.init(clipID:walk.id,target:path,keys:[
+            .init(tick:0,value:.scalar(0.1)),.init(tick:walk.endTick,value:.scalar(0.65))])])
+        let (plan,bytes) = try write(source)
+        try plan.verifyCharacters(source:source,reopened:read(bytes))
+    }
+
+    private func checkGoal(_ action: GoalAction, weight: Double?, skins: Int = 0, live: Bool = false) throws {
+        var source = try editableRig()
+        let id = try XCTUnwrap(source.skeletons.keys.first)
+        let goal = try XCTUnwrap(source.skeletons[id]?.ikConstraints.first?.targetObjectID)
+        if let weight { source.skeletons[id]?.ikConstraints[0].weight = weight }
+        else { source.skeletons[id]?.ikConstraints.removeAll() }
+        let rig = try XCTUnwrap(source.skeletons[id])
+        let active = try XCTUnwrap(source.renderSettings.activeClipID)
+        switch action {
+        case .layered: break
+        case .locomotion: source.clips[active]?.action?.layers.removeLast()
+        case .forward: source.clips[active]?.action?.layers[1].strips.removeLast()
+        case .direct:
+            source.clips[active]?.action = nil
+            source.clips[active]?.tracks = [.init(target:.objectTranslation(goal),keyframes:[
+                .init(tick:0,value:.vec3([0.2,1.4,0]),interpolation:.linear),
+                .init(tick:TimeClock.frameToTicks(frame:48,fps:24),value:.vec3([0.8,1.2,0.2]),interpolation:.linear)])]
+        case .walk:
+            let walk = try XCTUnwrap(source.clips.values.first { $0.name == "Walk" })
+            source.clips = [walk.id:walk]
+            source.renderSettings.activeClipID = walk.id
+        }
+        for name in ["Élan","腕"].prefix(skins) {
+            let mesh = MeshHandle.cube()
+            source.meshes[mesh.meshID] = mesh
+            source.meshNames[mesh.meshID] = name
+            let binding = MeshSkinBinding.computeAutomaticWeights(mesh:mesh,meshWorldMatrix:matrix_identity_double4x4,skeleton:rig)
+            add(&source,name,kind:.mesh(.init(meshID:mesh.meshID,skinBinding:binding)))
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let url = directory.appendingPathComponent("Reach.blend")
+        if let weight, weight < 1 {
+            XCTAssertTrue(try refusal(source).contains("Reach does not have full influence"))
+            XCTAssertThrowsError(try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:true))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+        }
+        let report = BlendSave.preflight(snapshot:source,editableMotion:live)
+        XCTAssertFalse(report.isBlocked,report.errors.description)
+        try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:live)
+        XCTAssertEqual(source.skeletons[id]?.ikConstraints,rig.ikConstraints)
+        let copy = try BlendProject(from:url).convert(acceptLosses:true)
+        XCTAssertEqual(Set(copy.objects.values.map(\.name)),Set(source.objects.values.map(\.name)))
+        XCTAssertEqual(copy.objects.values.compactMap { $0.kind.meshData?.skinBinding }.count,skins)
+        let clip = try XCTUnwrap(copy.clips[try XCTUnwrap(copy.renderSettings.activeClipID)])
+        XCTAssertEqual(clip.startFrame,0)
+        XCTAssertEqual(clip.endFrame,action == .walk ? 24 : 48)
+        XCTAssertEqual(clip.fps,24)
+        XCTAssertEqual(clip.action?.layers.isEmpty == false,live)
+        let target = try XCTUnwrap(copy.objects.values.first { $0.name == "Goal" }?.id)
+        let other = try XCTUnwrap(copy.skeletons.values.first)
+        if weight != nil {
+            let saved = try XCTUnwrap(other.ikConstraints.first)
+            XCTAssertEqual(saved.name,"Reach")
+            XCTAssertEqual(saved.weight,live ? 1 : 0)
+            XCTAssertEqual(saved.targetObjectID,target)
+        } else {
+            XCTAssertTrue(other.ikConstraints.isEmpty)
+        }
+        if !live {
+            let curves = try XCTUnwrap(copy.propertyAnimation?.curves).filter { $0.target.owner == target.rawValue }
+            let expected = action == .direct || action == .walk ? 2 : 49
+            XCTAssertEqual(curves.map(\.keys.count),[expected,expected,expected])
+        }
+        if action == .locomotion, weight == nil {
+            // A real placement change must still fail verification at the midpoint.
+            let plan = BlendSavePlan(source)
+            let lane = try XCTUnwrap(copy.propertyAnimation?.curves.firstIndex {
+                $0.target == AnimatedPath(target.rawValue,.locationX)
+            })
+            let key = try XCTUnwrap(copy.propertyAnimation?.curves[lane].keys.firstIndex { $0.tick == clip.tick(atFrame:24) })
+            var altered = copy
+            altered.propertyAnimation?.curves[lane].keys[key].value = .scalar(0.5001)
+            XCTAssertNoThrow(try plan.verifyCharacters(source:source,reopened:altered))
+            altered.propertyAnimation?.curves[lane].keys[key].value = .scalar(0.5003)
+            XCTAssertThrowsError(try plan.verifyCharacters(source:source,reopened:altered)) {
+                XCTAssertTrue($0.localizedDescription.contains("Placement of Goal at frame 24"))
+            }
+        }
+
+        func positions(_ doc: DocumentSnapshot, _ arm: SkeletonResource, _ goal: ObjectID, _ frame: Int) throws -> (goal: SIMD4<Double>, tip: SIMD4<Double>) {
+            let tip = try XCTUnwrap(arm.joints.first { $0.name == "End" })
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:doc.renderSettings.activeClipID,frame:frame)
+            XCTAssertFalse(result.hasErrors)
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:result.pose)
+            let solved = SkinningEvaluator.evaluateSkeleton(arm,pose:result.pose,objectWorldMatrices:worlds)
+            XCTAssertNil(solved.failure)
+            return (try XCTUnwrap(worlds[goal])[3],try XCTUnwrap(solved.jointWorldMatrices[tip.id])[3])
+        }
+        for frame in 0...clip.endFrame {
+            let before = try positions(source,rig,goal,frame), after = try positions(copy,other,target,frame)
+            XCTAssertLessThan(simd_distance(before.goal,after.goal),1e-6,"Goal at frame \(frame)")
+            XCTAssertLessThan(simd_distance(before.tip,after.tip),2e-4,"End at frame \(frame)")
+        }
+    }
+
     /// The hands' children follow both legs in the native skin palette. Blender's
     /// IK solver expects each hand's subtree immediately after the hand instead.
     func testLiveIKChannelsFollowBranchingArmature() throws {
