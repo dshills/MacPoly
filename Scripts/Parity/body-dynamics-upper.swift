@@ -10,6 +10,11 @@ import simd
 
 typealias V = SIMD3<Double>
 let args = CommandLine.arguments
+#if VOLUME_STUDY
+guard !args.contains("--export"), args.contains("--run") else {
+    throw PolyCoreError.invalidOperation("Use the volume replay command. Post-skin corrections cannot be exported.")
+}
+#endif
 let out = URL(fileURLWithPath: args[1], isDirectory: true)
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 var recipe = StudioCharacter(args.contains("--theo") ? .theo : .kai)
@@ -76,6 +81,10 @@ for (k,label) in labels.enumerated() {
         print(exported.report)
     }
 }
+#if VOLUME_STUDY
+try volumeStudy(reference: scenes[0], moving: scenes[1], bodyID: made.bodyID, rigID: made.skeletonID,
+                output: out, study: .run)
+#else
 let reference = scenes[1], first = reference.skeletons[base.id]!.joints.count - 6
 let objects = [body, shirt]
 let regions = objects.map { obj -> [Int] in
@@ -175,3 +184,4 @@ for frame in selected {
     try records.write(to:out.appendingPathComponent("surface.csv"),atomically:true,encoding:.utf8)
 }
 print(recipe.name,clip.name,selected.count,"frames",labels)
+#endif

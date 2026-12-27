@@ -23,6 +23,30 @@ compile() {
         -lPolyExchange -lPolyEvaluation -lPolyAutomation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ "$@"
 }
 case "$mode" in
+    --volume)
+        shift
+        fixture=poses
+        for opt in "$@"; do
+            case "$opt" in
+                --seat|--run)
+                    [[ $fixture == poses ]] || { echo "Choose either --seat or --run." >&2; exit 2; }
+                    if [[ $opt == --seat ]]; then fixture=lower; else fixture=upper; fi ;;
+                --theo|--high|--blouse|--sample|--measure-only) ;;
+                --export) echo "M9 is a post-skin study. Scene and GLB export would omit the correction." >&2; exit 2 ;;
+                *) echo "Unknown volume study option $opt" >&2; exit 2 ;;
+            esac
+        done
+        cp "Scripts/Parity/body-dynamics-$fixture.swift" "$run/main.swift"
+        compile -D VOLUME_STUDY Sources/PolyMetal/StudioSoftwarePreview.swift \
+            Scripts/Parity/body-dynamics-{cage,volume}.swift "$run/main.swift" -o "$run/render"
+        "$run/render" "$run/frames" --quick "$@" | tee "$run/controls.log"
+        if [[ "$*" != *--measure-only* ]]; then
+            title="Lean and recline"
+            if [[ $fixture == lower ]]; then title="Sit and stand"; fi
+            if [[ $fixture == upper ]]; then title="Running stride"; fi
+            python3 Scripts/Parity/body_dynamics_volume.py "$run/frames" "$run/replay.html" "$title"
+        fi
+        exit 0 ;;
     --session)
         bin="$(cd "$products/MacPoly.app/Contents/MacOS" && pwd)"
         xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
