@@ -393,7 +393,8 @@ final class GeometrySceneNodeTests: XCTestCase {
         graph = try graph.replacingFields(of: node.id, with: starter.program)
         try apply(.setGeometryGraph(objectID: host, graph: graph))
         let base = try XCTUnwrap(scene.objects[host]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
-        let surroundings = try SceneEvaluator().geometryScene(for: host, graph: graph, snapshot: scene)
+        let evaluator = SceneEvaluator()
+        let surroundings = try evaluator.geometryScene(for: host, graph: graph, snapshot: scene)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache = try SimulationCache(directory: folder)
@@ -401,9 +402,12 @@ final class GeometrySceneNodeTests: XCTestCase {
             try .inspect(graph: graph, input: base, nodeID: node.id, domain: .point, frame: frame,
                          simulationCache: cache, scene: surroundings)
         }
-        for frame in [12, 49, 4, 12] {
+        for frame in [12, 32, 49, 4, 12] {
             let live = try page(frame, nil)
             XCTAssertEqual(try page(frame, cache).rows, live.rows)
+            let shown = show(host, evaluator, frame: frame)
+            XCTAssertEqual(shown.errors, [], "Frame \(frame)")
+            XCTAssertEqual(shown.copies, live.rows.filter { $0.values["field.selection"] == .bool(true) }.count)
             let sizes = live.rows.compactMap { $0.values["field.scale"]?.floatValue }
             XCTAssertEqual(sizes.count, 21)
             XCTAssertTrue(sizes.allSatisfy { (0...1).contains($0) })

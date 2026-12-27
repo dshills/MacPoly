@@ -1,4 +1,5 @@
 import XCTest
+import simd
 import PolyCore
 import PolyEvaluation
 
@@ -282,14 +283,92 @@ final class GeometrySpreadsheetTests: XCTestCase {
         let raw = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: points.id, domain: .point, frame: 32)
         XCTAssertEqual(fresh.total, 16)
         XCTAssertEqual(fresh.rows.map(\.id), raw.rows.map(\.id))
-        let scales = fresh.rows.compactMap { $0.values["field.scale"]?.floatValue }
-        XCTAssertEqual(scales.count, 16)
-        XCTAssertTrue(scales.contains { $0 > 0 && $0 < 1e-8 })
+        let front = try XCTUnwrap(fresh.rows.first { row in
+            guard let z = row.values["position"]?.vec3Value?.z else { return false }
+            return abs(z - 1.6) < 1e-9
+        })
+        let scale = try XCTUnwrap(front.values["field.scale"]?.floatValue)
+        XCTAssertGreaterThan(scale, 0)
+        XCTAssertLessThan(scale, Transform.minScaleMagnitude)
+        XCTAssertEqual(front.values["field.selection"], .bool(false))
         for other in [try page(32, resume: prior), try page(32, disk: true), try page(32, disk: true)] {
             XCTAssertEqual(other.rows, fresh.rows)
             XCTAssertEqual(other.checkpoint, fresh.checkpoint)
         }
-        XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .instance, frame: 32))
+        let final = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .instance, frame: 32)
+        XCTAssertEqual(final.total, 12)
+    }
+
+    func testSavedPositiveScaleRuleStillRequiresValidPlacements() throws {
+        // Saved and hand-edited programs can still select every positive value.
+        var program = GeometryFieldProgram.growingAlongCurve()
+        program.nodes.append(.init("positive", .greaterThan, inputs: ["a": "grown", "b": "zero"]))
+        program.outputs["selection"] = "positive"
+        let data = try curveCopies(program).canonicalData()
+        let graph = try JSONDecoder().decode(GeometryNodeGraph.self, from: data)
+        let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        XCTAssertEqual(copies.fields, program)
+        let input = MeshHandle.cube(size: .one)
+        let points = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, frame: 32)
+        let tiny = try XCTUnwrap(points.rows.first { row in
+            guard let scale = row.values["field.scale"]?.floatValue else { return false }
+            return scale > 0 && scale < Transform.minScaleMagnitude
+        })
+        XCTAssertEqual(tiny.values["field.selection"], .bool(true))
+        XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .instance, frame: 32)) {
+            XCTAssertTrue($0.localizedDescription.contains("below minimum allowed"))
+        }
+    }
+
+    func testCurveGrowthSelectsTheMinimumValidScaleInclusively() throws {
+        // At frame one with unit fade the first point has smoothstep(speed).
+        // This speed rounds to the exact threshold. Its two neighbors straddle it.
+        let crossing = 0.0005774614337920399
+        let minimum = Transform.minScaleMagnitude
+        let input = MeshHandle.cube(size: .one)
+        for speed in [crossing.nextDown, crossing, crossing.nextUp] {
+            var program = GeometryFieldProgram.growingAlongCurve()
+            try program.editSocket(id: "speed", value: .float(speed))
+            try program.editSocket(id: "fade", value: .float(1))
+            let graph = curveCopies(program)
+            let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+            let page = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, frame: 1)
+            let first = try XCTUnwrap(page.rows.first { $0.values["position"] == .vec3(.zero) })
+            let scale = try XCTUnwrap(first.values["field.scale"]?.floatValue)
+            if speed < crossing { XCTAssertLessThan(scale, minimum) }
+            if speed == crossing { XCTAssertEqual(scale, minimum) }
+            if speed > crossing { XCTAssertGreaterThan(scale, minimum) }
+            XCTAssertEqual(first.values["field.selection"], .bool(speed >= crossing))
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: 1).get()
+            XCTAssertEqual(result.instanceSets.flatMap(\.placements).count, speed >= crossing ? 1 : 0)
+        }
+    }
+
+    func testGrowAlongCurveKeepsPositionsScaleAndIdentityThroughTheFront() throws {
+        let graph = curveCopies()
+        let input = MeshHandle.cube(size: .one)
+        func placements(_ frame: Int) throws -> [RenderPlacement] {
+            try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame).get().instanceSets.flatMap(\.placements)
+        }
+        let mature = try placements(48)
+        XCTAssertEqual(mature.count, 16)
+        for frame in 0...48 {
+            let placed = try placements(frame)
+            let expected = (0..<16).map { index -> Double in
+                let age = Double(frame) / 40 - Double(index) / 15
+                let t = min(1, max(0, age / 0.15))
+                return t * t * (3 - 2 * t)
+            }.filter { $0 >= Transform.minScaleMagnitude }
+            XCTAssertEqual(placed.count, expected.count, "Frame \(frame)")
+            XCTAssertEqual(placed.map(\.stableID), mature.prefix(expected.count).map(\.stableID))
+            for (index, (item, scale)) in zip(placed, expected).enumerated() {
+                let m = item.localMatrix
+                XCTAssertEqual(m.columns.3.x, 0)
+                XCTAssertEqual(m.columns.3.y, 0)
+                XCTAssertEqual(Double(m.columns.3.z), 2 * Double(index) / 15, accuracy: 1e-6)
+                XCTAssertEqual(Double(simd_length(m.columns.0)), scale, accuracy: 1e-6)
+            }
+        }
     }
 
     func testPointResumeSpendsOnlyTheRemainingSimulationSteps() throws {
