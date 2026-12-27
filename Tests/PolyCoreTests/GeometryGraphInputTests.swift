@@ -217,3 +217,82 @@ final class GeometryGraphInputTests: XCTestCase {
         XCTAssertEqual(try DocumentReducer.apply(command: same, to: doc, selection: .init()).get().snapshot.propertyAnimation, doc.propertyAnimation)
     }
 }
+
+final class GeometryFieldValidationTests: XCTestCase {
+    private static func chain(_ count: Int, startingAt source: GeometryFieldNode = .init("n0", .mask)) -> [GeometryFieldNode] {
+        var nodes = [source]
+        for i in 1..<count {
+            nodes.append(.init("n\(i)", .absolute, inputs: ["value": "n\(i - 1)"]))
+        }
+        return nodes.reversed()
+    }
+
+    private static func failure(_ program: GeometryFieldProgram) -> String? {
+        do {
+            try program.validate()
+            return nil
+        } catch PolyCoreError.invalidOperation(let message) {
+            return message
+        } catch { return String(describing: error) }
+    }
+
+    func testFieldValidationOnWorkerStack() {
+        let done = expectation(description: "Validate fields without running them")
+        let worker = Thread {
+            defer { done.fulfill() }
+            do { try Self.checkWorkerPrograms() }
+            catch { XCTFail("Unexpected field failure: \(error)") }
+        }
+        worker.stackSize = 512 << 10
+        worker.start()
+        wait(for: [done], timeout: 10)
+    }
+
+    private static func checkWorkerPrograms() throws {
+        // Depth counts unresolved dependencies. Earlier producers are already typed.
+        let full = GeometryFieldProgram(nodes: Self.chain(96), outputs: ["density": "n95"])
+        XCTAssertEqual(try full.nodeTypes().count, 96)
+        let ordered = GeometryFieldProgram(nodes: Self.chain(1024).reversed(), outputs: ["density": "n1023"])
+        XCTAssertEqual(try ordered.nodeTypes().count, 1024)
+        let deep = GeometryFieldProgram(nodes: Self.chain(97), outputs: ["density": "n96"])
+        let path = (1...96).reversed().map { "root.n\($0).value" } + ["root.n0"]
+        XCTAssertEqual(Self.failure(deep), "Field cycle or depth limit: \(path.joined(separator: " → ")).")
+
+        let missing = GeometryFieldNode("n0", .absolute, inputs: ["value": "lost"])
+        let invalid = GeometryFieldProgram(nodes: Self.chain(90, startingAt: missing), outputs: ["density": "n89"])
+        XCTAssertEqual(Self.failure(invalid), "Missing field source 'lost' at root.n0.value.")
+
+        // Twelve group bodies share the same 96-node budget until their results are cached.
+        let groups = (0..<12).map { i in
+            let source = i == 11 ? GeometryFieldNode("n0", .mask) : .init("n0", .group, key: "g\(i + 1)")
+            return GeometryFieldGroup(id: "g\(i)", name: "Group", sockets: [],
+                                      nodes: Self.chain(8, startingAt: source), output: "n7")
+        }
+        var nested = GeometryFieldProgram(nodes: [.init("call", .group, key: "g0")], groups: groups,
+                                          outputs: ["density": "call"])
+        XCTAssertEqual(try nested.nodeTypes(in: "g11")["n7"], .float)
+        nested.groups[11].nodes.insert(.init("n8", .absolute, inputs: ["value": "n7"]), at: 0)
+        nested.groups[11].output = "n8"
+        XCTAssertTrue(Self.failure(nested)?.hasPrefix("Field cycle or depth limit: g11.n8.value → ") == true)
+        nested.groups.reverse()
+        XCTAssertEqual(try nested.nodeTypes()["call"], .float)
+    }
+
+    func testFieldDependencyDiagnosticsFollowSocketOrder() throws {
+        let cycle = GeometryFieldProgram(nodes: [
+            .init("read", .attribute, key: "saved"),
+            .init("write", .capture, inputs: ["value": "read"], key: "saved")
+        ], outputs: ["value": "read"])
+        XCTAssertEqual(Self.failure(cycle), "Field cycle or depth limit: root.read.attribute → root.write.value → root.read.")
+
+        var sum = GeometryFieldProgram(nodes: [
+            .init("sum", .add, inputs: ["a": "first", "b": "missing"], muted: true),
+            .init("first", .constant, value: .bool(true))
+        ], outputs: ["density": "sum"])
+        XCTAssertEqual(Self.failure(sum), "Invalid field 'root.sum' (add). Expected numeric a and b.")
+        sum.nodes[1].value = .float(1)
+        XCTAssertEqual(Self.failure(sum), "Missing field source 'missing' at root.sum.b.")
+        sum.nodes[0].inputs["b"] = "first"
+        XCTAssertEqual(try sum.nodeTypes()["sum"], .float)
+    }
+}
