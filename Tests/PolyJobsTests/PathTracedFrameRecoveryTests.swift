@@ -5,6 +5,7 @@ import os
 import XCTest
 import PolyCore
 import PolyEvaluation
+import PolyStorage
 @testable import PolyMetal
 @testable import PolyJobs
 
@@ -254,6 +255,193 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
                     stopped = true
                 }) { XCTAssertTrue($0 is CancellationError) }
             XCTAssertEqual(attempts, when)
+        }
+    }
+}
+
+extension PathTracedFrameRecoveryTests {
+    /// Exercise both renderer identities without creating a Metal device.
+    private struct SequenceBackend: FrameRenderBackend {
+        let engineKind: RenderEngineKind
+        let tracing: PathTracerSettings
+        let images: MockFrameRenderBackend
+        var rendererBuild: String { images.rendererBuild }
+
+        init(_ kind: RenderEngineKind, previous: Bool) throws {
+            engineKind = kind
+            let settings = PathTracerSettings(samplesPerPixel: 4, enableDenoiser: true, motionBlurShutter: 0.5)
+            tracing = settings
+            let build: String
+            switch kind {
+            case .raster:
+                build = previous ? "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)" : RenderJobRequest.defaultRendererBuild
+            case .pathTracer:
+                if previous {
+                    let base = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.sortedKeys]
+                    let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
+                    build = "\(base)-metal-visibility-v4-\(digest)-shutter-v2"
+                } else {
+                    build = try PathTracedFrameRenderBackend.sequenceBuild(
+                        PathTracedFrameRenderBackend.defaultRendererBuild, settings: settings)
+                }
+            }
+            images = MockFrameRenderBackend(rendererBuild: build)
+        }
+
+        func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
+                         transparentBackground: Bool) throws -> Data {
+            try images.renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                                   transparentBackground: transparentBackground)
+        }
+    }
+
+    func testInterruptedSequenceRejectsDifferentBackendBeforeAnyWrite() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let snapshot = DocumentSnapshot.makeDefault()
+        for kind in [RenderEngineKind.raster, .pathTracer] {
+            let old = try SequenceBackend(kind, previous: true)
+            let current = try SequenceBackend(kind, previous: false)
+            XCTAssertNotEqual(old.rendererBuild, current.rendererBuild)
+            let folder = root.appendingPathComponent(kind.rawValue)
+            let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: folder, filenamePrefix: "Frame")
+            func request(_ backend: SequenceBackend, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+                RenderJobRequest(snapshot: snapshot, settings: .init(width: 64, height: 48), target: target,
+                                 collisionPolicy: policy, rendererBuild: backend.rendererBuild)
+            }
+            func contents() throws -> [String: Data] {
+                let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                return try Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
+            }
+
+            // Stop after frame zero and its verified entry have been published.
+            let token = RenderCancellationToken()
+            let seed = request(old, .refuseExisting)
+            let stopped = RenderJobRunner.execute(jobID: RenderJobID(), request: seed,
+                preflight: try RenderJobRunner.preflight(request: seed), backend: old, cancellationToken: token,
+                onProgress: { if $0.completedFrames == 1 { token.cancel() } })
+            XCTAssertEqual(stopped.state, .cancelled)
+            XCTAssertEqual(old.images.renderedFrames, [0])
+            let partial = try contents()
+            let manifest = try XCTUnwrap(target.manifestURL)
+            XCTAssertEqual(Set(partial.keys), Set([target.frameFilename(for: 0), manifest.lastPathComponent]))
+            let first = try XCTUnwrap(partial[target.frameFilename(for: 0)])
+            let resume = request(old, .resume)
+            let plan = try RenderJobRunner.preflight(request: resume)
+            XCTAssertEqual(plan.existingManifest?.status, "cancelled")
+            XCTAssertEqual(plan.verifiedFramesToSkip.count, 1)
+            XCTAssertEqual(plan.framesToRender, [1])
+
+            func refuse(_ submitted: RenderJobRequest, _ summary: RenderPreflightSummary, cancelled: Bool = false) throws {
+                let original = try contents()
+                // Zero delay records even a byte-identical rewrite without preventing it.
+                let writes = FaultInjectingFileSystem(faults: [.delayWrite(milliseconds: 0)])
+                let stop = RenderCancellationToken()
+                if cancelled { stop.cancel() }
+                let result = RenderJobRunner.execute(jobID: RenderJobID(), request: submitted, preflight: summary,
+                    backend: current, fileSystem: writes, cancellationToken: stop)
+                XCTAssertEqual(current.images.renderedCallCount, 0)
+                XCTAssertTrue(writes.recordedTriggeredFaults.isEmpty)
+                XCTAssertEqual(try contents(), original)
+                guard case .failed(let reason) = result.state else {
+                    return XCTFail("Expected renderer refusal for \(kind), got \(result.state)")
+                }
+                XCTAssertTrue(reason.localizedCaseInsensitiveContains("render"), reason)
+            }
+            try refuse(resume, plan, cancelled: true)
+            try refuse(resume, plan)
+            try refuse(resume, plan)
+            // Even if request and backend now agree, the supplied preflight belongs to the old renderer.
+            try refuse(request(current, .resume), plan)
+            XCTAssertEqual(try contents(), partial)
+
+            let completed = RenderJobRunner.execute(jobID: RenderJobID(), request: resume, preflight: plan, backend: old)
+            XCTAssertEqual(completed.state, .completed)
+            XCTAssertEqual(completed.skippedVerifiedFrames, 1)
+            XCTAssertEqual(old.images.renderedFrames, [0, 1])
+            XCTAssertEqual(try Data(contentsOf: target.frameURL(for: 0)), first)
+            let full = try RenderJobRunner.preflight(request: resume)
+            XCTAssertTrue(full.framesToRender.isEmpty)
+            try refuse(resume, full)
+            let repeated = RenderJobRunner.execute(jobID: RenderJobID(), request: resume, preflight: full, backend: old)
+            XCTAssertEqual(repeated.state, .completed)
+            XCTAssertEqual(repeated.skippedVerifiedFrames, 2)
+            XCTAssertEqual(old.images.renderedCallCount, 2)
+        }
+    }
+
+    func testQueueRejectsSequenceMismatchBeforeCreatingOutputDirectory() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for kind in [RenderEngineKind.raster, .pathTracer] {
+            let old = try SequenceBackend(kind, previous: true)
+            let current = try SequenceBackend(kind, previous: false)
+            let folder = root.appendingPathComponent(kind.rawValue)
+            let request = RenderJobRequest(snapshot: .makeDefault(), settings: .init(width: 64, height: 48),
+                target: .sequence(startFrame: 0, endFrame: 1, outputDirectory: folder, filenamePrefix: "Frame"),
+                collisionPolicy: .resume, rendererBuild: old.rendererBuild)
+            for useOverride in [false, true] {
+                let queue = RenderJobQueue(backend: useOverride ? old : current)
+                do {
+                    let id = try await queue.submit(request, backend: useOverride ? current : nil)
+                    _ = await queue.waitForJob(id)
+                    XCTFail("Accepted a mismatched \(kind) sequence")
+                } catch RenderJobError.staleResumeManifest(_) {
+                    // Same explicit refusal as a stale manifest on disk.
+                }
+                let jobs = await queue.allJobs()
+                XCTAssertTrue(jobs.isEmpty)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+                XCTAssertEqual(current.images.renderedCallCount, 0)
+                XCTAssertEqual(old.images.renderedCallCount, 0)
+            }
+        }
+    }
+
+    func testMatchedOverwriteReplacesEarlierSequenceAndResumes() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let snapshot = DocumentSnapshot.makeDefault()
+        for kind in [RenderEngineKind.raster, .pathTracer] {
+            let old = try SequenceBackend(kind, previous: true)
+            let current = try SequenceBackend(kind, previous: false)
+            let queue = RenderJobQueue(backend: old)
+            let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1,
+                outputDirectory: root.appendingPathComponent(kind.rawValue), filenamePrefix: "Frame")
+            func request(_ backend: SequenceBackend, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+                RenderJobRequest(snapshot: snapshot, settings: .init(width: 64, height: 48), target: target,
+                                 collisionPolicy: policy, rendererBuild: backend.rendererBuild)
+            }
+            let seedID = try await queue.submit(request(old, .refuseExisting))
+            let seed = await queue.waitForJob(seedID)
+            XCTAssertEqual(seed.state, .completed)
+            let manifest = try XCTUnwrap(target.manifestURL)
+            let files = [manifest, target.frameURL(for: 0), target.frameURL(for: 1)]
+            let original = try files.map { try Data(contentsOf: $0) }
+            do {
+                let id = try await queue.submit(request(old, .overwrite), backend: current)
+                _ = await queue.waitForJob(id)
+                XCTFail("Overwrite accepted a mismatched renderer")
+            } catch PolyCoreError.invalidOperation(let reason) {
+                XCTAssertTrue(reason.contains("renderer"), reason)
+            }
+            XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, original)
+            XCTAssertEqual(current.images.renderedCallCount, 0)
+
+            // A matching override must win over the cached renderer and replace every frame.
+            for policy in [RenderCollisionPolicy.overwrite, .resume] {
+                let id = try await queue.submit(request(current, policy), backend: current)
+                let result = await queue.waitForJob(id)
+                XCTAssertEqual(result.state, .completed)
+                XCTAssertEqual(result.skippedVerifiedFrames, policy == .overwrite ? 0 : 2)
+                XCTAssertEqual(current.images.renderedFrames, [0, 1])
+                XCTAssertEqual(old.images.renderedFrames, [0, 1])
+                let saved = try RenderSequenceManifest.parseCanonicalJSON(from: Data(contentsOf: manifest))
+                XCTAssertEqual(saved.rendererBuild, current.rendererBuild)
+                XCTAssertEqual(saved.status, "completed")
+            }
         }
     }
 }
