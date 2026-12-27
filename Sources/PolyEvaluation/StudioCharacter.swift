@@ -202,20 +202,82 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public typealias HandEdit = MotionEdit<HandCue>
     private var handTracks: [String: MotionTrack<HandCue>]?
 
-    private static func handTrack(_ move: HumanMove, left: Bool) -> String {
+    private static func sideTrack(_ move: HumanMove, left: Bool) -> String {
         move.rawValue + (left ? ".left" : ".right")
     }
 
+    /// The two eyes share neither timing nor values. A missing endpoint
+    /// comes from the standing eye. Loops return to the actual first sample.
+    public struct EyeCue: Equatable, Codable, Sendable {
+        public var gaze: SIMD2<Double>
+        public var squint: Double
+        public init(gaze: SIMD2<Double> = .zero, squint: Double = 0) {
+            self.gaze = gaze
+            self.squint = squint
+        }
+        fileprivate var valid: Bool {
+            (-1...1).contains(gaze.x) && (-1...1).contains(gaze.y) && (0...1).contains(squint)
+        }
+    }
+
+    public typealias EyeKey = MotionKey<EyeCue>
+    public typealias EyeEdit = MotionEdit<EyeCue>
+    public static let maxEyeKeys = keyLimit
+    private var eyeTracks: [String: MotionTrack<EyeCue>]?
+
+    public func baseEye(left: Bool) -> EyeCue {
+        EyeCue(gaze: look(left: left), squint: self[.squint, left: left])
+    }
+
+    public var keyedEyes: [HumanMove] {
+        Self.motions.filter { move in
+            [true, false].contains { eyeTracks?[Self.sideTrack(move, left: $0)] != nil }
+        }
+    }
+
+    public func eyeKeys(left: Bool, last: Int) -> [EyeKey] {
+        eyeTracks?[Self.sideTrack(motion, left: left)]?.projected(last) ?? []
+    }
+
+    public mutating func editEye(_ edit: EyeEdit, left: Bool, frame: Int, last: Int) throws {
+        let id = Self.sideTrack(motion, left: left)
+        try Self.editTrack(&eyeTracks, id: id, edit: edit, frame: frame, last: last, validate: \.valid)
+    }
+
+    private func eyeAnchors(left: Bool, last: Int) -> [EyeKey] {
+        var points = eyeKeys(left: left, last: last)
+        let start = baseEye(left: left)
+        if points.first?.frame != 0 { points.insert(.init(frame: 0, cue: start), at: 0) }
+        if motion.loops { points.append(.init(frame: last + 1, cue: points[0].cue)) }
+        else if points.last?.frame != last { points.append(.init(frame: last, cue: start)) }
+        return points
+    }
+
+    private static func sampleEye(_ points: [EyeKey], frame: Int) -> EyeCue {
+        guard let i = points.firstIndex(where: { $0.frame >= frame }) else { return points.last!.cue }
+        let b = points[i]
+        guard i > 0, b.frame != frame else { return b.cue }
+        let a = points[i - 1]
+        let t = Double(frame - a.frame) / Double(b.frame - a.frame)
+        return EyeCue(gaze: a.cue.gaze + (b.cue.gaze - a.cue.gaze) * t,
+                      squint: a.cue.squint + (b.cue.squint - a.cue.squint) * t)
+    }
+
+    public func eyeSample(left: Bool, frame: Int, last: Int) -> EyeCue {
+        guard (1...10_000).contains(last) else { return baseEye(left: left) }
+        return Self.sampleEye(eyeAnchors(left: left, last: last), frame: frame)
+    }
+
     public func keyedHands(left: Bool) -> [HumanMove] {
-        Self.motions.filter { handTracks?[Self.handTrack($0, left: left)] != nil }
+        Self.motions.filter { handTracks?[Self.sideTrack($0, left: left)] != nil }
     }
 
     public func handKeys(left: Bool, last: Int) -> [HandKey] {
-        handTracks?[Self.handTrack(motion, left: left)]?.projected(last) ?? []
+        handTracks?[Self.sideTrack(motion, left: left)]?.projected(last) ?? []
     }
 
     public mutating func editHand(_ edit: HandEdit, left: Bool, frame: Int, last: Int) throws {
-        let id = Self.handTrack(motion, left: left)
+        let id = Self.sideTrack(motion, left: left)
         try Self.editTrack(&handTracks, id: id, edit: edit, frame: frame, last: last, validate: \.valid)
     }
 
@@ -480,6 +542,141 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         faceTracks = tracks.isEmpty ? nil : tracks
     }
 
+    /// Express a turn about one axis as a linear combination of the two
+    /// existing endpoint morphs. Match the sin and (1 - cos) coefficients
+    /// independently. A small negative weight keeps the iris on the ball.
+    private struct EyeRotation {
+        let horizontal, up, down: Double
+
+        init(drawn: Bool) {
+            horizontal = drawn ? 0.26 : 0.34
+            up = drawn ? -0.10 : -0.19
+            down = drawn ? 0.13 : 0.22
+        }
+
+        private func blend(_ a: Double, _ b: Double, _ angle: Double) -> SIMD2<Double> {
+            let p = SIMD2(sin(a), sin(b)), q = SIMD2(1 - cos(a), 1 - cos(b))
+            let d = p.x * q.y - p.y * q.x
+            let s = sin(angle), c = 1 - cos(angle)
+            return SIMD2(s * q.y - c * p.y, c * p.x - s * q.x) / d
+        }
+
+        func weights(_ gaze: SIMD2<Double>) -> [Double] {
+            let yaw = gaze.x * horizontal
+            let pitch = abs(gaze.y) * (gaze.y >= 0 ? up : down)
+            let h = blend(horizontal, -horizontal, yaw), v = blend(up, down, pitch)
+            // Apply yaw to the vertical displacement. An X rotation has
+            // zero X displacement, so only its Z term needs to be carried.
+            return [h.x, h.y, v.x, v.y, v.x * sin(yaw), v.x * (cos(yaw) - 1),
+                    v.y * sin(yaw), v.y * (cos(yaw) - 1)]
+        }
+    }
+
+    private func animateEyes(_ scene: inout DocumentSnapshot, on body: ObjectID, neutral: MeshObjectData,
+                             clips: [(HumanMove, ClipID)]) throws {
+        guard let tracks = eyeTracks else { return }
+        let sides = [true, false].filter { left in
+            clips.contains { tracks[Self.sideTrack($0.0, left: left)] != nil }
+        }
+        guard !sides.isEmpty else { return }
+        guard let data = scene.objects[body]?.kind.meshData,
+              let pad = data.faceControls.first(where: { $0.name == "Squint" }) else {
+            throw PolyCoreError.invalidOperation("The figure has no squint control.")
+        }
+        var animation = scene.propertyAnimation ?? .init()
+        var keys = data.shapeKeys, controls = data.faceControls
+        let rotation = EyeRotation(drawn: face.style == .anime)
+        var channels = [Bool: [ShapeKeyID]]()
+        for left in sides {
+            let side = left ? "Left" : "Right"
+            var ids = [ShapeKeyID]()
+            for axis in [left ? "Out" : "In", left ? "In" : "Out", "Up", "Down"] {
+                let name = "eyeLook" + axis + side
+                guard let raw = neutral.shapeKeys.first(where: { $0.name == name }),
+                      let i = keys.firstIndex(where: { $0.id == raw.id }) else {
+                    throw PolyCoreError.invalidOperation("The eye is missing \(name).")
+                }
+                keys[i] = raw
+                ids.append(raw.id)
+            }
+            // Never leave the static Look contribution on a sampled side.
+            // The unkeyed eye keeps its original slider and fitted deltas.
+            for i in controls.indices { controls[i].links.removeAll { ids.contains($0.shapeKeyID) } }
+            for axis in [2, 3] {
+                let source = keys.key(ids[axis])!
+                let direction = axis == 2 ? "Up" : "Down"
+                for x in [true, false] {
+                    let shape = ShapeKey(name: "eyeArc" + direction + (x ? "X" : "Z") + side,
+                                         vertexDeltas: source.vertexDeltas.mapValues { x ? SIMD3($0.z, 0, 0) : [0, 0, $0.z] })
+                    keys.append(shape)
+                    ids.append(shape.id)
+                }
+            }
+            let rest = rotation.weights(look(left: left))
+            for (i, id) in ids.enumerated() {
+                let index = keys.firstIndex { $0.id == id }!
+                keys[index].range = -2...2
+                keys[index].weight = rest[i]
+            }
+            channels[left] = ids
+        }
+        controls.removeAll { $0.links.isEmpty }
+        for (move, clipID) in clips {
+            guard let clip = scene.clips[clipID], clip.startFrame == 0, (1...10_000).contains(clip.endFrame) else {
+                throw PolyCoreError.invalidOperation("This clip has no supported eye timeline.")
+            }
+            let last = clip.endFrame, end = clip.terminalKeyFrame ?? last
+            var active = self
+            active.motion = move
+            let authored = active.faceKeys(last: last)
+            let faces = active.anchors(authored, last: last, loops: move.loops)
+            func curve(_ channel: AnimatedChannel, _ id: UUID, _ values: [Double]) {
+                let path = AnimatedPath(body.rawValue, channel, element: id)
+                let points = values.enumerated().map { i, value in
+                    Keyframe(tick: clip.tick(atFrame: i), value: .scalar(value), interpolation: .linear)
+                }
+                animation.curves.append(.init(clipID: clipID, target: path, keys: points))
+            }
+            var tight = Array(repeating: SIMD2(baseEye(left: true).squint, baseEye(left: false).squint), count: end + 1)
+            var changed = false
+            for left in sides where tracks[Self.sideTrack(move, left: left)] != nil {
+                try Task.checkCancellation()
+                guard !active.eyeKeys(left: left, last: last).isEmpty else {
+                    throw PolyCoreError.invalidOperation("This clip is too short for the saved eye keys.")
+                }
+                changed = true
+                let points = active.eyeAnchors(left: left, last: last)
+                let base = baseEye(left: left)
+                var weights = [[Double]]()
+                for frame in 0...end {
+                    let sample = Self.sampleEye(points, frame: frame)
+                    weights.append(rotation.weights(sample.gaze))
+                    let face = Self.sample(faces, frame)
+                    let automatic = authored.isEmpty && autoBlink
+                        ? Blinking.amount(at: Double(frame) / clip.preciseFPS, length: clip.blinkLength,
+                                          fps: clip.preciseFPS, owner: body.rawValue) : 0
+                    let lid = min(1, (left ? face.lidL : face.lidR) + automatic)
+                    // The blink target already subtracts the base squint.
+                    // Give the current squint only the remaining open space.
+                    tight[frame][left ? 0 : 1] = sample.squint + (base.squint - sample.squint) * lid
+                }
+                for (index, id) in channels[left]!.enumerated() {
+                    curve(.shapeWeight, id.rawValue, weights.map { $0[index] })
+                }
+            }
+            if changed {
+                curve(.faceControlX, pad.id, tight.map { $0.x - $0.y })
+                curve(.faceControlY, pad.id, tight.map { min($0.x, $0.y) })
+            }
+        }
+        let edit = DocumentCommand.batch(commands: [
+            .setShapeKeys(objectID: body, keys: keys, label: "Fit eye arcs"),
+            .setFaceControls(objectID: body, controls: controls, label: "Key independent eyes"),
+            .setPropertyAnimation(animation)
+        ], label: "Eye performance")
+        scene = try DocumentReducer.apply(command: edit, to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
+    }
+
     /// Apply only to this figure's newly created clips. Rebuild native
     /// property curves from the recipe, never from the previous preview.
     private func animateFace(_ scene: inout DocumentSnapshot, on body: ObjectID,
@@ -716,8 +913,14 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 return track.keys.allSatisfy { region.accepts($0.cue) }
             }) else { throw PolyCoreError.invalidOperation("Invalid pose track, joint angle or motion timing.") }
         }
+        if let tracks = eyeTracks {
+            let names = Set(Self.motions.flatMap { move in [true, false].map { Self.sideTrack(move, left: $0) } })
+            guard !tracks.isEmpty, tracks.allSatisfy({ names.contains($0.key) && $0.value.valid && $0.value.keys.allSatisfy { $0.cue.valid } }) else {
+                throw PolyCoreError.invalidOperation("Invalid gaze, squint or eye timing.")
+            }
+        }
         if let tracks = handTracks {
-            let names = Set(Self.motions.flatMap { move in [true, false].map { Self.handTrack(move, left: $0) } })
+            let names = Set(Self.motions.flatMap { move in [true, false].map { Self.sideTrack(move, left: $0) } })
             guard !tracks.isEmpty, tracks.allSatisfy({ names.contains($0.key) && $0.value.valid && $0.value.keys.allSatisfy { $0.cue.valid } }) else {
                 throw PolyCoreError.invalidOperation("Invalid gesture, motion or finger timing.")
             }
@@ -1055,7 +1258,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         let bones = try HumanBones(skeleton)
         for (move, clipID) in clips {
             for left in [true, false] {
-                guard let track = handTracks[Self.handTrack(move, left: left)] else { continue }
+                guard let track = handTracks[Self.sideTrack(move, left: left)] else { continue }
                 guard let hand = bones.side(isLeft: left).fullHand, hand.digits.count == 5,
                       let original = source.clips[clipID], var clip = scene.clips[clipID],
                       clip.startFrame == 0, clip.terminalKeyFrame == nil || clip.terminalKeyFrame == clip.endFrame + 1 else {
@@ -1219,6 +1422,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 _ = try animateLegs(&scene, rig: rig.id, motion: move, clipID: clip, inspect: false)
             }
             try animateFace(&scene, on: id, clips: madeClips)
+            try animateEyes(&scene, on: id, neutral: data, clips: madeClips)
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
                 try apply(pose.command)
@@ -1273,10 +1477,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 keys.append(key)
                 look.append(.init(key.id, direction))
             }
-            turn(left ? "Out" : "In", .right, 0.34, [0,1,0])
-            turn(left ? "In" : "Out", .left, -0.34, [0,1,0])
-            turn("Up", .up, -0.19, [1,0,0])
-            turn("Down", .down, 0.22, [1,0,0])
+            let angles = EyeRotation(drawn: false)
+            turn(left ? "Out" : "In", .right, angles.horizontal, [0,1,0])
+            turn(left ? "In" : "Out", .left, -angles.horizontal, [0,1,0])
+            turn("Up", .up, angles.up, [1,0,0])
+            turn("Down", .down, angles.down, [1,0,0])
 
             // A squint raises the lower lid more than a partial blink.
             let tight = blink.vertexDeltas.mapValues { delta in
@@ -1303,11 +1508,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         let gaze = look(left: left)
         guard gaze != .zero else { return }
         let side = left ? "Left" : "Right"
-        let drawn = face.style == .anime
-        // Match the existing illustrated eyeLook targets and the natural
-        // targets above. Positive X goes out on the left, in on the right.
-        let h = (drawn ? 0.26 : 0.34) * (gaze.x > 0 ? 1.0 : -1.0)
-        let v = gaze.y > 0 ? (drawn ? -0.10 : -0.19) : (drawn ? 0.13 : 0.22)
+        let angles = EyeRotation(drawn: face.style == .anime)
+        let h = angles.horizontal * (gaze.x > 0 ? 1.0 : -1.0)
+        let v = gaze.y > 0 ? angles.up : angles.down
         let yaw = simd_quatd(angle: h * abs(gaze.x), axis: [0,1,0])
         func arc(_ name: String, _ fraction: Double, angle: Double, axis: SIMD3<Double>, vertical: Bool) {
             let t = abs(fraction)
@@ -1381,7 +1584,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.clearGarmentFits()
             key.motion = .idle; key.speed = 1
             key.posture = nil
-            key.faceTracks = nil; key.handTracks = nil; key.poseTracks = nil
+            key.faceTracks = nil; key.eyeTracks = nil; key.handTracks = nil; key.poseTracks = nil
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.resetEyes()
             key.fittings.asymmetricSmile = 0; key.fittings.wink = 0
             key.fittings.leftHand = nil; key.fittings.rightHand = nil
@@ -1459,6 +1662,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
             if animated, let clip = scene.renderSettings.activeClipID {
                 try recipe.animateFace(&scene, on: standing.bodyID, clips: [(recipe.motion, clip)])
+                try recipe.animateEyes(&scene, on: standing.bodyID, neutral: data, clips: [(recipe.motion, clip)])
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)

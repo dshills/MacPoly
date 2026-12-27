@@ -322,7 +322,8 @@ struct CharacterStudioView: View {
                 Button { selected.wrappedValue = title } label: {
                     let chosen = selected.wrappedValue == title
                     Text(title).font(.system(size: 12, weight: chosen ? .semibold : .regular))
-                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .lineLimit(1).minimumScaleFactor(0.9)
+                        .frame(minWidth: title == "Performance" ? 88 : nil, maxWidth: .infinity).padding(.vertical, 7)
                         .foregroundStyle(chosen ? Color.black : Color.white)
                         .background(chosen ? accent : .white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
                 }.buttonStyle(.plain).accessibilityIdentifier("studio.\(id).\(title)")
@@ -536,7 +537,7 @@ struct CharacterStudioView: View {
                 .disabled(frame == 0).accessibilityLabel("Previous frame").accessibilityIdentifier("studio.\(prefix)Prev")
             Slider(value: Binding(get: { Double(session.timelineReady ? session.timelineFrame : 0) }, set: { session.seekTimeline(Int($0.rounded())) }),
                    in: 0...Double(last), step: 1)
-                .accessibilityLabel(prefix == "face" ? "Expression frame" : prefix == "pose" ? "Pose frame" : "Hand frame").accessibilityIdentifier("studio.\(prefix)Scrub")
+                .accessibilityLabel(prefix == "face" || prefix == "eyes" ? "Expression frame" : prefix == "pose" ? "Pose frame" : "Hand frame").accessibilityIdentifier("studio.\(prefix)Scrub")
             Button { session.seekTimeline(session.timelineFrame + 1) } label: { Image(systemName: "chevron.right") }
                 .disabled(frame >= last).accessibilityLabel("Next frame").accessibilityIdentifier("studio.\(prefix)Next")
             Button { session.seekTimeline(last) } label: { Image(systemName: "forward.end.fill") }
@@ -941,7 +942,7 @@ struct CharacterStudioView: View {
     }
 
     private var inspectorPage: String {
-        if session.section == .expression && eyesOpen && !session.performing { return "eyes" }
+        if session.section == .expression && eyesOpen { return eyeTiming ? "eyeKeys" : "eyes" }
         if session.confirmingFit { return "confirmFit" }
         if session.activeRange != nil { return "motionRange" }
         return session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review")
@@ -1483,8 +1484,109 @@ struct CharacterStudioView: View {
         }
     }
 
+    private var eyeTiming: Bool { session.performing && eyesOpen }
+
+    private func currentEye(_ left: Bool) -> StudioCharacter.EyeCue {
+        eyeTiming ? session.eyeSample(left: left) : draft.baseEye(left: left)
+    }
+
+    private var eyeKeyStrip: some View {
+        let keys = session.eyeKeys
+        let frame = session.timelineFrame
+        let left = session.eyeLeft
+        let selected = session.eyeSelected
+        let ready = session.timelineReady && !session.playing
+        let full = keys.count >= StudioCharacter.maxEyeKeys
+        let sample = session.eyeSample(left: left)
+        let other = draft.eyeKeys(left: !left, last: session.frameCount)
+        let canMatch = other.count < StudioCharacter.maxEyeKeys || other.contains { $0.frame == frame }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Motion", selection: session.field(\.motion)) {
+                    ForEach(StudioCharacter.motions) { move in
+                        Text(move.title + (draft.keyedEyes.contains(move) ? " ◆" : "")).tag(move)
+                    }
+                }.labelsHidden().fixedSize()
+                Spacer()
+                Text(session.timelineReady ? "F\(frame) / \(session.frameCount)" : "Preparing…").monospacedDigit()
+                Button { session.playing.toggle(); session.refresh() } label: {
+                    Image(systemName: session.playing ? "pause.fill" : "play.fill")
+                }.disabled(!session.timelineReady).accessibilityIdentifier("studio.eyesPlay")
+            }
+            timelineTransport("eyes")
+            tabs(["Left", "Right"], Binding(get: { session.eyeLeft ? "Left" : "Right" },
+                set: { session.eyeLeft = $0 == "Left" }), "keyEye")
+            HStack(spacing: 4) {
+                if keys.isEmpty { Text("No keys on this eye").foregroundStyle(.secondary) }
+                ForEach(keys, id: \.frame) { key in
+                    Button { session.seekTimeline(key.frame) } label: {
+                        Text("\(key.frame)").font(.callout).monospacedDigit().frame(minWidth: 22).padding(3)
+                            .background(key.frame == frame ? accent : .white.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(key.frame == frame ? .black : .white)
+                    }.buttonStyle(.plain).accessibilityIdentifier("studio.eyeKey.\(key.frame)")
+                }
+                Spacer(minLength: 0)
+                Text("\(keys.count)/\(StudioCharacter.maxEyeKeys)").font(.callout).foregroundStyle(.secondary)
+            }.frame(height: 23)
+            HStack(spacing: 6) {
+                Button("Add key") { session.changeEye(.add(sample), left: left) }
+                    .buttonStyle(.borderedProminent).disabled(selected || full).accessibilityIdentifier("studio.eyeAdd")
+                Button("Copy") { session.copyEye() }.accessibilityIdentifier("studio.eyeCopy")
+                Button(selected ? "Replace" : "Paste") {
+                    if let source = session.copiedEye { session.setEye(source.cue, left: left) }
+                }.disabled(session.copiedEye == nil || (!selected && full)).accessibilityIdentifier("studio.eyePaste")
+                Button("Remove") { session.changeEye(.delete, left: left) }
+                    .disabled(!selected).accessibilityIdentifier("studio.eyeRemove")
+            }.controlSize(.small).disabled(!ready)
+            HStack {
+                Text(selected ? "Edit \(left ? "L" : "R") · F\(frame)" : "Add a key to edit")
+                    .fontWeight(.semibold).foregroundStyle(selected ? accent : Color.secondary)
+                Spacer()
+                if let copy = session.copiedEye {
+                    Text("Copy · \(copy.motion.title) \(copy.left ? "L" : "R")\(copy.frame)").foregroundStyle(.secondary)
+                }
+            }.font(.callout)
+            HStack(spacing: 6) {
+                Button(left ? "Link L → R" : "Link R → L") { session.setEye(sample, left: !left) }
+                    .disabled(!selected || !canMatch).accessibilityIdentifier("studio.eyeLink")
+                    .help("Copy the selected key to the other eye at this frame only")
+                Button("Use base") { session.setEye(draft.baseEye(left: left), left: left) }
+                    .disabled(!selected).accessibilityIdentifier("studio.eyeBase")
+                Button(left ? "Clear L" : "Clear R") { session.changeEye(.clear, left: left) }
+                    .disabled(keys.isEmpty).accessibilityIdentifier("studio.eyeClear")
+            }.controlSize(.small).disabled(!ready)
+        }
+    }
+
+    private var eyeEditor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            gazePad
+            HStack {
+                Button("↖  Glance") { aim([-0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceL")
+                Spacer()
+                Button("Center") { aim(.zero) }.accessibilityIdentifier("studio.eyeCenter")
+                Spacer()
+                Button("Glance  ↗") { aim([0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceR")
+            }
+            fineEye("Left / right", 0)
+            fineEye("Down / up", 1)
+            fineEye("Squint", 2)
+        }
+    }
+
+    private var timedEyes: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            eyeKeyStrip
+            eyeEditor.disabled(!session.eyeSelected || session.playing)
+            Text("L and R are the character’s sides. Positive X aims to their left. Link copies this frame only. Use base resets this key. Clear removes this eye’s keys on this clip.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let warning = session.omittedPerformances { Text(warning).font(.callout).foregroundStyle(.orange) }
+        }
+    }
+
     // Linking is explicit. Merely selecting an eye never changes the recipe.
     private var editEye: Bool? {
+        if eyeTiming { return session.eyeLeft }
         if eyeSide == "Right" { return false }
         if eyeSide == "Left" || draft.look(left: true) != draft.look(left: false)
             || draft[.squint, left: true] != draft[.squint, left: false] { return true }
@@ -1506,8 +1608,16 @@ struct CharacterStudioView: View {
     private func eyeValue(_ axis: Int) -> Binding<Double> {
         let side = editEye, left = side ?? true
         return Binding(get: {
-            axis == 2 ? draft[.squint, left: left] : draft.look(left: left)[axis]
+            let cue = currentEye(left)
+            return axis == 2 ? cue.squint : cue.gaze[axis]
         }, set: { value in
+            if eyeTiming {
+                guard session.eyeSelected else { return }
+                var cue = session.eyeSample(left: left)
+                if axis == 2 { cue.squint = value } else { cue.gaze[axis] = value }
+                session.setEye(cue, left: left)
+                return
+            }
             var copy = draft
             if axis == 2 {
                 if let side { copy[.squint, left: side] = value }
@@ -1522,15 +1632,13 @@ struct CharacterStudioView: View {
     }
 
     private func aim(_ point: SIMD2<Double>) {
-        var copy = draft
-        copy.look(point, left: editEye)
-        session.edit(copy)
+        session.aimEye(point, left: editEye)
     }
 
     private var gazePad: some View {
         GeometryReader { box in
-            let mid = CGPoint(x: box.size.width / 2, y: box.size.height / 2)
-            let rx = mid.x - 14, ry = mid.y - 14
+            let pad = CharacterStudioSession.GazePad(box.size)
+            let mid = pad.mid, rx = pad.rx, ry = pad.ry
             let active = editEye ?? true
             ZStack {
                 RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.28))
@@ -1544,14 +1652,14 @@ struct CharacterStudioView: View {
                     }
                 }.stroke(.white.opacity(0.12), lineWidth: 1)
                 Circle().stroke(.white.opacity(0.55)).frame(width: 10, height: 10)
-                let gap = draft.look(left: true) - draft.look(left: false)
+                let gap = currentEye(true).gaze - currentEye(false).gaze
                 let close = abs(gap.x * rx) < 22 && abs(gap.y * ry) < 22
                 ForEach([!active, active], id: \.self) { left in
-                    let v = draft.look(left: left)
+                    let v = currentEye(left).gaze
                     let color = left ? accent : Color.orange
-                    let both = draft.look(left: true) == draft.look(left: false)
+                    let both = gap == .zero
                     if left == active || !both {
-                        let x = mid.x + rx * v.x, y = mid.y - ry * v.y
+                        let x = pad.point(v).x, y = pad.point(v).y
                         Path { path in
                             path.move(to: mid)
                             path.addLine(to: CGPoint(x: x, y: y))
@@ -1572,13 +1680,10 @@ struct CharacterStudioView: View {
                 }
             }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    session.editing(true)
-                    let x = (drag.location.x - mid.x) / max(1, rx)
-                    let y = (mid.y - drag.location.y) / max(1, ry)
-                    aim([min(1, max(-1, x)), min(1, max(-1, y))])
+                    session.dragEye(drag.location, in: box.size, left: editEye)
                 }.onEnded { _ in session.editing(false) })
                 .onDisappear { session.editing(false) }
-        }.frame(height: 146)
+        }.frame(height: eyeTiming ? 105 : 146)
     }
 
     private func fineEye(_ title: String, _ axis: Int) -> some View {
@@ -1609,17 +1714,7 @@ struct CharacterStudioView: View {
             tabs(["Linked", "Left", "Right"], eyeSelection, "eyeSide")
             Text(editEye == nil ? "Both eyes move together." : "Linked copies the selected eye to both sides.")
                 .font(.callout).foregroundStyle(.secondary)
-            gazePad
-            HStack {
-                Button("↖  Glance") { aim([-0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceL")
-                Spacer()
-                Button("Center") { aim(.zero) }.accessibilityIdentifier("studio.eyeCenter")
-                Spacer()
-                Button("Glance  ↗") { aim([0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceR")
-            }
-            fineEye("Left / right", 0)
-            fineEye("Down / up", 1)
-            fineEye("Squint", 2)
+            eyeEditor
             Divider()
             HStack {
                 Button(editEye.map { $0 ? "Reset left" : "Reset right" } ?? "Reset both") {
@@ -1630,19 +1725,22 @@ struct CharacterStudioView: View {
                 Spacer()
                 Text("± 0.01").monospacedDigit().foregroundStyle(.secondary)
             }
-            Text("Drag in front view. L and R are the character’s sides. Gaze and squint stay fixed during motion. Blink keys still close the lids.")
+            Text("Drag in front view. L and R are the character’s sides. Use Eye keys for timed changes. Blink keys still close the lids.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     @ViewBuilder private var expression: some View {
-        tabs(["Base", "Eyes", "Performance"], Binding(get: {
-            session.performing ? "Performance" : eyesOpen ? "Eyes" : "Base"
+        tabs(["Base", "Eyes", "Eye keys", "Performance"], Binding(get: {
+            if session.performing { return eyesOpen ? "Eye keys" : "Performance" }
+            return eyesOpen ? "Eyes" : "Base"
         }, set: { page in
-            eyesOpen = page == "Eyes"
-            session.faceMode(page == "Performance")
+            eyesOpen = page == "Eyes" || page == "Eye keys"
+            session.faceMode(page == "Performance" || page == "Eye keys")
         }), "faceMode")
-        if session.performing {
+        if eyeTiming {
+            timedEyes
+        } else if session.performing {
             faceTimeline
         } else if eyesOpen {
             eyePanel

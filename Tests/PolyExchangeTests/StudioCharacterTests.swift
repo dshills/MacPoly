@@ -229,6 +229,185 @@ final class StudioBodyShapingTests: XCTestCase {
     }
 }
 
+final class StudioEyeAnimationTests: XCTestCase {
+    func testIndependentKeysUseBaseAndProjectOntoEachMotion() throws {
+        var d = StudioCharacter(.theo)
+        d.gaze = 0.2
+        d[.squint, left: false] = 0.34
+        d.motion = .wave
+        let original = try d.encoded()
+        XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("eyeTracks"))
+        let high = StudioCharacter.EyeCue(gaze: [0.6,1], squint: 0.8)
+        let low = StudioCharacter.EyeCue(gaze: [-0.4,-1], squint: 0.2)
+        try d.editEye(.add(high), left: true, frame: 9, last: 72)
+        try d.editEye(.add(low), left: true, frame: 21, last: 72)
+        XCTAssertTrue(d.eyeKeys(left: false, last: 72).isEmpty)
+        let mid = d.eyeSample(left: true, frame: 15, last: 72)
+        XCTAssertEqual(mid.gaze.x, 0.1, accuracy: 1e-12)
+        XCTAssertEqual(mid.gaze.y, 0)
+        XCTAssertEqual(mid.squint, 0.5, accuracy: 1e-12)
+        for frame in [0,72] {
+            XCTAssertEqual(d.eyeSample(left: true, frame: frame, last: 72), d.baseEye(left: true))
+        }
+        try d.editEye(.add(low), left: false, frame: 15, last: 72)
+        XCTAssertEqual(d.eyeKeys(left: true, last: 144).map(\.frame), [18,42])
+        XCTAssertEqual(d.eyeSample(left: true, frame: 15, last: 72), mid)
+        let saved = try d.encoded()
+        XCTAssertThrowsError(try d.editEye(.replace(frame: 9, with: high), left: true, frame: 21, last: 72))
+        XCTAssertThrowsError(try d.editEye(.add(.init(gaze: [.nan,0])), left: false, frame: 13, last: 72))
+        XCTAssertThrowsError(try d.editEye(.add(.init(squint: -0.1)), left: false, frame: 13, last: 72))
+        XCTAssertEqual(try d.encoded(), saved)
+        d.motion = .idle
+        XCTAssertTrue(d.eyeKeys(left: true, last: 71).isEmpty)
+        try d.editEye(.add(low), left: true, frame: 0, last: 71)
+        try d.editEye(.add(high), left: true, frame: 36, last: 71)
+        XCTAssertEqual(d.eyeSample(left: true, frame: 72, last: 71), low)
+        XCTAssertEqual(d.eyeSample(left: true, frame: 54, last: 71).squint, 0.5, accuracy: 1e-10)
+        try d.editEye(.clear, left: true, frame: 36, last: 71)
+        d.motion = .wave
+        XCTAssertEqual(try d.encoded(), saved)
+        try d.editEye(.clear, left: true, frame: 0, last: 72)
+        try d.editEye(.delete, left: false, frame: 15, last: 72)
+        XCTAssertEqual(try d.encoded(), original)
+    }
+
+    func testAutoBlinkAndLoopKeepTheStaticEye() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.autoBlink = true
+        recipe.motion = .idle
+        recipe.look([-0.3,0.4])
+        recipe[.squint, left: true] = 0.3
+        recipe[.squint, left: false] = 0.2
+        var cache = StudioCharacter.Preview()
+        let before = try cache.prepare(recipe, animated: true)
+        let idle = try XCTUnwrap(before.clipID.flatMap { before.scene.clips[$0] })
+        let end = try XCTUnwrap(idle.terminalKeyFrame)
+        try recipe.editEye(.add(.init(gaze: [-1,0.8], squint: 0.98)), left: true, frame: 0, last: idle.endFrame)
+        try recipe.editEye(.add(.init(gaze: [1,-1], squint: 0.9)), left: true, frame: end/2, last: idle.endFrame)
+        let after = try cache.prepare(recipe, animated: true)
+        XCTAssertEqual(after.bodyID, before.bodyID)
+        let data = try XCTUnwrap(after.scene.objects[after.bodyID]?.kind.meshData)
+        let a = try XCTUnwrap(before.scene.objects[before.bodyID]?.kind.meshData)
+        XCTAssertEqual(data.blinking, a.blinking)
+        XCTAssertEqual(data.shapeKeys.count, a.shapeKeys.count + 4)
+        let squint = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeSquintLeft" })
+        var peak = 0.0
+        var samples = [[Double]]()
+        for frame in 0...end {
+            let p = AnimationEvaluator.evaluate(snapshot: before.scene, clipID: idle.id, frame: frame)
+            let q = AnimationEvaluator.evaluate(snapshot: after.scene, clipID: idle.id, frame: frame)
+            for key in a.shapeKeys where key.name.hasSuffix("Right") || key.name == "eyeBlinkLeft" {
+                XCTAssertEqual(p.shapeKeyWeights[key.id] ?? key.weight, q.shapeKeyWeights[key.id] ?? key.weight, accuracy: 1e-6)
+            }
+            let closed = q.blinkAmount(of: after.bodyID, in: after.scene)
+            peak = max(peak, closed)
+            let amount = recipe.eyeSample(left: true, frame: frame, last: idle.endFrame).squint
+            XCTAssertEqual(q.shapeKeyWeights[squint.id] ?? 0, amount * (1 - closed) + 0.3 * closed, accuracy: 1e-5)
+            samples.append(data.shapeKeys.map { q.shapeKeyWeights[$0.id] ?? $0.weight })
+        }
+        XCTAssertEqual(peak, 1, accuracy: 1e-6)
+        for (start, finish) in zip(samples[0], samples[end]) { XCTAssertEqual(start, finish, accuracy: 1e-6) }
+    }
+
+    func testTimedMeshMatchesDirectLookAtIntermediateAndClosedFrames() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var recipe = StudioCharacter(preset)
+            recipe.motion = .wave
+            recipe.speed = 1.1
+            recipe.autoBlink = false
+            recipe.teeth = true
+            recipe.look([0.55,-0.31])
+            recipe.look([-0.25,0.20], left: false)
+            recipe[.squint, left: true] = 0.35
+            recipe[.squint, left: false] = 0.17
+            recipe.jaw = 0.18
+            recipe.brows = 0.27
+            recipe[.smile, left: false] = 0.6
+            var cache = StudioCharacter.Preview()
+            let baseMotion = try cache.prepare(recipe, animated: true)
+            let last = try XCTUnwrap(baseMotion.clipID.flatMap { baseMotion.scene.clips[$0]?.endFrame })
+            var closed = recipe.baseFacePose
+            closed.lidL = 1; closed.lidR = 1
+            try recipe.editFace(.add(recipe.baseFacePose), frame: 6, last: last)
+            try recipe.editFace(.add(closed), frame: 15, last: last)
+            try recipe.editFace(.add(recipe.baseFacePose), frame: 24, last: last)
+            let base = recipe
+            try recipe.editEye(.add(.init(gaze: [1,1], squint: 0.8)), left: true, frame: 6, last: last)
+            try recipe.editEye(.add(.init(gaze: [-1,-1], squint: 1)), left: true, frame: 15, last: last)
+            try recipe.editEye(.add(.init(gaze: [-0.6,0.42], squint: 0)), left: true, frame: 24, last: last)
+            try recipe.editEye(.add(.init(gaze: [-1,1], squint: 0.1)), left: false, frame: 9, last: last)
+            try recipe.editEye(.add(.init(gaze: [1,-1], squint: 0.9)), left: false, frame: 21, last: last)
+            let saved = try StudioCharacter.read(recipe.encoded())
+            XCTAssertEqual(recipe, saved)
+            let empty = DocumentSnapshot.makeEmpty()
+            let made = try saved.make(in: empty)
+            let inserted = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
+            let output = try StudioDelivery.export(inserted, bodyID: made.bodyID)
+            let copy = try GLBImporter.importGLB(data: output.data).snapshot
+            let moving = try cache.prepare(saved, animated: true)
+            let neutral = try cache.prepare(base, animated: false)
+            XCTAssertEqual(neutral.bodyID, moving.bodyID)
+            let datum = try XCTUnwrap(neutral.scene.objects[neutral.bodyID]?.kind.meshData)
+            let mesh = try XCTUnwrap(neutral.scene.meshes[datum.meshID])
+            let affected = Set(datum.shapeKeys.filter { $0.name.hasPrefix("eye") }.flatMap { $0.vertexDeltas.keys })
+            XCTAssertGreaterThan(affected.count, 100)
+            var bind = [SIMD3<Float>: [UInt64]]()
+            for vertex in mesh.vertices where affected.contains(vertex.id) {
+                bind[SIMD3<Float>(SIMD3<Double>(pgVec3d: vertex.position)), default: []].append(vertex.id)
+            }
+            let frames = [0,6,9,12,14,15,16,18,21,24,41,last]
+            var reference = [Int: [UInt64: SIMD3<Double>]]()
+            // A separately posed static mesh is the oracle for the animated basis.
+            for frame in frames {
+                var direct = base
+                let lids = saved.facePose(frame: frame, last: last)
+                direct[.eyelid, left: true] = lids.lidL
+                direct[.eyelid, left: false] = lids.lidR
+                for left in [true, false] {
+                    let eye = saved.eyeSample(left: left, frame: frame, last: last)
+                    direct.look(eye.gaze, left: left)
+                    direct[.squint, left: left] = eye.squint
+                }
+                let still = try cache.prepare(direct, animated: false)
+                let data = try XCTUnwrap(still.scene.objects[still.bodyID]?.kind.meshData)
+                let pose = AnimationEvaluator.evaluate(snapshot: still.scene, clipID: nil, frame: 0)
+                let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: matrix_identity_double4x4,
+                    shapeKeys: data.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: pose)
+                var coords = [UInt64: SIMD3<Double>]()
+                for v in bent.vertices where affected.contains(v.id) { coords[v.id] = SIMD3(pgVec3d: v.position) }
+                reference[frame] = coords
+            }
+            for (stage, snapshot) in [("preview", moving.scene), ("inserted", inserted), ("GLB", copy)] {
+                let data = try XCTUnwrap(snapshot.objects.values.compactMap { $0.kind.meshData }.first {
+                    $0.shapeKeys.contains { $0.name == "eyeArcUpXLeft" }
+                })
+                let wave = try XCTUnwrap(snapshot.clips.values.first { $0.name.hasSuffix(" Wave") })
+                XCTAssertEqual(wave.endFrame, last)
+                let surface = try XCTUnwrap(snapshot.meshes[data.meshID])
+                var map = [UInt64: [UInt64]]()
+                for v in surface.vertices { map[v.id] = bind[SIMD3<Float>(SIMD3<Double>(pgVec3d: v.position))] }
+                XCTAssertEqual(Set(map.values.flatMap { $0 }), affected)
+                var worst = 0.0, count = 0
+                for frame in frames {
+                    let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: wave.id, frame: frame)
+                    let bent = SkinningEvaluator.deformMesh(baseMesh: surface, meshWorldMatrix: matrix_identity_double4x4,
+                        shapeKeys: data.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: pose)
+                    for v in bent.vertices {
+                        guard let ids = map[v.id] else { continue }
+                        let p = SIMD3<Double>(pgVec3d: v.position)
+                        let error = ids.map { simd_distance(p, reference[frame]![$0]!) }.min()!
+                        worst = max(worst, error)
+                        count += 1
+                    }
+                }
+                print("EYE MESH \(preset) \(stage) \(frames.count) frames \(count) points max mm \(worst * 1000)")
+                XCTAssertGreaterThanOrEqual(count, affected.count * frames.count)
+                XCTAssertLessThan(worst, 1e-6, "\(preset) \(stage)")
+            }
+        }
+    }
+}
+
 final class StudioPerformanceTests: XCTestCase {
     func testEditsRetimeWithoutCollisionsAndLegacyEncodingRoundTrips() throws {
         var draft = StudioCharacter()

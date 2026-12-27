@@ -483,6 +483,125 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
+    private func checkEyeKeys(_ tag: String, prior: StudioCharacter,
+                              press: @MainActor (String, Bool, Bool) async throws -> Void,
+                              picture: @MainActor (String) async throws -> Void,
+                              settle: @MainActor () async throws -> Void) async throws {
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        func expect(_ ok: Bool, _ label: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Eye key check failed at \(label).") }
+        }
+        try await act("Expression")
+        session.angle = 0
+        session.zoom = 1.43
+        try await act("faceMode.Eye keys")
+        try await act("keyEye.Left")
+        try await settle()
+        let last = session.frameCount
+        try expect(session.timelineReady && prior.keyedEyes.isEmpty && last >= 72, "starting recipe")
+        let size = CGSize(width: 292, height: 105)
+        let pad = CharacterStudioSession.GazePad(size)
+        try expect(pad.gaze(CGPoint(x: 14, y: 14)) == [-1, 1] && pad.gaze(CGPoint(x: 278, y: 91)) == [1, -1] &&
+                   pad.gaze(CGPoint(x: 146, y: 52.5)) == .zero && pad.gaze(CGPoint(x: -6, y: 120)) == [-1, -1], "axes, inset, clamp")
+        func drag(_ x: Double, _ y: Double) throws {
+            let target = CGPoint(x: 146 + 132*x, y: 52.5 - 38.5*y)
+            let left = session.eyeLeft
+            let other = session.eyeSample(left: !left)
+            for p in [CGPoint(x: 14, y: 91), CGPoint(x: 146, y: 52.5), target] {
+                session.dragEye(p, in: size, left: left)
+            }
+            session.editing(false)
+            let actual = session.eyeSample(left: left)
+            try expect(simd_distance(actual.gaze, [x,y]) < 1e-10 && session.eyeSample(left: !left) == other,
+                       "drag side and value")
+            let mapped = pad.point(actual.gaze)
+            try expect(abs(mapped.x - target.x) < 1e-10 && abs(mapped.y - target.y) < 1e-10, "inverse mapping")
+        }
+        session.seekTimeline(9)
+        try await settle()
+        try await act("eyeAdd")
+        let added = session.recipe
+        try drag(0.72, 0.78)
+        try await act("undo")
+        try expect(session.recipe == added, "one pad gesture undo")
+        try await act("redo")
+        try await press("eyeSlider2", false, true)
+        let high = session.eyeSample(left: true)
+        try expect(high.gaze.y > 0.7 && high.squint < prior.baseEye(left: true).squint, "high glance")
+        try await act("eyeLink")
+        try expect(session.eyeSample(left: false) == high, "one frame link")
+        try await act("undo")
+        try expect(session.recipe.eyeKeys(left: false, last: last).isEmpty, "undo link")
+        try await act("redo")
+        try await act("eyeCopy")
+        try await picture(tag + "-high")
+        try await act("keyEye.Right")
+        try await act("eyeMinus0")
+        try expect(session.eyeSample(left: true) == high, "unlinked edit")
+        session.seekTimeline(21)
+        try await settle()
+        try await act("eyePaste")
+        try expect(session.eyeSample(left: false) == high, "paste across eyes")
+        try drag(-0.64, -0.81)
+        try await press("eyeSlider2", true, false)
+        let low = session.eyeSample(left: false)
+        try await act("eyePaste")
+        try expect(session.eyeSample(left: false) == high, "replace")
+        try await act("undo")
+        try await act("eyeBase")
+        try expect(session.eyeSample(left: false) == prior.baseEye(left: false), "base")
+        try await act("undo")
+        try expect(session.eyeSample(left: false) == low, "undo base")
+        try await act("keyEye.Left")
+        try await act("eyeAdd")
+        try drag(-0.67, -0.76)
+        session.seekTimeline(15)
+        try await settle()
+        try await act("eyeAdd")
+        try drag(0.04, -0.15)
+        for _ in 0..<6 { try await press("eyeSlider2", true, false) }
+        try expect(session.eyeSample(left: true).squint > 0.99 && session.faceSample.lidL == 1, "closed lid")
+        let saved = session.recipe
+        try await picture(tag + "-closed")
+        try await act("eyeRemove")
+        try expect(session.eyeKeys.map(\.frame) == [9,21], "delete")
+        try await act("undo")
+        try await act("eyeClear")
+        try expect(session.eyeKeys.isEmpty && session.recipe.eyeKeys(left: false, last: last).count == 2, "clear one side")
+        try await act("keyEye.Right")
+        try await act("eyeClear")
+        try expect(session.recipe == prior, "recover all non-eye values and tracks")
+        try await act("undo")
+        try await act("undo")
+        try expect(session.recipe == saved, "undo clear")
+        try await act("eyeKey.21")
+        try await picture(tag + "-low")
+        session.seekTimeline(12)
+        try await picture(tag + "-between")
+        try expect(!session.eyeSelected && session.faceSample == prior.facePose(frame: 12, last: last), "intermediate")
+        try await act("faceMode.Performance")
+        try await picture(tag + "-face")
+        try expect(session.timelineFrame == 12 && session.faceSample.lidL == 0.5, "shared cursor")
+        try await act("faceMode.Eye keys")
+        try await act("eyesStart")
+        try await settle()
+        try await act("eyesPlay")
+        let deadline = ContinuousClock.now + .seconds(8)
+        while session.timelineFrame == 0 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(60)) }
+        try await act("eyesPlay")
+        try expect(session.timelineFrame > 0 && !session.playing, "playback")
+        try await act("save")
+        try await act("eyeClear")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == saved && !session.isEdited && !session.canUndo && session.copiedEye == nil, "reopen")
+        try await act("faceMode.Eye keys")
+        try await act("keyEye.Left")
+        try await act("eyeKey.9")
+        try await picture(tag + "-reopened")
+        print("STUDIO EYE KEYS \(tag) Wave F0–\(last), left [9,15,21], right [9,21], high \(high.gaze) low \(low.gaze). Pad corners, clamp, drag, undo, link, copy, reset, clear and reopen passed")
+    }
+
     private func checkEyes(_ tag: String, prior: StudioCharacter,
                            press: @MainActor (String, Bool, Bool) async throws -> Void,
                            picture: @MainActor (String) async throws -> Void,
@@ -563,7 +682,7 @@ extension MacPolyDocumentController {
     }
 
     private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
-                                 eyes: Bool,
+                                 eyes: Bool, eyeKeys: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -592,12 +711,16 @@ extension MacPolyDocumentController {
             let prior = session.recipe
             try expect(prior.motion == .wave && prior.motionFit != nil && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
-            if !eyes {
+            if !eyes && !eyeKeys {
                 session.angle = -24
                 try await act("Motion")
                 try await act("poseKeys")
             }
-            if eyes {
+            if eyeKeys {
+                try await checkEyeKeys(tag, prior: prior, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "preserve saved eyes")
+            } else if eyes {
                 try await checkEyes(tag, prior: prior, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "preserve Wave input")
@@ -756,6 +879,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if eyeKeys {
+            print("STUDIO PASS timed eyes, pad coordinates, editing, playback, reopen, insertion and GLB \(ContinuousClock.now - started)")
+            return
+        }
         if eyes {
             print("STUDIO PASS eyes, undo, reset, link, reopen, Wave, scene, GLB \(ContinuousClock.now - started)")
             return
@@ -844,8 +971,9 @@ extension MacPolyDocumentController {
         let legs = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_LEG_INPUT"]
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
         let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
-        if let input = eyes ?? cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil,
+        let eyeKeys = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYE_KEYS_INPUT"]
+        if let input = eyeKeys ?? eyes ?? cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }
@@ -2379,7 +2507,8 @@ private actor CharacterStudioPreview {
     }
 
     var omittedPerformances: String? {
-        let animatedClips = Set(recipe.keyedMotions + recipe.keyedPoses + recipe.keyedHands(left: true) + recipe.keyedHands(left: false))
+        let performance = recipe.keyedMotions + recipe.keyedEyes + recipe.keyedPoses
+        let animatedClips = Set(performance + recipe.keyedHands(left: true) + recipe.keyedHands(left: false))
         let names = StudioCharacter.motions.filter { animatedClips.contains($0) && $0 != recipe.motion && $0 != .idle }.map(\.title)
         return names.isEmpty ? nil : "Recipe only · " + names.joined(separator: ", ")
     }
@@ -2403,6 +2532,70 @@ private actor CharacterStudioPreview {
         playing = false
         timelineFrame = min(frameCount, max(0, frame))
         refresh()
+    }
+
+    var eyeLeft = true
+    private(set) var copiedEye: (motion: HumanMove, frame: Int, left: Bool, cue: StudioCharacter.EyeCue)?
+    var eyeKeys: [StudioCharacter.EyeKey] { timelineReady ? recipe.eyeKeys(left: eyeLeft, last: frameCount) : [] }
+    var eyeSelected: Bool { eyeKeys.contains { $0.frame == timelineFrame } }
+
+    func eyeSample(left: Bool) -> StudioCharacter.EyeCue {
+        recipe.eyeSample(left: left, frame: timelineFrame, last: frameCount)
+    }
+
+    func copyEye() {
+        guard performing, timelineReady, !playing else { return }
+        copiedEye = (recipe.motion, timelineFrame, eyeLeft, eyeSample(left: eyeLeft))
+    }
+
+    func changeEye(_ change: StudioCharacter.EyeEdit, left: Bool) {
+        guard performing, timelineReady, !playing else { return }
+        do {
+            var copy = recipe
+            try copy.editEye(change, left: left, frame: timelineFrame, last: frameCount)
+            edit(copy)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func setEye(_ cue: StudioCharacter.EyeCue, left: Bool) {
+        let existing = recipe.eyeKeys(left: left, last: frameCount).contains { $0.frame == timelineFrame }
+        changeEye(existing ? .replace(frame: timelineFrame, with: cue) : .add(cue), left: left)
+    }
+
+    func aimEye(_ point: SIMD2<Double>, left: Bool?) {
+        if performing {
+            guard eyeSelected, let left, left == eyeLeft else { return }
+            var cue = eyeSample(left: left)
+            cue.gaze = point
+            setEye(cue, left: left)
+        } else {
+            var copy = recipe
+            copy.look(point, left: left)
+            edit(copy)
+        }
+    }
+
+    // The canvas and the drag handler share the same inset and Y convention.
+    // A positive X looks toward the figure's own left in front view.
+    struct GazePad {
+        let mid: CGPoint
+        let rx, ry: Double
+        init(_ size: CGSize) {
+            mid = .init(x: size.width / 2, y: size.height / 2)
+            rx = max(1, mid.x - 14)
+            ry = max(1, mid.y - 14)
+        }
+        func point(_ gaze: SIMD2<Double>) -> CGPoint {
+            CGPoint(x: mid.x + rx * gaze.x, y: mid.y - ry * gaze.y)
+        }
+        func gaze(_ point: CGPoint) -> SIMD2<Double> {
+            [min(1, max(-1, (point.x - mid.x) / rx)), min(1, max(-1, (mid.y - point.y) / ry))]
+        }
+    }
+
+    func dragEye(_ location: CGPoint, in size: CGSize, left: Bool?) {
+        editing(true)
+        aimEye(GazePad(size).gaze(location), left: left)
     }
 
     func copyFace() {
@@ -3154,9 +3347,10 @@ private actor CharacterStudioPreview {
         enterFromBody = false
         exactBodyFrame = nil
         copiedFace = nil
+        copiedEye = nil
         timelineReady = false
         if handTimeline || poseTimeline { animated = true }
-        if section == .expression { animated = value.keyedMotions.contains(value.motion) }
+        if section == .expression { animated = value.keyedMotions.contains(value.motion) || value.keyedEyes.contains(value.motion) }
         restore(value)
         recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
         saved = value
