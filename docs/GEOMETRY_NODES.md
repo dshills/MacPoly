@@ -202,24 +202,24 @@ python3 Scripts/geometry_bridge.py .build/Ring-check/Dial/original.macpoly .buil
 
 ### Edit animated Copy Scale in Blender (CLI only)
 
-Use `--animated-scale` and exactly one `--object` in **both** directions. This sends the nested ring described above with three existing Copy Scale keys. Edit just the **middle key's value**. The base slider stays in MacPoly. The static `--nested-ring` command still refuses animation, and `--animated-copies` is for a different control on a stock Radial Array.
+Use `--animated-scale` and exactly one `--object` in **both** directions. The nested ring described above can have **3 to 8 existing Copy Scale keys**. Change any combination of interior key values in Blender. Keep the first and last keys fixed. The base slider stays in MacPoly. The static `--nested-ring` command still refuses animation, and `--animated-copies` is for a different control on a stock Radial Array.
 
-For an example, run `python3 Scripts/Parity/geometry_scale_tests.py .build/Scale-check` with a fresh folder. Send its `Dial.macpoly` to a new file.
+For an example, run `python3 Scripts/Parity/geometry_scale_tests.py .build/Scale-check` with a fresh folder. Send its `Dial5.macpoly` to a new file.
 
 ```sh
-python3 Scripts/geometry_bridge.py .build/Scale-check/Dial.macpoly .build/Scale.blend --animated-scale --object Dial
+python3 Scripts/geometry_bridge.py .build/Scale-check/Dial5.macpoly .build/Scale.blend --animated-scale --object Dial
 ```
 
-In Blender 5.3, select **Dial** and open the Graph Editor. Select the **Copy Scale** key at frame 8 and change its value from 0.75 to 1.125. Leave the first key at 0.375 on frame 3 and the last at 0.625 on frame 15. At frame 5 the scale should now be 0.675. On frame 8 the 24 face values of `height_m` range from −1.125 to 1.875 metres. Save as `.build/Scale-edited.blend`. You can save on any frame.
+In Blender 5.3, select **Dial** and open the Graph Editor. Change **Copy Scale** from 0.5 to 1.25 at frame 5 and from 0.875 to 0.375 at frame 9. Leave frames 3, 8 and 15 at 0.375, 0.75 and 0.625 respectively. Playback should give 0.8125 at frame 4 and 0.5625 at frame 8.5. At frame 5 the 24 face values of `height_m` range from −1.25 to 2 metres. Save as `.build/Scale-edited.blend`. You can save on any frame.
 
 ```sh
-python3 Scripts/geometry_bridge.py .build/Scale-check/Dial.macpoly .build/Scale-returned.macpoly --animated-scale --object Dial --edited .build/Scale-edited.blend
+python3 Scripts/geometry_bridge.py .build/Scale-check/Dial5.macpoly .build/Scale-returned.macpoly --animated-scale --object Dial --edited .build/Scale-edited.blend
 ```
 
 - Use one active, editable 24 fps clip of at most 100,000 frames counting both ends, within frames 0–1,048,574. The project must have a single property curve targeting the selected ring's Copy Scale, with no drivers, transform tracks, action settings or terminal key. Drivers that only read the scale also stop the transfer.
-- Use three increasing whole frames in the clip, linear interpolation, constant extrapolation and values from 0.001 through 10. Native key values must be exactly representable as Blender Float32 values. For example, a native 0.61 would lose precision on export. If you enter 0.61 in Blender, the return uses the value Blender saved, approximately 0.6100000143.
-- Keep the original action, slot, frame rate, range, time mapping, key times, endpoints, modifier, graph and other sliders. Extra curves, NLA tracks, muted curves, drivers, curve modifiers and edits to the face field stop the return. Blender labels and layout stay in Blender.
-- The bridge checks scalar playback at every quarter frame to within 0.000001. It evaluates the mesh and face heights at the keys and half a frame either side of the middle key. On return it changes only the existing native middle key by ID, reopens a temporary package and checks the curve, scene and other package contents before publishing. The example test compares vertices and stored heights at 11 whole frames and four subframes. It uses an unsaved 96 fps view to sample the same native key ticks at quarter-frame times.
+- Use strictly increasing whole frames in the clip, linear interpolation, constant extrapolation and values from 0.001 through 10. Native key values must be exactly representable as Blender Float32 values. For example, a native 0.61 would lose precision on export. If you enter 0.61 in Blender, the return uses the value Blender saved, approximately 0.6100000143.
+- Keep the original action, slot, frame rate, range, time mapping, key times, endpoints, modifier, graph and other sliders. A change to the saved key count or any key time stops the entire return, even if the new count is in range. Replacing a point at the same frame is indistinguishable from editing its value. Extra curves, NLA tracks, muted curves, drivers, curve modifiers and edits to the face field stop the return. Blender labels and layout stay in Blender.
+- The bridge checks scalar playback at every quarter frame to within 0.000001. It evaluates the mesh and face heights at each key and half a frame on either side of each interior key (at most 20 samples). On return it updates changed values by the original native key IDs, reopens a temporary package and checks all key IDs, times, values, the scene and other package contents before publishing. The example test compares vertices and stored heights at 11 whole frames and eight subframes. It uses an unsaved 96 fps view to sample the same native key ticks at quarter-frame times.
 
 ### Edit animated Copies in Blender (CLI only)
 

@@ -12,13 +12,23 @@ import subprocess
 import sys
 
 
-KEYS = [(3, .375), (8, .75), (15, .625)]
+# The five-key clip has spans of 2, 3, 1 and 6 frames. Denser clips also
+# exercise adjacent edited keys and several keys moving by the same delta.
+BASE = [(3, .375), (8, .75), (15, .625)]
+EXTRA = [(5, .5), (9, .875), (4, .625), (7, 1), (11, .5)]
+KEYS = {n: sorted(BASE + EXTRA[:n - 3]) for n in range(3, 9)}
 FRAMES = (1, 3, 4, 5, 7, 8, 9, 11, 14, 15, 18)
-SUBFRAMES = (3.5, 7.75, 8.25, 11.5)
-EDITS = {"original": .75, "edited": 1.125, "decimal": .61, "step": .75 + 2**-24}
+SUBFRAMES = (3.5, 4.25, 5.75, 7.75, 8.25, 8.5, 9.5, 11.5)
+EDITS = {
+    "original": (3, {}), "edited": (3, {8: 1.125}), "decimal": (3, {8: .61}), "step": (3, {8: .75 + 2**-24}),
+    "four": (4, {5: 1}), "five": (5, {}), "pair": (5, {5: 1.25, 9: .375}),
+    "six": (6, {4: .5, 5: .75}), "seven": (7, {7: .61, 8: .61}),
+    "eight": (8, {f: v + .125 for f, v in KEYS[8][1:-1]}),
+}
 BAD_BLENDS = {
     "endpoint": "endpoints", "retime": "key times", "subframe": "key times", "bezier": "linear interpolation",
-    "remove": "three original", "add": "three original", "range": "outside the starter range",
+    "remove": "key count", "add": "key count", "replace": "key times", "last": "endpoints",
+    "range": "outside the starter range", "swapIDs": "original Copy Scale action",
     "extrapolate": "constant extrapolation", "mute": "active and unmodified", "noise": "active and unmodified",
     "fps": "24 fps", "mapping": "frame mapping", "clip": "range, 24 fps", "binding": "original Copy Scale action",
     "target": "original Copy Scale modifier socket", "extra": "original Copy Scale modifier socket",
@@ -29,7 +39,8 @@ BAD_BLENDS = {
 BAD_SOURCES = {
     "decimalSource": "exactly as Float32", "tick": "increasing whole frames", "hold": "linear without tangents",
     "cycle": "constant extrapolation", "readDriver": "cannot transfer drivers", "writeDriver": "cannot transfer drivers",
-    "owner": "exactly one curve", "slider": "exactly one curve", "twoKeys": "three existing keys",
+    "owner": "exactly one curve", "slider": "exactly one curve", "twoKeys": "3 to 8 existing keys",
+    "nineKeys": "3 to 8 existing keys",
     "rate": "plain 24 fps", "otherClip": "one active, editable clip", "otherCurve": "exactly one curve",
     "field": "Unsupported nested ring", "transform": "transform channels", "long": "100,000 frames",
 }
@@ -41,6 +52,11 @@ def read(path):
 
 def single(value):
     return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def expected_keys(case):
+    count, changes = EDITS[case]
+    return [(f, single(changes.get(f, v))) for f, v in KEYS[count]]
 
 
 def blender_cases(root):
@@ -60,7 +76,7 @@ def blender_cases(root):
 
     def measure(stem):
         obj, mod, slots, bag, curve = load(stem)
-        assert [(p.co.x, p.co.y) for p in curve.keyframe_points] == [KEYS[0], (8, single(EDITS[stem])), KEYS[2]]
+        assert [(p.co.x, p.co.y) for p in curve.keyframe_points] == expected_keys(stem)
         assert all(p.interpolation == "LINEAR" for p in curve.keyframe_points)
         assert curve.extrapolation == "CONSTANT"
         samples = {}
@@ -78,31 +94,37 @@ def blender_cases(root):
                                        faces=[[*p.center, heights.data[p.index].value] for p in mesh.polygons])
         (root / (stem + ".json")).write_text(json.dumps(samples, allow_nan=False))
 
-    measure("original")
     for case in [*EDITS, *BAD_BLENDS]:
-        if case == "original":
-            continue
-        obj, mod, slots, bag, curve = load("original")
+        # Mix each unsupported edit with a valid pair. No partial return is allowed.
+        count, changes = EDITS.get(case, EDITS["pair"])
+        obj, mod, slots, bag, curve = load(f"source-{count}")
+        assert [(p.co.x, p.co.y) for p in curve.keyframe_points] == KEYS[count]
+        for point in curve.keyframe_points:
+            if point.co.x in changes:
+                point.co_ui.y = changes[point.co.x]
         scene = bpy.context.scene
         outer, = [n.node_tree for n in mod.node_group.nodes if n.type == "GROUP"]
         inner, = [n.node_tree for n in outer.nodes if n.type == "GROUP"]
         store, = [n for n in outer.nodes if n.type == "STORE_NAMED_ATTRIBUTE"]
-        mid = curve.keyframe_points[1]
-        mid.co_ui.y = EDITS.get(case, 1.125)
+        late = curve.keyframe_points[-2]
         if case in EDITS:
-            store.label = "Height in metres"
+            if changes:
+                store.label = "Height in metres"
         elif case == "endpoint":
             curve.keyframe_points[0].co_ui.y += 2**-25
+        elif case == "last":
+            curve.keyframe_points[-1].co_ui.y += 2**-24
         elif case in ("retime", "subframe"):
-            mid.co_ui.x = 9 if case == "retime" else 8.5
+            late.co_ui.x = 10 if case == "retime" else 9.5
         elif case == "bezier":
-            mid.interpolation = "BEZIER"
-        elif case == "remove":
-            curve.keyframe_points.remove(mid)
-        elif case == "add":
-            curve.keyframe_points.insert(10, 1).interpolation = "LINEAR"
+            late.interpolation = "BEZIER"
+        elif case in ("remove", "add", "replace"):
+            if case != "add":
+                curve.keyframe_points.remove(curve.keyframe_points[2])
+            if case != "remove":
+                curve.keyframe_points.insert(10, 1).interpolation = "LINEAR"
         elif case == "range":
-            mid.co_ui.y = 10.5
+            late.co_ui.y = 10.5
         elif case == "extrapolate":
             curve.extrapolation = "LINEAR"
         elif case == "mute":
@@ -119,6 +141,12 @@ def blender_cases(root):
             scene["mp_source"] = "wrong"
         elif case == "binding":
             obj.animation_data.action["mp_scale"] = "wrong"
+        elif case == "swapIDs":
+            action = obj.animation_data.action
+            binding = json.loads(action["mp_scale"])
+            ids = binding[-1]
+            ids[1], ids[-2] = ids[-2], ids[1]
+            action["mp_scale"] = json.dumps(binding)
         elif case in ("target", "extra"):
             path = f'{mod.path_from_id()}.properties.inputs.{slots["radius"]}.value'
             if case == "target":
@@ -148,7 +176,7 @@ def blender_cases(root):
             raise AssertionError(case)
         curve.update()
         # Deliberately save between keys. Its evaluated slider must never become a key or override.
-        scene.frame_set(11)
+        scene.frame_set(12)
         bpy.ops.wm.save_as_mainfile(filepath=str(root / (case + ".blend")))
         if case in EDITS:
             measure(case)
@@ -210,7 +238,14 @@ def face_values(vertices, moved):
         yield [sum(values) / 4 for values in zip(*corners)]
 
 
-def compare(call, package, samples, key_ids, middle):
+def interpolated(keys, frame):
+    # Independent weighted average between the two surrounding key times.
+    left, a = max((k for k in keys if k[0] <= frame), default=keys[0])
+    right, b = min((k for k in keys if k[0] >= frame), default=keys[-1])
+    return a if left == right else (a * (right - frame) + b * (frame - left)) / (right - left)
+
+
+def compare(call, package, samples, key_ids, keys):
     def pairs(actual, expected):
         remaining = expected.copy()
         for p in actual:
@@ -229,7 +264,7 @@ def compare(call, package, samples, key_ids, middle):
         track, = call("animation_curves", object="Dial")["curves"]
         assert [k["key"] for k in track["keys"]] == key_ids
         assert [(k["tick"], k["value"]) for k in track["keys"]] == [
-            (f * 1155000, v) for f, v in (KEYS[0], (8, middle), KEYS[2])]
+            (f * 1155000, v) for f, v in keys]
         raw = {}
         for f in frames:
             frame = int(f * factor)
@@ -239,7 +274,7 @@ def compare(call, package, samples, key_ids, middle):
         add_observer(call)
         for f in frames:
             sample = samples[str(f)]
-            size = .375 + (middle - .375) * max(0, f - 3) / 5 if f <= 8 else middle + (.625 - middle) * min(7, f - 8) / 7
+            size = interpolated(keys, f)
             assert abs(size - sample["size"]) < 1.e-6 and abs(size + min(v[2] for v in raw[f].values())) < 1.e-6
             for p, q in pairs(raw[f].values(), sample["vertices"]):
                 max_vertex = max(max_vertex, math.dist(p, q))
@@ -248,14 +283,14 @@ def compare(call, package, samples, key_ids, middle):
                 assert abs(p[2] - p[3]) < 1.e-5 and abs(q[2] - q[3]) < 1.e-5
                 max_height = max(max_height, abs(p[3] - q[3]))
     assert max(max_height, max_vertex) < 1.e-5
-    print(f"{package.stem} middle {middle} • {len(samples)} times • 32 vertices max {max_vertex:.3g} m • "
+    print(f"{package.stem} {len(keys)} keys • {len(samples)} times • 32 vertices max {max_vertex:.3g} m • "
           f"24 face heights max {max_height:.3g} m", flush=True)
 
 
 def native_case(call, source, dest, case):
     from geometry_animation_tests import write_scene
 
-    if case in ("otherClip", "otherCurve", "rate", "transform", "long"):
+    if case in ("otherClip", "otherCurve", "rate", "transform", "long", "nineKeys"):
         call("scene_open", path=str(source))
         if case == "rate":
             call("animation_clip", frameRate=24000, frameRateDenominator=1001)
@@ -263,6 +298,9 @@ def native_case(call, source, dest, case):
             call("clip_create", name="Unused", fps=24, startFrame=1, endFrame=18)
         elif case == "otherCurve":
             call("geo_nodes_key_input", object="Dial", input="radius", frame=4, value=4)
+        elif case == "nineKeys":
+            for frame, value in EXTRA + [(12, .875)]:
+                call("geo_nodes_key_input", object="Dial", input="size", frame=frame, value=value)
         elif case == "long":
             call("animation_clip", endFrame=100001)
         else:
@@ -314,7 +352,7 @@ def check(root):
     cli = os.getenv("MACPOLY_CLI", "/Applications/MacPoly.app/Contents/Helpers/macpoly")
     blender = os.getenv("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
     root.mkdir()
-    source = root / "Dial.macpoly"
+    sources = {n: root / ("Dial.macpoly" if n == 3 else f"Dial{n}.macpoly") for n in KEYS}
     opt = ["--animated-scale", "--object", "Dial"]
 
     def exchange(package, output, edited=None, reason=None, options=opt):
@@ -331,27 +369,33 @@ def check(root):
 
     with bridge.macpoly(cli) as call:
         fixture(call, root / "base.macpoly", "Dial", dict(size=.5, count=4, radius=9, rise=.25, facing=False))
-        call("clip_create", name="Scale", fps=24, startFrame=1, endFrame=18)
-        for f, size in KEYS:
-            call("geo_nodes_key_input", object="Dial", input="size", frame=f, value=size)
-        call("scene_save", path=str(source))
-    before = fingerprint(source)
-    original = root / "original.blend"
-    exchange(source, original)
+        for count, source in sources.items():
+            call("scene_open", path=str(root / "base.macpoly"))
+            call("clip_create", name="Scale", fps=24, startFrame=1, endFrame=18)
+            for f, size in KEYS[count]:
+                call("geo_nodes_key_input", object="Dial", input="size", frame=f, value=size)
+            call("scene_save", path=str(source))
+    before = {source: fingerprint(source) for source in sources.values()}
+    for count, source in sources.items():
+        exchange(source, root / f"source-{count}.blend")
     subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec",
                     "--python-exit-code", "1", "--python", script, "--", root], check=True)
-    keys = read(source / "scene.json")["propertyAnimation"]["curves"][0]["keys"]
-    ids = [k["id"] for k in keys]
-    for case, middle in EDITS.items():
+    for case, (count, changes) in EDITS.items():
+        source = sources[count]
         result = root / (case + ".macpoly")
         exchange(source, result, case)
         expected = read(source / "scene.json")
-        expected["propertyAnimation"]["curves"][0]["keys"][1]["value"]["scalar"]["_0"] = single(middle)
+        keys = expected["propertyAnimation"]["curves"][0]["keys"]
+        ids = [k["id"] for k in keys]
+        for key, (frame, _) in zip(keys, KEYS[count]):
+            if frame in changes:
+                key["value"]["scalar"]["_0"] = single(changes[frame])
         assert read(result / "scene.json") == expected
         assert bridge.other_members(result) == bridge.other_members(source)
         with bridge.macpoly(cli) as call:
-            compare(call, result, read(root / (case + ".json")), ids, single(middle))
+            compare(call, result, read(root / (case + ".json")), ids, expected_keys(case))
 
+    source = sources[3]
     # Prove the observer reads the stored layer independently of current positions.
     with bridge.macpoly(cli) as call:
         call("scene_open", path=str(source))
@@ -384,8 +428,8 @@ def check(root):
             exchange(package, root / "reject.macpoly", "edited", reason)
     print(len(BAD_SOURCES), "unsupported native cases refused both ways", flush=True)
     for case, reason in BAD_BLENDS.items():
-        exchange(source, root / ("reject-" + case + ".macpoly"), case, reason)
-    assert fingerprint(source) == before
+        exchange(sources[5], root / ("reject-" + case + ".macpoly"), case, reason)
+    assert all(fingerprint(source) == digest for source, digest in before.items())
     print("PASS", len(BAD_BLENDS), "Blender edits refused • source unchanged • static and Copies guards intact")
 
 
