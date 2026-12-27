@@ -111,7 +111,8 @@ public actor RenderJobQueue {
     private var jobOrder: [RenderJobID] = []
     private var pendingQueue: [RenderJobID] = []
     private var running: [RenderJobID: Destination] = [:]
-    private var preflightingCount: Int = 0
+    // Keep each detached step cancellable until submit either registers the job or exits.
+    private var submissions: [RenderJobID: @Sendable () -> Void] = [:]
     private var completionWaiters: [RenderJobID: [CheckedContinuation<RenderJobProgress, Never>]] = [:]
 
     private let broadcaster = ProgressBroadcaster()
@@ -145,8 +146,16 @@ public actor RenderJobQueue {
         _ request: RenderJobRequest,
         backend backendOverride: (any FrameRenderBackend)? = nil
     ) async throws -> RenderJobID {
-        preflightingCount += 1
-        defer { preflightingCount -= 1 }
+        let jobID = RenderJobID()
+        let token = RenderCancellationToken()
+        defer { submissions.removeValue(forKey: jobID) }
+
+        // The worker may already have finished when cancelAll wins the actor.
+        // Check the submission token on this actor before accepting either result.
+        func checkSubmission() throws {
+            if token.isCancelled || Task.isCancelled { throw RenderJobError.cancelled }
+        }
+        try checkSubmission()
         let fs = self.fileSystem
         let eval = self.evaluator
 
@@ -158,9 +167,14 @@ public actor RenderJobQueue {
             resolvedBackend = existing
         } else {
             let provider = self.backendProvider
-            let created = try await Task.detached(priority: .userInitiated) {
-                try provider()
-            }.value
+            let creation = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try provider()
+            }
+            submissions[jobID] = { token.cancel(); creation.cancel() }
+            let result = await creation.result
+            try checkSubmission()
+            let created = try result.get()
             if cachedBackend == nil {
                 cachedBackend = created
             }
@@ -173,7 +187,8 @@ public actor RenderJobQueue {
         }
 
         // Run preflight validation off the actor so concurrent progress/cancel queries stay responsive.
-        let (preflight, destination) = try await Task.detached(priority: .userInitiated) {
+        let validation = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             let plan = try RenderJobRunner.preflight(
                 request: request,
                 fileSystem: fs,
@@ -181,9 +196,12 @@ public actor RenderJobQueue {
                 largestSide: resolvedBackend.largestSide
             )
             return (plan, Destination(request.target))
-        }.value
+        }
+        submissions[jobID] = { token.cancel(); validation.cancel() }
+        let result = await validation.result
+        try checkSubmission()
+        let (preflight, destination) = try result.get()
 
-        let jobID = RenderJobID()
         // A queued job cannot claim files until dispatch verifies them again.
         let initialProgress = RenderJobProgress(
             id: jobID,
@@ -197,7 +215,7 @@ public actor RenderJobQueue {
 
         let record = JobRecord(
             work: .init(request: request, preflight: preflight, backend: resolvedBackend, destination: destination),
-            cancellationToken: RenderCancellationToken(),
+            cancellationToken: token,
             progress: initialProgress,
             task: nil
         )
@@ -246,8 +264,9 @@ public actor RenderJobQueue {
         record.task?.cancel()
     }
 
-    /// Cancels all queued and running render jobs.
+    /// Cancels submissions already checking their inputs, queued jobs and running jobs.
     public func cancelAll() async {
+        for cancelSubmission in submissions.values { cancelSubmission() }
         let activeIDs = jobOrder.filter { id in
             guard let rec = jobs[id] else { return false }
             return !rec.progress.state.isTerminal
@@ -270,7 +289,7 @@ public actor RenderJobQueue {
 
     /// Returns `true` while any render job is queued, preflighting, running, or cancelling (for quit confirmation).
     public func hasUnfinishedJobs() async -> Bool {
-        if preflightingCount > 0 { return true }
+        if !submissions.isEmpty { return true }
         for id in jobOrder {
             if let rec = jobs[id], !rec.progress.state.isTerminal {
                 return true
