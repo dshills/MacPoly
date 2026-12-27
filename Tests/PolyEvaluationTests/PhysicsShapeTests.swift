@@ -189,6 +189,126 @@ final class PhysicsShapeTests: XCTestCase {
         }
     }
 
+    func testCapsuleEndpointContactsInEitherOrder() {
+        // The lower end of B projects into A. All three gaps were reported as separations in reverse order.
+        func check(_ p: V, _ u: V, _ q: V, _ v: V, _ overlap: Double, line: UInt = #line) {
+            func basis(_ axis: V) -> simd_double3x3 {
+                let x = simd_normalize(simd_cross(axis, [0, 0, 1]))
+                return simd_double3x3(columns: (x, axis, simd_cross(x, axis)))
+            }
+            let a = PhysicsConvexCollider.capsule(radius: 0.23, halfLine: 1.37, basis: basis(u))
+            let b = PhysicsConvexCollider.capsule(radius: 0.36, halfLine: 0.81, basis: basis(v))
+            let pa = PhysicsPose(position: p), pb = PhysicsPose(position: q)
+            let y = q - v * 0.81, x = p + u * simd_dot(y - p, u)
+            let normal = simd_normalize(y - x)
+            let ab = a.contacts(pa, with: b, pb, margin: 0)
+            let ba = b.contacts(pb, with: a, pa, margin: 0)
+            for (hits, n) in [(ab, normal), (ba, -normal)] {
+                guard let (depth, direction) = deepest(hits) else { XCTFail("Missed \(overlap) m along \(n)", line: line); continue }
+                XCTAssertEqual(depth, overlap, accuracy: 1e-12, line: line)
+                XCTAssertLessThan(simd_distance(direction, n), 1e-12, line: line)
+                let middle = x + normal * (0.23 - overlap / 2)
+                let error = hits.flatMap(\.points).map { simd_distance($0.position, middle) }.min() ?? .infinity
+                XCTAssertLessThan(error, 1e-11, line: line)
+            }
+        }
+        check(.zero, [0, 1, 0], [0.13500008100000002, 1.029999999999996, 0.5743474455414597],
+              [9.999999999999984e-8, 0.999999999999995, 0], 1e-8)
+        check(.zero, [0, 1, 0], [0.13500056700000002, 1.0299999999998015, 0.5743473225407076],
+              [6.999999999999428e-7, 0.999999999999755, 0], 1.297375738620758e-7)
+        check([14, -9, 5], [-0.5668603913821875, 0.8155919579927563, 0.1160993313485287],
+              [13.16464580763613, -8.402413222496419, 5.5950406848713445],
+              [-0.566861175179372, 0.815591467438733, 0.11609895053528863], 1.8533956907987596e-7)
+    }
+
+    func testClosestSegmentWitnessesInBothOrdersAndDirections() {
+        func check(_ p: V, _ d: V, _ q: V, _ e: V, _ s: Double, _ t: Double, accuracy: Double = 1e-12, line: UInt = #line) {
+            for (x, u, expectedS) in [(p, d, s), (p + d, -d, d == .zero ? 0 : 1 - s)] {
+                for (y, v, expectedT) in [(q, e, t), (q + e, -e, e == .zero ? 0 : 1 - t)] {
+                    let (a, b) = PhysicsConvexContacts.segments(x, u, y, v)
+                    let (c, z) = PhysicsConvexContacts.segments(y, v, x, u)
+                    for (i, j) in [(a, b), (z, c)] {
+                        XCTAssertTrue((0...1).contains(i) && (0...1).contains(j), line: line)
+                        XCTAssertEqual(i, expectedS, accuracy: accuracy, line: line)
+                        XCTAssertEqual(j, expectedT, accuracy: accuracy, line: line)
+                    }
+                }
+            }
+        }
+        // Parallel witnesses bisect the shared stretch, even for containment and opposite directions.
+        let up = V(0, 1, 0)
+        check(.zero, up * 4, [1, 3, 0], up * 2, 0.875, 0.25)
+        check(.zero, up * 4, [1, 1, 0], up, 0.375, 0.5)
+        check(.zero, up * 4, [1, 5, 0], up, 1, 0)
+        check(.zero, up * 4, [1, 3, 0], .zero, 0.75, 0)
+        check(.zero, .zero, [1, 3, 0], .zero, 0, 0)
+        check(.zero, up, [1, 2, 0], [1, 1, 0], 1, 0)
+        for tilt in [1e-12, 1e-7, 9.9e-7, 1.01e-6, 1e-4] {
+            let e = V(tilt, 1, 0)
+            check(.zero, up * 2, [0.25, 0.5, 0], e, 0.25, 0)
+            check(.zero, up * 2, V(0, 0.7, 0.5) - e * 0.65, e, 0.35, 0.65)
+        }
+        // Both oblique directions are perpendicular to (1, -2, 1). The small tilt is exactly representable.
+        let d = V(1.1, 1.3, 1.5), e = d + V(0, 0x1p-24, 0x1p-23)
+        let q = d * 0.35 - e * 0.65 + V(0.25, -0.5, 0.25)
+        check(.zero, d, q, e, 0.35, 0.65, accuracy: 1e-8)
+    }
+
+    func testGrazingCapsulesRespectTheMarginInEitherOrder() {
+        let a = PhysicsConvexCollider.capsule(radius: 0.23, halfLine: 1.37)
+        let b = PhysicsConvexCollider.capsule(radius: 0.36, halfLine: 0.81)
+        let flip = simd_quatd(ix: 1, iy: 0, iz: 0, r: 0)
+        for angle in [-1.01e-6, -1e-7, 0.0, 1e-12, 1e-7, 9.9e-7, 1.01e-6, 0.01] {
+            let turn = simd_quatd(angle: angle, axis: [0, 0, 1])
+            let axis = turn.act(V(0, 1, 0))
+            // Known closest pairs. For a cap, the rest of B points away from the normal.
+            let side = simd_normalize(V(0.135, 0, 0.574))
+            for (offset, normal) in [(angle > 0 ? 0.81 : -0.81, side), (0.243, V(0, 0, 1))] {
+                for (depth, margin) in [(1e-4, 0.0), (1e-8, 0.0), (-1e-8, 0.0), (-1e-8, 2e-8), (-3e-8, 2e-8)] {
+                    let center = V(0, 0.22, 0) + normal * (0.59 - depth) - axis * offset
+                    for (pa, rotation) in [(PhysicsPose(), turn * flip), (PhysicsPose(rotation: flip), turn)] {
+                        let pb = PhysicsPose(position: center, rotation: rotation)
+                        let ab = a.contacts(pa, with: b, pb, margin: margin)
+                        let ba = b.contacts(pb, with: a, pa, margin: margin)
+                        let label = "angle \(angle), offset \(offset), depth \(depth), margin \(margin)"
+                        XCTAssertEqual(ab, a.contacts(pa, with: b, pb, margin: margin), label)
+                        let forward = ab.flatMap(\.points), backward = ba.flatMap(\.points)
+                        XCTAssertEqual(forward.count, backward.count, label)
+                        for point in forward {
+                            XCTAssertTrue(backward.contains { simd_distance($0.position, point.position) < 1e-11
+                                && abs($0.depth - point.depth) < 1e-12 }, label)
+                        }
+                        for (hits, n) in [(ab, normal), (ba, -normal)] {
+                            if depth < -margin { XCTAssertTrue(hits.isEmpty, label); continue }
+                            guard let (actual, direction) = deepest(hits) else { XCTFail(label); continue }
+                            XCTAssertEqual(actual, depth, accuracy: 1e-12, label)
+                            XCTAssertLessThan(simd_distance(direction, n), 1e-12, label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testZeroLengthCapsuleAndStrictMargin() throws {
+        let point = PhysicsConvexCollider.capsule(radius: 0.25, halfLine: 0)
+        let line = PhysicsConvexCollider.capsule(radius: 0.25, halfLine: 1)
+        let atLimit = PhysicsPose(position: [0.625, 0.25, 0])
+        XCTAssertTrue(point.contacts(atLimit, with: line, .init(), margin: 0.125).isEmpty)
+        XCTAssertTrue(line.contacts(.init(), with: point, atLimit, margin: 0.125).isEmpty)
+        let inside = PhysicsPose(position: [0.625 - 1e-8, 0.25, 0])
+        let hit = try XCTUnwrap(point.contacts(inside, with: line, .init(), margin: 0.125).first)
+        XCTAssertEqual(hit.points.count, 1)
+        XCTAssertEqual(hit.points.first?.depth ?? .nan, -0.125 + 1e-8, accuracy: 1e-14)
+        XCTAssertEqual(hit.normal, [-1, 0, 0])
+
+        // A point lying on the axis has no direction of its own. Separate across the line.
+        let horizontal = PhysicsPose(rotation: simd_quatd(angle: .pi / 2, axis: [0, 0, 1]))
+        let centered = try XCTUnwrap(point.contacts(.init(), with: line, horizontal, margin: 0).first)
+        XCTAssertEqual(simd_length(centered.normal), 1, accuracy: 1e-12)
+        XCTAssertEqual(centered.normal.x, 0, accuracy: 1e-12)
+    }
+
     func testCapsulePairsHaveClosedForms() throws {
         var r = Random(state: 3)
         for i in 0..<300 {

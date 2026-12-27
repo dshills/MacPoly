@@ -64,6 +64,96 @@ enum NodePattern {
         return p + (shift - 0.5) * (2 * amount)
     }
 
+    // MARK: Normalized 3D fBM
+
+    /// Independent CPU sampler for the measured Blender 5.3 Noise Fac profile.
+    /// The existing noise texture uses its own value noise and octave conventions.
+    /// Gradient lattice method: Ken Perlin, "Improving Noise" (2002).
+    /// Integer mixing: Bob Jenkins's public-domain lookup3 finalizer (2006).
+    /// No Blender source or third-party implementation is included.
+    struct BlenderNoiseFac: Sendable {
+        enum Failure: Error {
+            case unsupportedSettings, invalidScale, invalidRoughness, invalidCoordinate
+        }
+
+        private let scale: Float
+        private let weights: Point
+        private let weightSum: Float
+
+        init(scale: Float, roughness: Float, detail: Float = 2, lacunarity: Float = 2, distortion: Float = 0,
+             dimensions: Int = 3, normalized: Bool = true, mode: String = "FBM", output: String = "Fac") throws {
+            guard dimensions == 3, normalized, mode == "FBM", output == "Fac",
+                  detail == 2, lacunarity == 2, distortion == 0 else { throw Failure.unsupportedSettings }
+            guard (0...1000).contains(scale) else { throw Failure.invalidScale }
+            guard (0...1).contains(roughness) else { throw Failure.invalidRoughness }
+            self.scale = scale
+            // Detail 2 includes the base octave and two finer octaves.
+            weights = Point(1, roughness, roughness * roughness)
+            weightSum = weights.x + weights.y + weights.z
+        }
+
+        /// Supply the original Blender-space vector before Scale. A stored
+        /// Float32 (1 - V) can lose bits, so reversing it cannot guarantee the source UV.
+        func sample(at coordinate: Point) throws -> Float {
+            let p = coordinate * scale
+            // Bound all three octaves before converting lattice origins to integers.
+            guard abs(p.x) <= 4096, abs(p.y) <= 4096, abs(p.z) <= 4096 else { throw Failure.invalidCoordinate }
+            let bands = Point(Self.noise(p), Self.noise(p * 2), Self.noise(p * 4))
+            let terms = bands * weights
+            return 0.5 * ((terms.x + terms.y + terms.z) / weightSum) + 0.5
+        }
+
+        // The duplicate directions in the 16-way improved-noise basis are intentional.
+        private static let gradients: [Point] = [
+            [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0],
+            [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
+            [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1],
+            [1, 1, 0], [0, -1, 1], [-1, 1, 0], [0, -1, -1]
+        ]
+
+        private static func gradient(_ x: Int32, _ y: Int32, _ z: Int32) -> Point {
+            func step(_ word: UInt32, _ prior: UInt32, _ turn: Int) -> UInt32 {
+                let rotated = (prior << turn) | (prior >> (32 - turn))
+                return (word ^ prior) &- rotated
+            }
+            // Three signed lattice indices, 12 bytes, seed 13. Wrap in UInt32.
+            let start: UInt32 = 0xdeadbeef &+ 12 &+ 13
+            let i = UInt32(bitPattern: x) &+ start
+            let j = UInt32(bitPattern: y) &+ start
+            let k = UInt32(bitPattern: z) &+ start
+            let k1 = step(k, j, 14), i1 = step(i, k1, 11), j1 = step(j, i1, 25)
+            let k2 = step(k1, j1, 16), i2 = step(i1, k2, 4), j2 = step(j1, i2, 14)
+            return gradients[Int(step(k2, j2, 24) & 15)]
+        }
+
+        private static func fade(_ t: Float) -> Float {
+            // Round the quintic once to limit cancellation near the upper cell edge.
+            let d = Double(t)
+            return Float(d * d * d * (10 + d * (6 * d - 15)))
+        }
+
+        private static func noise(_ p: Point) -> Float {
+            let cell = p.rounded(.down)
+            let origin = SIMD3<Int32>(cell)
+            let f = p - cell
+            let wx = fade(f.x), wy = fade(f.y), wz = fade(f.z)
+
+            func pair(_ y: Int32, _ z: Int32) -> Float {
+                func projection(_ x: Int32) -> Float {
+                    let slope = gradient(origin.x + x, origin.y + y, origin.z + z)
+                    let terms = slope * (f - Point(Float(x), Float(y), Float(z)))
+                    return terms.x + terms.y + terms.z
+                }
+                return (1 - wx) * projection(0) + wx * projection(1)
+            }
+            func plane(_ z: Int32) -> Float {
+                (1 - wy) * pair(0, z) + wy * pair(1, z)
+            }
+            // Signed 3D noise gain, applied before octave weighting.
+            return 0.982 * ((1 - wz) * plane(0) + wz * plane(1))
+        }
+    }
+
     // MARK: Cells
 
     enum Feature: String { case f1, f2, smooth, edge }

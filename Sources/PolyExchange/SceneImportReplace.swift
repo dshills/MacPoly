@@ -20,13 +20,17 @@ public extension ExchangeImportResult {
     /// Figures take their skeletons along from here on.
     func remembering(_ file: URL) -> ExchangeImportResult {
         guard !isPartialPreview else { return self }
-        return ExchangeImportResult(snapshot: snapshot.rememberingImport(of: file).carryingFigures(fromFile: true), bounds: bounds, report: report, isPartialPreview: isPartialPreview, variants: variants)
+        let noted = snapshot.rememberingImport(of: file, authoredNames: authoredNames, authoredParents: authoredParents)
+        var result = ExchangeImportResult(snapshot: noted.carryingFigures(fromFile: true), bounds: bounds, report: report, variants: variants)
+        result.authoredNames = authoredNames
+        result.authoredParents = authoredParents
+        return result
     }
 
     /// What would happen if this file took the place of its earlier import. Nil when the scene has none.
     func replacement(in scene: DocumentSnapshot, _ choice: SceneImportReplace = .init()) throws -> ImportReplacement? {
         guard !report.isBlocked, !isPartialPreview, !snapshot.isReadOnly else { return nil }
-        return try scene.replacingImport(with: snapshot, edited: choice.edited, addsNew: choice.addsNew)
+        return try scene.replacingImport(with: snapshot, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)
     }
 }
 

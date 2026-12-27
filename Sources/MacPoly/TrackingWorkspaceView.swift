@@ -39,11 +39,140 @@ private struct TrackedPlate: Sendable {
     }
 }
 
+/// The document value from which the draft was opened. A missing resource
+/// stays distinct from an authored project that happens to have default values.
+private struct TrackingSource: Equatable, Sendable {
+    let documentID: DocumentID
+    let tracking: TrackingProject?
+
+    init(_ snapshot: DocumentSnapshot) {
+        documentID = snapshot.documentID
+        tracking = snapshot.tracking
+    }
+
+    var draft: TrackingProject {
+        tracking ?? TrackingProject(camera:.init(width:640,height:480,focal:640),rate:try! RationalRate(24))
+    }
+}
+
+/// A drawing stays registered to the plate that opened it, even if history
+/// changes and the workspace drops its live solve while the sheet is open.
+private struct TrackingOverlay: Identifiable {
+    let id = UUID()
+    let image: LinearFilm
+    let matte: LinearFilm?
+    let frame: Int
+    let camera: TrackingCamera
+    let pose: Transform
+}
+
+private enum MotionMode: String, CaseIterable, Sendable {
+    case surveyed = "Surveyed Camera"
+    case unsurveyed = "Unsurveyed Camera"
+    case mesh = "Active Mesh"
+}
+
+/// The history token also changes when undo restores the same revision.
+/// Keep the exact authored inputs with the result until review and Apply.
+private struct MotionInput: Equatable, Sendable {
+    let mode: MotionMode
+    let project: TrackingProject
+    let first: Int
+    let last: Int
+    let source: TrackingSource
+    let history: HistoryRequest
+    let generation: UInt64
+    let target: ObjectID?
+    let objectInitial: Transform?
+
+    func solve() throws -> MotionResult {
+        try Task.checkCancellation()
+        guard first >= 0, last >= first, last <= 10_000_000 else {
+            throw TrackingError("Choose an ordered frame range from 0 to 10,000,000.")
+        }
+        let range = first...last
+        switch mode {
+        case .unsurveyed:
+            let result = try TrackingSolver.solveUnsurveyed(project,frames:range)
+            return MotionResult(input:self,poses:result.poses,reconstruction:result)
+        case .mesh, .surveyed:
+            if mode == .mesh && (target == nil || objectInitial == nil) {
+                throw TrackingError("Select a top-level mesh for the object solve.")
+            }
+            let poses = try TrackingSolver.solve(project,frames:range,objectInitial:objectInitial)
+            return MotionResult(input:self,poses:poses)
+        }
+    }
+}
+
+private struct MotionResult: Sendable {
+    let input: MotionInput
+    let poses: [TrackingPose]
+    let summary: String
+
+    struct Review: Sendable {
+        let fit: String
+        let validation: String
+    }
+    let review: Review?
+
+    init(input: MotionInput, poses: [TrackingPose], reconstruction: UnsurveyedTrackingSolution? = nil) {
+        self.input = input
+        self.poses = poses
+        let peak = poses.map(\.rmsPixels).max() ?? 0
+        let fit = String(format:"%d frames · peak inlier RMS %.3f px",poses.count,peak)
+        let errors = poses.flatMap(\.heldOutErrors).sorted()
+        var validation = ""
+        if !errors.isEmpty {
+            let p95 = Int(ceil(Double(errors.count)*0.95))-1
+            validation = String(format:"%d held-out samples · median %.3f px · p95 %.3f px",
+                                errors.count,errors[errors.count/2],errors[p95])
+        }
+        if let result = reconstruction {
+            let angle = String(format:"%.2f°",result.medianParallaxDegrees)
+            let minimum = poses.map(\.inliers).min() ?? 0
+            let support = [
+                "\(fit) · minimum \(minimum) inliers",
+                "\(result.epipolarInliers) of \(result.commonTracks) endpoint pairs agree · \(angle) median parallax",
+                "\(result.points.count) points · \(result.skippedTracks) skipped tracks · \(result.rejectedSamples) rejected samples"
+            ]
+            if errors.isEmpty {
+                validation = poses.count == 2
+                    ? "No score. Choose at least three frames to check held-out tracks."
+                    : "No score. Hold out tracks visible at both ends and on an interior frame."
+            }
+            if result.unscoredHeldOutTracks > 0 {
+                validation += "\nUnscored held-out tracks · \(result.unscoredHeldOutTracks)"
+            }
+            review = Review(fit:support.joined(separator:"\n"),validation:validation)
+            summary = "Review the camera fit and scale before applying motion."
+        } else {
+            review = nil
+            summary = errors.isEmpty ? fit : "\(fit) · \(validation)"
+        }
+    }
+
+    func canApply(to current: MotionInput, reviewed: Bool) -> Bool {
+        input == current && (input.mode != .unsurveyed || reviewed)
+    }
+
+    func command(current: MotionInput, reviewed: Bool, snapshot: DocumentSnapshot) throws -> DocumentCommand {
+        guard canApply(to:current,reviewed:reviewed), input.source == TrackingSource(snapshot),
+              input.history.documentID == snapshot.documentID,
+              input.history.revision == snapshot.revision, input.generation == snapshot.generation else {
+            throw TrackingError("Solve again and review the current motion before applying.")
+        }
+        return try TrackingSolver.command(input.project,solution:poses,snapshot:snapshot,objectID:input.target)
+    }
+}
+
 /// All edits stay in the draft until the user saves the tracks or applies a
 /// solved animation. Reopening requires an explicit plate selection.
 struct TrackingWorkspaceView: View {
     let editor: DocumentEditorState
     @Environment(\.dismiss) private var dismiss
+    @State private var source: TrackingSource
+    @State private var confirmReload = false
     @State private var draft: TrackingProject
     @State private var plate: TrackedPlate?
     @State private var selected: UUID?
@@ -60,12 +189,11 @@ struct TrackingWorkspaceView: View {
     @State private var status = "Open a local plate or import a survey."
     @State private var job: Task<Void,Never>?
     @State private var request = UUID()
-    @State private var objectMotion = false
-    @State private var solution: [TrackingPose] = []
-    @State private var target: ObjectID?
-    @State private var solvingRevision: UInt64?
-    @State private var drawing = false
-    @State private var drawingMask: LinearFilm?
+    @State private var motionMode: MotionMode = .surveyed
+    @State private var pendingSolve: MotionInput?
+    @State private var solution: MotionResult?
+    @State private var reviewed = false
+    @State private var drawing: TrackingOverlay?
     @State private var editingMask = false
     @State private var points: [SIMD2<Double>] = []
     @State private var feather = 3.0
@@ -79,16 +207,29 @@ struct TrackingWorkspaceView: View {
 
     init(editor: DocumentEditorState) {
         self.editor = editor
-        let existing = editor.snapshot.tracking
-        let rate = existing?.rate ?? (try! RationalRate(24))
-        _draft = State(initialValue:existing ?? TrackingProject(camera:.init(width:640,height:480,focal:640),rate:rate))
-        _numerator = State(initialValue:rate.numerator)
-        _denominator = State(initialValue:rate.denominator)
+        let source = TrackingSource(editor.committedSnapshot)
+        let project = source.draft
+        _source = State(initialValue:source)
+        _draft = State(initialValue:project)
+        _numerator = State(initialValue:project.rate.numerator)
+        _denominator = State(initialValue:project.rate.denominator)
     }
 
     var body: some View {
         VStack(spacing:0) {
             header.padding(12)
+            if trackingChanged {
+                HStack {
+                    Label("Tracking changed in the document. Reload before solving, saving or applying.",
+                          systemImage:"exclamationmark.triangle")
+                    Spacer()
+                    Button("Export Draft…") { transfer(importing:false) }
+                    Button("Reload Tracks…") { confirmReload = true }
+                        .disabled(editor.hasActivePreview)
+                }
+                .disabled(job != nil || editingMask)
+                .padding([.horizontal,.bottom],12)
+            }
             Divider()
             HSplitView {
                 VStack(spacing:10) {
@@ -107,6 +248,10 @@ struct TrackingWorkspaceView: View {
                 }.frame(minWidth:290,idealWidth:315,maxWidth:370)
             }.disabled(job != nil)
             Divider()
+            if let details = currentSolution?.review {
+                motionReview(details)
+                Divider()
+            }
             HStack {
                 if job != nil {
                     ProgressView().controlSize(.small)
@@ -115,21 +260,26 @@ struct TrackingWorkspaceView: View {
                 }
                 Text(status).font(.callout).lineLimit(3).textSelection(.enabled)
                 Spacer()
-                Button("Save Tracks") { if editor.commit(.setTracking(draft)) { dismiss() } }
-                    .disabled(job != nil || editingMask)
+                Button("Save Tracks") { commitTracking(.setTracking(draft)) }
+                    .disabled(job != nil || editingMask || editor.hasActivePreview || trackingChanged)
                 Button("Apply Motion") { apply() }.buttonStyle(.studioPrimary)
-                    .disabled(job != nil || solution.isEmpty || editingMask)
+                    .disabled(!canApply)
             }.padding(12)
         }
         .controlSize(.small)
         .frame(minWidth:900,idealWidth:1120,minHeight:610,idealHeight:730)
-        .onChange(of:draft) { _,_ in
-            solution = []
-            if mode != .original { mode = .original }
+        .onChange(of:motionInput) { previous, current in
+            if previous?.project != current?.project && mode != .original { mode = .original }
+            if let pendingSolve, pendingSolve != current {
+                cancel()
+                status = "The solve inputs changed. Solve again before applying."
+            }
+            if let solution, solution.input != current {
+                self.solution = nil
+                reviewed = false
+                if status == solution.summary { status = "The solve inputs changed. Solve again before applying." }
+            }
         }
-        .onChange(of:objectMotion) { _,_ in solution = [] }
-        .onChange(of:first) { _,_ in solution = [] }
-        .onChange(of:last) { _,_ in solution = [] }
         .onChange(of:mode) { _,_ in refresh() }
         .onDisappear { cancel() }
         .sheet(item: $pixelEntry, onDismiss: { pixelButton = true }) { entry in
@@ -154,13 +304,16 @@ struct TrackingWorkspaceView: View {
                 }
             }
         }
-        .sheet(isPresented:$drawing) {
-            let camera = draft.camera
-            let pose = objectMotion ? draft.initialCamera :
-                (solution.first(where:{ $0.frame == plate?.frame })?.transform ?? draft.initialCamera)
-            DrawingStudioView(plate:plate?.image,matte:drawingMask,frame:plate?.frame ?? frame,
-                project:{ try camera.project($0,pose:pose) },
-                unproject:{ try camera.unproject($0,pose:pose) },editor:editor)
+        .sheet(item:$drawing) { overlay in
+            DrawingStudioView(plate:overlay.image,matte:overlay.matte,frame:overlay.frame,
+                project:{ try overlay.camera.project($0,pose:overlay.pose) },
+                unproject:{ try overlay.camera.unproject($0,pose:overlay.pose) },editor:editor)
+        }
+        .confirmationDialog("Discard this draft and reload tracks?",isPresented:$confirmReload,titleVisibility:.visible) {
+            Button("Discard Draft and Reload",role:.destructive) { reloadTracks() }
+            Button("Keep Draft",role:.cancel) {}
+        } message: {
+            Text("Reloading replaces all unsaved tracking edits and disconnects the plate. To keep a copy, choose Keep Draft and then Export Draft.")
         }
         .confirmationDialog("Replace this draft and its marker data?",isPresented:$replacePlate) {
             Button("Open Different Plate",role:.destructive) { open(reconnect:false) }
@@ -183,7 +336,7 @@ struct TrackingWorkspaceView: View {
             }
             Text(draft.sourceName).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Button("Draw Overlay…") { openDrawing() }.disabled(plate == nil)
+            Button("Draw Overlay…") { openDrawing() }.disabled(plate == nil || trackingChanged)
             if !editingMask && job == nil {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                     .accessibilityHint("Discard unsaved tracking changes")
@@ -220,6 +373,8 @@ struct TrackingWorkspaceView: View {
                 Spacer()
                 Button("Track Range") { track() }.disabled(plate == nil || draft.markers.isEmpty)
                 Button("Solve Motion") { solve() }
+                    .disabled(editor.hasActivePreview || trackingChanged)
+                    .help(editor.hasActivePreview ? "Finish or cancel the active preview first." : "Fit motion over the selected range.")
             }
         }.textFieldStyle(.roundedBorder)
     }
@@ -356,14 +511,14 @@ struct TrackingWorkspaceView: View {
                         }
                     }
                     if let position = Binding($draft.markers[i].position) {
-                        Text(objectMotion ? "Local position (m)" : "World position (m)")
+                        Text(motionMode == .mesh ? "Local position (m)" : "World position (m)")
                         HStack {
                             ForEach(0..<3,id:\.self) { k in
                                 TextField(["X","Y","Z"][k],value:position[k],format:.number)
                             }
                         }
                         Button("Clear 3D Position") { draft.markers[i].position = nil }
-                    } else {
+                    } else if motionMode != .unsurveyed {
                         Button("Set 3D Position") { draft.markers[i].position = [0,0,-3] }
                     }
                     HStack {
@@ -381,10 +536,15 @@ struct TrackingWorkspaceView: View {
     private var solveSettings: some View {
         GroupBox("Calibration and motion") {
             VStack(alignment:.leading,spacing:8) {
-                Picker("Solve",selection:$objectMotion) {
-                    Text("Camera").tag(false)
-                    Text("Active mesh").tag(true)
-                }.pickerStyle(.segmented)
+                Picker("Solve",selection:$motionMode) {
+                    ForEach(MotionMode.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu)
+                    .accessibilityIdentifier("macpoly.tracking.motionMode")
+                if motionMode == .unsurveyed {
+                    Text("Use a fixed, calibrated lens and a static scene. Translate the camera. Track at least 16 points at different depths in both end frames. Leave their 3D positions empty.")
+                    Text("Choose 2–120 frames with at least 12 inliers per frame. The solve sets the distance between camera endpoints to one arbitrary scene unit.")
+                        .foregroundStyle(.secondary)
+                }
                 HStack {
                     Text("Focal length (px)")
                     TextField("Focal",value:$draft.camera.focal,format:.number)
@@ -413,9 +573,13 @@ struct TrackingWorkspaceView: View {
                         draft.camera = try TrackingSolver.calibrate(draft,frame:first,pose:draft.initialCamera)
                         status = "Lens calibrated from surveyed points."
                     } catch { status = error.localizedDescription }
-                }.disabled(objectMotion)
-                Text("Use six or more surveyed markers. A mesh solve uses a fixed camera. Camera keys match the rectified plate.")
-                    .foregroundStyle(.secondary)
+                }.disabled(motionMode != .surveyed)
+                if motionMode != .unsurveyed {
+                    Text(motionMode == .mesh
+                         ? "Use six or more surveyed markers in mesh coordinates and a fixed camera."
+                         : "Use six or more surveyed world positions per frame. Camera keys match the rectified plate.")
+                        .foregroundStyle(.secondary)
+                }
             }.padding(6)
         }
     }
@@ -500,6 +664,7 @@ struct TrackingWorkspaceView: View {
         request = UUID()
         job?.cancel()
         job = nil
+        pendingSolve = nil
         status = "Stopped. The draft is unchanged."
     }
 
@@ -509,11 +674,16 @@ struct TrackingWorkspaceView: View {
         request = token
         let worker = Task.detached(priority:.userInitiated) { try await operation() }
         job = Task {
-            defer { if request == token { job = nil } }
+            defer {
+                if request == token {
+                    job = nil
+                    pendingSolve = nil
+                }
+            }
             do {
                 let value = try await withTaskCancellationHandler(operation:{ try await worker.value },
                                                                   onCancel:{ worker.cancel() })
-                if request == token { complete(value) }
+                if request == token && !Task.isCancelled { complete(value) }
             } catch { if request == token { status = error.localizedDescription } }
         }
     }
@@ -623,50 +793,130 @@ struct TrackingWorkspaceView: View {
         }
     }
 
-    private func solve() {
-        guard first >= 0, last >= first, last <= 10_000_000 else {
-            status = "Choose an ordered frame range."
+    private var trackingChanged: Bool {
+        source != TrackingSource(editor.snapshot) || source != TrackingSource(editor.committedSnapshot)
+    }
+
+    private func reloadTracks() {
+        guard trackingChanged, job == nil, !editingMask, !editor.hasActivePreview else { return }
+        let latest = TrackingSource(editor.committedSnapshot)
+        source = latest
+        draft = latest.draft
+        numerator = draft.rate.numerator
+        denominator = draft.rate.denominator
+        solution = nil
+        reviewed = false
+        selected = nil
+        maskID = nil
+        markerDrag = nil
+        points = []
+        plate = nil
+        preview = nil
+        output = nil
+        mode = .original
+        frame = 0
+        first = 0
+        last = 239
+        status = latest.tracking == nil ? "No tracks in the document. Open a plate or import a survey."
+            : "Reloaded the document’s tracks. Check the range and reconnect the plate."
+    }
+
+    private func commitTracking(_ command: DocumentCommand) {
+        guard job == nil, !editingMask, !editor.hasActivePreview else { return }
+        guard !trackingChanged else {
+            status = "Tracking changed in the document. Reload tracks before saving or applying."
             return
         }
-        let object = objectMotion ? editor.activeObject : nil
-        if objectMotion && object?.kind.meshData == nil {
-            status = "Select a top-level mesh for the object solve."
-            return
+        if editor.commit(command) {
+            source = TrackingSource(editor.committedSnapshot)
+            dismiss()
+        } else {
+            status = "Could not save tracking changes. Review the document diagnostics."
         }
-        let project = draft, range = first...last
-        solvingRevision = editor.snapshot.revision
-        solution = []
-        target = object?.id
-        status = "Solving motion…"
-        perform({ try TrackingSolver.solve(project,frames:range,objectInitial:object?.transform) }) { poses in
-            solution = poses
-            let errors = poses.flatMap(\.heldOutErrors).sorted()
-            let maximum = poses.map(\.rmsPixels).max() ?? 0
-            status = String(format:"%d frames · peak inlier RMS %.3f px",poses.count,maximum)
-            if !errors.isEmpty {
-                let p95 = min(errors.count-1,Int(ceil(Double(errors.count)*0.95))-1)
-                status += String(format:" · held out median %.3f px, p95 %.3f px",errors[errors.count/2],errors[p95])
+    }
+
+    private var motionInput: MotionInput? {
+        guard !trackingChanged else { return nil }
+        let mesh = motionMode == .mesh && editor.activeMeshObjectData != nil ? editor.activeObject : nil
+        return MotionInput(mode:motionMode,project:draft,first:first,last:last,
+                           source:source,history:editor.history.request,generation:editor.snapshot.generation,
+                           target:mesh?.id,objectInitial:mesh?.transform)
+    }
+
+    private var currentSolution: MotionResult? {
+        guard let solution, solution.input == motionInput, !editor.hasActivePreview else { return nil }
+        return solution
+    }
+
+    private var canApply: Bool {
+        guard let input = motionInput else { return false }
+        return job == nil && !editingMask && !editor.hasActivePreview &&
+            solution?.canApply(to:input,reviewed:reviewed) == true
+    }
+
+    private func motionReview(_ details: MotionResult.Review) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(alignment:.top,spacing:18) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Unsurveyed camera · frames \(first)–\(last)").font(.headline)
+                    Text(details.fit)
+                }
+                Divider()
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Held-out check").font(.headline)
+                    Text(details.validation)
+                    Text("Only frames between the endpoints are scored.").foregroundStyle(.secondary)
+                }
             }
+            .monospacedDigit()
+            .textSelection(.enabled)
+            .fixedSize(horizontal:false,vertical:true)
+            Toggle("I reviewed the fit and accept one arbitrary scene unit between the first and last camera positions.",
+                   isOn:$reviewed)
+                .disabled(job != nil || editingMask)
+                .accessibilityIdentifier("macpoly.tracking.review")
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .padding(12)
+    }
+
+    private func solve() {
+        guard let input = motionInput else {
+            status = "Tracking changed in the document. Reload tracks before solving."
+            return
+        }
+        solution = nil
+        reviewed = false
+        pendingSolve = input
+        status = "Solving motion…"
+        perform({ try input.solve() }) { result in
+            guard input == motionInput, !editor.hasActivePreview else {
+                status = "The solve inputs changed. Solve again before applying."
+                return
+            }
+            solution = result
+            status = result.summary
         }
     }
 
     private func apply() {
+        guard let input = motionInput, let solution else { return }
         do {
-            guard solvingRevision == editor.snapshot.revision else { throw TrackingError("The document changed. Solve again before applying.") }
-            let command = try TrackingSolver.command(draft,solution:solution,snapshot:editor.snapshot,objectID:target)
-            if editor.commit(command) { dismiss() }
-            else { status = "Unable to apply this motion. Review the document diagnostics." }
+            let command = try solution.command(current:input,reviewed:reviewed,snapshot:editor.committedSnapshot)
+            commitTracking(command)
         } catch { status = error.localizedDescription }
     }
 
     private func openDrawing() {
-        guard let plate else { return }
-        guard !draft.masks.isEmpty else { drawingMask = nil; drawing = true; return }
+        guard let plate, !trackingChanged else { return }
         let project = draft
-        perform({ try TrackingFilm.matte(project,frame:plate.frame) }) { film in
-            drawingMask = film
-            drawing = true
+        let pose = motionMode == .mesh ? project.initialCamera :
+            (currentSolution?.poses.first(where:{ $0.frame == plate.frame })?.transform ?? project.initialCamera)
+        func present(_ matte: LinearFilm?) {
+            drawing = TrackingOverlay(image:plate.image,matte:matte,frame:plate.frame,camera:project.camera,pose:pose)
         }
+        guard !project.masks.isEmpty else { present(nil); return }
+        perform({ try TrackingFilm.matte(project,frame:plate.frame) }) { film in present(film) }
     }
 
     private func transfer(importing: Bool) {

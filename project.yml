@@ -677,6 +677,48 @@ schemes:
       config: Debug
       targets:
         - PolyCoreTests
+  MacPoly-Focused-GeometryTests:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+    test:
+      config: Debug
+      targets:
+        - PolyGeometryTests
+  MacPoly-Focused-StorageTests:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+        PolyStorage: all
+    test:
+      config: Debug
+      targets:
+        - PolyStorageTests
+  MacPoly-Focused-EvaluationTests:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+        PolyStorage: all
+        PolyEvaluation: all
+    test:
+      config: Debug
+      targets:
+        - PolyEvaluationTests
+  MacPoly-Focused-ExchangeTests:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+        PolyStorage: all
+        PolyEvaluation: all
+        PolyExchange: all
+    test:
+      config: Debug
+      targets:
+        - PolyExchangeTests
   MacPoly-Focused-MetalTests:
     build:
       targets:
