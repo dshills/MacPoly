@@ -31,3 +31,9 @@ Use Morgan.mpcharacter to exercise the asymmetric support mask on Jump.
 Its 40 frames have no keyed wink. Theo.mpcharacter has 42 frames. Both
 fixtures use the original character mesh, rig and clothing. The preview
 samples the existing eye surface, without adding another eyeball or lid.
+
+Robin.mpcharacter is the M7 free Jump control with four lower-body helpers.
+Run the same --check to compare the face and shirt against the original
+performance at frames 0, 7.5, 8, 8.5, 9, 21, 37 and the last frame.
+Portrait skin uses a separate rest-pose UV layer for complexion and pore
+normals. The recipe skin color remains the underlying tint.
