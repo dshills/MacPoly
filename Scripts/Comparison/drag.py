@@ -1,6 +1,11 @@
-"""Compare one continuous vertex drag in Release MacPoly and headless Blender."""
+"""Compare one continuous vertex drag in Release MacPoly and headless Blender.
+
+--dense runs a strict 8² seamed slide gate before the 128², 80-warm-step
+benchmark. The original grid mode keeps the topology-changing lift separate.
+"""
 import argparse
 import collections
+import hashlib
 import itertools
 import json
 import math
@@ -24,23 +29,42 @@ def revision():
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
+def private_paths():
+    # Xcode's target-only mode uses the home directory for DerivedData.
+    for name in ("tmp", "Cache", "home", "Modules", "SwiftModules"):
+        (BUILD / name).mkdir(parents=True, exist_ok=True)
+    os.environ.update(HOME=str(BUILD / "home"), CFFIXED_USER_HOME=str(BUILD / "home"),
+                      TMPDIR=str(BUILD / "tmp") + "/", XDG_CACHE_HOME=str(BUILD / "Cache"),
+                      SWIFT_MODULECACHE_PATH=str(BUILD / "SwiftModules"), CLANG_MODULE_CACHE_PATH=str(BUILD / "Modules"),
+                      PYTHONDONTWRITEBYTECODE="1")
+
+
 def build():
-    BUILD.mkdir(parents=True, exist_ok=True)
+    (BUILD / "Modules/Session.modulevalidation").touch()
     log = BUILD / "build.log"
     print("Building Release CPU libraries, log", log, flush=True)
     with log.open("w") as stream:
         subprocess.run(["xcodebuild", "-project", "MacPoly.xcodeproj", "-target", "PolyEvaluation",
-                        "-configuration", "Release", "-jobs", "4", f"SYMROOT={BUILD}/Products",
+                        "-configuration", "Release", "-jobs", "2", f"SYMROOT={BUILD}/Products",
                         f"OBJROOT={BUILD}/Intermediates", f"SHARED_PRECOMPS_DIR={BUILD}/Precompiled",
-                        f"MODULE_CACHE_DIR={BUILD}/Modules", "CODE_SIGNING_ALLOWED=NO", "build"],
+                        f"MODULE_CACHE_DIR={BUILD}/Modules", "COMPILER_INDEX_STORE_ENABLE=NO", "CODE_SIGNING_ALLOWED=NO",
+                        f"CACHE_ROOT={BUILD}/Cache", f"CCHROOT={BUILD}/Cache", f"SDK_STAT_CACHE_DIR={BUILD}/Cache",
+                        f"CLANG_MODULES_BUILD_SESSION_FILE={BUILD}/Modules/Session.modulevalidation",
+                        f"COMPILATION_CACHE_CAS_PATH={BUILD}/Cache/CAS", "SWIFT_COMPILATION_MODE=wholemodule",
+                        "SWIFT_NUM_THREADS=2", "build"],
                        stdout=stream, stderr=subprocess.STDOUT, check=True)
-    subprocess.run(["swiftc", "-O", "-swift-version", "6", "-parse-as-library", "-target", "arm64-apple-macosx15.0",
+    compile_driver()
+
+
+def compile_driver():
+    subprocess.run(["swiftc", "-O", "-j", "2", "-swift-version", "6", "-parse-as-library", "-target", "arm64-apple-macosx15.0",
                     "-module-cache-path", BUILD / "SwiftModules", "-I", PRODUCTS, "-I", "Sources/PolyGeometry/include",
-                    "-L", PRODUCTS, "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry", "-lc++",
+                    "-L", PRODUCTS, "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
                     HERE / "drag.swift", "-o", BUILD / "drag"], check=True)
     info = dict(head=revision(), swift=subprocess.check_output(["swiftc", "--version"], text=True,
                                                                stderr=subprocess.STDOUT).strip(),
-                configuration="Release", driver_optimization="-O")
+                configuration="Release", driver_optimization="-O",
+                driver_sha256=hashlib.sha256((HERE / "drag.swift").read_bytes()).hexdigest())
     (BUILD / "binary.json").write_text(json.dumps(info, indent=2))
 
 
@@ -114,12 +138,17 @@ def summarize(path, run, gesture):
         if not previous < s["probe"] <= delta + EPS or not 0 <= s["edit_ms"] <= s["ms"]:
             raise ValueError(f"{path} stalled or invalid step: {s}")
         previous = s["probe"]
+        if gesture.get("dense") and s["cage_faces"] != gesture["n"]**2:
+            raise ValueError(f"Connectivity changed: {s}")
         if path == "blender" or gesture["axis"] == 0:
             n = gesture["n"]
             if (s["vertices"], s["faces"]) != (4 * (2*n+1)**2, 16*n*n) or abs(s["probe"] - 9*delta/16) > EPS:
                 raise ValueError(f"Expected regular level-one Catmull-Clark result: {s}")
-    if path == "scene" and not run["repeat_hits"]:
-        raise ValueError("Unchanged scene did not reuse the mesh cache")
+    if path == "scene":
+        if not run["repeat_hits"]:
+            raise ValueError("Unchanged scene did not reuse the mesh cache")
+        if gesture.get("dense") and (run["repeat_display_hits"] != 2 or run["repeat_mesh_evals"] or run["repeat_display_builds"]):
+            raise ValueError("Unexpected work on the unchanged scene")
     warm = samples[SKIP:]
 
     def percentile(field, q):
@@ -132,8 +161,14 @@ def summarize(path, run, gesture):
                 final_probe=samples[-1]["probe"], cage_faces=samples[-1]["cage_faces"],
                 vertices=samples[-1]["vertices"], faces=samples[-1]["faces"])
     if path == "scene":
-        data.update(repeat_hits=run["repeat_hits"], cache_mib=samples[-1]["cache_bytes"] / 2**20,
+        data.update(repeat_hits=run["repeat_hits"], repeat_display_hits=run.get("repeat_display_hits"),
+                    cache_mib=samples[-1]["cache_bytes"] / 2**20,
+                    peak_cache_mib=max(s["cache_bytes"] for s in samples) / 2**20,
                     **{k: sum(s[k] for s in samples) for k in ("mesh_hits", "prefix_stages", "display_hits")})
+        if gesture.get("dense"):
+            data.update(repeat_mesh_evals=run["repeat_mesh_evals"], repeat_display_builds=run["repeat_display_builds"])
+            counters = ("mesh_evals", "mesh_hits", "prefix_stages", "display_builds", "display_hits", "transform_hits")
+            data["warm_counters"] = {key: sum(s[key] for s in warm) for key in counters}
     print(f"  {path:7} cold {data['cold_ms']:7.3f}  p50 {data['p50_ms']:7.3f}  p95 {data['p95_ms']:7.3f} ms"
           f"  peak {data['peak_mib']:6.1f} MiB", flush=True)
     return data
@@ -144,21 +179,40 @@ def measure(folder, gesture):
     source = folder / "gesture.json"
     source.write_text(json.dumps(gesture))
     summary, surfaces = {}, {}
+    dense = gesture.get("dense", False)
     for path in ("stack", "scene", "blender"):
         output = folder / f"{path}.json"
         cmd = [BUILD / "drag", source, path, output]
+        env = None
         if path == "blender":
-            cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1",
+            env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1")
+            cmd = [BLENDER, "-b", "--factory-startup", "-t", "1", "--python-exit-code", "1",
                    "--python", HERE / "drag_blender.py", "--", source, output]
         with (folder / f"{path}.log").open("w") as log:
-            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
         run = json.loads(output.read_text())
-        surfaces[path] = run.pop("surface")
+        if dense and path != "blender":
+            with Path(str(output) + ".bin").open("rb") as stream:
+                h = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1024*1024), b""):
+                    h.update(chunk)
+                digest = h.hexdigest()
+            if path == "stack":
+                summary["surface_sha256"] = digest
+            elif digest != summary["surface_sha256"]:
+                raise ValueError("Stack and scene produced different surfaces")
+        elif not dense:
+            surfaces[path] = run.pop("surface")
         summary[path] = summarize(path, run, gesture)
         if path == "blender":
             summary["version"] = f"{run['version']} {run['build']}"
-    summary["internal"] = compare(surfaces["stack"], surfaces["scene"])
-    summary["cross"] = compare(surfaces["scene"], surfaces["blender"])
+    if dense:
+        summary["internal"] = dict(equal=True)
+        summary["cross"] = run["checks"]
+        summary["blender_threads"] = run["threads"]
+    else:
+        summary["internal"] = compare(surfaces["stack"], surfaces["scene"])
+        summary["cross"] = compare(surfaces["scene"], surfaces["blender"])
     print("  scene vs Blender", summary["cross"], flush=True)
     return summary
 
@@ -174,21 +228,46 @@ def known_lift_gap(case, n):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--grids", type=int, nargs="+", default=[8, 32])
-    parser.add_argument("--samples", type=int, default=21, help="warm steps per gesture")
+    parser.add_argument("--dense", action="store_true", help="8² correctness gate then 128² UV-seamed slide, 80 warm samples")
+    parser.add_argument("--grids", type=int, nargs="+")
+    parser.add_argument("--samples", type=int, help="warm steps per gesture (default 21)")
     parser.add_argument("--reuse", action="store_true", help="skip compilation, use existing private binary")
     parser.add_argument("--strict", action="store_true", help="fail even on known lift differences")
     args = parser.parse_args()
+    if args.dense and (args.grids is not None or args.samples is not None):
+        parser.error("--dense fixes both grids and sample counts")
+    args.grids = args.grids or [8, 32]
+    args.samples = 21 if args.samples is None else args.samples
     if not 1 <= args.samples <= 100 or len(set(args.grids)) != len(args.grids) or any(
             n < 4 or n > 64 or n % 2 for n in args.grids):
         parser.error("Use distinct even grids 4–64 and 1–100 warm samples")
     os.chdir(ROOT)
+    private_paths()
     if not args.reuse:
         build()
     out = Path(tempfile.mkdtemp(dir=BUILD, prefix="run-"))
     print("Evidence", out, flush=True)
     report = dict(head=revision(), binary=json.loads((BUILD / "binary.json").read_text()),
                   macos=platform.mac_ver()[0], arch=platform.machine(), reused_binary=args.reuse, cases={})
+    if args.dense:
+        report["protocol"] = dict(quality="viewport", warmup_edits=SKIP, percentile="nearest rank",
+                                  peak="Darwin process high-water RSS through last changed edit",
+                                  final_capture="after timing and RSS samples", control="unchanged scene",
+                                  topology="unwelded Mirror X, Catmull-Clark 1, Array x2 at +8 m X",
+                                  gesture="planar +X slide at UV seam, split normals on outer quarters")
+        if report["binary"].get("driver_sha256") != hashlib.sha256((HERE / "drag.swift").read_bytes()).hexdigest():
+            raise ValueError("Rebuild the dense driver before reuse")
+        for n, count in ((8, 4), (128, 80)):
+            name = f"{n}-seamed-slide"
+            print(name, flush=True)
+            steps = count + SKIP
+            offsets = [0.5 / n * i / steps for i in range(1, steps + 1)]
+            case = measure(out / name, dict(n=n, axis=0, dense=True, offsets=offsets))
+            report["cases"][name] = case
+            (out / "result.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+            if not case["cross"]["equal"]:
+                raise SystemExit(f"{name} failed the strict geometry gate")
+        return
     failed = False
     for n in args.grids:
         steps = args.samples + SKIP

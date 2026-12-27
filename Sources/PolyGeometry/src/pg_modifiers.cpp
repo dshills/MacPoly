@@ -3,6 +3,7 @@
 #include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
+#include <mutex>
 #include <type_traits>
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
@@ -247,6 +248,33 @@ struct ReplicaTransform {
     double normal[9];
 };
 
+// Vertex previews can be siblings of the same original mesh. Look through
+// live results as well as the source handle's last plan. The index owns
+// neither end of the prototype chain, even after its slots are evicted.
+struct ReplicaCache {
+    std::mutex lock;
+    std::array<std::weak_ptr<const PGReplicaPlan>, 16> slots;
+    size_t cursor = 0;
+
+    std::shared_ptr<const PGReplicaPlan> lookup(const PGMeshOpaque& src, const std::vector<uint8_t>& reversed) {
+        auto matches = [&](const auto& plan) {
+            return plan && plan->topology->prototype == src.sharedTopo &&
+                   plan->nextID == src.nextID && plan->reversed == reversed;
+        };
+        if (auto plan = std::atomic_load(&src.replicaPlan); matches(plan)) return plan;
+        std::lock_guard guard(lock);
+        for (const auto& slot : slots) {
+            if (auto plan = slot.lock(); matches(plan)) return plan;
+        }
+        return {};
+    }
+
+    void store(const std::shared_ptr<const PGReplicaPlan>& plan) {
+        std::lock_guard guard(lock);
+        slots[cursor++ % slots.size()] = plan;
+    }
+};
+
 // `placements`, when given, holds `count` transforms starting with the identity
 // and replaces the repeated step.
 PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
@@ -303,9 +331,8 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
     }
 
     // Convert the immutable topology to offsets once, independent of copy count.
-    auto prior = std::atomic_load(&src.replicaPlan);
-    if (prior && (prior->nextID != src.nextID || prior->reversed != reversed ||
-                  prior->topology->prototype != src.sharedTopo)) prior.reset();
+    static ReplicaCache cache;
+    auto prior = cache.lookup(src, reversed);
     std::shared_ptr<PGReplicaPlan> fresh;
     if (!prior) {
         PGTraceSpan trace("Replicate.offsets");
@@ -444,8 +471,18 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         dst.folded = true;
     }
     const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, src.tolerance, outMesh, diagnostics);
-    if (status == PG_OK && fresh && fresh->admit())
-        std::atomic_store(&src.replicaPlan, std::shared_ptr<const PGReplicaPlan>(std::move(fresh)));
+    if (status != PG_OK) return status;
+    if (fresh) {
+        if (!fresh->admit()) return status;
+        prior = std::move(fresh);
+        cache.store(prior);
+    }
+    std::atomic_store(&src.replicaPlan, prior);
+    // Alias the result's topology to its admitted plan, keeping the same
+    // address for all index references and subdivision stencil lookups.
+    // Ownership runs only upstream (result -> plan -> topology -> source
+    // topology). The last live user releases its charge against the 64 MiB cap.
+    (*outMesh)->sharedTopo = {prior, prior->topology.get()};
     return status;
 }
 
