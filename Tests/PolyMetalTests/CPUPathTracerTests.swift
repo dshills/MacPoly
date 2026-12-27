@@ -95,6 +95,96 @@ final class CPUPathTracerTests: XCTestCase {
         }
     }
 
+    // Looking toward -Z from between the receiver and the sheets keeps the sheets
+    // out of camera rays. Only rays toward the light at +Z can reach them.
+    private func shadowTile(_ sheets: [MaterialResource], receiver: MaterialResource? = MaterialResource(name: "Wall"),
+                            light: LightKind = .directional, image: PolyCore.ImageResource? = nil) throws -> PathTraceTile {
+        var doc = DocumentSnapshot.makeEmpty()
+        doc.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        if let image { doc.images[image.id] = image }
+        let quad = try MeshHandle.buildFromRaw(positions: [[-2,-2,0], [2,-2,0], [2,2,0], [-2,2,0]],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3], cornerUVs: [[0,0], [1,0], [1,1], [0,1]]).get().mesh
+        doc.meshes[quad.meshID] = quad
+        func add(_ object: SceneObject) {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[object.collectionID]?.objectIDs.append(object.id)
+        }
+        func panel(_ material: MaterialResource, z: Double) {
+            doc.materials[material.id] = material
+            add(SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0,0,z]),
+                            kind: .mesh(.init(meshID: quad.meshID, materialSlots: [material.id]))))
+        }
+        if let receiver {
+            panel(receiver, z: 0)
+        } else {
+            var fog = SceneObject(name: "Fog", collectionID: doc.rootCollectionID, kind: .empty)
+            fog.volume = SceneVolume(kind: .fog, size: [2,2,2], look: VolumeLook(density: 1.5, color: .one, anisotropy: 0),
+                                     fog: FogShape(edge: 0, noise: 0))
+            add(fog)
+        }
+        for sheet in sheets { panel(sheet, z: 2) }
+        add(SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0,0,4]),
+                        kind: .light(LightData(kind: light, intensity: 4, castsShadows: true))))
+        let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+            .lookAt(eye: [0,0,1.5], target: .zero, projection: .orthographic(width: 1), aspectRatio: 1))
+        let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: 12, height: 12, calibrated: light != .directional)
+        var tile: PathTraceTile?
+        try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+        return try XCTUnwrap(tile)
+    }
+
+    func testDirectionalShadowsRespectCutoutsAndCoincidentBlockers() throws {
+        let hole = MaterialResource(name: "Hole", baseColorFactor: [1,1,1,0.25], alphaMode: .mask(cutoff: 0.5))
+        let opaque = MaterialResource(name: "Opaque")
+        let open = try shadowTile([]), masked = try shadowTile([hole]), blocked = try shadowTile([opaque])
+        XCTAssertTrue(try XCTUnwrap(open.passes["Direct"]).allSatisfy { $0.x > 0.1 })
+        XCTAssertTrue(try XCTUnwrap(open.passes["Shadow"]).allSatisfy { $0.x == 0 })
+        XCTAssertTrue(try XCTUnwrap(blocked.passes["Shadow"]).allSatisfy { $0.x == 1 })
+        XCTAssertTrue(try XCTUnwrap(blocked.passes["Direct"]).allSatisfy { $0.x == 0 })
+        XCTAssertEqual(masked.beauty, open.beauty)
+        for pass in ["Direct", "Shadow"] { XCTAssertEqual(masked.passes[pass], open.passes[pass]) }
+
+        let blend = MaterialResource(name: "Blend", baseColorFactor: .zero, alphaMode: .blend)
+        let glass = MaterialResource(name: "Glass", transmissionFactor: 1)
+        let portal = MaterialResource(name: "Portal", shaderGraph: RayPortal.graph())
+        for sheets in [[hole, opaque], [opaque, hole], [hole, blend], [hole, glass], [hole, portal]] {
+            let tile = try shadowTile(sheets)
+            XCTAssertEqual(tile.beauty, blocked.beauty, "\(sheets.map(\.name))")
+            XCTAssertEqual(tile.passes["Shadow"], blocked.passes["Shadow"])
+        }
+
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([0,0,0,0, 0,0,0,255]), width: 2, height: 1).get()
+        let image = PolyCore.ImageResource(name: "Split", format: .png, width: 2, height: 1, encodedBytes: png)
+        let split = MaterialResource(name: "Split", baseColorFactor: [1,1,1,0.5], alphaMode: .mask(cutoff: 0.5),
+                                     baseColorTexture: TextureBinding(imageID: image.id))
+        let projected = try shadowTile([split], image: image)
+        let shadow = try XCTUnwrap(projected.passes["Shadow"])
+        for i in projected.beauty.indices {
+            let left = i % projected.width < projected.width / 2
+            XCTAssertEqual(projected.beauty[i], left ? open.beauty[i] : blocked.beauty[i])
+            XCTAssertEqual(shadow[i].x, left ? 0 : 1)
+        }
+    }
+
+    func testCutoutsPassGlossyAreaLightAndVolumeLighting() throws {
+        let hole = MaterialResource(name: "Hole", baseColorFactor: .zero, alphaMode: .mask(cutoff: 0.5))
+        let opaque = MaterialResource(name: "Opaque")
+        // A perfect mirror samples the reflected rectangle independently of the lamp sample.
+        let mirror = MaterialResource(name: "Mirror", baseColorFactor: .one, metallicFactor: 1, roughnessFactor: 0)
+        let cases: [(MaterialResource?, LightKind, String)] = [(mirror, .area(width: 2, height: 2), "Glossy"), (nil, .directional, "Volume")]
+        for (receiver, light, pass) in cases {
+            let open = try shadowTile([], receiver: receiver, light: light)
+            let masked = try shadowTile([hole], receiver: receiver, light: light)
+            let blocked = try shadowTile([opaque], receiver: receiver, light: light)
+            XCTAssertTrue(try XCTUnwrap(open.passes[pass]).contains { $0.x > 0.01 }, pass)
+            XCTAssertTrue(try XCTUnwrap(blocked.passes[pass]).allSatisfy { $0.x == 0 }, pass)
+            XCTAssertEqual(masked.passes[pass], open.passes[pass], pass)
+            XCTAssertEqual(masked.beauty, open.beauty, pass)
+        }
+    }
+
     func testEmbeddedPanoramaIsUsedForCameraRays() throws {
         var scene = DocumentSnapshot.makeDefault()
         for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
