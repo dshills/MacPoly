@@ -14,6 +14,8 @@ PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PG
 
 // Partial topology preflights include the untouched cage. Use the same weights for the operation.
 // Bevel estimates selected strips and junctions. Solidify counts back faces and tapered rims.
+// Solidify reports zero bytes for an unchanged surface. Otherwise reserve estimatedBytes
+// and use the reserving variant below for any additional storage needed during fold repair.
 PGPreflightResult pg_modifier_preflight_bevel_within(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter,
                                                      double angleRadians, const float* weights, size_t count, uint64_t maxTriangles);
 PGPreflightResult pg_modifier_preflight_solidify_within(PGMeshRef mesh, bool createRim, const float* weights, size_t count, uint64_t maxTriangles);
@@ -27,6 +29,12 @@ PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOption
 // Thickness follows the weights. Faces without any weight stay a single surface.
 PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double offset, bool createRim,
                                      const float* weights, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// As above, with a synchronous request for additional scratch at most once, before
+// building a second surface to repair folded quads. Refusal leaves outMesh null.
+PGStatus pg_modifier_solidify_within_reserving(PGMeshRef mesh, double thickness, double offset, bool createRim,
+                                               const float* weights, size_t count, bool (*reserve)(void*, uint64_t), void* context,
+                                               PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 // A closed, rounded body around every edge. `detail` is the number of faces around its thinnest part. Weights may be null
 // and scale the radius at each vertex, down to a small share of it.

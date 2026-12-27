@@ -51,6 +51,21 @@ public extension MeshHandle {
         Self.convertPreflight(pg_modifier_preflight_solidify_within(rawRef, createRim, weights, weights.count, maxTriangles))
     }
 
+    /// Request extra storage synchronously only if the candidate needs a second surface to repair folds.
+    func applySolidify(thickness: Double, offset: Double, createRim: Bool, within weights: [Float],
+                       reserveFoldScratch: (UInt64) -> Bool) -> ReachResult {
+        withoutActuallyEscaping(reserveFoldScratch) { reserve in
+            var request = reserve
+            return withUnsafeMutablePointer(to: &request) { context in
+                run("Solidify modifier failed") { output, diagnostics in
+                    pg_modifier_solidify_within_reserving(rawRef, thickness, offset, createRim, weights, weights.count, { ptr, bytes in
+                        ptr!.assumingMemoryBound(to: ((UInt64) -> Bool).self).pointee(bytes)
+                    }, context, output, diagnostics)
+                }
+            }
+        }
+    }
+
     func applyBevel(width: Double, segments: UInt32, filter: BevelFilter, angleDegrees: Double, shape: BevelShape,
                     within weights: [Float]) -> ReachResult {
         let options = PGBevelOptions(width: width, segments: segments, profile: shape.profile, corner: shape.corner.pgCorner)

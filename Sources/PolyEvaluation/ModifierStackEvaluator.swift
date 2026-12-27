@@ -763,7 +763,9 @@ public struct ModifierStackEvaluator: Sendable {
             return .failure(makeDiagnostic(modifier: modifier, code: "MOD_REACH_UNSUPPORTED",
                 message: "'\(modifier.name)' always changes the whole mesh.", suggestedAction: "Set Where to Whole mesh."))
         }
-        guard weights.contains(where: { $0 > 0 }) else { return .success(mesh: mesh, diagnostics: []) }
+        // Solidify validates its settings even on an empty area. Its native
+        // preflight decides whether any weight is large enough to act on.
+        guard style == .solidify || weights.contains(where: { $0 > 0 }) else { return .success(mesh: mesh, diagnostics: []) }
         if style == .faces, let operation = modifier.kind.shaping {
             return applyShaping(operation, to: mesh, modifier: modifier, scene: scene, within: weights)
         }
@@ -782,15 +784,15 @@ public struct ModifierStackEvaluator: Sendable {
             return limitedTopology(mesh, modifier, maxTriangles, resourceBroker, priority, documentID, preflight: {
                 mesh.preflightBevel(segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape,
                                     within: weights, maxTriangles: maxTriangles)
-            }, apply: {
+            }, apply: { _ in
                 mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape, within: weights)
             })
         case .solidify(let thickness, let offset, let rim):
             guard thickness.isFinite, abs(thickness) >= 1e-9, offset.isFinite else { return whole() }
             return limitedTopology(mesh, modifier, maxTriangles, resourceBroker, priority, documentID, preflight: {
                 mesh.preflightSolidify(createRim: rim, within: weights, maxTriangles: maxTriangles)
-            }, apply: {
-                mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
+            }, apply: { reserve in
+                mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights, reserveFoldScratch: reserve)
             })
         default:
             let full = whole()
@@ -806,23 +808,47 @@ public struct ModifierStackEvaluator: Sendable {
 
     private static func limitedTopology(_ mesh: MeshHandle, _ modifier: ModifierSpec, _ maxTriangles: UInt64,
                                         _ broker: ResourceBroker, _ priority: ResourcePriority, _ documentID: DocumentID?,
-                                        preflight: () -> MeshPreflightResult, apply: () -> MeshHandle.ReachResult) -> StageOutcome {
-        // Filtering bevel IDs and counting their incidence need input-sized
-        // storage. Hold this through execution, which repeats the same filter.
-        var bytes = mesh.estimatedMemoryBytes
+                                        preflight: () -> MeshPreflightResult,
+                                        apply: (_ reserveFoldScratch: (UInt64) -> Bool) -> MeshHandle.ReachResult) -> StageOutcome {
+        // Only Bevel allocates while filtering, then repeats that filter during
+        // expansion. Solidify counts in place and reserves its execution peak once.
+        var bytes = 0
+        var phase = "expansion"
         do {
-            let planning = try broker.acquire(.init(cpuScratchBytes: bytes), priority: priority, documentID: documentID)
-            defer { planning.release() }
+            var planning: ResourceLease?
+            if case .bevel = modifier.kind {
+                bytes = mesh.estimatedMemoryBytes
+                planning = try broker.acquire(.init(cpuScratchBytes: bytes), priority: priority, documentID: documentID)
+            }
+            defer { planning?.release() }
             let plan = preflight()
             let advice = "Reduce the selected area or simplify upstream geometry."
             guard plan.isAcceptable else {
                 return .failure(makePreflightDiagnostic(modifier: modifier, preflight: plan, maxTriangles: maxTriangles,
                                                         suggestedAction: advice))
             }
+            if case .solidify = modifier.kind, plan.estimatedBytes == 0 {
+                return .success(mesh: mesh, diagnostics: [])
+            }
             bytes = Int(clamping: plan.estimatedBytes)
             let expansion = try broker.acquire(.init(cpuScratchBytes: bytes), priority: priority, documentID: documentID)
             defer { expansion.release() }
-            switch apply() {
+            var folds: ResourceLease?
+            defer { folds?.release() }
+            var refusal: Error?
+            let output = apply { extra in
+                do {
+                    folds = try broker.acquire(.init(cpuScratchBytes: Int(clamping: extra)), priority: priority, documentID: documentID)
+                    return true
+                } catch {
+                    phase = "fold repair"
+                    bytes = Int(clamping: plan.estimatedBytes + extra)
+                    refusal = error
+                    return false
+                }
+            }
+            if let refusal { throw refusal }
+            switch output {
             case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
             case .success(let result):
                 // A bevel junction can fall back to a different patch. Never
@@ -842,7 +868,7 @@ public struct ModifierStackEvaluator: Sendable {
             }
         } catch {
             return .failure(makeDiagnostic(modifier: modifier, code: "MODIFIER_RESOURCE_LIMIT",
-                message: "Modifier '\(modifier.name)' stopped before expansion. \(error.localizedDescription)",
+                message: "Modifier '\(modifier.name)' stopped before \(phase). \(error.localizedDescription)",
                 suggestedAction: "Reduce upstream detail or modifier settings, or wait for pending jobs to finish.",
                 rawDetails: "estimatedScratchBytes=\(bytes)"))
         }
