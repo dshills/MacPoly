@@ -40,22 +40,61 @@ extension RigidWorld {
         guard pressed > 0 else { return simd_length(pull + gravity) > Self.leastPull }
         let across = pull - up * simd_dot(pull, up), sideways = simd_length(across)
         if sideways - friction * pressed > Self.leastPull { return true }
-        guard weight > 0, sideways > 0 else { return false }
+        return weight > 0 && isTipped(members, mass: mass, center: center, up: up, pressed: pressed)
+    }
 
-        // Something tall falls over before it slides: about its lowest edge on the side to which it is pushed.
-        let ahead = across / sideways
-        let bounds = members.dropFirst().reduce(bodies[members[0]].collider.bounds(current[members[0]].pose)) { $0.union(bodies[$1].collider.bounds(current[$1].pose)) }
-        func reach(_ way: SIMD3<Double>) -> Double {
-            simd_dot(way, SIMD3(way.x > 0 ? bounds.upper.x : bounds.lower.x, way.y > 0 ? bounds.upper.y : bounds.lower.y, way.z > 0 ? bounds.upper.z : bounds.lower.z) - center)
+    /// Something tall falls over before it slides: about the edge of its outline, seen from above, that the push reaches first.
+    /// So it falls if there is any level direction in which the fields turn it harder than its weight holds it on that side.
+    private func isTipped(_ members: [Int], mass: Double, center: SIMD3<Double>, up: SIMD3<Double>, pressed: Double) -> Bool {
+        /// How far the pieces reach from their middle along a level unit vector, and how far down. The bounds are exact
+        /// along their own axes, so the pieces are turned until the direction is one of them.
+        func reach(_ way: SIMD3<Double>) -> (out: Double, down: Double) {
+            let frame = simd_double3x3(rows: [way, up, simd_cross(way, up)]), turn = simd_quatd(frame)
+            var out = -Double.infinity, down = -Double.infinity
+            for i in members {
+                let pose = current[i].pose
+                let bounds = bodies[i].collider.bounds(PhysicsPose(position: frame * (pose.position - center), rotation: turn * pose.rotation))
+                out = max(out, bounds.upper.x)
+                down = max(down, -bounds.lower.y)
+            }
+            return (out, down)
         }
-        let edge = center + ahead * reach(ahead) - up * reach(-up), arm = simd_distance(center, edge)
-        guard arm > 0, arm.isFinite else { return false }
-        var turn = 0.0
+        let height = reach(simd_normalize(simd_cross(up, abs(up.x) < 0.5 ? [1, 0, 0] : [0, 1, 0]))).down
+        // What turns them about their middle on the ground, for each kilogram.
+        var turning = SIMD3<Double>.zero
         for i in members {
-            let r = current[i].pose.position - edge, all = forces[i].pull + gravity
-            turn += (simd_dot(r, up) * simd_dot(all, ahead) - simd_dot(r, ahead) * simd_dot(all, up)) / properties[i].inverseMass
+            let r = current[i].pose.position - center, all = forces[i].pull + gravity
+            turning += (all * (simd_dot(r, up) + height) - r * simd_dot(all, up)) / (properties[i].inverseMass * mass)
         }
-        return turn / (mass * arm) > Self.leastPull
+        turning -= up * simd_dot(turning, up)
+        let most = simd_length(turning)
+        guard most > Self.leastPull * height, most.isFinite else { return false }
+
+        /// Above zero if they fall that way. It grows with the length of `way`, which makes it concave between any two directions.
+        func excess(_ way: SIMD3<Double>) -> Double {
+            let length = simd_length(way), out = reach(way / length).out
+            return simd_dot(turning, way) - length * (pressed * out + Self.leastPull * simd_length(SIMD2(height, out)))
+        }
+        let ahead = turning / most, straight = excess(ahead)
+        if straight > 0 { return true }
+        let left = simd_cross(up, ahead)
+        for side in [left, -left] {
+            func probe(_ t: Double) -> (t: Double, value: Double) { (t, excess(ahead + (side - ahead) * t)) }
+            var low = (t: 0.0, value: straight), high = probe(1), middle = probe(0.5)
+            for _ in 0..<48 {
+                if middle.value > 0 { return true }
+                // A concave line stays below the straight one through two of its points, before and behind them.
+                let before = middle.value - (high.value - middle.value) / (high.t - middle.t) * (middle.t - low.t)
+                let behind = middle.value + (middle.value - low.value) / (middle.t - low.t) * (high.t - middle.t)
+                guard max(before, behind) > 0 else { break }
+                let next = probe(((before > behind ? low.t : high.t) + middle.t) / 2)
+                if next.value > middle.value {
+                    if next.t < middle.t { high = middle } else { low = middle }
+                    middle = next
+                } else if next.t < middle.t { low = next } else { high = next }
+            }
+        }
+        return false
     }
 
     /// Whether the fields pull so unevenly that a bond gives way, although the whole stays where it is.

@@ -77,6 +77,238 @@ final class PhysicsWakingTests: XCTestCase {
         XCTFail("It never woke.")
     }
 
+    // MARK: Tipping in any direction
+
+    private static let slab: SIMD3<Double> = [0.12, 1, 0.5]
+
+    private func turn(_ degrees: Double) -> simd_quatd { simd_quatd(angle: degrees * .pi / 180, axis: [0, 1, 0]) }
+
+    /// A tall slab on the floor, turned about the vertical.
+    private func slab(_ degrees: Double, asleep: Bool = true) throws -> RigidWorld {
+        try RigidWorld.test([(.test(.box(Self.slab), friction: 0.75, asleep: asleep), .at(0, 1, turn: turn(degrees))), (.test(.floor, mass: 0, friction: 0.75), .at(0, 0))])
+    }
+
+    /// The least push along the unit vector `way` that wakes the first body, or infinity if 6 m/s² do not.
+    private func leastPush(_ world: RigidWorld, _ way: SIMD3<Double>) -> Double {
+        var low = 0.0, high = 6.0
+        guard wakes(world, way * high) else { return .infinity }
+        while high - low > 1e-7 {
+            let middle = (low + high) / 2
+            if wakes(world, way * middle) { high = middle } else { low = middle }
+        }
+        return high
+    }
+
+    /// Two seconds under a steady push. Tells after which step it woke, and where it ended.
+    private func pushed(_ world: RigidWorld, _ push: SIMD3<Double>, steps: Int = 384) throws -> (woke: Int?, state: PhysicsBodyState, tilt: Double) {
+        var world = world, woke: Int?
+        for n in 1...steps {
+            world.feel { _ in (air: .zero, push: push) }
+            try world.step(step)
+            if woke == nil, !world.states[0].isAsleep { woke = n }
+        }
+        let state = world.states[0]
+        return (woke, state, acos(simd_clamp(state.pose.rotation.act([0, 1, 0]).y, -1, 1)) * 180 / .pi)
+    }
+
+    func testATurnedSlabTipsLikeAStraightOne() throws {
+        // 0.12 m from the middle to the edge and 1 m up. The margin is the limit of rest at the end of that arm.
+        let limit = 0.12 * 9.81 + RigidWorld.leastPull * simd_length(SIMD2(0.12, 1.0))
+        for degrees in Array(stride(from: 0.0, to: 360, by: 15)) + [1, 7.3, 44.9, 89, 211.7] {
+            let world = try slab(degrees), way = turn(degrees).act([1, 0, 0])
+            XCTAssertEqual(leastPush(world, way), limit, accuracy: 1e-5, "\(degrees)")
+            XCTAssertEqual(leastPush(world, -way), limit, accuracy: 1e-5, "\(degrees)")
+            XCTAssertFalse(wakes(world, way * 0.6), "\(degrees)")
+            XCTAssertTrue(wakes(world, way * 2.3), "\(degrees)")
+            XCTAssertTrue(wakes(world, way * 8.2), "\(degrees)")
+        }
+    }
+
+    func testATurnedSlabEndsLikeOneThatWasAwake() throws {
+        for degrees in [0.0, 22.5, 45, 90] {
+            let way = turn(degrees).act([1, 0, 0])
+            let weak = try pushed(slab(degrees), way * 0.6)
+            XCTAssertNil(weak.woke, "\(degrees)")
+            XCTAssertEqual(weak.state.pose.position, [0, 1, 0], "\(degrees)")
+            XCTAssertLessThan(try pushed(slab(degrees, asleep: false), way * 0.6).tilt, 0.01, "\(degrees)")
+            for push in [2.3, 8.2] {
+                let waited = try pushed(slab(degrees), way * push), awake = try pushed(slab(degrees, asleep: false), way * push)
+                XCTAssertEqual(waited.woke, 1, "\(degrees), \(push)")
+                XCTAssertEqual(waited.tilt, 90, accuracy: 0.01, "\(degrees), \(push)")
+                XCTAssertEqual(waited.state.pose.position.y, 0.12, accuracy: 1e-3, "\(degrees), \(push)")
+                XCTAssertLessThan(simd_distance(waited.state.pose.position, awake.state.pose.position), 1e-9, "\(degrees), \(push)")
+            }
+        }
+    }
+
+    func testAPushAcrossTheCornerTipsOverTheNearestEdge() throws {
+        // It falls over the edge that the push reaches first, not over the corner that lies farthest along the push.
+        for (degrees, angle) in [0.0, 30].flatMap({ d in [20.0, 45, 60, 70, 110, 160, 200, 300].map { (d, $0) } }) {
+            let local = turn(angle).act([1, 0, 0]), way = turn(degrees).act(local)
+            let limit = min(0.12 / abs(local.x), 0.5 / abs(local.z)) * 9.81
+            let world = try slab(degrees), least = leastPush(world, way), label = "\(degrees), \(angle)"
+            XCTAssertGreaterThan(least, limit, label)
+            XCTAssertLessThan(least, limit * 1.1, label)
+            for push in [0.85 * limit, 1.25 * limit] {
+                // Without anything that keeps it asleep, the same push tells whether it falls.
+                let awake = try pushed(slab(degrees, asleep: false), way * push)
+                XCTAssertEqual(awake.tilt > 10, wakes(world, way * push), "\(label), \(push)")
+            }
+        }
+    }
+
+    func testTippingDoesNotDependOnPlaceOrDirection() throws {
+        // The whole scene is turned any way and moved far off, its gravity too. Only what waits is looked at.
+        let push = simd_normalize(SIMD3<Double>(1, 0, 0.4)), least = try leastPush(slab(0), push)
+        for (axis, degrees) in [([0, 1, 0], 45), ([1, 0, 0], 90), ([1, 2, 3], 77), ([-3, 1, 0.5], 200)] as [(SIMD3<Double>, Double)] {
+            for place in [SIMD3<Double>.zero, [1000, -40, 3000]] {
+                let all = simd_quatd(angle: degrees * .pi / 180, axis: simd_normalize(axis))
+                let state = PhysicsBodyState(pose: .init(position: place, rotation: all))
+                let world = try RigidWorld.test([(.test(.box(Self.slab), friction: 0.75, asleep: true), state)], gravity: all.act(RigidWorld.earth))
+                XCTAssertEqual(leastPush(world, all.act(push)), least, accuracy: 1e-5, "\(axis), \(place)")
+            }
+        }
+    }
+
+    func testEveryKindOfShapeTipsTheSameWhenTurned() throws {
+        let h = Self.slab
+        let corners = (0..<8).map { h * SIMD3($0 & 1 == 0 ? -1 : 1, $0 & 2 == 0 ? -1 : 1, $0 & 4 == 0 ? -1 : 1) }
+        // The slab again out of two parts, one of them off the middle.
+        let halves = PhysicsJoinedCollider([.box(half: [0.12, 1, 0.2], center: [0, 0, -0.3]), .box(half: [0.12, 1, 0.3], center: [0, 0, 0.2])])
+        let straight = try leastPush(slab(0), [1, 0, 0])
+        let shapes: [(name: String, shape: any PhysicsCollider)] = [
+            ("box", PhysicsConvexCollider.box(half: h)), ("hull", try PhysicsConvexCollider.hull(corners)), ("joined", halves),
+            ("cylinder", PhysicsConvexCollider.cylinder(radius: 0.12, half: 1))]
+        for (name, shape) in shapes {
+            for degrees in [0.0, 30, 45, 90, 135] {
+                var body = PhysicsBody.test(.box(h), friction: 0.75, asleep: true)
+                body.collider = shape
+                let world = try RigidWorld.test([(body, .at(0, 1, turn: turn(degrees)))])
+                XCTAssertEqual(leastPush(world, turn(degrees).act([1, 0, 0])), straight, accuracy: 1e-5, "\(name), \(degrees)")
+            }
+        }
+    }
+
+    func testACylinderTipsAlikeInEveryDirection() throws {
+        func cylinder(asleep: Bool) throws -> RigidWorld {
+            var body = PhysicsBody.test(.box(.one), friction: 0.75, asleep: asleep), ground = PhysicsBody.test(.floor, mass: 0, friction: 0.75)
+            body.collider = PhysicsConvexCollider.cylinder(radius: 0.2, half: 1)
+            ground.collider = PhysicsColliders.ground(height: 0)
+            return try RigidWorld.test([(body, .at(0, 1)), (ground, .at(0, 0))])
+        }
+        let limit = 0.2 * 9.81 + RigidWorld.leastPull * simd_length(SIMD2(0.2, 1.0)), waiting = try cylinder(asleep: true), awake = try cylinder(asleep: false)
+        for degrees in stride(from: 0.0, to: 360, by: 7.5) {
+            XCTAssertEqual(leastPush(waiting, turn(degrees).act([1, 0, 0])), limit, accuracy: 1e-5, "\(degrees)")
+        }
+        for degrees in [0.0, 22.5, 45, 90] {
+            let push = turn(degrees).act([1, 0, 0]) * 2.45
+            let end = try pushed(waiting, push, steps: 576), other = try pushed(awake, push, steps: 576)
+            XCTAssertEqual(end.woke, 1, "\(degrees)")
+            XCTAssertEqual(end.tilt, 90, accuracy: 0.01, "\(degrees)")
+            XCTAssertEqual(end.state.pose.position.y, 0.2, accuracy: 1e-3, "\(degrees)")
+            XCTAssertLessThan(simd_distance(end.state.pose.position, other.state.pose.position), 1e-9, "\(degrees)")
+            XCTAssertNil(try pushed(waiting, push * 0.4, steps: 576).woke, "\(degrees)")
+            XCTAssertLessThan(try pushed(awake, push * 0.4, steps: 576).tilt, 0.01, "\(degrees)")
+        }
+    }
+
+    /// Where a tall box is in every frame of a bake, seen as if box and field had not been turned.
+    private func bakedBox(_ degrees: Double, asleep: Bool, pull: Double?) throws -> [(place: SIMD3<Double>, up: SIMD3<Double>)] {
+        var doc = DocumentSnapshot.makeEmpty()
+        doc.physics = ScenePhysics(world: .init(endFrame: 48))
+        func add(_ object: SceneObject) {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        let mesh = MeshHandle.cube(size: [0.24, 2, 1]), rotation = Quatd(axis: [0, 1, 0], angleDegrees: degrees)
+        doc.meshes[mesh.meshID] = mesh
+        let box = SceneObject(name: "Box", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 1, 0], rotation: rotation, scale: .one),
+                              kind: .mesh(.init(meshID: mesh.meshID)), physics: ObjectPhysics(shape: .box, friction: 0.7, startsAsleep: asleep))
+        add(box)
+        if let pull {
+            add(SceneObject(name: "Pull", collectionID: doc.rootCollectionID,
+                            transform: Transform(translation: turn(degrees).act([50, 0, 0]) + [0, 1, 0], rotation: .identity, scale: .one), kind: .empty,
+                            forceField: ForceField(kind: .attraction, strength: pull, radius: nil)))
+        }
+        let bake = try PhysicsRun.bake(doc)
+        doc = try DocumentReducer.apply(command: .setPhysicsResult(bake), to: doc, selection: SelectionState()).get().snapshot
+        return try (0...48).map { frame in
+            let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: bake.clip.id, frame: frame)
+            let m = try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: pose)[box.id]), back = turn(-degrees)
+            return (back.act([m[3].x, m[3].y, m[3].z]), back.act([m[1].x, m[1].y, m[1].z]))
+        }
+    }
+
+    func testABakeTipsAWaitingBoxHoweverTheSceneIsTurned() throws {
+        for pull in [2.3, 5] {
+            let straight = try bakedBox(0, asleep: false, pull: pull)
+            for degrees in [0.0, 45, 90] {
+                let waited = try bakedBox(degrees, asleep: true, pull: pull), awake = try bakedBox(degrees, asleep: false, pull: pull), label = "\(pull), \(degrees)"
+                XCTAssertEqual(waited[48].place.y, 0.12, accuracy: 1e-3, label)
+                XCTAssertLessThan(abs(waited[48].up.y), 1e-3, label)
+                for frame in 0...48 {
+                    // The whole way, not just the end: as if it had been awake, and as if nothing had been turned.
+                    XCTAssertLessThan(simd_distance(waited[frame].place, awake[frame].place), 1e-6, "\(label), \(frame)")
+                    XCTAssertLessThan(simd_distance(waited[frame].up, awake[frame].up), 1e-6, "\(label), \(frame)")
+                    XCTAssertLessThan(simd_distance(waited[frame].place, straight[frame].place), 0.02, "\(label), \(frame)")
+                    XCTAssertLessThan(simd_distance(waited[frame].up, straight[frame].up), 0.02, "\(label), \(frame)")
+                }
+            }
+        }
+        for (degrees, asleep) in [(0.0, true), (45, true), (90, true), (0, false), (45, false), (90, false)] {
+            for frame in try bakedBox(degrees, asleep: asleep, pull: nil) {
+                XCTAssertLessThan(simd_distance(frame.place, [0, 1, 0]), 1e-3, "\(degrees), \(asleep)")
+                XCTAssertGreaterThan(frame.up.y, 0.99999, "\(degrees), \(asleep)")
+            }
+        }
+    }
+
+    /// Boxes of one kilogram for each unit of volume that are bonded one to the next, turned together.
+    private func bonded(_ parts: [(half: SIMD3<Double>, place: SIMD3<Double>)], _ degrees: Double) throws -> RigidWorld {
+        let q = turn(degrees)
+        let joints = parts.indices.dropFirst().map { i in
+            let middle = (parts[i].place + parts[i - 1].place) / 2
+            return RigidJoint(settings: PhysicsJoint(name: "Bond", kind: .fixed, first: ObjectID()), first: i - 1, second: i, frameA: .init(position: middle - parts[i - 1].place),
+                              frameB: .init(position: middle - parts[i].place), bond: 0.01)
+        }
+        return try RigidWorld.test(parts.map { part in
+            let place = q.act(part.place)
+            return (.test(.box(part.half), mass: 8 * part.half.x * part.half.y * part.half.z, friction: 0.75, asleep: true), .at(place.x, place.y, place.z, turn: q))
+        }, joints: joints)
+    }
+
+    func testBondedPiecesTipTogetherWhenTurned() throws {
+        let whole = try leastPush(slab(0), [1, 0, 0])
+        for degrees in [0.0, 17, 45, 90, 225] {
+            let way = turn(degrees).act([1, 0, 0])
+            // The slab in two halves, one on top of the other.
+            let stack = try bonded([([0.12, 0.5, 0.5], [0, 0.5, 0]), ([0.12, 0.5, 0.5], [0, 1.5, 0])], degrees)
+            XCTAssertTrue(stack.hasBonds)
+            XCTAssertEqual(leastPush(stack, way), whole, accuracy: 1e-5, "\(degrees)")
+            var moved = stack
+            moved.feel { _ in (air: .zero, push: way * 2.3) }
+            XCTAssertTrue(moved.states.allSatisfy { !$0.isAsleep }, "\(degrees)")
+            // A foot on one side holds it there, but not on the other side.
+            func foot(_ degrees: Double) throws -> RigidWorld { try bonded([([0.12, 1, 0.5], [0, 1, 0]), ([0.1, 0.05, 0.5], [0.22, 0.05, 0])], degrees) }
+            XCTAssertFalse(wakes(try foot(degrees), way * 2.3), "\(degrees)")
+            XCTAssertTrue(wakes(try foot(degrees), way * -2.3), "\(degrees)")
+            XCTAssertEqual(leastPush(try foot(degrees), way), leastPush(try foot(0), [1, 0, 0]), accuracy: 1e-5, "\(degrees)")
+        }
+    }
+
+    func testAnUnevenPullTipsBondedPiecesWithoutPushingThem() throws {
+        // One end is lifted and the other pressed down by the same force, so that all in all nothing pushes.
+        for degrees in [0.0, 45, 120] {
+            let world = try bonded([([0.5, 0.2, 0.2], [-0.5, 0.2, 0]), ([0.5, 0.2, 0.2], [0.5, 0.2, 0])], degrees), along = turn(degrees).act([1, 0, 0])
+            for (pull, falls) in [(15.0, false), (25.0, true)] {
+                var world = world
+                world.feel { place in (air: .zero, push: [0, simd_dot(place, along) > 0 ? pull : -pull, 0]) }
+                XCTAssertEqual(!world.states[0].isAsleep, falls, "\(degrees), \(pull)")
+            }
+        }
+    }
+
     // MARK: Shattered objects
 
     private struct Wall {
