@@ -189,6 +189,28 @@ final class SharedEditTests: XCTestCase {
         XCTAssertEqual(cut.objects, [a, c])
     }
 
+    func testSharedAddCopiesVisibilityButKeepsReachLocal() throws {
+        let owner = cube("Owner"), peer = cube("Peer"), locked = cube("Locked")
+        scene.objects[locked]?.locked = true
+        let group = VertexGroup(name: "Top", weights: .empty)
+        var data = try XCTUnwrap(scene.objects[owner]?.kind.meshData)
+        data.vertexGroups = [group]
+        scene.objects[owner]?.kind = .mesh(data)
+        for hidden in [ModifierPlaces.canvas, .finalRender, [.canvas, .editMode]] {
+            let modifier = ModifierSpec(name: "Detail", kind: .displace(strength: 0.4, scale: 2, octaves: 3, seed: 7),
+                                        reach: .init(.group(group.id)), hiddenIn: hidden)
+            let (after, edit) = try share(.addModifier(objectID: owner, modifier: modifier), [owner, peer, locked])
+            XCTAssertEqual(edit.objects, [owner, peer])
+            XCTAssertEqual(edit.skipped, [locked])
+            XCTAssertEqual(after.objects[locked], scene.objects[locked])
+            XCTAssertEqual(after.objects[owner]?.kind.meshData?.modifiers, [modifier])
+            let copy = try XCTUnwrap(after.objects[peer]?.kind.meshData?.modifiers.first)
+            XCTAssertNotEqual(copy.id, modifier.id)
+            XCTAssertNil(copy.reach)
+            XCTAssertEqual(copy.hiddenIn, hidden)
+        }
+    }
+
     /// The newer modifiers share one case of the enum, and still a Relief is no counterpart of Waves.
     func testShapingModifiersFindTheirOwnType() throws {
         func waves(_ height: Double, _ length: Double) -> ModifierSpec { .init(kind: .shape(.waves(.init(height: height, length: length)))) }

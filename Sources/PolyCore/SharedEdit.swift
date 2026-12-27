@@ -282,8 +282,10 @@ public extension DocumentSnapshot {
             let new = try ValueTree(modifier)
             each(id) { other, object in
                 guard object.kind.meshData != nil, !new.mentions(other.rawValue) else { return nil }
-                return .addModifier(objectID: other, modifier: ModifierSpec(name: modifier.name, enabled: modifier.enabled,
-                                                                            kind: modifier.kind.fitted(for: other, had: modifier.kind, again: true, in: self)))
+                // Visibility travels with the modifier. Its reach belongs to the source object.
+                let kind = modifier.kind.fitted(for: other, had: modifier.kind, again: true, in: self)
+                let copy = ModifierSpec(name: modifier.name, enabled: modifier.enabled, kind: kind, hiddenIn: modifier.hiddenIn)
+                return .addModifier(objectID: other, modifier: copy)
             }
         case .removeModifier(let id, let modifierID):
             guard let source = objects[id]?.kind.meshData, let before = source.modifiers.first(where: { $0.id == modifierID }) else { break }
