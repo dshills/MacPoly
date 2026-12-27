@@ -248,8 +248,10 @@ public enum ExchangeRegistry {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
         case .spz: return try SplatImport.read(url)
-        case .glb: return try GLBImporter.importGLB(data: ExchangeFiles.read(url), name: title)
-        case .gltf: return try GLTFExchange.read(from: url, authorizedRoot: authorizedRoot)
+        case .glb:
+            return try GLBImporter.importGLB(data: ExchangeFiles.read(url), name: title).applyingStaticOnly(options.staticOnly)
+        case .gltf:
+            return try GLTFExchange.read(from: url, authorizedRoot: authorizedRoot).applyingStaticOnly(options.staticOnly)
         case .obj:
             if let authorizedRoot { return try OBJMaterials.read(from: url, authorizedRoot: authorizedRoot) }
             return try OBJExchange.importOBJ(data: ExchangeFiles.read(url), name: title)
@@ -267,6 +269,18 @@ public enum ExchangeRegistry {
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }), variants: value.variants)
         default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, options: options)
         }
+    }
+}
+
+extension ExchangeImportResult {
+    /// Strip motion after resolving bind space. The object IDs and their
+    /// authored paths survive, even for meshes detached from moving parents.
+    func applyingStaticOnly(_ requested: Bool) -> Self {
+        guard requested, !isPartialPreview else { return self }
+        var still = Self(snapshot: snapshot.withoutMotion(), bounds: bounds, report: report, variants: variants)
+        still.authoredNames = authoredNames
+        still.authoredParents = authoredParents
+        return still
     }
 }
 

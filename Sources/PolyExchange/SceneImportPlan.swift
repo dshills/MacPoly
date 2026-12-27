@@ -33,21 +33,20 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
     /// `projectRate` settles the frames a second of glTF files whose keys fit several rates.
     public func read(_ file: URL, folder: URL? = nil, variants: [String: String] = [:], projectRate: Int? = nil) throws -> ExchangeImportResult {
         guard let format = SceneImportPlan.format(of: file) else { throw ExchangeError.invalidInput("MacPoly cannot open this kind of file.") }
-        var result: ExchangeImportResult
+        let result: ExchangeImportResult
         switch format {
-        case .glb: result = try GLBImporter.importGLB(from: file, options: GLBImportOptions(defaultFPS: framesPerSecond, allowPartialPreview: allowsPartialPreview, projectFPS: projectRate))
+        case .glb, .gltf:
+            let options = GLBImportOptions(defaultFPS: framesPerSecond, allowPartialPreview: allowsPartialPreview, projectFPS: projectRate)
+            if format == .glb {
+                result = try GLBImporter.importGLB(from: file, options: options)
+            } else {
+                result = try GLTFExchange.read(from: file, authorizedRoot: folder, options: options)
+            }
         case .obj where folder != nil: result = try OBJMaterials.read(from: file, authorizedRoot: folder!, profile: obj)
         case .obj: result = try importOBJ(from: file, axisProfile: obj)
         default: return try ExchangeRegistry.read(format, from: file, authorizedRoot: folder, options: .init(staticOnly: staticOnly, scale: alembicUnit.metersPerUnit, variants: variants)).remembering(file)
         }
-        if staticOnly, !result.isPartialPreview {
-            // Removing motion keeps the object IDs and their original file paths.
-            var still = ExchangeImportResult(snapshot: result.snapshot.withoutMotion(), bounds: result.bounds, report: result.report, variants: result.variants)
-            still.authoredNames = result.authoredNames
-            still.authoredParents = result.authoredParents
-            result = still
-        }
-        return result.remembering(file)
+        return result.applyingStaticOnly(staticOnly).remembering(file)
     }
 }
 

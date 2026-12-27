@@ -216,9 +216,12 @@ struct TrackingWorkspaceView: View {
     }
 
     var body: some View {
+        // Share the document comparisons for this redraw only. Actions recheck live inputs.
+        let input = motionInput
+        let conflict = input == nil
         VStack(spacing:0) {
-            header.padding(12)
-            if trackingChanged {
+            header(trackingChanged:conflict).padding(12)
+            if conflict {
                 HStack {
                     Label("Tracking changed in the document. Reload before solving, saving or applying.",
                           systemImage:"exclamationmark.triangle")
@@ -237,7 +240,7 @@ struct TrackingWorkspaceView: View {
                         ForEach(PlateView.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden().disabled(editingMask)
                     plateArea
-                    frameControls.disabled(editingMask)
+                    frameControls(trackingChanged:conflict).disabled(editingMask)
                 }.padding(12).frame(minWidth:510)
                 ScrollView {
                     VStack(alignment:.leading,spacing:15) {
@@ -248,7 +251,7 @@ struct TrackingWorkspaceView: View {
                 }.frame(minWidth:290,idealWidth:315,maxWidth:370)
             }.disabled(job != nil)
             Divider()
-            if let details = currentSolution?.review {
+            if let details = currentSolution(for:input)?.review {
                 motionReview(details)
                 Divider()
             }
@@ -261,14 +264,14 @@ struct TrackingWorkspaceView: View {
                 Text(status).font(.callout).lineLimit(3).textSelection(.enabled)
                 Spacer()
                 Button("Save Tracks") { commitTracking(.setTracking(draft)) }
-                    .disabled(job != nil || editingMask || editor.hasActivePreview || trackingChanged)
+                    .disabled(job != nil || editingMask || editor.hasActivePreview || conflict)
                 Button("Apply Motion") { apply() }.buttonStyle(.studioPrimary)
-                    .disabled(!canApply)
+                    .disabled(!canApply(to:input))
             }.padding(12)
         }
         .controlSize(.small)
         .frame(minWidth:900,idealWidth:1120,minHeight:610,idealHeight:730)
-        .onChange(of:motionInput) { previous, current in
+        .onChange(of:input) { previous, current in
             if previous?.project != current?.project && mode != .original { mode = .original }
             if let pendingSolve, pendingSolve != current {
                 cancel()
@@ -321,7 +324,7 @@ struct TrackingWorkspaceView: View {
         .accessibilityIdentifier("macpoly.tracking")
     }
 
-    private var header: some View {
+    private func header(trackingChanged: Bool) -> some View {
         HStack {
             Label("Tracking",systemImage:"viewfinder").font(.headline)
             Button("Open Plate…") {
@@ -344,7 +347,7 @@ struct TrackingWorkspaceView: View {
         }.disabled(job != nil || editingMask)
     }
 
-    private var frameControls: some View {
+    private func frameControls(trackingChanged: Bool) -> some View {
         VStack {
             HStack {
                 Text("Frame")
@@ -787,15 +790,25 @@ struct TrackingWorkspaceView: View {
             try result.validate()
             return (result,current,matches)
         }) { result,current,matches in
+            // A pending field edit can reach the draft after tracking began.
+            guard draft == project, first == start, last == end, self.radius == radius, self.search == search else {
+                status = "Tracking inputs changed. Your edits were kept. Run Track Range again."
+                return
+            }
             draft = result
             setPlate(current)
             status = "Accepted \(matches) observations. Check missing markers before solving."
         }
     }
 
-    private var trackingChanged: Bool {
-        source != TrackingSource(editor.snapshot) || source != TrackingSource(editor.committedSnapshot)
+    private var currentGeneration: UInt64? {
+        // Saving advances committed history before the displayed snapshot refreshes.
+        let committed = editor.committedSnapshot
+        guard source == TrackingSource(editor.snapshot), source == TrackingSource(committed) else { return nil }
+        return committed.generation
     }
+
+    private var trackingChanged: Bool { currentGeneration == nil }
 
     private func reloadTracks() {
         guard trackingChanged, job == nil, !editingMask, !editor.hasActivePreview else { return }
@@ -836,20 +849,20 @@ struct TrackingWorkspaceView: View {
     }
 
     private var motionInput: MotionInput? {
-        guard !trackingChanged else { return nil }
+        guard let generation = currentGeneration else { return nil }
         let mesh = motionMode == .mesh && editor.activeMeshObjectData != nil ? editor.activeObject : nil
         return MotionInput(mode:motionMode,project:draft,first:first,last:last,
-                           source:source,history:editor.history.request,generation:editor.snapshot.generation,
+                           source:source,history:editor.history.request,generation:generation,
                            target:mesh?.id,objectInitial:mesh?.transform)
     }
 
-    private var currentSolution: MotionResult? {
-        guard let solution, solution.input == motionInput, !editor.hasActivePreview else { return nil }
+    private func currentSolution(for input: MotionInput?) -> MotionResult? {
+        guard let solution, solution.input == input, !editor.hasActivePreview else { return nil }
         return solution
     }
 
-    private var canApply: Bool {
-        guard let input = motionInput else { return false }
+    private func canApply(to input: MotionInput?) -> Bool {
+        guard let input else { return false }
         return job == nil && !editingMask && !editor.hasActivePreview &&
             solution?.canApply(to:input,reviewed:reviewed) == true
     }
@@ -908,10 +921,10 @@ struct TrackingWorkspaceView: View {
     }
 
     private func openDrawing() {
-        guard let plate, !trackingChanged else { return }
+        guard let plate, let input = motionInput else { return }
         let project = draft
         let pose = motionMode == .mesh ? project.initialCamera :
-            (currentSolution?.poses.first(where:{ $0.frame == plate.frame })?.transform ?? project.initialCamera)
+            (currentSolution(for:input)?.poses.first(where:{ $0.frame == plate.frame })?.transform ?? project.initialCamera)
         func present(_ matte: LinearFilm?) {
             drawing = TrackingOverlay(image:plate.image,matte:matte,frame:plate.frame,camera:project.camera,pose:pose)
         }

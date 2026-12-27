@@ -47,7 +47,8 @@ extension MCPToolRegistry {
             let limit = args["limit"]?.intValue ?? 500, after = args["after"]?.intValue ?? 0
             guard (1...5000).contains(limit), after >= 0 else { throw refused("limit goes from 1 to 5000, and after from 0.") }
             let bone = try args["bone"]?.stringValue.map { name in try resolveJoint(name, in: rig).id }, only = bone.flatMap { id in rig.joints.firstIndex { $0.id == id } }
-            let wanted = try (args["vertexIDs"].map(points) ?? mesh.vertices.map(\.id)).filter { id in
+            let candidates = try args["vertexIDs"].map { Array(Set(try points($0))) } ?? mesh.vertices.map(\.id)
+            let wanted = candidates.filter { id in
                 guard id > UInt64(after) else { return false }
                 guard let only else { return true }
                 return binding.vertexWeights[id]?.shares.contains { Int($0.bone) == only } ?? false
