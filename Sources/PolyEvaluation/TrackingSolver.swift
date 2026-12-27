@@ -491,7 +491,11 @@ private enum TrackingSeed {
 public extension TrackingSolver {
     /// Reconstruct a short, static scene with fixed intrinsics and modest motion.
     /// The endpoints must see the same nonplanar landmarks with enough parallax.
-    /// Held-out errors measure interior frames only, after endpoint triangulation.
+    /// Select 2…120 frames, up to 256 active tracks and 30,000 samples.
+    /// At least 16 common fitting tracks must seed the solution and at least
+    /// 12 reconstructed markers must support each frame. The first camera
+    /// equals project.initialCamera. Held-out errors measure interior frames
+    /// only, after endpoint triangulation.
     static func solveUnsurveyed(_ project: TrackingProject, frames: ClosedRange<Int>) throws -> UnsurveyedTrackingSolution {
         try Task.checkCancellation()
         try project.validate()
@@ -534,11 +538,21 @@ public extension TrackingSolver {
             local.position = point
             return local
         }
+        // Check coverage before calling the surveyed fitter so a gap never
+        // prompts the artist to enter a survey. Check surviving inliers too.
+        func requireSupport(_ count: Int, frame: Int) throws {
+            guard count >= 12 else {
+                throw TrackingError("Frame \(frame) has \(count) reliable reconstructed markers. Repair tracks to provide at least 12.")
+            }
+        }
+        var coverage = [Int](repeating:0,count:frames.count)
+        for marker in landmarks {
+            for sample in marker.samples { coverage[sample.frame-first] += 1 }
+        }
+        for frame in frames { try requireSupport(coverage[frame-first],frame:frame) }
         let local = TrackingProject(camera:lens,rate:project.rate,markers:landmarks)
         let fit = try solve(local,frames:frames)
-        for pose in fit where pose.inliers < 12 {
-            throw TrackingError("Frame \(pose.frame) needs at least 12 reliable reconstructed markers. Repair the tracks.")
-        }
+        for pose in fit { try requireSupport(pose.inliers,frame:pose.frame) }
         // Pose fitting can move both seed cameras. Fix the similarity gauge
         // once, transforming the points and camera centers together.
         let origin = fit[0].transform, anchor = project.initialCamera
