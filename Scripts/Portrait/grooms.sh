@@ -15,7 +15,7 @@ compile() {
     -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
     "Scripts/Portrait/$source.swift" -o "$work/$source"
 }
-mode=${1:?Expected build, check or measure}
+mode=${1:?Expected build, detail, check or measure}
 shift
 case "$mode" in
   build)
@@ -23,7 +23,7 @@ case "$mode" in
     mira=${2:?Expected Mira.macpoly}
     out=${3:?Expected a new directory}
     shift 3
-    compile Grooms -O
+    compile Grooms -O -parse-as-library Scripts/Portrait/MakeGrooms.swift
     mkdir "$out"
     cp "$(dirname "$mira")"/{CREDIT.md,Infinite-Scan_License.txt} "$out/"
     echo 'Added original fitted scalp, brows, lashes, facial fuzz and strand materials.' >> "$out/CREDIT.md"
@@ -36,10 +36,13 @@ case "$mode" in
         --output "$dir/${portrait}Trim.macpoly" --libraries "$PWD/Scripts" \
         --allow tools.run,document.edit,document.read --json
     done
-    compile Grooms -O
+    compile Grooms -O -parse-as-library Scripts/Portrait/MakeGrooms.swift
     mkdir "$dir/Retained"
     "$work/Grooms" "$dir/LeeTrim.macpoly" "$dir/MiraTrim.macpoly" "$dir/Retained"
     "$work/CheckGrooms" "$dir" ;;
+  detail)
+    compile Detail -O -parse-as-library Scripts/Portrait/Grooms.swift
+    "$work/Detail" "$@" ;;
   measure)
     compile MeasureGrooms -O
     "$work/MeasureGrooms" "$@" ;;

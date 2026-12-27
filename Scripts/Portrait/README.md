@@ -438,3 +438,49 @@ fill and rim changed Lee by 3.18%, 1.11% and 8.76% and Mira by 7.93%,
 5.09% and 5.94%. The two head studies keep their original hairlines.
 Individual hairs can still look coarse at full resolution. Mira’s ear
 is mostly covered by her hairstyle.
+
+## Hairline and part refinement
+
+Use the original rim-lit Portrait Studio scenes as input. This optional
+pass writes six new native packages to a fresh directory. It preserves
+the existing groom guides, including hand edits, and uses the original
+camera, focus, lights, eye and skin assets. The only existing material
+change is the Undercoat roughness (0.94). Each new layer is a native
+groom on a fitted mesh parented to the portrait head.
+
+```sh
+Scripts/Portrait/grooms.sh detail .build/Scenes .build/Detail
+python3 Scripts/Portrait/check_detail.py .build/Scenes .build/Detail
+python3 Scripts/Portrait/stage_render.py .build/Detail .build/DetailPreview \
+  --cli "$CLI" --revision "$CLI_REVISION" --lights Rim --width 384 --samples 48
+
+# Exercise editing, undo, redo, reopen and a head turn on disposable copies.
+mkdir .build/DetailChecks
+for name in Lee Mira; do
+  cp -R ".build/Detail/${name}-front-Rim.macpoly" ".build/DetailChecks/$name.macpoly"
+done
+Scripts/Portrait/grooms.sh check .build/DetailChecks
+```
+
+The extra layers use independent seeds. Soft hairline grows single fine
+strands with varied root density and lift. Layered part puts more curves
+near the visible end of the part. Swept fringe groups the arcs by the
+root angle and varies length and curl within each group. Lee also has a
+short Taper layer behind the ears. These dimensions and curves are fitted
+to the two static studies. A moving Character Studio head needs its own
+skinned anchors.
+
+The package check compares the original scene objects, groom data,
+mesh and image files, materials and render settings. It requires the same
+groom data in all three angles for each subject. The editing check compares
+a crown comb stroke across native transactions, MCP and Python and verifies
+root attachment for every layer, including the new ones.
+
+In the paired test, 23,770 Lee roots and 16,940 Mira roots passed the
+attachment check. The new layers added 76,500 and 84,360 evaluated
+segments respectively. The 384 × 480 three-quarter comparison with the
+signed 49fbf0b83 CLI took 1.72 to 2.85 seconds for Lee and 3.22 to 3.60
+seconds for Mira (original to revised, single runs under concurrent CPU
+load). Inspect the full front images at 100% as well. The short cut
+still has a distinct edge behind the ear and the longer cut can look
+wispy at the ends.
