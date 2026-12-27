@@ -20,36 +20,58 @@ public struct ModifierReachScene: Sendable {
 
 /// Weights in the vertex order of the mesh between two stages.
 struct ReachFields: Sendable {
-    var values: [ModifierReach.Source: [Float]] = [:]
+    private struct Field: Sendable {
+        let sourceDigest: String
+        var samples: [Float]
+    }
+
+    private var sourceMeshKey: String?
+    private var fields: [ModifierReach.Source: Field] = [:]
 
     init() {}
 
-    init(_ scene: ModifierReachScene?, sources: Set<ModifierReach.Source>, on mesh: MeshHandle) throws {
+    init(_ scene: ModifierReachScene?, sources: Set<ModifierReach.Source>, on mesh: MeshHandle, quality: EvaluationQuality) throws {
         guard let scene else { return }
-        let wanted = sources.filter { scene.weights[$0] != nil }
-        let list = wanted.map { scene.weights[$0]! }
+        let wanted = scene.weights.filter { sources.contains($0.key) }
+        guard !wanted.isEmpty else { return }
+        let list = Array(wanted.values)
         let carried = mesh === scene.mesh ? list : try VertexWeights.carry(list, from: scene.mesh, to: mesh)
-        for (source, weights) in zip(wanted, carried) { values[source] = weights.dense(on: mesh) }
+        sourceMeshKey = quality.key(of: scene.mesh)
+        for ((source, input), weights) in zip(wanted, carried) {
+            fields[source] = Field(sourceDigest: input.digest, samples: weights.dense(on: mesh))
+        }
+    }
+
+    /// The prefix identifies its output geometry. Its samples also depend on the
+    /// original weights and the surface they were transferred from. A missing
+    /// area must stay missing so the consuming modifier can report it.
+    func matches(_ scene: ModifierReachScene?, sources: Set<ModifierReach.Source>, quality: EvaluationQuality) -> Bool {
+        for source in sources {
+            let field = fields[source]
+            guard field?.sourceDigest == scene?.weights[source]?.digest else { return false }
+            if field != nil, let scene, sourceMeshKey != quality.key(of: scene.mesh) { return false }
+        }
+        return true
     }
 
     func weights(_ reach: ModifierReach) -> [Float]? {
-        guard let field = values[reach.source] else { return nil }
-        return reach.inverted ? field.map { 1 - $0 } : field
+        guard let samples = fields[reach.source]?.samples else { return nil }
+        return reach.inverted ? samples.map { 1 - $0 } : samples
     }
 
     /// The areas after one finished stage. `again` runs the same stage on another copy of its input.
     func following(_ kind: ModifierKind, from old: MeshHandle, to new: MeshHandle, keeping sources: Set<ModifierReach.Source>,
                          again: (MeshHandle) -> MeshHandle?) throws -> ReachFields {
-        var next = ReachFields()
-        next.values = values.filter { sources.contains($0.key) }
-        guard !next.values.isEmpty, old !== new, kind.reachStyle != .blend else { return next }
-        for (source, field) in next.values {
-            if kind.carriesMask, let marked = old.withMask(field), let result = again(marked), result.vertexCount == new.vertexCount {
+        var next = self
+        next.fields = fields.filter { sources.contains($0.key) }
+        guard !next.fields.isEmpty, old !== new, kind.reachStyle != .blend else { return next }
+        for (source, field) in next.fields {
+            if kind.carriesMask, let marked = old.withMask(field.samples), let result = again(marked), result.vertexCount == new.vertexCount {
                 defer { withExtendedLifetime(result) {} }
-                next.values[source] = result.vertices.map { min(1, max(0, $0.mask)) }
+                next.fields[source]?.samples = result.vertices.map { min(1, max(0, $0.mask)) }
             } else {
-                let weights = VertexWeights(Dictionary(uniqueKeysWithValues: zip(old.vertices.lazy.map(\.id), field)))
-                next.values[source] = try weights.carried(from: old, to: new).dense(on: new)
+                let weights = VertexWeights(Dictionary(uniqueKeysWithValues: zip(old.vertices.lazy.map(\.id), field.samples)))
+                next.fields[source]?.samples = try weights.carried(from: old, to: new).dense(on: new)
             }
         }
         return next
