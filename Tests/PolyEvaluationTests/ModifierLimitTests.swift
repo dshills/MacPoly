@@ -130,3 +130,145 @@ final class ModifierLimitTests: XCTestCase {
         XCTAssertTrue(error.localizedDescription.contains("works on this vertex group"), error.localizedDescription)
     }
 }
+
+extension ModifierLimitTests {
+    private func limited(_ mesh: MeshHandle, _ kind: ModifierKind, _ weights: [Float], cap: Int,
+                         broker: ResourceBroker = ResourceBroker(), inverted: Bool = false) -> EvaluatedStackResult {
+        let group = VertexGroup(name: "Area", weights: VertexWeights(Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), weights))))
+        let stage = ModifierSpec(kind: kind, reach: ModifierReach(.group(group.id), inverted: inverted))
+        var data = MeshObjectData(meshID: mesh.meshID)
+        data.vertexGroups = [group]
+        data.modifiers = [stage]
+        var context = ModifierSceneContext(hostWorldMatrix: matrix_identity_double4x4, targets: [:])
+        context.reach = ModifierReachScene.make(data: data, mesh: mesh, skeleton: nil)
+        let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [stage], maxTriangles: cap,
+            sceneContext: context, resourceBroker: broker, documentID: DocumentID())
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        if !result.isValid {
+            XCTAssertTrue(result.mesh === mesh)
+            XCTAssertEqual(result.firstFailingModifierID, stage.id)
+            XCTAssertNotNil(result.stageDiagnostics[stage.id])
+        }
+        return result
+    }
+
+    private func checkLimited(_ mesh: MeshHandle, _ kind: ModifierKind, _ weights: [Float], expected: MeshHandle) {
+        let cap = expected.triangleCount
+        let broker = ResourceBroker()
+        let denied = limited(mesh, kind, weights, cap: cap - 1, broker: broker)
+        XCTAssertEqual(denied.allDiagnostics.first?.code, "MOD_PREFLIGHT_6")
+        XCTAssertTrue(denied.allDiagnostics.first?.rawDetails?.contains("estTriangles=\(cap),") == true)
+        let exact = limited(mesh, kind, weights, cap: cap, broker: broker)
+        XCTAssertTrue(exact.isValid, "\(exact.allDiagnostics)")
+        XCTAssertEqual(exact.triangleCount, cap)
+        XCTAssertEqual(exact.mesh.contentHashHex, expected.contentHashHex)
+        let bytes = broker.snapshot.highWater.cpuScratchBytes
+        XCTAssertGreaterThan(bytes, mesh.estimatedMemoryBytes)
+        let tight = ResourceBroker(limits: .init(cpuScratchBytes: bytes), documentLimits: .init(cpuScratchBytes: bytes - 1))
+        XCTAssertEqual(limited(mesh, kind, weights, cap: cap, broker: tight).allDiagnostics.first?.code, "MODIFIER_RESOURCE_LIMIT")
+        let fits = ResourceBroker(limits: .init(cpuScratchBytes: bytes))
+        XCTAssertTrue(limited(mesh, kind, weights.map { 1 - $0 }, cap: cap, broker: fits, inverted: true).isValid)
+    }
+
+    func testLimitedBevelIgnoresNarrowUnselectedCube() throws {
+        let big = MeshHandle.cube(size: SIMD3(repeating: 2)), tiny = MeshHandle.cube(size: SIMD3(repeating: 0.1))
+        let pair = try big.join(secondary: tiny, secondaryToPrimary: Transform(translation: [5, 0, 0]).matrix).get().mesh
+        let weights: [Float] = pair.vertices.map { $0.position.x < 2 ? 1 : 0 }
+        let bevel = ModifierKind.bevel(width: 0.2, segments: 2, filter: .all, angleDegrees: 30)
+        let expected = try pair.applyBevel(width: 0.2, segments: 2, filter: .all, angleDegrees: 30, shape: .init(), within: weights).get().mesh
+        XCTAssertEqual(expected.triangleCount, 104)
+        XCTAssertEqual(Set(points(expected).filter { $0.x > 2 }), Set(points(pair).filter { $0.x > 2 }))
+        checkLimited(pair, bevel, weights, expected: expected)
+        let broker = ResourceBroker()
+        let narrow = limited(pair, bevel, weights, cap: 1000, broker: broker, inverted: true)
+        XCTAssertEqual(narrow.allDiagnostics.first?.code, "MOD_STAGE_7")
+        XCTAssertTrue(limited(pair, bevel, weights, cap: 1000, broker: broker).isValid)
+        let all = limited(pair, bevel, Array(repeating: 1, count: pair.vertexCount), cap: 1000)
+        XCTAssertEqual(all.allDiagnostics.first?.code, "MOD_STAGE_7")
+    }
+
+    func testLimitedSolidifyCountsNeighborsAndTaperedRims() throws {
+        let rows = (0...10).flatMap { i in [SIMD3(Double(i), 0, 0), SIMD3(Double(i), 0, 1)] }
+        var corners: [UInt32] = []
+        for i in 0..<10 {
+            let a = UInt32(2 * i)
+            corners += [a, a + 1, a + 3, a + 2]
+        }
+        let strip = try MeshHandle.buildFromRaw(positions: rows, faceCornerCounts: Array(repeating: 4, count: 10), faceVertexIndices: corners).get().mesh
+        let solid = ModifierKind.solidify(thickness: 0.2, offset: 0, createRim: true)
+        // Weighting all vertices of a quad also reaches faces sharing those vertices.
+        for (columns, count) in [(0...0, 26), (0...1, 32), (4...5, 34)] {
+            let weights: [Float] = strip.vertices.map { columns.contains(Int($0.position.x)) ? 1 : 0 }
+            let expected = try strip.applySolidify(thickness: 0.2, offset: 0, createRim: true, within: weights).get().mesh
+            XCTAssertEqual(expected.triangleCount, count)
+            XCTAssertEqual(limited(strip, solid, weights, cap: 40).triangleCount, count)
+            checkLimited(strip, solid, weights, expected: expected)
+        }
+        let all = [Float](repeating: 1, count: strip.vertexCount)
+        XCTAssertEqual(limited(strip, solid, all, cap: 40).allDiagnostics.first?.code, "MOD_PREFLIGHT_6")
+        XCTAssertEqual(limited(strip, solid, all, cap: 84).triangleCount, 84)
+    }
+
+    func testLimitedTopologyKeepsPrefixAndRecoversAfterBudgetFailure() throws {
+        let plane = MeshHandle.plane()
+        let copies = ModifierSpec(kind: .array(count: 2, offset: [5, 0, 0], rotationDegrees: .zero, scale: .one))
+        let solid = ModifierSpec(kind: .solidify(thickness: 0.2, offset: 0, createRim: true),
+                                 reach: .init(.height(.init(axis: .x, from: 3, to: 3))))
+        let broker = ResourceBroker()
+        func run(_ cap: Int) -> EvaluatedStackResult {
+            ModifierStackEvaluator.evaluate(baseMesh: plane, modifiers: [copies, solid], maxTriangles: cap, resourceBroker: broker)
+        }
+        let failed = run(13)
+        XCTAssertFalse(failed.isValid)
+        XCTAssertEqual(failed.firstFailingModifierID, solid.id)
+        XCTAssertEqual(failed.triangleCount, 4)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        let recovered = run(14)
+        XCTAssertTrue(recovered.isValid, "\(recovered.allDiagnostics)")
+        XCTAssertEqual(recovered.triangleCount, 14)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    func testLimitedBevelThresholdsMatchKernelSelection() throws {
+        let cube = MeshHandle.cube()
+        for points in [false, true] {
+            let shape = BevelShape(points: points)
+            let kind = ModifierKind.bevel(width: 0.1, segments: 2, filter: .all, angleDegrees: 30, shape: shape)
+            let threshold: Float = points ? 0.5 : 0.02
+            for weight in [threshold.nextDown, threshold] {
+                let weights = Array(repeating: weight, count: cube.vertexCount)
+                let native = try cube.applyBevel(width: 0.1, segments: 2, filter: .all, angleDegrees: 30,
+                                                shape: shape, within: weights).get().mesh
+                let output = limited(cube, kind, weights, cap: weight < threshold ? cube.triangleCount : 1000)
+                XCTAssertTrue(output.isValid)
+                XCTAssertEqual(output.mesh.contentHashHex, native.contentHashHex)
+                XCTAssertEqual(output.triangleCount > cube.triangleCount, weight >= threshold)
+            }
+        }
+    }
+
+    func testLimitedTopologyValidatesBeforeNarrowingAndSkipsEmptyAreas() {
+        let cube = MeshHandle.cube()
+        let partial: [Float] = cube.vertices.map { $0.position.x > 0 ? 1 : 0 }
+        let invalid: [(ModifierKind, String)] = [
+            (.bevel(width: 0, segments: 2, filter: .all, angleDegrees: 30), "MOD_BEVEL_INVALID_WIDTH"),
+            (.bevel(width: 0.2, segments: -1, filter: .all, angleDegrees: 30), "MOD_BEVEL_INVALID_SEGMENTS"),
+            (.bevel(width: 0.2, segments: 33, filter: .all, angleDegrees: 30), "MOD_BEVEL_INVALID_SEGMENTS"),
+            (.bevel(width: 0.2, segments: 2, filter: .all, angleDegrees: .infinity), "MOD_BEVEL_INVALID_ANGLE"),
+            (.bevel(width: 0.2, segments: 2, filter: .all, angleDegrees: 30, shape: .init(profile: 2)), "MOD_BEVEL_INVALID_PROFILE"),
+            (.solidify(thickness: 0, offset: 0, createRim: true), "MOD_SOLIDIFY_INVALID_THICKNESS"),
+            (.solidify(thickness: 0.2, offset: .nan, createRim: true), "MOD_SOLIDIFY_INVALID_OFFSET")
+        ]
+        let broker = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        for (kind, code) in invalid {
+            XCTAssertEqual(limited(cube, kind, partial, cap: 1000, broker: broker).allDiagnostics.first?.code, code)
+        }
+        for kind in [ModifierKind.bevel(width: 0.1, segments: 2, filter: .all, angleDegrees: 30),
+                     .solidify(thickness: 0.1, offset: 0, createRim: true)] {
+            let empty = limited(cube, kind, Array(repeating: 0, count: cube.vertexCount), cap: 12, broker: broker)
+            XCTAssertTrue(empty.isValid && empty.mesh === cube)
+            XCTAssertEqual(limited(cube, kind, partial, cap: 1000, broker: broker).allDiagnostics.first?.code, "MODIFIER_RESOURCE_LIMIT")
+        }
+        XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
+    }
+}

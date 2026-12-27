@@ -746,7 +746,8 @@ public struct ModifierStackEvaluator: Sendable {
 
     /// Runs a modifier on part of the mesh. `whole` gives its result on all of it.
     private static func evaluateLimited(mesh: MeshHandle, modifier: ModifierSpec, area: ModifierReach, fields: ReachFields,
-                                        scene: ModifierSceneContext?, whole: () -> StageOutcome) -> StageOutcome {
+                                        scene: ModifierSceneContext?, maxTriangles: UInt64, resourceBroker: ResourceBroker,
+                                        priority: ResourcePriority, documentID: DocumentID?, whole: () -> StageOutcome) -> StageOutcome {
         let measured: [Float]?
         do {
             measured = area.source.isMeasured ? try (scene?.shaping ?? ShapingScene()).weights(area.source, on: mesh).map { area.inverted ? 1 - $0 : $0 } : nil
@@ -766,18 +767,34 @@ public struct ModifierStackEvaluator: Sendable {
         if style == .faces, let operation = modifier.kind.shaping {
             return applyShaping(operation, to: mesh, modifier: modifier, scene: scene, within: weights)
         }
-        if weights.allSatisfy({ $0 == 1 }) { return whole() }
-        // Checks settings and limits, and gives the shape to blend toward.
-        let full = whole()
-        guard case .success(let moved, let diagnostics) = full else { return full }
-        let limited: MeshHandle.ReachResult
-        switch (style, modifier.kind) {
-        case (.bevel, .bevel(let width, let segments, let filter, let angle, let shape)):
-            limited = mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape, within: weights)
-        case (.solidify, .solidify(let thickness, let offset, let rim)):
-            limited = mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
+        if weights.allSatisfy({ $0 == 1 }) || mesh.isReadOnlyPreview { return whole() }
+        // Only position blending needs a whole-mesh result. A topology modifier
+        // must plan and build the same selection, including on mask replays.
+        switch modifier.kind {
+        case .bevel(let width, let segments, let filter, let angle, let shape):
+            // Invalid settings exit before preflight in the ordinary stage. Keep
+            // its diagnostics and never narrow a bad segment count to UInt32.
+            guard width.isFinite, width > 0, BevelShape.segmentRange.contains(segments), angle.isFinite else { return whole() }
+            guard shape.isValid else {
+                return .failure(makeDiagnostic(modifier: modifier, code: "MOD_BEVEL_INVALID_PROFILE",
+                    message: "Bevel profile must be between 0 and 1.", suggestedAction: "Choose a finite profile from 0 to 1."))
+            }
+            return limitedTopology(mesh, modifier, maxTriangles, resourceBroker, priority, documentID, preflight: {
+                mesh.preflightBevel(segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape,
+                                    within: weights, maxTriangles: maxTriangles)
+            }, apply: {
+                mesh.applyBevel(width: width, segments: UInt32(segments), filter: filter, angleDegrees: angle, shape: shape, within: weights)
+            })
+        case .solidify(let thickness, let offset, let rim):
+            guard thickness.isFinite, abs(thickness) >= 1e-9, offset.isFinite else { return whole() }
+            return limitedTopology(mesh, modifier, maxTriangles, resourceBroker, priority, documentID, preflight: {
+                mesh.preflightSolidify(createRim: rim, within: weights, maxTriangles: maxTriangles)
+            }, apply: {
+                mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
+            })
         default:
-            guard moved.vertexCount == mesh.vertexCount else { return full }
+            let full = whole()
+            guard case .success(let moved, let diagnostics) = full, moved.vertexCount == mesh.vertexCount else { return full }
             defer { withExtendedLifetime(moved) {} }
             let positions = zip(zip(mesh.vertices, moved.vertices), weights).map { pair, w in
                 simd_mix(SIMD3<Double>(pgVec3d: pair.0.position), SIMD3<Double>(pgVec3d: pair.1.position), SIMD3(repeating: Double(w)))
@@ -785,9 +802,49 @@ public struct ModifierStackEvaluator: Sendable {
             guard case .success(let result, let more) = deformed(mesh, positions: positions, modifier: modifier) else { return full }
             return .success(mesh: result, diagnostics: diagnostics + more)
         }
-        switch limited {
-        case .success(let result): return .success(mesh: result.mesh, diagnostics: result.diagnostics)
-        case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
+    }
+
+    private static func limitedTopology(_ mesh: MeshHandle, _ modifier: ModifierSpec, _ maxTriangles: UInt64,
+                                        _ broker: ResourceBroker, _ priority: ResourcePriority, _ documentID: DocumentID?,
+                                        preflight: () -> MeshPreflightResult, apply: () -> MeshHandle.ReachResult) -> StageOutcome {
+        // Filtering bevel IDs and counting their incidence need input-sized
+        // storage. Hold this through execution, which repeats the same filter.
+        var bytes = mesh.estimatedMemoryBytes
+        do {
+            let planning = try broker.acquire(.init(cpuScratchBytes: bytes), priority: priority, documentID: documentID)
+            defer { planning.release() }
+            let plan = preflight()
+            let advice = "Reduce the selected area or simplify upstream geometry."
+            guard plan.isAcceptable else {
+                return .failure(makePreflightDiagnostic(modifier: modifier, preflight: plan, maxTriangles: maxTriangles,
+                                                        suggestedAction: advice))
+            }
+            bytes = Int(clamping: plan.estimatedBytes)
+            let expansion = try broker.acquire(.init(cpuScratchBytes: bytes), priority: priority, documentID: documentID)
+            defer { expansion.release() }
+            switch apply() {
+            case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
+            case .success(let result):
+                // A bevel junction can fall back to a different patch. Never
+                // publish it or cache its prefix if it exceeds the actual cap.
+                let triangles = result.mesh.triangleCount
+                guard UInt64(triangles) <= maxTriangles else {
+                    return .failure(makeDiagnostic(modifier: modifier, code: "MOD_PREFLIGHT_\(MeshStatus.limitExceeded.rawValue)",
+                        message: "Selected '\(modifier.name)' produced \(triangles) triangles, limit \(maxTriangles).",
+                        suggestedAction: advice, rawDetails: "triangles=\(triangles), limit=\(maxTriangles)"))
+                }
+                let diagnostics = result.diagnostics.map { item in
+                    guard case .bevel = modifier.kind, item.severity == .info else { return item }
+                    return DiagnosticItem(code: bevelNoteCode, severity: .info, message: item.message,
+                                          targetEntity: modifier.id.uuidString, rawDetails: item.rawDetails)
+                }
+                return .success(mesh: result.mesh, diagnostics: diagnostics)
+            }
+        } catch {
+            return .failure(makeDiagnostic(modifier: modifier, code: "MODIFIER_RESOURCE_LIMIT",
+                message: "Modifier '\(modifier.name)' stopped before expansion. \(error.localizedDescription)",
+                suggestedAction: "Reduce upstream detail or modifier settings, or wait for pending jobs to finish.",
+                rawDetails: "estimatedScratchBytes=\(bytes)"))
         }
     }
 
@@ -804,7 +861,8 @@ public struct ModifierStackEvaluator: Sendable {
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
         if let (area, fields) = reach {
-            return evaluateLimited(mesh: mesh, modifier: modifier, area: area, fields: fields, scene: sceneContext) {
+            return evaluateLimited(mesh: mesh, modifier: modifier, area: area, fields: fields, scene: sceneContext,
+                                   maxTriangles: maxTriangles, resourceBroker: resourceBroker, priority: priority, documentID: documentID) {
                 evaluateSingleStage(mesh: mesh, modifier: modifier, quality: quality, maxTriangles: maxTriangles, sceneContext: sceneContext,
                                     resourceBroker: resourceBroker, priority: priority, documentID: documentID,
                                     usedViewportReducedLevel: &usedViewportReducedLevel)

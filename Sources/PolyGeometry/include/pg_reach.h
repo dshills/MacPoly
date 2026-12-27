@@ -12,6 +12,12 @@ extern "C" {
 // so this also carries any other weight through an operation.
 PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PGMeshRef* outMesh);
 
+// Partial topology preflights include the untouched cage. Use the same weights for the operation.
+// Bevel estimates selected strips and junctions. Solidify counts back faces and tapered rims.
+PGPreflightResult pg_modifier_preflight_bevel_within(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter,
+                                                     double angleRadians, const float* weights, size_t count, uint64_t maxTriangles);
+PGPreflightResult pg_modifier_preflight_solidify_within(PGMeshRef mesh, bool createRim, const float* weights, size_t count, uint64_t maxTriangles);
+
 // Bevels the edges that pass `filter` and have both ends inside the area. The width follows the smaller weight of the
 // two ends. Beveled corners (PG_DOMAIN_VERTEX) keep the full width and need half weight.
 // `earlierCorners` keeps the corners that bevels in earlier projects have.
