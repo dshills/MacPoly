@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
 # Opt-in Debug CPU test loop or build-only preparation of PolyMetalTests.
 #
-# PolyCoreTests builds only its own bundle and dependencies. Other selectors
-# use MacPoly-Focused to refresh all five bundles. --build-metal-tests builds just the Metal
-# test bundle and its dependencies, without running it. All modes share the same
-# lock and isolated checkout paths under .build/ (.build/FocusedDerivedData, .build/FocusedLogs,
-# .build/tmp) so it never modifies Scripts/check.sh caches (.build/DerivedData) or
-# reports (.build/reports).
+# --narrow builds only the selected CPU bundle and its dependencies. This is
+# always the behavior for PolyCoreTests. Other CPU selectors refresh all five
+# bundles by default. --build-metal-tests prepares Metal tests without running
+# them. All modes share a lock, FocusedDerivedData, FocusedLogs and tmp under
+# .build/ in this checkout, separate from Scripts/check.sh caches and reports.
 #
 # Usage:
-#   Scripts/focused_cpu.sh [--jobs N] <Bundle.TestClass[/testMethod]>
+#   Scripts/focused_cpu.sh [--jobs N] [--narrow] <Bundle.TestClass[/testMethod]>
 #   Scripts/focused_cpu.sh [--jobs N] --build-metal-tests
 #   Scripts/focused_cpu.sh --list-bundles
 #   Scripts/focused_cpu.sh --help
 #
 # Examples:
 #   Scripts/focused_cpu.sh PolyCoreTests.AnimationCurveEditingTests
-#   Scripts/focused_cpu.sh --jobs 3 PolyEvaluationTests.AnimationCurveEvaluationTests
+#   Scripts/focused_cpu.sh --narrow --jobs 2 PolyEvaluationTests.AnimationCurveEvaluationTests
 #   Scripts/focused_cpu.sh PolyEvaluationTests.AnimationCurveEvaluationTests/testRotationOvershootsItsKey
 #
 # Optional environment variable:
@@ -39,13 +38,13 @@ import tempfile
 import time
 from pathlib import Path
 
-ALLOWED_BUNDLES = (
-    "PolyGeometryTests",
-    "PolyCoreTests",
-    "PolyStorageTests",
-    "PolyEvaluationTests",
-    "PolyExchangeTests",
-)
+NARROW_SCHEMES = {
+    "PolyGeometryTests": "MacPoly-Focused-GeometryTests",
+    "PolyCoreTests": "MacPoly-Focused-CoreTests",
+    "PolyStorageTests": "MacPoly-Focused-StorageTests",
+    "PolyEvaluationTests": "MacPoly-Focused-EvaluationTests",
+    "PolyExchangeTests": "MacPoly-Focused-ExchangeTests",
+}
 SELECTOR_RE = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:/([A-Za-z_][A-Za-z0-9_]*))?$"
 )
@@ -57,14 +56,15 @@ SELECTED_RE = re.compile(r"Test Suite 'Selected tests'\s+(passed|failed)")
 CASE_RE = re.compile(r"Test Case '.*'\s+(passed|failed|skipped)\b")
 
 USAGE = """\
-Usage: Scripts/focused_cpu.sh [--jobs N] <Bundle.TestClass[/testMethod]>
+Usage: Scripts/focused_cpu.sh [--jobs N] [--narrow] <Bundle.TestClass[/testMethod]>
        Scripts/focused_cpu.sh [--jobs N] --build-metal-tests
        Scripts/focused_cpu.sh --list-bundles
        Scripts/focused_cpu.sh --help
 
 Builds Debug into .build/FocusedDerivedData. A CPU selector runs one XCTest class or method.
-PolyCoreTests uses MacPoly-Focused-CoreTests to build only that bundle and its
-dependencies. Other selectors use MacPoly-Focused to rebuild all five CPU bundles.
+Use --narrow to build only the selected CPU bundle and its dependencies.
+PolyCoreTests always uses MacPoly-Focused-CoreTests. Omit --narrow with any
+other CPU selector to refresh all five CPU bundles with MacPoly-Focused.
 --build-metal-tests uses MacPoly-Focused-MetalTests to build PolyMetalTests.xctest
 and its dependencies only. It accepts no selector and runs no tests or app.
 Other bundles may be stale after a narrow build. Rebuild them before use.
@@ -79,11 +79,12 @@ Supported CPU test bundles:
 Examples:
   Scripts/focused_cpu.sh --jobs 2 --build-metal-tests
   Scripts/focused_cpu.sh PolyCoreTests.AnimationCurveEditingTests
-  Scripts/focused_cpu.sh --jobs 3 PolyEvaluationTests.AnimationCurveEvaluationTests
+  Scripts/focused_cpu.sh --narrow --jobs 2 PolyEvaluationTests.AnimationCurveEvaluationTests
   Scripts/focused_cpu.sh PolyEvaluationTests.AnimationCurveEvaluationTests/testRotationOvershootsItsKey
 
 Options:
   -j, --jobs N             Limit concurrent xcodebuild jobs (positive integer)
+      --narrow             Build only the selected CPU bundle and its dependencies
       --build-metal-tests  Build the Metal test bundle only, without running it
       --list-bundles       Print supported CPU test bundles and exit
   -h, --help               Show this help message and exit
@@ -99,9 +100,10 @@ def die(msg: str, code: int = 2, show_usage: bool = False) -> None:
     sys.exit(code)
 
 
-def parse_args(argv: list[str]) -> tuple[str | None, str | None]:
-    """Return jobs and the CPU selector. Only explicit Metal build mode returns no selector."""
+def parse_args(argv: list[str]) -> tuple[str | None, str | None, bool]:
+    """Return jobs, CPU selector and narrow mode. Only explicit Metal build mode returns no selector."""
     build_metal = False
+    narrow = False
     jobs = os.environ.get("MACPOLY_FOCUSED_JOBS") or None
     selector: str | None = None
     i = 0
@@ -111,8 +113,14 @@ def parse_args(argv: list[str]) -> tuple[str | None, str | None]:
             print(USAGE)
             sys.exit(0)
         if arg == "--list-bundles":
-            print("\n".join(ALLOWED_BUNDLES))
+            print("\n".join(NARROW_SCHEMES))
             sys.exit(0)
+        if arg == "--narrow":
+            if narrow:
+                die("ERROR: --narrow may only be specified once.")
+            narrow = True
+            i += 1
+            continue
         if arg == "--build-metal-tests":
             if build_metal:
                 die("ERROR: --build-metal-tests may only be specified once.")
@@ -142,13 +150,15 @@ def parse_args(argv: list[str]) -> tuple[str | None, str | None]:
         selector = arg
         i += 1
 
+    if build_metal and narrow:
+        die("ERROR: --narrow cannot be combined with --build-metal-tests.")
     if build_metal and selector is not None:
         die("ERROR: --build-metal-tests cannot be combined with a test selector.")
     if not build_metal and not selector:
         die("ERROR: Missing required selector <Bundle.TestClass[/testMethod]>.", show_usage=True)
     if jobs is not None and not POS_INT_RE.match(jobs):
         die(f"ERROR: jobs must be a positive integer (got '{jobs}').")
-    return jobs, selector
+    return jobs, selector, narrow
 
 
 def parse_xctest_log(log_path: Path) -> tuple[int, int, int, int, int, int]:
@@ -190,7 +200,7 @@ def parse_xctest_log(log_path: Path) -> tuple[int, int, int, int, int, int]:
 
 def main() -> int:
     root = Path(sys.argv[1])
-    jobs, selector = parse_args(sys.argv[2:])
+    jobs, selector, narrow = parse_args(sys.argv[2:])
 
     if selector is None:
         bundle, scheme = "PolyMetalTests", "MacPoly-Focused-MetalTests"
@@ -204,13 +214,14 @@ def main() -> int:
             )
 
         bundle = m.group(1)
-        if bundle not in ALLOWED_BUNDLES:
+        if bundle not in NARROW_SCHEMES:
             die(
                 f"ERROR: Unknown or non-CPU test bundle '{bundle}'.\n"
-                f"Allowed CPU bundles: {' '.join(ALLOWED_BUNDLES)}"
+                f"Allowed CPU bundles: {' '.join(NARROW_SCHEMES)}"
             )
 
-        scheme = "MacPoly-Focused-CoreTests" if bundle == "PolyCoreTests" else "MacPoly-Focused"
+        narrow = narrow or bundle == "PolyCoreTests"
+        scheme = NARROW_SCHEMES[bundle] if narrow else "MacPoly-Focused"
     project_path = root / "MacPoly.xcodeproj"
     scheme_path = project_path / "xcshareddata" / "xcschemes" / f"{scheme}.xcscheme"
     if not project_path.is_dir() or not scheme_path.is_file():
@@ -264,7 +275,7 @@ def main() -> int:
             print("=== MacPoly Focused CPU Test ===", flush=True)
             print(f"Selector:    {selector}", flush=True)
         print(f"Scheme:      {scheme} (Debug)", flush=True)
-        if selector is None or bundle == "PolyCoreTests":
+        if selector is None or narrow:
             print("Other bundles may be stale. Rebuild them with this runner before use.", flush=True)
         print(f"DerivedData: {derived_data}", flush=True)
         if jobs is not None:
