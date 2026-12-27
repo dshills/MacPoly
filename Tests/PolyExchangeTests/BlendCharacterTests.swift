@@ -366,6 +366,108 @@ extension BlendCharacterTests {
         return doc
     }
 
+    func testKeepPosesFollowsLayeredIKGoal() throws {
+        for skins in 0...2 {
+            XCTAssertNoThrow(try checkKeptGoal(weight:0.375,skins:skins),"\(skins) skins")
+        }
+        XCTAssertNoThrow(try checkKeptGoal(weight:1,skins:0),"Full influence")
+        try checkKeptGoal(weight:0.375,skins:0,walkOnly:true)
+    }
+
+    func testKeepPosesRetainsLayeredGoalConstraintAndSourceKeys() throws {
+        var source = try editableRig()
+        let reach = try XCTUnwrap(source.skeletons.values.first?.ikConstraints.first)
+        let goal = try XCTUnwrap(reach.targetObjectID), pole = try XCTUnwrap(reach.poleObjectID)
+        source.objects[goal]?.name = "手 🎯"
+        source.objects[goal]?.constraints = [.init(name:"Décalage",influence:0.25,
+            kind:.copyLocation(targetObjectID:pole,useX:true,useY:false,useZ:false,offset:.zero))]
+        let (plan,bytes) = try write(source)
+        let copy = try read(bytes)
+        try plan.verifyCharacters(source:source,reopened:copy)
+        let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "手 🎯" })
+        XCTAssertEqual(saved.constraints.map(\.name),["Décalage"])
+        let sources = try XCTUnwrap(plan.projection?.motions).dropFirst()
+        XCTAssertEqual(Set(sources.map { $0.clip.name }),["Walk","Wave"])
+        for motion in sources {
+            let curves = try XCTUnwrap(motion.channels[.object(goal)])
+            XCTAssertEqual(curves.map(\.keys.count),[2,2,2],motion.clip.name)
+        }
+    }
+
+    func testKeepPosesStillBakesKeyedGoalConstraintInfluence() throws {
+        var source = try editableRig()
+        let reach = try XCTUnwrap(source.skeletons.values.first?.ikConstraints.first)
+        let goal = try XCTUnwrap(reach.targetObjectID), pole = try XCTUnwrap(reach.poleObjectID)
+        let carry = ObjectConstraint(kind:.childOf(targetObjectID:pole))
+        source.objects[goal]?.constraints = [carry]
+        var walk = try XCTUnwrap(source.clips.values.first { $0.name == "Walk" })
+        walk.action = walk.layered()
+        source.clips = [walk.id:walk]
+        source.renderSettings.activeClipID = walk.id
+        let path = AnimatedPath(goal.rawValue,.constraintInfluence,element:carry.id)
+        source.propertyAnimation = .init(curves:[.init(clipID:walk.id,target:path,keys:[
+            .init(tick:0,value:.scalar(0.1)),.init(tick:walk.endTick,value:.scalar(0.65))])])
+        let (plan,bytes) = try write(source)
+        try plan.verifyCharacters(source:source,reopened:read(bytes))
+    }
+
+    private func checkKeptGoal(weight: Double, skins: Int, walkOnly: Bool = false) throws {
+        var source = try editableRig()
+        let id = try XCTUnwrap(source.skeletons.keys.first)
+        source.skeletons[id]?.ikConstraints[0].weight = weight
+        let rig = try XCTUnwrap(source.skeletons[id])
+        for name in ["Élan","腕"].prefix(skins) {
+            let mesh = MeshHandle.cube()
+            source.meshes[mesh.meshID] = mesh
+            source.meshNames[mesh.meshID] = name
+            let binding = MeshSkinBinding.computeAutomaticWeights(mesh:mesh,meshWorldMatrix:matrix_identity_double4x4,skeleton:rig)
+            add(&source,name,kind:.mesh(.init(meshID:mesh.meshID,skinBinding:binding)))
+        }
+        if walkOnly {
+            let walk = try XCTUnwrap(source.clips.values.first { $0.name == "Walk" })
+            source.clips = [walk.id:walk]
+            source.renderSettings.activeClipID = walk.id
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let url = directory.appendingPathComponent("Reach.blend")
+        if weight < 1 {
+            XCTAssertTrue(try refusal(source).contains("Reach does not have full influence"))
+            XCTAssertThrowsError(try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:true))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+        }
+        let report = BlendSave.preflight(snapshot:source,editableMotion:false)
+        XCTAssertFalse(report.isBlocked,report.errors.description)
+        try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+        XCTAssertEqual(source.skeletons[id]?.ikConstraints,rig.ikConstraints)
+        let copy = try BlendProject(from:url).convert(acceptLosses:true)
+        XCTAssertEqual(Set(copy.objects.values.map(\.name)),Set(source.objects.values.map(\.name)))
+        XCTAssertEqual(copy.objects.values.compactMap { $0.kind.meshData?.skinBinding }.count,skins)
+        let other = try XCTUnwrap(copy.skeletons.values.first)
+        let saved = try XCTUnwrap(other.ikConstraints.first)
+        XCTAssertEqual(saved.name,"Reach")
+        XCTAssertEqual(saved.weight,0)
+        XCTAssertEqual(copy.objects[try XCTUnwrap(saved.targetObjectID)]?.name,"Goal")
+
+        func positions(_ doc: DocumentSnapshot, _ arm: SkeletonResource, _ frame: Int) throws -> (goal: SIMD4<Double>, tip: SIMD4<Double>) {
+            let reach = try XCTUnwrap(arm.ikConstraints.first)
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:doc.renderSettings.activeClipID,frame:frame)
+            XCTAssertFalse(result.hasErrors)
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:result.pose)
+            let solved = SkinningEvaluator.evaluateSkeleton(arm,pose:result.pose,objectWorldMatrices:worlds)
+            XCTAssertNil(solved.failure)
+            let goal = try XCTUnwrap(reach.targetObjectID)
+            return (try XCTUnwrap(worlds[goal])[3],
+                    try XCTUnwrap(solved.jointWorldMatrices[reach.endEffectorJointID])[3])
+        }
+        for frame in 0...(walkOnly ? 24 : 48) {
+            let before = try positions(source,rig,frame), after = try positions(copy,other,frame)
+            XCTAssertLessThan(simd_distance(before.goal,after.goal),1e-6,"Goal at frame \(frame)")
+            XCTAssertLessThan(simd_distance(before.tip,after.tip),2e-4,"End at frame \(frame)")
+        }
+    }
+
     /// The hands' children follow both legs in the native skin palette. Blender's
     /// IK solver expects each hand's subtree immediately after the hand instead.
     func testLiveIKChannelsFollowBranchingArmature() throws {

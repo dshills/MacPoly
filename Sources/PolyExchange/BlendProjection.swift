@@ -16,8 +16,26 @@ struct BlendSamples {
     var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
-    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners: Set<BlendMotionOwner>) throws {
-        self.owners = owners
+    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>) throws {
+        owners = forced
+        // A layered clip may have no tracks of its own. Sample the IK controls
+        // moved by its strips alongside the solved bones, only for this clip.
+        if let clip, clip.action?.layers.isEmpty == false {
+            let animated = Set(clip.actionTargets(in:doc).filter(\.isTransformChannel).map(\.objectID))
+            var controls = Set<BlendMotionOwner>()
+            for case .rig(let id) in forced {
+                guard let rig = doc.skeletons[id] else { continue }
+                for control in rig.ikConstraints.flatMap(\.objectIDs) where animated.contains(control) {
+                    controls.insert(.object(control))
+                }
+            }
+            if !controls.isEmpty {
+                // Direct tracks, properties and drivers must still go through
+                // normal projection, including baking keyed constraint influence.
+                controls.subtract(try BlendMotion(doc,clip:clip).needs.keys)
+                owners.formUnion(controls)
+            }
+        }
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
         let curves = doc.rigCurves
@@ -34,8 +52,11 @@ struct BlendSamples {
                 case .object(let id):
                     guard let object = doc.objects[id], let world = worlds[id] else { continue }
                     let parent = object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
-                    let local = object.constraints.isEmpty ? result.pose.objectTransforms[id] ?? object.transform
-                                                           : try Transform.reparent(worldMatrix:world,newParentWorld:parent)
+                    // Only forced objects lose their constraints in the projection.
+                    // Strip-driven controls keep theirs, so key the unconstrained local pose.
+                    let bake = forced.contains(owner) && !object.constraints.isEmpty
+                    let local = bake ? try Transform.reparent(worldMatrix:world,newParentWorld:parent)
+                                     : result.pose.objectTransforms[id] ?? object.transform
                     objects[id,default:[]].append(local)
                 case .rig(let id):
                     guard let rig = doc.skeletons[id] else { continue }
