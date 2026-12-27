@@ -56,6 +56,13 @@ public enum BlendSave {
                 try BlendLimits.check(stack.map(\.name) == mesh.modifiers.map(\.name) &&
                                       stack.map(\.enabled) == mesh.modifiers.map(\.enabled),
                                       "The modifier stack changed in Blender verification.")
+                if case .solidify(let thickness,let offset,let rim) = mesh.modifiers.first?.kind {
+                    guard stack.first?.kind == .solidify(thickness:Double(Float(thickness)),offset:offset,createRim:rim),
+                          let original = snapshot.meshes[mesh.meshID], let id = saved?.meshData?.meshID,
+                          let copy = check.meshes[id], BlendSolidify.sameCage(original,copy) else {
+                        throw ExchangeError.invalidInput("Solidify settings or sheet changed in Blender verification.")
+                    }
+                }
             }
             try BlendLimits.check((object.kind.cameraData == nil) == (saved?.cameraData == nil) &&
                                   (object.kind.lightData == nil) == (saved?.lightData == nil),
@@ -114,6 +121,7 @@ struct BlendSavePlan {
     var characters = [MeshID:BlendMeshCharacter]()
     var shapeOwners = [MeshID:ObjectID]()
     var polygons = 0
+    var hasSolidify = false
     var motion: BlendMotion?
     var errors = Set<String>(), losses = Set<String>()
     var report: BlendSaveReport {
@@ -205,6 +213,13 @@ struct BlendSavePlan {
         }
         var used = Set<String>(), meshNames = Set<String>()
         var slotsByMesh = [MeshID:[MaterialID?]](), corners = 0, instances = 0
+        let stationary = original.clips.isEmpty && original.propertyAnimation == nil && motion == nil &&
+            projection?.stack == nil && original.meshCaches.isEmpty && original.skeletons.isEmpty &&
+            !original.usesPhysics && !original.usesEffects
+        var meshUsers = [MeshID:Int]()
+        for item in original.objects.values {
+            if let id = item.kind.meshData?.meshID { meshUsers[id,default:0] += 1 }
+        }
         for id in doc.objectOrder {
             guard let object = doc.objects[id], object.id == id else { errors.insert("Invalid object identity."); continue }
             addresses[id] = 100_000+objects.count*64
@@ -285,6 +300,19 @@ struct BlendSavePlan {
                         break
                     }
                     switch mod.kind {
+                    case .solidify(let thickness,let offset,_):
+                        hasSolidify = true
+                        guard stationary, let author = original.objects[id], author.parentID == nil, author.constraints.isEmpty,
+                              abs(author.transform.translation).max() <= 8, author.transform.scale == SIMD3(repeating:1),
+                              let cage = author.kind.meshData, cage.modifiers == [mod], cage.vertexGroups.isEmpty,
+                              cage.faceControls.isEmpty, cage.blinking == nil,
+                              cage.shapeKeys.isEmpty, cage.skinBinding == nil, cage.geometryGraph == nil,
+                              meshUsers[data.meshID] == 1, data.materialSlots.count <= 1,
+                              mod.reach == nil, mod.hiddenIn == nil, offset == -1,
+                              BlendSolidify.accepts(mesh,thickness:thickness) else {
+                            errors.insert("Keep Solidify alone on a stationary, unweighted rectangular sheet of one or two flat quads with one UV map, unit scale, offset −1 and thickness 0.0001–0.1 m. Otherwise apply it first.")
+                            continue
+                        }
                     case .subdivide(let levels,let viewport,true,_) where
                             (0...6).contains(levels) && (0...6).contains(viewport ?? levels):
                         losses.insert("Catmull–Clark stays live. Crease, UV, boundary and limit-surface evaluation can differ.")
@@ -392,5 +420,23 @@ struct BlendSavePlan {
 
     private func validName(_ name: String, limit: Int = 255) -> Bool {
         (1...limit).contains(name.utf8.count) && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
+}
+
+private extension BlendSolidify {
+    static func sameCage(_ original: MeshHandle, _ copy: MeshHandle) -> Bool {
+        defer { withExtendedLifetime((original,copy)) {} }
+        guard original.uvLayers.map(\.name) == copy.uvLayers.map(\.name),
+              original.faces.map(\.materialSlot) == copy.faces.map(\.materialSlot),
+              original.vertexCount == copy.vertexCount, original.cornerCount == copy.cornerCount else { return false }
+        var ids = [UInt64:UInt64]()
+        for (a,b) in zip(original.vertices,copy.vertices) {
+            let p = a.position, q = b.position
+            guard SIMD3(Float(p.x),Float(p.y),Float(p.z)) == SIMD3(Float(q.x),Float(q.y),Float(q.z)) else { return false }
+            ids[a.id] = b.id
+        }
+        return zip(original.corners,copy.corners).allSatisfy { a,b in
+            ids[a.vertexID] == b.vertexID && a.uv.x == b.uv.x && abs(a.uv.y-b.uv.y) <= 1e-6
+        }
     }
 }

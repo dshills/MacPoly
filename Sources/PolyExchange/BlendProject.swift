@@ -79,8 +79,8 @@ public struct BlendProject {
             paths[unique] = Binding(kind:kind,offset:offset,control:control)
         }
         var solidify = [Int:ModifierKind](), users = [UInt64:Int]()
-        if a.typeIndex["SolidifyModifierData"] != nil {
-            for object in a.blocks where object.code == "OB" {
+        if let index = a.typeIndex["SolidifyModifierData"], a.blocks.contains(where:{ $0.schema == index }) {
+            for object in a.blocks where object.code == "OB" && a.layouts[object.schema].name == "Object" {
                 let r = try a.record(object)
                 if try r.short("type") == 1 { users[try r.pointer("data"),default:0] += 1 }
             }

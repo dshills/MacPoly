@@ -535,12 +535,16 @@ enum BlendSolidify {
         let back = Float(height) - Float(normal[axis])*Float(value)
         guard back != Float(height), abs(Double(back) - (height - normal[axis]*value)) <= 1e-6 else { return false }
         var coordinates = [UInt64:SIMD2<Float>]()
+        var starts = [UInt64:UInt64]()
         for face in mesh.faces {
             guard mesh.faceNormal(faceID:face.id) == normal else { return false }
             for i in 0..<4 {
                 let start = Int(face.cornerStart)
                 let corner = mesh.corners[start+i], next = mesh.corners[start+(i+1)%4]
                 guard let p = points[corner.vertexID], let q = points[next.vertexID] else { return false }
+                // Adjacent faces must traverse their common edge in opposite directions.
+                if let previous = starts[corner.edgeID], previous != next.vertexID { return false }
+                starts[corner.edgeID] = corner.vertexID
                 let delta = abs(p-q)
                 guard delta.max() >= 0.001, (0..<3).filter({ delta[$0] != 0 }).count == 1 else { return false }
                 let uv = SIMD2(corner.uv.x,corner.uv.y)
@@ -549,7 +553,7 @@ enum BlendSolidify {
                 coordinates[corner.vertexID] = uv
             }
         }
-        return coordinates.count == mesh.vertexCount
+        return coordinates.count == mesh.vertexCount && starts.count == mesh.edgeCount
     }
 }
 
@@ -578,8 +582,11 @@ extension BlendRecord {
         guard users[ref] == 1, try owner.pointer("parent") == 0, try owner.pointer("adt") == 0,
               try owner.nested("constraints").pointer("first") == 0,
               try abs(owner.vector("loc")).max() <= 8, try owner.vector("size") == SIMD3(repeating:1),
-              try owner.vector("dloc") == .zero, try owner.vector("dscale") == SIMD3(repeating:1) else { return nil }
-        let source = try a.record(a.target(ref,scope:-1))
+              try owner.vector("dloc") == .zero, try owner.vector("drot") == .zero,
+              try owner.vector("dscale") == SIMD3(repeating:1) else { return nil }
+        let data = try a.target(ref,scope:-1)
+        guard data.code == "ME", data.count == 1 else { return nil }
+        let source = try a.record(data)
         guard source.layout.name == "Mesh", try source.nested("id").pointer("lib") == 0,
               try source.nested("id").pointer("override_library") == 0, try source.pointer("key") == 0,
               try source.nested("vertex_group_names").pointer("first") == 0,
@@ -590,18 +597,40 @@ extension BlendRecord {
         if source.layout.fields["adt"] != nil, try source.pointer("adt") != 0 { return nil }
         let attributes = try source.nested("attribute_storage").target("dna_attributes")
         guard attributes.count <= 16 else { return nil }
-        var maps = 0
+        var maps = 0, topology = [String:BlendBlock]()
         for i in 0..<attributes.count {
             let item = try a.record(attributes,i), name = try item.target("name")
             let label = try a.string(name.start,name.length)
-            if try item.short("data_type") == 6 && item.byte("domain") == 3 { maps += 1 }
-            else if !["position",".edge_verts",".corner_vert",".corner_edge","sharp_face","material_index",
+            if [".edge_verts",".corner_vert",".corner_edge"].contains(label) {
+                let edges = label == ".edge_verts"
+                let array = try a.record(item.target("data")), payload = try array.target("data")
+                let bytes = try edges ? source.int("totedge")*8 : source.int("totloop")*4
+                try BlendLimits.check(topology[label] == nil && array.layout.name == "AttributeArray" &&
+                    item.short("data_type") == (edges ? 4 : 3) && item.byte("domain") == (edges ? 1 : 3) &&
+                    payload.schema == 0 && payload.length == bytes, "Invalid Solidify topology.")
+                topology[label] = payload
+            } else if try item.short("data_type") == 6 && item.byte("domain") == 3 { maps += 1 }
+            else if !["position","sharp_face","material_index",
                       ".select_vert",".select_edge",".select_poly"].contains(label) { return nil }
         }
-        guard maps == 1 else { return nil }
+        guard maps == 1, let edges = topology[".edge_verts"], let loops = topology[".corner_edge"],
+              let vertices = topology[".corner_vert"] else { return nil }
         var remaining = 8
         let (mesh,_) = try source.mesh(materials:[:],cornersLeft:&remaining)
         guard try mesh.edgeCount == source.int("totedge"), BlendSolidify.accepts(mesh,thickness:thickness) else { return nil }
+        // The native builder reconstructs edges from polygons. Verify the actual
+        // Blender edge table too, since it drives rim creation in Blender.
+        var used = Set<Int>()
+        for i in 0..<mesh.cornerCount {
+            let edge = Int(try a.value(loops.start+4*i,UInt32.self))
+            try BlendLimits.check(edge < mesh.edgeCount, "Invalid Solidify edge index.")
+            used.insert(edge)
+            let u = try a.value(edges.start+8*edge,UInt32.self), v = try a.value(edges.start+8*edge+4,UInt32.self)
+            let j = i%4 == 3 ? i-3 : i+1
+            let x = try a.value(vertices.start+4*i,UInt32.self), y = try a.value(vertices.start+4*j,UInt32.self)
+            try BlendLimits.check((x == u && y == v) || (x == v && y == u), "Inconsistent Solidify edge.")
+        }
+        try BlendLimits.check(used.count == mesh.edgeCount, "Missing Solidify edge.")
         return .solidify(thickness:thickness,offset:-1,createRim:flag == 1)
     }
 }
