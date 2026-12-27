@@ -428,22 +428,27 @@ def check_scale_playback(obj, row, curve, keys):
     # Evaluate the scalar F-curve alone, including quarter frames and both
     # constant tails. No scene or mesh evaluation in this loop.
     spec = row["scale"]
-    (first, a), (middle, b), (last, c) = keys
+    right = 1
     for quarter in range(spec["start"] * 4, spec["end"] * 4 + 1):
         frame = quarter / 4
-        if frame <= first:
-            expected = a
-        elif frame < middle:
-            expected = a + (b - a) * ((frame - first) / (middle - first))
-        elif frame < last:
-            expected = b + (c - b) * ((frame - middle) / (last - middle))
+        if frame <= keys[0][0]:
+            expected = keys[0][1]
+        elif frame >= keys[-1][0]:
+            expected = keys[-1][1]
         else:
-            expected = c
+            while frame > keys[right][0]:
+                right += 1
+            start, a = keys[right - 1]
+            end, b = keys[right]
+            expected = a + (b - a) * ((frame - start) / (end - start))
         if not math.isclose(curve.evaluate(frame), expected, rel_tol=0, abs_tol=1.e-6):
             raise ValueError(f"Copy Scale playback differs at frame {frame}. Choose representable linear values.")
 
-    # Bound geometry evaluation to the three keys and two subframes.
-    for frame in (first, middle - .5, middle, middle + .5, last):
+    # Check every span, sharing the subframe between adjacent keys (at most 20 samples).
+    samples = {frame for frame, _ in keys}
+    for frame, _ in keys[1:-1]:
+        samples.update((frame - .5, frame + .5))
+    for frame in sorted(samples):
         bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
         check_ring_output(obj, row, curve.evaluate(frame))
 
@@ -474,8 +479,8 @@ def read_scale(obj, row, binding):
     if (not curve.is_valid or curve.mute or (curve.group and curve.group.mute)
             or curve.modifiers or curve.sampled_points or curve.extrapolation != "CONSTANT"):
         raise ValueError("Copy Scale must be active and unmodified with constant extrapolation.")
-    if len(curve.keyframe_points) != 3:
-        raise ValueError("Keep the three original Copy Scale keys.")
+    if len(curve.keyframe_points) != len(spec["keys"]):
+        raise ValueError("Keep the original Copy Scale key count.")
     control = row["controls"]["size"]
     keys = []
     for index, (point, (frame, original)) in enumerate(zip(curve.keyframe_points, spec["keys"])):
@@ -484,8 +489,8 @@ def read_scale(obj, row, binding):
             raise ValueError("Keep the original Copy Scale key times and linear interpolation.")
         if not control["minimum"] <= value <= control["maximum"]:
             raise ValueError(f"Copy Scale at frame {frame} is outside the starter range.")
-        if index != 1 and value != original:
-            raise ValueError("Keep the Copy Scale endpoints. Edit only the middle key value.")
+        if index in (0, len(spec["keys"]) - 1) and value != original:
+            raise ValueError("Keep the Copy Scale endpoints. Edit only interior key values.")
         keys.append([frame, value])
     return curve, keys
 

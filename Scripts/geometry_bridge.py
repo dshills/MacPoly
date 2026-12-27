@@ -213,13 +213,13 @@ def scale_profile(call, source, scene, host, control):
     if curve.get("channel") is not None or curve["extrapolation"] != "constant":
         raise ValueError("Copy Scale requires constant extrapolation without modifiers, handles or easing.")
     ids = [k["id"] for k in curve["keys"]]
-    if len(ids) != 3 or len(set(ids)) != 3:
-        raise ValueError("Copy Scale needs exactly three existing keys with distinct IDs.")
+    if not 3 <= len(ids) <= 8 or len(set(ids)) != len(ids):
+        raise ValueError("Copy Scale needs 3 to 8 existing keys with distinct IDs.")
     keys = []
     for k in curve["keys"]:
         frame, remainder = divmod(k["tick"] * clip["fps"], clip["ticksPerSecond"])
         if remainder or not start <= frame <= end or (keys and frame <= keys[-1][0]):
-            raise ValueError("Keep Copy Scale keys at three increasing whole frames inside the clip.")
+            raise ValueError("Keep Copy Scale keys at increasing whole frames inside the clip.")
         if k["interpolation"] != "linear" or k.get("inTangent") is not None or k.get("outTangent") is not None:
             raise ValueError("Copy Scale keys must be linear without tangents.")
         value = k["value"]["scalar"]["_0"]
@@ -234,22 +234,29 @@ def scale_profile(call, source, scene, host, control):
 def edit_scale(call, source, row, reply):
     spec = row["scale"]
     keys = reply.get("keys", [])
-    if (reply.get("curve") != spec["curve"] or reply.get("graph") != row["graph"] or len(keys) != 3
-            or keys[0] != spec["keys"][0] or keys[2] != spec["keys"][2] or keys[1][0] != spec["keys"][1][0]):
-        raise ValueError("Keep the original Copy Scale target, endpoints and key times.")
-    value = keys[1][1]
+    original = spec["keys"]
+    if (reply.get("curve") != spec["curve"] or reply.get("graph") != row["graph"]
+            or len(keys) != len(original) or keys[0] != original[0] or keys[-1] != original[-1]
+            or [f for f, _ in keys] != [f for f, _ in original]):
+        raise ValueError("Keep the original Copy Scale target, key count, endpoints and key times.")
+
+    # Validate the entire edit before moving any keys. Only the source supplies
+    # IDs, and the evaluated Blender slider never becomes a base override.
     control = row["controls"]["size"]
-    if (type(value) is not float or not control["minimum"] <= value <= control["maximum"]
-            or struct.unpack("f", struct.pack("f", value))[0] != value):
-        raise ValueError("The middle Copy Scale key needs an in-range Float32 value.")
-    # Never import an evaluated slider as a base override. Select the original
-    # middle key by UUID and move it by value only, preserving its identity.
     expected = json.loads((source / "scene.json").read_bytes())
     curve, = expected["propertyAnimation"]["curves"]
-    if value != spec["keys"][1][1]:
-        curve["keys"][1]["value"]["scalar"]["_0"] = value
+    moves = {}
+    for index, (frame, value) in enumerate(keys[1:-1], start=1):
+        if (type(value) is not float or not control["minimum"] <= value <= control["maximum"]
+                or struct.unpack("f", struct.pack("f", value))[0] != value):
+            raise ValueError(f"Copy Scale at frame {frame} needs an in-range Float32 value.")
+        previous = original[index][1]
+        if value != previous:
+            curve["keys"][index]["value"]["scalar"]["_0"] = value
+            moves.setdefault(value - previous, []).append(spec["ids"][index])
+    for delta, ids in moves.items():
         call("animation_edit", operation="move", clip=spec["clip"], curves=[spec["curve"]],
-             keys=[spec["ids"][1]], frames=0, value=value - spec["keys"][1][1])
+             keys=ids, frames=0, value=delta)
     return expected
 
 
@@ -606,8 +613,8 @@ def exchange(args):
         call("scene_open", path=str(source))
         if ring:
             records = ring_profile(call, source, args.object[0], reference, args.animated_scale)
-            editable = "the middle Copy Scale key value" if args.animated_scale else "Copy Scale"
-            print(f"Nested ring: only the selected object is previewed. Only {editable} returns. "
+            scope = "Only interior Copy Scale key values return." if args.animated_scale else "Only Copy Scale returns."
+            print(f"Nested ring: only the selected object is previewed. {scope} "
                   "Blender presentation edits stay in Blender.")
         else:
             records = profiles(call, source, args.object, stock)
@@ -678,7 +685,7 @@ def main():
     profile.add_argument("--nested-ring", action="store_true",
                          help="Edit only Copy Scale on one static Ring inside Marked Ring with face height_m.")
     profile.add_argument("--animated-scale", action="store_true",
-                         help="Edit the middle value of three linear Copy Scale keys on one nested ring.")
+                         help="Edit interior values of 3 to 8 existing linear Copy Scale keys on one nested ring.")
     profile.add_argument("--animated-copies", action="store_true",
                          help="Edit only existing linear Copies keys on one --object with a stock Radial Array.")
     parser.add_argument("--object", action="append", default=[], help="Limit to named starters. Repeat on return.")
