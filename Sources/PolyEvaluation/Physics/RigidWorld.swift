@@ -106,7 +106,7 @@ struct RigidWorld: Sendable {
 
     static let sleepSpeed = 0.03
     static let sleepDelay = 0.5
-    /// What waits closer than this above a held body stands on it, even if the solver does not call that touching.
+    /// What waits closer than this above a body that is held at first stands on it, even if the solver does not call that touching.
     static let standingGap = 0.002
     /// Slower impacts do not bounce, or resting bodies would tremble for ever.
     static let bounceSpeed = 0.5
@@ -285,6 +285,10 @@ struct RigidWorld: Sendable {
         }
         breakJoints(dt)
         sleep(dt, island: island)
+        for index in leftStanding(on: released(since: before)) {
+            current[index].isAsleep = false
+            stillTime[index] = 0
+        }
     }
 
     /// Gives held bodies the velocity of their motion, and tells where everything goes if nothing is in the way.
@@ -342,7 +346,7 @@ struct RigidWorld: Sendable {
             }
         }
         for pair in pairs where pair.isTouching { connect(Int(pair.a), Int(pair.b)) }
-        for index in leftStanding(except: isRoused) { isRoused[index] = true }
+        for index in leftStanding(on: pulledAway(), except: isRoused) { isRoused[index] = true }
         for joint in joints { if let second = joint.second { connect(joint.first, second) } }
         for index in parent.indices { parent[index] = Int32(root(index)) }
         for index in parent.indices where isRoused[index] { isRoused[Int(parent[index])] = true }
@@ -353,22 +357,35 @@ struct RigidWorld: Sendable {
         return parent
     }
 
-    /// Bodies that have waited since the start closely above a held body, which now moves for the first time. Contacts
-    /// of thin or small shapes count as touching only when they are much closer, and would leave them in the air.
-    private func leftStanding(except isRoused: [Bool]) -> [Int] {
-        var isLeaving = [Bool](repeating: false, count: current.count), isAny = false
-        // Rounding is no motion.
-        func isAtStart(_ index: Int, _ pose: PhysicsPose) -> Bool {
-            let turn = pose.rotation == layout[index].rotation ? 0 : simd_length(RigidMath.turn(pose.rotation * layout[index].rotation.inverse))
-            return simd_distance(pose.position, layout[index].position) + turn * min(properties[index].radius, 1e6) <= 1e-6
+    /// Whether no point of a body in this pose is further than about `limit` from where it started.
+    private func isAtStart(_ index: Int, _ pose: PhysicsPose, within limit: Double) -> Bool {
+        let turn = pose.rotation == layout[index].rotation ? 0 : simd_length(RigidMath.turn(pose.rotation * layout[index].rotation.inverse))
+        return simd_distance(pose.position, layout[index].position) + turn * min(properties[index].radius, 1e6) <= limit
+    }
+
+    /// Held bodies that move for the first time in this step.
+    private func pulledAway() -> [Bool] {
+        targets.indices.map { index in
+            guard properties[index].inverseMass == 0, let target = targets[index] else { return false }
+            // Rounding is no motion.
+            return !isAtStart(index, target, within: 1e-6) && isAtStart(index, current[index].pose, within: 1e-6)
         }
-        for index in targets.indices where properties[index].inverseMass == 0 {
-            guard let target = targets[index], !isAtStart(index, target), isAtStart(index, current[index].pose) else { continue }
-            isLeaving[index] = true
-            isAny = true
+    }
+
+    /// Bodies that were held at first, were let go, and left their place in this step. One that rests where it was let go
+    /// settles by less than this. Things that were never held are not looked at, because they settle by more.
+    private func released(since before: [PhysicsBodyState]) -> [Bool] {
+        current.indices.map { index in
+            bodies[index].inverseMass == 0 && properties[index].inverseMass > 0 && !current[index].isAsleep
+                && !isAtStart(index, current[index].pose, within: 1e-4) && isAtStart(index, before[index].pose, within: 1e-4)
         }
-        guard isAny, simd_length(gravity) > 0 else { return [] }
-        let isWaiting = current.indices.map { properties[$0].inverseMass > 0 && current[$0].isAsleep && !isRoused[$0] && current[$0].pose == layout[$0] }
+    }
+
+    /// Bodies that have waited since the start closely above one that is leaving. Contacts of thin or small shapes count
+    /// as touching only when they are much closer, and would leave them in the air.
+    private func leftStanding(on isLeaving: [Bool], except isRoused: [Bool]? = nil) -> [Int] {
+        guard isLeaving.contains(true), simd_length(gravity) > 0 else { return [] }
+        let isWaiting = current.indices.map { properties[$0].inverseMass > 0 && current[$0].isAsleep && isRoused?[$0] != true && current[$0].pose == layout[$0] }
         guard isWaiting.contains(true) else { return [] }
 
         // The list of neighbours leaves out what is this far from a tiny body, so that this has a sweep of its own.

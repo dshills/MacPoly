@@ -846,6 +846,132 @@ final class PhysicsWakingTests: XCTestCase {
         XCTAssertEqual(awake[2], 0.5, accuracy: 0.01)
     }
 
+    // MARK: Supports that are let go
+
+    /// The path of a waiting thing while the first supports are held for 24 steps and then let go, and after how many steps it woke.
+    /// With `byHand` it is woken that many steps after they are let go: nothing has moved until then, so that both clocks agree.
+    private func letGo(_ thing: Thing, _ supports: [Thing], also others: [Thing] = [], reversed: Bool, byHand: Int? = nil, seconds: Double = 0.5) throws -> (path: [SIMD3<Double>], woke: Int?) {
+        let things = [thing] + supports + others + [(PhysicsColliders.ground(height: 0), .at(0, 0))]
+        let parts = things.enumerated().map { index, item in
+            var body = PhysicsBody.test(.floor, mass: index == 0 ? 1 : 0, friction: 0.75, asleep: index == 0)
+            body.collider = item.shape
+            return (body, item.state)
+        }
+        func place(_ index: Int) -> Int { reversed ? things.count - 1 - index : index }
+        var world = try RigidWorld.test(reversed ? parts.reversed() : parts), path = [SIMD3<Double>](), woke: Int?
+        for n in -24..<Int(seconds * 192) {
+            if n == 0 { for index in 1...supports.count { world.release(place(index), inverseMass: 1) } }
+            if n == byHand { world.current[place(0)].isAsleep = false }
+            try world.step(step)
+            path.append(world.states[place(0)].pose.position - thing.state.pose.position)
+            if woke == nil, !world.states[place(0)].isAsleep { woke = n }
+        }
+        return (path, woke)
+    }
+
+    func testAWaitingThingFallsWhenWhatHeldItIsLetGo() throws {
+        let shapes: [(name: String, shape: PhysicsConvexCollider, half: Double)] = [("ball", .sphere(radius: 0.5), 0.5), ("cube", cube, 0.5), ("2 mm cube", .box(half: [0.001, 0.001, 0.001]), 0.001)]
+        for degrees in [0.0, 5, 30] {
+            let slope = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1])
+            for (name, shape, half) in shapes {
+                for thickness in [0.01, 0.2] {
+                    for gap in [0, 0.0001, 0.001, 0.001999, 0.0021] {
+                        let above = slope.act([0, thickness / 2 + gap + half, 0]), thing: Thing = (shape, .at(above.x, 3 + above.y, turn: slope))
+                        let plate: Thing = (PhysicsConvexCollider.box(half: [1, thickness / 2, 1]), .at(0, 3, turn: slope))
+                        // A second plate lies across the first and reaches into it.
+                        let across: Thing = (PhysicsConvexCollider.box(half: [0.2, thickness / 2, 1.5]), .at(0, 2.999))
+                        for supports in degrees == 0 ? [[plate], [plate, across]] : [[plate]] {
+                            for reversed in [false, true] {
+                                let label = "\(name), \(degrees), \(thickness), \(gap), \(supports.count), \(reversed)", waited = try letGo(thing, supports, reversed: reversed)
+                                if gap > 0.002 {
+                                    if supports.count == 1 { XCTAssertNil(waited.woke, label) }
+                                    continue
+                                }
+                                XCTAssertEqual(waited.woke, 0, label)
+                                XCTAssertLessThan(waited.path.last!.y, -0.5, label)
+                                // Its support is seen to leave at the end of the first step. Nothing else sets it apart from one that is woken by hand.
+                                let awake = try [0, 1].map { try letGo(thing, supports, reversed: reversed, byHand: $0).path }
+                                XCTAssertTrue(awake.contains(waited.path), label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testWhatIsLetGoWakesOnlyWhatItCarried() throws {
+        let thin = 0.005, thing: Thing = (cube, .at(0, 3)), plate = PhysicsConvexCollider.box(half: [0.4, thin, 0.4])
+        for gap in [0.0005, 0.0015] {
+            let shelf: Thing = (cube, .at(0, 2.5 - gap - 2 * thin - 0.5))
+            let cases: [(name: String, support: Thing, others: [Thing])] = [
+                ("stays on its shelf", (plate, .at(0, 2.5 - gap - thin)), [shelf]),
+                ("wall beside", (PhysicsConvexCollider.box(half: [thin, 0.4, 0.4]), .at(0.5 + thin + gap, 3)), []),
+                ("lower and beside", (plate, .at(0.9 + gap, 2.5 - thin - gap)), []),
+                ("far below", (plate, .at(0, 2)), [])]
+            for (name, support, others) in cases {
+                for reversed in [false, true] {
+                    let end = try letGo(thing, [support], also: others, reversed: reversed)
+                    XCTAssertNil(end.woke, "\(name), \(gap), \(reversed)")
+                    XCTAssertEqual(end.path.last, .zero, "\(name), \(gap), \(reversed)")
+                }
+            }
+            // A board that was never held and only lies down wakes nothing above it.
+            for reversed in [false, true] {
+                var board = PhysicsBody.test(.floor), box = PhysicsBody.test(.floor, asleep: true)
+                board.collider = plate
+                box.collider = cube
+                let parts = [(box, PhysicsBodyState.at(0, 0.501 + 2 * thin + gap)), (board, .at(0, 0.001 + thin)), (.test(.floor, mass: 0), .at(0, 0))]
+                var world = try RigidWorld.test(reversed ? parts.reversed() : parts)
+                for _ in 0..<192 { try world.step(step) }
+                XCTAssertTrue(world.states[reversed ? 2 : 0].isAsleep, "\(gap), \(reversed)")
+                XCTAssertEqual(world.states[reversed ? 2 : 0].pose.position.y, 0.501 + 2 * thin + gap)
+            }
+        }
+    }
+
+    func testABakeDropsWhatAPlateHeldUntilItsRelease() throws {
+        /// Where a box is in every frame. It waits, or it is held itself until the plate is released.
+        func fall(_ size: Double, _ degrees: Double, waits: Bool, boxFirst: Bool) throws -> [SIMD3<Double>] {
+            var doc = DocumentSnapshot.makeEmpty()
+            doc.physics = ScenePhysics(world: .init(endFrame: 40))
+            func make(_ name: String, _ size: SIMD3<Double>, _ place: SIMD3<Double>, _ physics: ObjectPhysics) -> SceneObject {
+                let mesh = MeshHandle.cube(size: size)
+                doc.meshes[mesh.meshID] = mesh
+                // Bodies come in the order of their numbers.
+                let id = ObjectID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000000\((name == "Box") == boxFirst ? 1 : 2)")!)
+                return SceneObject(id: id, name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: place, rotation: Quatd(axis: [0, 0, 1], angleDegrees: degrees), scale: .one), kind: .mesh(.init(meshID: mesh.meshID)), physics: physics)
+            }
+            let above = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1]).act([0, 0.006 + size / 2, 0])
+            let box = make("Box", .init(repeating: size), [above.x, 3 + above.y, 0], ObjectPhysics(shape: .box, startsAsleep: waits, releaseFrame: waits ? nil : 8))
+            let plate = make("Plate", [2, 0.01, 2], [0, 3, 0], ObjectPhysics(shape: .box, releaseFrame: 8))
+            for object in [box, plate] {
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            }
+            let bake = try PhysicsRun.bake(doc)
+            doc = try DocumentReducer.apply(command: .setPhysicsResult(bake), to: doc, selection: SelectionState()).get().snapshot
+            return try (0...40).map { frame in
+                let m = try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: AnimationEvaluator.evaluate(snapshot: doc, clipID: bake.clip.id, frame: frame))[box.id])
+                return [m[3].x, m[3].y, m[3].z]
+            }
+        }
+        for size in [0.002, 0.4] {
+            for degrees in [0.0, 5, 30] {
+                for first in [false, true] {
+                    let label = "\(size), \(degrees), \(first)", waited = try fall(size, degrees, waits: true, boxFirst: first), held = try fall(size, degrees, waits: false, boxFirst: first)
+                    XCTAssertLessThan(simd_distance(waited[8], waited[0]), 1e-9, label)
+                    XCTAssertLessThan(waited[9].y, waited[8].y - 1e-3, label)
+                    // It can come to lie on the plate, which leans on it.
+                    XCTAssertLessThan(waited[40].y, 0.7, label)
+                    // Until it lands, it is one small step behind at most.
+                    for frame in 9...20 { XCTAssertLessThan(simd_distance(waited[frame], held[frame]), 9.81 * Double(frame - 8) / 24 / 192 + 2e-3, "\(label), \(frame)") }
+                }
+            }
+        }
+    }
+
     // MARK: Shelves and ledges
 
     private let cube = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5])
