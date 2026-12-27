@@ -7,13 +7,15 @@ import simd
 struct Flax {
     let unit: Double
     let origin: V
+    private let swept: Bool
     private var rng = Sweep()
     private var points = [V]()
     private var indices = [UInt32]()
     private var uv = [SIMD2<Float>]()
     private var normals = [SIMD3<Float>]()
     private var slots = [UInt32]()
-    init(unit: Double, origin: V) {
+    init(unit: Double, origin: V, swept: Bool = false) {
+        self.swept = swept
         self.unit = unit
         self.origin = origin
     }
@@ -302,6 +304,40 @@ struct Flax {
         let slot = UInt32(max(0, min(6, Int(shade.rounded()))))
         ribbon(p: p, side: side, layer: layer, end: end, width: width, phase: sweep, slot: slot, steps: 94)
     }
+
+    // Sweep away from the temple to expose the eye in profile. Bring
+    // strands forward again at different heights to clear the sweater.
+    private func sideSweep(_ p: V, _ depth: Double, _ phase: Double, _ steps: Int, _ side: Double)
+        -> V
+    {
+        let y = p.y
+        let t = steps == 68 ? depth / 1.9 : depth / 2.35
+        let bias = sin(phase * 0.43)
+        let start = ease(790, 497, y)
+        let front = ease(2.62, 2.13, depth)
+        let drop = ease(444, 167, y)
+        let shoulder = ease((side > 0 ? 246 : 157) + 32 * bias - 38 * t, -145 - 36 * t, y)
+        let rear = ease(1.68, 2.81, depth)
+        let part = 27 * cos(phase * 0.32 + y / 105)
+        var q = p
+        let tuck = 29 * bell((y - 492) / 151) + 36 * bell((y - 122) / 145)
+        q.x += side * start * front * tuck
+        if front > 0 {
+            let bend = 19 * sin((y - 140) / 128 + phase * 0.082)
+            let z =
+                229 - 173 * t + 45 * bell((y - 623) / 210) - 113 * drop
+                + 0.179 * (p.z - 300) + 14 * bias + bend + 0.43 * part
+            let groom = side > 0 ? z + 34 * bell((y - 340) / 124) + 19 : z - 54 * bell((y - 219) / 150)
+            q.z += (groom - p.z) * start * front * (1 - shoulder)
+        }
+        q.x += side * rear * 84 * bell((y - 58) / 240)
+        q.z +=
+            rear * (37 * sin((y - 15) / 71 + 1.4 * t + 0.3 * bias) + 124 * ease(250, -200, y))
+            * ease(808, 393, y)
+        q.x += side * 11 * bell((y - 512) / 126) * ease(0, 1.3, depth)
+        return q
+    }
+
     private mutating func ribbon(
         p: [V], side: Double, layer: Double, end: Double, width: Double, phase: Double, slot: UInt32, steps: Int
     ) {
@@ -309,7 +345,8 @@ struct Flax {
         for i in 0...steps {
             let t = Double(i) / Double(steps)
             let r = end * (0.60 * t + 0.40 * t * t)
-            path.append(spline(p, r))
+            let c = spline(p, r)
+            path.append(swept ? sideSweep(c, layer, phase, steps, side) : c)
         }
         let u = 0.022 + 0.956 * rng.rand()
         let grad = 0.78 + rng.rand() * 0.22
@@ -323,7 +360,8 @@ struct Flax {
             if i > 0 { flow += simd_distance(path[i - 1], q) }
             let tangent = simd_normalize(path[min(steps, i + 1)] - path[max(0, i - 1)])
             let w = min(1.0, layer * 0.25)
-            let a = 0.19 + 0.71 * w + 0.16 * sin(phase * 0.28 + 13 * t) + twist * 0.54
+            let sweepAngle = swept ? 0.48 * ease(820, 531, q.y) * ease(-124, 282, q.y) : 0.0
+            let a = sweepAngle + 0.19 + 0.71 * w + 0.16 * sin(phase * 0.28 + 13 * t) + twist * 0.54
             let z = 1.07 - 2.0 * ease(2.4, 4.8, layer)
             let desired = V(side * a, 0.23 + 0.92 * ease(677, 900, q.y), z)
             var cross = simd_cross(desired, tangent)
@@ -354,8 +392,9 @@ struct Flax {
     mutating func style(_ scene: inout DocumentSnapshot) throws {
         guard let id = scene.objects.values.first(where: { $0.name.hasSuffix("• Flax") })?.id,
             var obj = scene.objects[id], var hair = obj.kind.meshData, let bind = hair.skinBinding,
-            hair.materialSlots.count == 7, Set(bind.vertexWeights.values).count == 1,
-            let influence = bind.vertexWeights.values.first
+            hair.materialSlots.count == 7,
+            swept ? bind.vertexWeights.count == 603104 : Set(bind.vertexWeights.values).count == 1,
+            let influence = bind.vertexWeights.values.first(where: { $0.weights.x == 1 })
         else {
             throw PolyCoreError.invalidOperation("Expected the skinned Flax study.")
         }
