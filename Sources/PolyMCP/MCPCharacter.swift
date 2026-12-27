@@ -478,7 +478,7 @@ extension MCPToolRegistry {
                 ]),
                 "upperBodyDynamics": .object([
                     "type": nullable, "properties": .object(upper), "additionalProperties": .bool(false),
-                    "description": .string("Configure abdomen, waist, upper arms and breathing in version 5. Null clears only upper profiles.")
+                    "description": .string("Configure abdomen, waist, upper arms and breathing in version 5 or later. Null clears only upper profiles.")
                 ])
             ])
         ])
@@ -555,7 +555,8 @@ extension MCPToolRegistry {
                     "layer": S.string("Omit for the layer list. Use an exact layer name to inspect or edit."),
                     "side": S.string("Wearer's side. Default linked. Select one side to comb a mirrored lock.", enumValues: ["left", "right", "linked"]),
                     "numbers": .object(["type": .string("object"), "description": .string("Layer control names to numbers. Null restores one control.")]),
-                    "guides": S.array(items: S.integer("Zero-based index."), description: "One or more distinct guide indices for handle or comb edits."),
+                    "guides": S.array(items: S.integer("Zero-based index."), description: "One or more distinct guide indices for handle, comb or lock edits."),
+                    "locked": S.boolean("Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6."),
                     "tip": S.vec3("Set tip offset in head heights, each component -0.5 to 0.5."),
                     "bend": S.vec3("Set bend offset on guides having at least three points, each component -0.5 to 0.5."),
                     "sweep": S.vec3("Add this comb stroke across the selected guides, each component -1 to 1."),
@@ -1101,6 +1102,9 @@ extension MCPToolRegistry {
 
     private static func editing(_ draft: StudioCharacter, facePreset: String?, changes: [String: JSONValue]) throws -> StudioCharacter {
         guard changes["version"] == nil else { throw refused("Studio chooses the document version.") }
+        if draft.hasGuideLocks && changes["grooming"] != nil {
+            throw refused("Use character_studio_groom to edit a recipe with locked guides.")
+        }
         var changes = changes
         var draft = draft
         // Native patchers own defaults, linked sides and recipe versions.
@@ -1625,18 +1629,31 @@ extension MCPToolRegistry {
         let clear = args["clearComb"]?.boolValue == true
         let stroke = args["lengthDelta"] != nil || args["sweep"] != nil
         let handles = args["tip"] != nil || args["bend"] != nil
+        let lock = args["locked"]?.boolValue
+        if args["locked"] != nil {
+            guard lock != nil, Set(args.keys).isSubset(of: ["recipe", "layer", "guides", "locked"]) else {
+                throw Self.refused("Lock or unlock guide numbers on both sides in a separate call.")
+            }
+        }
         let numbers = args["numbers"]?.objectValue ?? [:]
         let list = args["guides"]?.arrayValue ?? []
         let indices = Set(list.compactMap(\.intValue))
         guard indices.count == list.count, indices.allSatisfy(layer.guides.indices.contains),
-              (handles || clear || stroke) == !indices.isEmpty,
+              (handles || clear || stroke || lock != nil) == !indices.isEmpty,
               args["guides"] == nil || !indices.isEmpty,
               !reset || (!handles && !clear && !stroke && numbers.isEmpty),
               !clear || !stroke, !mirror || (paired && (clear || stroke)),
               !(clear || stroke) || (layer.kind == .locks && (side != .linked) == paired) else {
             throw Self.refused("Check the guide list, side and stroke. Use a separate call to reset a layer.")
         }
-        var groom = reset ? StudioCharacter.Groom() : draft[groom: name]
+        var groom = draft[groom: name]
+        if let lock {
+            groom.setLocked(lock, guides: indices)
+        } else if (reset && groom.lockedGuides != nil) || indices.contains(where: groom.isLocked) {
+            throw Self.refused("Unlock the protected guides before editing them or resetting their layer.")
+        } else if reset {
+            groom = StudioCharacter.Groom()
+        }
         for (key, value) in numbers {
             guard let setting = layer.settings.first(where: { $0.key == key }) else {
                 throw Self.refused("This layer has no control named \(key).")
@@ -1677,6 +1694,7 @@ extension MCPToolRegistry {
             .object(["index": .int(Int64(i)), "points": .array(lines[i].map { .from($0) }),
                      "tip": .from(groom[guide: i, side: side, bend: false]),
                      "bend": .from(groom[guide: i, side: side, bend: true]),
+                     "locked": .bool(groom.isLocked(i)),
                      "combed": .bool(groom.combed(i, side: side)), "length": .double(groom.lengthScale(i, side: side))])
         })
         return .json(.object(result))

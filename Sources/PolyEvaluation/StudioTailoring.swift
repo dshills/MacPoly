@@ -273,6 +273,27 @@ extension StudioCharacter {
         }
         private var strokes: [String: [Int: Stroke]]?
 
+        /// A guide number covers the linked handles and both mirrored sides.
+        /// Store only nonempty, sorted lists so unlocking restores the old recipe.
+        public private(set) var lockedGuides: [Int]?
+
+        public func isLocked(_ index: Int) -> Bool {
+            lockedGuides?.contains(index) == true
+        }
+
+        public mutating func setLocked(_ locked: Bool, guides: Set<Int>) {
+            var indices = Set(lockedGuides ?? [])
+            if locked { indices.formUnion(guides) } else { indices.subtract(guides) }
+            lockedGuides = indices.isEmpty ? nil : indices.sorted()
+        }
+
+        /// The comb map still needs the original lines beneath locked edits.
+        public func uncombedLines(in layer: HairLayer, side: Side) -> [[SIMD3<Double>]] {
+            var base = self
+            base.strokes = nil
+            return base.lines(in: layer, side: side)
+        }
+
         public func lengthScale(_ index: Int, side: Side) -> Double {
             strokes?[side.rawValue]?[index]?.length ?? 1
         }
@@ -285,7 +306,7 @@ extension StudioCharacter {
         /// existing sweep, length, tip or bend with this side's values.
         public mutating func comb(_ indices: Set<Int>, side: Side, mirror: Bool = false,
                                   sweep: SIMD3<Double> = .zero, length: Double = 0, reset: Bool = false) {
-            guard sweep.isFinite, length.isFinite else { return }
+            guard sweep.isFinite, length.isFinite, !indices.contains(where: isLocked) else { return }
             var all = strokes ?? [:]
             let targets: [Side] = mirror && side != .linked ? [.left, .right] : [side]
             for target in targets {
@@ -323,6 +344,7 @@ extension StudioCharacter {
                 return handles?[Self.key(side, bend)]?[index] ?? .zero
             }
             set {
+                guard !isLocked(index) else { return }
                 if side == .linked && !bend { self[tip: index] = newValue; return }
                 let k = Self.key(side, bend)
                 var all = handles ?? [:], points = all[k] ?? [:]
@@ -334,7 +356,10 @@ extension StudioCharacter {
         public init() {}
         public subscript(tip index: Int) -> SIMD3<Double> {
             get { tips[index] ?? .zero }
-            set { tips[index] = newValue == .zero ? nil : newValue }
+            set {
+                guard !isLocked(index) else { return }
+                tips[index] = newValue == .zero ? nil : newValue
+            }
         }
         var valid: Bool {
             numbers.allSatisfy { key, value in
@@ -381,6 +406,7 @@ extension StudioCharacter {
 
         func edit(_ name: String, in style: HairStyle) throws -> HairLayerEdit {
             guard let layer = style.layers?.first(where: { $0.name == name }),
+                  lockedGuides.map({ !$0.isEmpty && $0 == Set($0).sorted() && $0.allSatisfy(layer.guides.indices.contains) }) ?? true,
                   !splitSides || (layer.isMirrored && layer.kind == .locks),
                   (strokes ?? [:]).allSatisfy({ key, values in
                       layer.kind == .locks && (key == Side.linked.rawValue) != layer.isMirrored

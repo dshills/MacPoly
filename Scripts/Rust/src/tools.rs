@@ -2699,12 +2699,14 @@ pub struct CharacterStudioGroomTool<'a> {
     pub bend: Option<Vector>,
     /// Remove selected strokes without moving handles.
     pub clear_comb: Option<bool>,
-    /// One or more distinct guide indices for handle or comb edits.
+    /// One or more distinct guide indices for handle, comb or lock edits.
     pub guides: Option<&'a [usize]>,
     /// Omit for the layer list. Use an exact layer name to inspect or edit.
     pub layer: Option<&'a str>,
     /// Add to the current comb length. Native length is limited to 0.65 through 1.45.
     pub length_delta: Option<f64>,
+    /// Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6.
+    pub locked: Option<bool>,
     /// Reflect the new comb stroke or reset on the opposite side.
     pub mirror: Option<bool>,
     /// Layer control names to numbers. Null restores one control.
@@ -2726,6 +2728,7 @@ impl Fields for CharacterStudioGroomTool<'_> {
         out.optional("guides", &self.guides);
         out.optional("layer", &self.layer);
         out.optional("lengthDelta", &self.length_delta);
+        out.optional("locked", &self.locked);
         out.optional("mirror", &self.mirror);
         out.optional("numbers", &self.numbers);
         out.optional("reset", &self.reset);

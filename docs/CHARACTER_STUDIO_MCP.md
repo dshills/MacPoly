@@ -123,13 +123,21 @@ opened = studio.character_studio_keys(
 
 Call `character_studio_groom` with just a layered recipe for the fitted layers. Select one by `layer` to see its settings and guide points in head heights. The `numbers` map edits supported settings. A null value restores the default for that control.
 
-Pass distinct zero-based `guides` and set absolute `tip` or `bend` offsets. Comb locks by adding a `sweep` vector and a `lengthDelta` between −1 and 1. Native length saturates at 0.65 and 1.45. Choose `linked` for unpaired locks. For mirrored locks use `left` or `right`, and enable `mirror` to reflect the new stroke on the other side. Existing asymmetry survives. Use `clearComb` to remove strokes while preserving handles, or `reset` to restore the whole layer. Each cut keeps its own edits. The guide selection belongs to the call. To protect a guide, leave its index out of the selection and avoid resetting the layer. The recipe has no persistent per-guide lock. After a head change, inspect the same layer again for its refitted points.
+Pass distinct zero-based `guides` and set absolute `tip` or `bend` offsets. Comb locks by adding a `sweep` vector and a `lengthDelta` between −1 and 1. Native length saturates at 0.65 and 1.45. Choose `linked` for unpaired locks. For mirrored locks use `left` or `right`, and enable `mirror` to reflect the new stroke on the other side. Existing asymmetry survives. Use `clearComb` to remove strokes while preserving handles, or `reset` to restore the whole layer. Each cut keeps its own edits. The guide selection belongs to the call.
+
+Use the padlock in **Hair → Comb** or **Guides**, or pass `guides` and `locked` together in a separate call. Each returned guide reports `locked`. A lock protects the numbered guide on both sides. Edits that include a protected guide and resets of its layer fail as a whole. Set `locked` to false to release it. Fitting and layer styling remain live. After a head change, inspect the same layer again for its refitted points.
 
 ```python
 mira = studio.character_studio_recipe(preset="Mira")
 combed = studio.character_studio_groom(
     recipe=mira["recipe"], layer="Side Locks", side="left",
     guides=[0,1], sweep=(0.12,0.03,0.02), length_delta=0.12, mirror=True)
+held = studio.character_studio_groom(
+    recipe=combed["recipe"], layer="Side Locks", guides=[0], locked=True)
+refit = studio.character_studio_recipe(recipe=held["recipe"], changes={"head":0.185})
+right = studio.character_studio_groom(
+    recipe=refit["recipe"], layer="Side Locks", side="right")
+assert right["guides"][0]["locked"]
 ```
 
 ## Check fitted garments

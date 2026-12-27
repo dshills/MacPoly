@@ -1549,12 +1549,14 @@ export interface CharacterStudioGroomTool {
   readonly bend?: Vector;
   /** Remove selected strokes without moving handles. */
   readonly clearComb?: boolean;
-  /** One or more distinct guide indices for handle or comb edits. */
+  /** One or more distinct guide indices for handle, comb or lock edits. */
   readonly guides?: readonly number[];
   /** Omit for the layer list. Use an exact layer name to inspect or edit. */
   readonly layer?: string;
   /** Add to the current comb length. Native length is limited to 0.65 through 1.45. */
   readonly lengthDelta?: number;
+  /** Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6. */
+  readonly locked?: boolean;
   /** Reflect the new comb stroke or reset on the opposite side. */
   readonly mirror?: boolean;
   /** Layer control names to numbers. Null restores one control. */
