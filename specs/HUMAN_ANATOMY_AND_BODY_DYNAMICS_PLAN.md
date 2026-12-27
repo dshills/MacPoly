@@ -180,6 +180,26 @@ Depends on M6. Bind paired gluteal and upper-thigh regions, resolve overlapping 
 
 **Exit** — Apply A–G to each profile. Preserve planted feet, knee and pelvis boundaries, waistband anchoring and independent legs. Collect a seated compression baseline for M9.
 
+#### M7 implementation and review · 27 December 2026
+
+The coordinator published M6 at `60cf22e0f`. M7 native work on `astra/anatomy-m7` includes binding and recipe v4 at `431aa99fc`, Studio editing at `5a2add895`, and clothing clearance at `7b60a4277`. Studio automation owns the matching tools, clients and parity matrix. See [Lower body motion](../docs/BODY_DYNAMICS.md#lower-body-motion) for replay commands and the shared patch contract.
+
+The following medium-detail software studies compare each full source frame against motion off. **Surface** is peak movement of either side with free response. **Volume** is peak absolute change of the signed mesh integral closed by the shared fixed rim. It is a reference for M9. **Existing** counts negative nearest-normal samples on the motion-off body, including hidden skin and trim. Parentheses give the maximum count in a single frame and its first frame number.
+
+| Dressed study | Frames | Surface (mm) | Volume (mL) | Existing (peak @ frame) | Added after refinement |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kai · fitted Run | 18 | 12.099 | 47.252 | 1,151 (67 @ 3) | 0 |
+| Theo · fitted Jump | 42 | 14.309 | 101.059 | 1,107 (50 @ 37) | 0 |
+| Theo · layered Walk | 26 | 1.594 | 11.641 | 2,504 (111 @ 7) | 0 |
+| Kai · lift, sit and stand | 61 | 9.417 | 46.281 | 3,045 (77 @ 33) | 0 |
+
+- **Contact and volume.** The first pass added near-surface samples about 2 mm deep under the shirt hem in the seated study and under the skirt during Walk. Reserve clearance as in LOW-02. Compare with the same source pose at −0.01 mm. Record remote sign changes separately when combined distances exceed all measured surface movement plus 0.01 mm. The revised medium runs showed no added negatives or remote sign changes. Signed gaps are diagnostic. They cannot certify absence of visible intersections.
+- **Seat baseline for M9.** At frame 34 the 0.45 m support plane reduced 9.417 mm free movement to less than 0.00001 mm. The peak patch change across the sequence dropped from 46.281 to 22.069 mL. The fixed boundary and garment points remained unchanged. The plane attenuates secondary motion and leaves the underlying authored compression untouched.
+- **Sides and attachments.** A left pin restored the left side to off while preserving right-side motion. Mirroring restored both. In the single-leg lift the other thigh helper stayed at its initial 0.608 mm offset at frames 0 and 8. No new face inversion, fixed point motion, belt drift or change to skirt panel motion was measured. Each medium belt had 96 points. Eleven high-detail Kai seated samples and eight high-detail Theo jump samples also passed the contact, orientation and fixed checks, with 320 belt points each.
+- **Delivery.** The four native packages reopened with matching semantic hashes. The GLB check compared 189,984 visible mobile positions at whole and half frames, including additional Idle clips and loop endpoints. Maximum deviation was below 0.00018 mm. The Studio recipe retains authoring data. The scripted lift, sit and stand keys live in the delivered scene.
+- **Local checks.** The private Debug app built and 30 focused native checks passed across DynamicBone, DynamicMotion, BreastDynamics and BodyDynamicsDelivery. The isolated session exercised seat dragging, cancellation, redo, one-step mask undo, stale edits and v4 reopening. The automation worktree recorded 0.15625 from all six client probes and successful fitted, shorts, layered and pleated script runs on the first native contract. Use the coordinator’s combined check for final integration status.
+- **Limits.** The regional binding targets generated Studio figures. Custom imported rigs still use explicit dynamic bones. A–C rely on the shared solver regressions. The complete cross-rate, imported-rig, hardware and physical desktop matrices were not repeated for each lower profile. No new package schema, installation or M8 work is included.
+
 ### M8 · Torso and upper-body dynamics
 
 Depends on M6 and the overlap rules from M7. Add abdomen, waist and upper-arm controls. Compose breathing and posture with keyed motion. Compare quiet standing, breath hold, reach, torso twist and sprint, including asymmetrical arm contact.

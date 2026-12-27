@@ -1,6 +1,6 @@
 # Body Dynamics in Character Studio
 
-The first implementation uses ordinary skin weights and animation keys. It models the response of a bounded region on each side of the chest. This is an artist control for secondary motion. The parameters are not tissue measurements.
+Studio uses ordinary skin weights and animation keys for secondary motion in the chest, glutes and upper thighs. The controls describe an artistic response.
 
 ## Comparing a fitted character
 
@@ -66,13 +66,56 @@ bash Scripts/render-anatomy-review.sh --mask --high --export
 
 The replay measures the largest displacement from motion off on each side of the body or fitted top, including the partially painted rim. It compares four responses at the same frame and uses samples from the same mask evaluator as the native map.
 
+## Lower body motion
+
+Choose **Body → Dynamics → Add Lower Body Dynamics** on a medium or high detail Studio character. Start with **Run** and fitted trousers. Switch **Lower body motion** off to compare the same source pose. Both region pairs work without a chest setup.
+
+1. Choose **Glutes** or **Upper thighs**. Switch **Enable this pair** off to isolate the other pair. The controls follow the pelvis or the corresponding thigh after the pose and IK have been evaluated.
+2. Keep left and right linked for shared settings. Unlink, select **Right** and change its response to give the two sides different limits. Each leg still has its own movement when linked.
+3. Open **Paint motion mask**. Turn off **Mirror strokes** and pin the left disk at (0, 0) with radius 2. Only the selected pair changes. Positive X goes outward, positive Y goes up. Use **Clear mask** to recover the generated weights.
+4. Increase **Fitted bottom support** for trousers or shorts. At 1 both pairs stay at rest relative to their parents. Skirts have a separate swing rig. Studio reduces the movement under skirts and near long shirt and jacket hems to leave room for the fabric.
+5. For a seated pose turn on **Seat contact** and enter the surface height in metres above the character’s floor. This is an infinite horizontal support plane. It damps movement near the seat, including on approach and release. It cannot place the feet, reposition the body or repair an existing intersection. Turn it off for unsupported movement.
+
+Keep the Studio recipe to edit the plane and masks. Any lower setup uses v4, even when disabled. Removing it chooses v3 with chest paint, v2 with unpainted chest settings or v1 without chest settings. The native scene keeps skin weights and ordinary animation keys. The seat restraint is baked into Studio keys. Rebuilding a custom bone separately does not recreate the Studio plane. GLB retains baked playback.
+
+### Lower body automation and replay
+
+Use MCP `character_studio_recipe` with `changes.lowerBodyDynamics` and `maskSamples[].region` of `glutes` or `thighs`. Native callers pass the member to `try recipe.applyingLowerBodyDynamicsPatch(data)`. In scripts use the same region and recipe keys. This example pins the inner half of a thigh brush and reads the falloff.
+
+```python
+import macpoly
+
+with macpoly.script("Inspect upper thigh response", needs=["tools.run"]) as scene:
+    stroke = {"side": "both", "x": 0, "y": 0, "radius": 0.8, "value": 0}
+    result = scene.tools.character_studio_recipe(
+        preset="Kai",
+        changes={"outfit": "fitted", "motion": "run",
+                 "lowerBodyDynamics": {"thighs": {"mask": [stroke]}}},
+        mask_samples=[{"region": "thighs", "side": "left", "x": 0.5, "y": 0}])
+    assert result["recipe"]["version"] == 4
+    assert abs(result["maskSamples"][0]["influence"] - 0.15625) < 1e-10
+```
+
+Omission preserves a setting. A first partial `right` inherits the updated `left`. Use null for `right` to relink, `seatHeight` to remove the plane, `mask` to clear one region or `lowerBodyDynamics` to remove the setup. An array replaces the entire mask. Each region accepts up to 256 marks within the shared 256 KB recipe limit. A malformed edit leaves the original draft intact.
+
+Run these against the focused Debug products to generate synchronized offline comparisons. The export option also verifies reimported GLB surfaces at whole and half frames.
+
+```sh
+bash Scripts/render-anatomy-review.sh --lower --export
+bash Scripts/render-anatomy-review.sh --lower --theo --jump --export
+bash Scripts/render-anatomy-review.sh --lower --theo --walk --skirt --export
+bash Scripts/render-anatomy-review.sh --lower --seat --export
+```
+
+Open `replay.html`. Use **Highlight changes** to reveal pixel differences at the original motion amplitude. The readouts compare actual vertex positions. The leg lift, sit and stand are authored in the generated scene. Open `frames/Study.macpoly` for that motion. The companion Studio recipe stores only its settings.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.
 
 ## Native contracts
 
-- `StudioCharacter.breastDynamics` is optional. Ordinary recipes retain v1. A setup without a mask uses v2. A painted setup uses v3, even with motion off. Clearing paint returns to v2. Clearing the setup returns to v1. Use `StudioCharacter.read(_:)` and `encoded()`.
+- A lower setup selects v4. Without one, `StudioCharacter.breastDynamics` determines the version. Ordinary recipes retain v1. A setup without a mask uses v2. A painted setup uses v3, even with motion off. Clearing paint returns to v2. Clearing the setup returns to v1. Use `StudioCharacter.read(_:)` and `encoded()`.
 - `try recipe.applyingBreastDynamicsPatch(data)` returns a validated value. For example, `{"shape":{"projection":0.6},"left":{"frequency":3},"right":{"support":0.4}}` inherits the updated left settings on the first right edit. `{"right":null}` links the sides and a patch of `null` clears the entire profile. Unknown names and out-of-range values fail before publication.
 - `try DynamicMotion.bakeCommand(in: scene, rigID: rigID, clipID: clipID, joint: id, settings: DynamicBone())` returns one revision-guarded document edit. The rig carries `bodyDynamics` only when configured. The package then requires `body-dynamics.v1`. Native bindings store the driven joint, response and collider references. The sample cache stays transient.
 - Reuse the same service for scripted and MCP workflows. Automation bindings are maintained separately. The native implementation alone does not establish client parity.

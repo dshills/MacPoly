@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M5 published · M6 implemented locally · M7–M12 planned**
+**M1–M6 published · M7 implemented locally · M8–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -73,7 +73,7 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 
 ## Regional anatomy and whole-body requirements · M6–M12
 
-M6 extends the existing paired chest implementation. M7–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
 
 ### M6 · Anatomical regions and weight painting
 
@@ -86,6 +86,11 @@ M6 extends the existing paired chest implementation. M7–M12 are planned work. 
 ### M7 · Lower-body dynamics
 
 Attach independently adjustable gluteal and upper-thigh profiles to the pelvis and femurs. Partition overlapping influences and protect hip creases, knees and the pelvis. Account for stride and asymmetric contact during sit, stand and landing. Transfer permitted movement to fitted lower garments without moving the waistband or feet. Start with bounded bones. Record contact and volume defects for M9.
+
+- **LOW-01 · Attachment.** Append Glute.L/R on the pelvis and UpperThigh.L/R on the respective femurs after any chest controls. In neutral body space center the rear patches on the two seat lobes and the thigh patches 40% down the resized femurs. Use side-local outward X and upward Y. Reserve the central seam, front hip crease, belt, knee and lower leg. Each patch splits at most 80% of its own original donor share. Do not truncate other influences. Evaluate all controls against the same completed pose.
+- **LOW-02 · Contact.** Fitted Studio panels share body vertices. Transfer the same field to fitted trouser meshes present at bind time. Preserve independent skirt motion. Retain 20% of the mobile fraction beneath a skirt and near a long shirt or jacket hem, fading to full transfer between 4.2% and 9.7% of body height below the hip for the latter. This conservative allowance does not model fabric pressure. For an optional seat plane, reserve space below each control and reuse the solver’s contact envelope. The plane cannot push an existing pose out of the seat.
+- **LOW-03 · Controls.** Use independent enabled, left, optional right and optional mask values for glutes and thighs, plus global enable, fitted bottom support from 0 to 1 and optional seat height from 0.1 to 1.5 m. Travel on each axis respects the smaller of the authored value, 25% of vertical extent and 22% of patch radius. Preserve the authored values for reopening.
+- **LOW-04 · Delivery.** Require Studio recipe v4 exactly when `lowerBodyDynamics` is present. Otherwise apply REG-04. Reject unknown settings, invalid ranges and version mismatches before changing a draft. Store no new package fields. Preserve the existing helper-weight and key paths for native scenes and GLB. See [editing, patch semantics and replay](../docs/BODY_DYNAMICS.md#lower-body-motion).
 
 ### M8 · Torso and upper-body dynamics
 
