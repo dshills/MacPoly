@@ -843,7 +843,6 @@ internal enum BenchmarkCommand {
                 cancellationToken: token
             )
             let doneTime = CFAbsoluteTimeGetCurrent()
-            RenderCommand.cleanupTemporaryRenderFiles(in: outDir)
             let cancelTriggerTime = cancelTriggerLock.withLock { $0 }
             if cancelTriggerTime > 0 {
                 cleanupSamples.append(max(0.0, (doneTime - cancelTriggerTime) * 1000.0))
