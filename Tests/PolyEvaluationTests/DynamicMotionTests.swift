@@ -74,6 +74,73 @@ final class DynamicMotionTests: XCTestCase {
         XCTAssertThrowsError(try redo(first, firstID))
     }
 
+    func testIndependentSnapshotsLayeredIKAndHistory() throws {
+        let (initial, skeleton, clip) = example(layered: true)
+        var scene = initial, rig = skeleton
+        // The spring is an extra child of the IK elbow, outside the chain.
+        let free = JointNode(name: "Attachment", parentJointID: rig.joints[1].id,
+                             restLocalTransform: Transform(translation: [0.02, 0.04, 0]))
+        rig.joints.append(free)
+        rig.recomputeInverseBindMatrices()
+        rig.ikConstraints = [.init(endEffectorJointID: rig.joints[2].id, targetWorldPosition: [0.08, 0.11, 0],
+                                   poleTargetPosition: [0, 0, 0.2])]
+        scene.skeletons[rig.id] = rig
+        var response = DynamicBone()
+        func solve(_ doc: DocumentSnapshot) throws -> [SIMD3<Double>] {
+            let m = try DynamicMotion(scene: doc, rigID: rig.id, clipID: clip.id,
+                                      controls: [.init(free.id, settings: response)])
+            return try (0...210).map { sample in
+                try XCTUnwrap(m.transforms(at: TimeClock.secondsToTicks(Double(sample) / 60))[free.id]).translation
+            }
+        }
+        let expected = try solve(scene)
+        var edited = scene
+        edited.skeletons[rig.id]?.ikConstraints[0].targetWorldPosition = [-0.07, 0.12, 0.04]
+        let changed = try solve(edited)
+        XCTAssertNotEqual(changed, expected)
+        var retimed = scene
+        retimed.clips[clip.id]?.action?.layers[0].strips[0].reversed = true
+        XCTAssertNotEqual(try solve(retimed), expected)
+        var other = DocumentSnapshot.makeEmpty()
+        other.skeletons = edited.skeletons
+        other.clips = edited.clips
+        XCTAssertNotEqual(other.documentID, scene.documentID)
+        XCTAssertEqual(try solve(other), changed)
+        XCTAssertEqual(try solve(scene), expected)
+        response.support = 1
+        XCTAssertTrue(try solve(scene).allSatisfy { $0 == free.restLocalTransform.translation })
+        response.support = 0
+        let command = try DynamicMotion.bakeCommand(in: scene, rigID: rig.id, clipID: clip.id,
+                                                    joint: free.id, settings: response)
+        let history = TransactionHistory(initialSnapshot: scene)
+        try history.beginPreview(label: "Dynamics").get()
+        _ = try history.updatePreview(command: command).get()
+        XCTAssertNotNil(history.effectiveSnapshot.skeletons[rig.id]?.bodyDynamics)
+        history.cancelPreview()
+        XCTAssertNil(history.effectiveSnapshot.skeletons[rig.id]?.bodyDynamics)
+        let request = history.request
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let baked = history.currentSnapshot
+        let id = try XCTUnwrap(baked.renderSettings.activeClipID)
+        let ticks = (0...210).map { ($0 * 53) % 211 }
+        for sample in ticks + ticks.reversed() {
+            let tick = TimeClock.secondsToTicks(Double(sample) / 60)
+            let pose = AnimationEvaluator.evaluate(snapshot: baked, clipID: id, tick: tick)
+            XCTAssertLessThan(simd_distance(try XCTUnwrap(pose.jointTranslations[free.id]), expected[sample]), 0.00001)
+        }
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips, scene.clips)
+        XCTAssertNil(history.currentSnapshot.skeletons[rig.id]?.bodyDynamics)
+        // Undo intentionally restores the prior revision. Asynchronous
+        // publishers must use the request serial, not just that revision.
+        XCTAssertEqual(history.currentSnapshot.revision, scene.revision)
+        XCTAssertFalse(history.accepts(request))
+        XCTAssertFalse(TransactionHistory(initialSnapshot: scene).accepts(request))
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.clips, baked.clips)
+        XCTAssertEqual(history.currentSnapshot.skeletons[rig.id]?.bodyDynamics, baked.skeletons[rig.id]?.bodyDynamics)
+    }
+
     func testProtectionAndCancellation() throws {
         var (scene, rig, clip) = example()
         let tip = rig.joints[2].id

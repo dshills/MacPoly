@@ -110,6 +110,18 @@ keys into a separate action. Keep the original binding and action until apply.
 
 **Exit** — Pass the full matrix, visual review and combined checks. List any remaining unsupported cases. The coordinator decides integration timing.
 
+### M5 · Anatomical realism and refinement
+
+Authorized by Davin on 27 December 2026. Work from the integrated M4 implementation. Use the same recipe settings, physical units and rig channels in the UI, MCP and scripting. Preserve resting geometry, saved fits, the disabled path and hand-edited animation. Compare the old solver and each candidate on the same posed surface.
+
+1. Capture matched clothed adults at medium and high detail. Add a scripted stop, unilateral arm lift, turn, forward lean, recline and return to the existing jump, walk and run studies. Distinguish a deliberate pose from an artifact of the dynamic response.
+2. Measure the signed volume difference between moving and disabled patches using the same triangle winding and a shared stationary boundary. Compare peak absolute changes and the change after settling. Check the rim, face orientation, proxy contact, existing shirt and blouse crossings and garment support.
+3. Limit expansion and compression normal to the torso while preserving motion parallel to the chest. Ease the transition into contact and avoid a kick when an arm releases. Measure any loss of motion. Keep the two sides independent, including with linked controls.
+4. Verify neutral equilibrium and return to rest, asymmetric contact, edited and reloaded bakes, half-frame GLB delivery and color-only updates. Use normal speed, slower playback and matched views to judge the result. Check native, MCP and script use of the same inputs and report any untested surface.
+5. Commit the measured improvement and replay together. Hand off the exact revision and remaining limitations. Painted anatomy masks, two-way cloth and other body regions are follow-on work.
+
+**Exit** — A lower peak absolute patch-volume change on both builds under lean and recline while preserving a moving silhouette, the D–G safety checks and the authored travel bounds. Treat the volume estimate as a comparison of mesh surfaces, not an estimate of tissue volume. Report open checks independently from integration status.
+
 ## Acceptance matrix
 
 Numbers below are proposed engineering targets, not measured results. Freeze them or document adjustments at M0 before evaluating the implementation. Use the same physical trajectory at each frame rate. Keep disabled and enabled runs paired.

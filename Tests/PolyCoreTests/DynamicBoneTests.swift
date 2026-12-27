@@ -6,6 +6,20 @@ import XCTest
 final class DynamicBoneTests: XCTestCase {
     typealias A = DynamicBone.Anchor
     let identity = simd_quatd(real: 1, imag: SIMD3<Double>.zero)
+    func testTenSecondsNeutralAndSettlingAfterImpulse() throws {
+        let settings = DynamicBone()
+        let anchors = (0...2400).map { i -> A in
+            A([i <= 240 ? 0 : min(0.3, Double(i - 240) / 800), 0, 0])
+        }
+        let solution = try settings.solve(anchors, neutral: identity)
+        XCTAssertLessThan(solution.offsets.prefix(240).map { simd_length($0) }.max()!, 0.0001)
+        let peak = solution.offsets[480...].map { simd_length($0) }.max()!
+        XCTAssertGreaterThan(solution.offsets[485].x, 0)
+        XCTAssertLessThan(solution.offsets[720...].map { simd_length($0) }.max()!, peak * 0.01)
+        let idle = try settings.solve(Array(repeating: A(.zero), count: 2401), neutral: identity)
+        XCTAssertTrue(idle.offsets.allSatisfy { $0 == .zero })
+    }
+
     func testSteadyTravelStopAndRest() throws {
         let steady = (0...2400).map { A([Double($0) / 480, 0, 0]) }
         var spring = DynamicBone()

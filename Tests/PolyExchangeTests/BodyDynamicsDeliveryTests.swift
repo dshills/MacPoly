@@ -7,6 +7,55 @@ import simd
 import XCTest
 
 final class BodyDynamicsDeliveryTests: XCTestCase {
+    func testAppendRemapsControlsAndGLBRigAcceptsAnIndependentBake() throws {
+        var draft = StudioCharacter(.kai)
+        draft.motion = .walk
+        draft.fittings.outerwear = .shirt
+        draft.breastDynamics = .init()
+        let made = try draft.make()
+        let original = try XCTUnwrap(made.scene.skeletons[made.skeletonID])
+        let copy = try AssetImport(.object(made.bodyID), from: made.scene, path: "Morgan.macpoly",
+                                   method: .append, into: made.scene)
+        let appended = try DocumentReducer.apply(command: copy.command, to: made.scene, selection: .init()).get().snapshot
+        let id = try XCTUnwrap(copy.objectID)
+        let duplicate = try XCTUnwrap(appended.objects[id]?.kind.meshData?.skinBinding?.skeletonID)
+        let rig = try XCTUnwrap(appended.skeletons[duplicate])
+        try rig.validateRig()
+        let old = Set(original.joints.map(\.id))
+        XCTAssertNotEqual(duplicate, made.skeletonID)
+        let bindings = try XCTUnwrap(rig.bodyDynamics)
+        XCTAssertEqual(bindings.count, 2)
+        for control in bindings {
+            XCTAssertFalse(old.contains(control.joint))
+            XCTAssertFalse(control.colliders.isEmpty)
+            XCTAssertTrue(control.colliders.allSatisfy { !old.contains($0.start) && !old.contains($0.end) })
+        }
+
+        let delivery = try StudioDelivery.export(made.scene, bodyID: made.bodyID)
+        var scene = try GLBImporter.importGLB(data: delivery.data).snapshot
+        let imported = try XCTUnwrap(scene.skeletons.values.first)
+        XCTAssertNil(imported.bodyDynamics)
+        let leaf = try XCTUnwrap(imported.joints.last)
+        let root = try XCTUnwrap(imported.joints.first)
+        var take = AnimationClip(name: "Independent take", fps: 30, endFrame: 60)
+        let start = root.restLocalTransform.translation
+        let keys = [0,15,30,60].map { frame in
+            Keyframe(tick: take.tick(atFrame: frame), value: .vec3(start + SIMD3<Double>(frame >= 30 ? 0.12 : 0, 0, 0)),
+                     interpolation: .linear)
+        }
+        take.tracks = [AnimationTrack(target: .jointTranslation(imported.id, root.id), keyframes: keys)]
+        scene.clips[take.id] = take
+        let command = try DynamicMotion.bakeCommand(in: scene, rigID: imported.id, clipID: take.id,
+                                                    joint: leaf.id, settings: .init())
+        let output = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        let baked = try XCTUnwrap(output.renderSettings.activeClipID)
+        XCTAssertNotEqual(baked, take.id)
+        XCTAssertEqual(output.skeletons[imported.id]?.bodyDynamics?.first?.joint, leaf.id)
+        for (id, clip) in scene.clips { XCTAssertEqual(output.clips[id], clip) }
+        let pose = AnimationEvaluator.evaluate(snapshot: output, clipID: baked, frame: 31)
+        XCTAssertGreaterThan(simd_distance(try XCTUnwrap(pose.jointTranslations[leaf.id]), leaf.restLocalTransform.translation), 0.001)
+    }
+
     func testStudioPreviewInsertionAndProjectRoundTrip() throws {
         var draft = StudioCharacter(.kai)
         draft.fittings.outerwear = .blouse
