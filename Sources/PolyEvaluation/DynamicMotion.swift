@@ -1,0 +1,207 @@
+import Foundation
+import PolyCore
+import simd
+
+/// A single immutable timeline solve. Each response table is both the seek cache
+/// and the source of the editable bake. No mutable simulation crosses documents.
+public struct DynamicMotion: Sendable {
+    public struct Control: Hashable, Codable, Sendable {
+        public var joint: JointID
+        public var settings: DynamicBone
+        public var colliders: [Collider]
+        public struct Collider: Hashable, Codable, Sendable {
+            public var start, end: JointID
+            public var radius: Double
+            public init(_ start: JointID, _ end: JointID, radius: Double) {
+                self.start = start
+                self.end = end
+                self.radius = radius
+            }
+        }
+        public init(_ joint: JointID, settings: DynamicBone = .init(), colliders: [Collider] = []) {
+            self.joint = joint
+            self.settings = settings
+            self.colliders = colliders
+        }
+    }
+
+    private struct Channel: Sendable {
+        let joint: JointNode
+        let settings: DynamicBone
+        let result: DynamicBone.Response
+        let scale: Double
+
+        func local(_ seconds: Double) -> Transform {
+            var t = joint.restLocalTransform
+            let delta = result.offset(at: seconds) / scale
+            t.translation += delta
+            let lever = t.translation - delta
+            let axis = simd_cross(lever, delta)
+            if settings.tiltDegrees > 0, simd_length(axis) > 1e-12 {
+                let angle = atan2(simd_length(axis), simd_dot(lever, t.translation))
+                let turn = Quatd(axis: axis, angleRadians: min(angle, settings.tiltDegrees * .pi / 180))
+                t.rotation = turn * t.rotation
+            }
+            return t
+        }
+    }
+    private let channels: [Channel]
+    private let rigID: SkeletonID
+    private let origin: DocumentID
+    private let revision: UInt64
+    private let start: Int64
+    private let source: AnimationClip?
+
+    public init(scene: DocumentSnapshot, rigID: SkeletonID, clipID: ClipID?, controls: [Control],
+                cuts: Set<Int64> = [], loops: Bool? = nil,
+                cancelled: () -> Bool = { Task.isCancelled }) throws {
+        func fail(_ s: String) -> PolyCoreError { .invalidOperation(s) }
+        guard let rig = scene.skeletons[rigID] else { throw fail("Choose an armature for body dynamics.") }
+        _ = try rig.jointOrder()
+        let clip = clipID.flatMap { scene.clips[$0] }
+        if let clipID, clip == nil { throw PolyCoreError.clipNotFound(clipID) }
+        let targets = clip?.actionTargets(in: scene) ?? []
+        let ids = Set(controls.map(\.joint))
+        guard ids.count == controls.count, (1...64).contains(controls.count) else {
+            throw fail("Choose one to 64 distinct dynamic controls.")
+        }
+        let rest = rig.restWorldMatrices()
+        let driven = try controls.map { item -> JointNode in
+            guard let j = rig.joints.first(where: { $0.id == item.joint }), let parent = j.parentJointID,
+                  rest[parent] != nil, !ids.contains(parent), item.settings.valid,
+                  abs(j.inverseBindMatrix.determinant) > 1e-12,
+                  !rig.joints.contains(where: { $0.parentJointID == j.id }),
+                  rig.rigAuthoring?.lockedJoints.contains(j.id) != true,
+                  rig.rigAuthoring?.connectedJoints?.contains(j.id) != true,
+                  rig.rigAuthoring?.constraints.contains(where: { $0.jointID == j.id }) != true,
+                  !rig.relations.contains(where: { $0.jointID == j.id }),
+                  !rig.ikConstraints.contains(where: { $0.endEffectorJointID == j.id }),
+                  rig.poseOverrides[j.id] == nil else {
+                throw fail("Choose a free, disconnected, unposed leaf joint with a valid parent and bind transform.")
+            }
+            for target: TrackTarget in [.jointTranslation(rigID, j.id), .jointRotation(rigID, j.id), .jointScale(rigID, j.id)] {
+                if targets.contains(target) || clip?.tracks.contains(where: { $0.target == target }) == true {
+                    throw fail("‘\(j.name)’ already has keys. Choose another joint or the original clip.")
+                }
+            }
+            guard item.colliders.allSatisfy({ !ids.contains($0.start) && !ids.contains($0.end)
+                && rest[$0.start] != nil && rest[$0.end] != nil && (0...10).contains($0.radius) })
+            else { throw fail("Check the collider joints and radii on ‘\(j.name)’.") }
+            return j
+        }
+        let first = clip?.startTick ?? 0, end = clip?.terminalKeyTick ?? clip?.endTick ?? first
+        let duration = TimeClock.ticksToSeconds(Int64(clamping: Int128(end) - Int128(first)))
+        guard duration >= 0, duration <= 300 else { throw fail("Select a clip of at most five minutes.") }
+        let steps = Int(ceil(duration * Double(DynamicBone.rate)))
+        let interval = steps == 0 ? 1.0 / 240 : duration / Double(steps)
+        let size = controls.reduce(0) { $0 + 128 + $1.colliders.count * 80 }
+        guard (steps + 1) * size <= 96 * 1024 * 1024 else { throw fail("Shorten this dynamics solve or reduce its colliders.") }
+        var anchors = Array(repeating: [DynamicBone.Anchor](), count: driven.count)
+        var scales = Array(repeating: 1.0, count: driven.count)
+        let curves = scene.rigCurves
+        var prior = first
+        for k in 0...steps {
+            if cancelled() { throw CancellationError() }
+            let tick = first + TimeClock.secondsToTicks(Double(k) * interval)
+            let animation = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clipID, tick: tick)
+            guard !animation.hasErrors else { throw fail("Repair animation errors before baking body dynamics.") }
+            let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: animation.pose)
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: animation.pose, objectWorldMatrices: objects, curves: curves)
+            func matrix(_ id: JointID) throws -> simd_double4x4 {
+                guard let m = solved.jointWorldMatrices[id] else { throw fail("The dynamic attachment is missing from the pose.") }
+                return m
+            }
+            for i in driven.indices {
+                let j = driven[i], m = try matrix(j.parentJointID!)
+                let x = m.transformDirection([1,0,0]), y = m.transformDirection([0,1,0]), z = m.transformDirection([0,0,1])
+                let scale = simd_length(x)
+                if k == 0 { scales[i] = scale }
+                guard scale > 1e-8, abs(scale - scales[i]) < 1e-6,
+                      abs(simd_length(y) - scale) < 1e-6, abs(simd_length(z) - scale) < 1e-6,
+                      abs(m.determinant / (scale * scale * scale) - 1) < 1e-6 else {
+                    throw fail("Apply mirrored, varying or nonuniform scale on ‘\(j.name)’ before solving.")
+                }
+                let axes = simd_quatd(simd_double3x3(columns: (x / scale, y / scale, z / scale))).normalized
+                let p = m.transformPoint(j.restLocalTransform.translation)
+                let proxies = try controls[i].colliders.map { c in
+                    try DynamicBone.Capsule(matrix(c.start).transformPoint(.zero), matrix(c.end).transformPoint(.zero),
+                                            radius: c.radius * scale)
+                }
+                let cut = cuts.contains { $0 > prior && $0 <= tick }
+                    || (anchors[i].last.map { simd_distance($0.point, p) > 0.5 * scale } ?? false)
+                anchors[i].append(.init(p, axes: axes, contacts: proxies, cut: cut))
+            }
+            prior = tick
+        }
+        var solved = [Channel]()
+        for i in driven.indices {
+            let joint = driven[i], parent = rest[joint.parentJointID!]!
+            let neutral = simd_quatd(parent).normalized
+            let result = try controls[i].settings.solve(anchors[i], neutral: neutral,
+                                                       looping: loops ?? (clip?.terminalKeyFrame != nil),
+                                                       interval: interval, cancelled: cancelled)
+            solved.append(Channel(joint: joint, settings: controls[i].settings, result: result, scale: scales[i]))
+        }
+        origin = scene.documentID
+        revision = scene.revision
+        self.rigID = rigID
+        source = clip
+        start = first
+        channels = solved
+    }
+
+    public func transforms(at tick: Int64) -> [JointID: Transform] {
+        let seconds = TimeClock.ticksToSeconds(Int64(clamping: Int128(tick) - Int128(start)))
+        return Dictionary(uniqueKeysWithValues: channels.map { ($0.joint.id, $0.local(seconds)) })
+    }
+
+    /// Every solve outputs ordinary, independent local keys. The source never receives edits.
+    public func tracks() -> [AnimationTrack] {
+        guard let clip = source else { return [] }
+        let last = clip.terminalKeyFrame ?? clip.endFrame
+        var ticks = [Int64]()
+        for frame in clip.startFrame...last {
+            let at = clip.tick(atFrame: frame)
+            ticks.append(at)
+            if frame < last { ticks.append(at + (clip.tick(atFrame: frame + 1) - at) / 2) }
+        }
+        return channels.flatMap { channel -> [AnimationTrack] in
+            let local = ticks.map { channel.local(TimeClock.ticksToSeconds($0 - start)) }
+            let joint = channel.joint.id
+            let translation = AnimationTrack(target: .jointTranslation(rigID, joint), keyframes: zip(ticks, local).map {
+                Keyframe(tick: $0, value: .vec3($1.translation), interpolation: .linear)
+            })
+            let rotation = AnimationTrack(target: .jointRotation(rigID, joint), keyframes: zip(ticks, local).map {
+                Keyframe(tick: $0, value: .quat($1.rotation), interpolation: .linear)
+            })
+            return [translation, rotation]
+        }
+    }
+
+    public func baked(in scene: DocumentSnapshot) throws -> DocumentCommand {
+        guard origin == scene.documentID, revision == scene.revision, let source, source == scene.clips[source.id] else {
+            throw PolyCoreError.invalidOperation("The source clip changed. Run body dynamics again.")
+        }
+        let copy = try scene.editableCopyCommand(of: source.id)
+        guard case .batch(var commands, _) = copy.command else { throw PolyCoreError.invalidOperation("Cannot copy clip.") }
+        var output = copy.clip
+        if var action = output.action, !action.layers.isEmpty {
+            // Keep all original strips. Put new keys in a dedicated action, sampled
+            // once in scene time even when the underlying strips repeat or reverse.
+            let keys = AnimationClip(name: source.name + " Dynamics", fps: source.fps, startFrame: source.startFrame,
+                                     endFrame: source.endFrame, terminalKeyFrame: source.terminalKeyFrame,
+                                     tracks: tracks(), action: .init(frameRate: action.frameRate))
+            action.layers.append(.init(name: "Dynamics", solo: action.layers.contains { $0.solo && !$0.muted },
+                                       strips: [.init(clip: keys)]))
+            output.action = action
+            commands.insert(.createClip(clip: keys), at: 0)
+        } else {
+            output.tracks += tracks()
+        }
+        for i in commands.indices {
+            if case .createClip(let made) = commands[i], made.id == output.id { commands[i] = .createClip(clip: output) }
+        }
+        commands.insert(.requireRevision(documentID: scene.documentID, revision: scene.revision), at: 0)
+        return .batch(commands: commands, label: "Bake Body Dynamics")
+    }
+}
