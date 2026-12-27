@@ -86,7 +86,7 @@ public struct ImportSource: Codable, Hashable, Sendable {
             return occurrence == 1 ? text : "\(text) (\(occurrence))"
         }
 
-        // An earlier GLB import could have allocated any ".001" style
+        // An earlier glTF or FBX import could have allocated any ".001" style
         // suffix globally. Escape a literal one only when we have the node name.
         static func allocatedBase(_ text: String) -> String? {
             guard let dot = text.lastIndex(of: ".") else { return nil }
@@ -96,7 +96,7 @@ public struct ImportSource: Codable, Hashable, Sendable {
             return String(text[..<dot])
         }
 
-        var glTFLabel: String {
+        var authoredLabel: String {
             let text = label
             guard let base = Self.allocatedBase(text) else { return text }
             return base + "\\" + text.dropFirst(base.count)
@@ -122,18 +122,18 @@ public struct ImportSource: Codable, Hashable, Sendable {
         return names.map { Component(name: Data($0), occurrence: 1) }
     }
 
-    var isGLTF: Bool {
+    var usesAllocatedNames: Bool {
         let name = file.lowercased()
-        return name.hasSuffix(".glb") || name.hasSuffix(".gltf")
+        return name.hasSuffix(".glb") || name.hasSuffix(".gltf") || name.hasSuffix(".fbx")
     }
 
     var matchingPath: [Component]? {
         guard let path = recordedPath else { return nil }
         // Older notes used the globally allocated display name. Even a
         // component array could have been made from that name (e.g. A/B).
-        if isGLTF,
+        if usesAllocatedNames,
            path.contains(where: { $0.name.contains(UInt8(ascii: ".")) && Component.allocatedBase($0.label) != nil }) {
-            let label = path.map(\.glTFLabel).joined(separator: "/")
+            let label = path.map(\.authoredLabel).joined(separator: "/")
             guard label.count <= Self.maximumText, part.utf8.elementsEqual(label.utf8) else { return nil }
         }
         return path
@@ -177,7 +177,7 @@ public extension DocumentSnapshot {
                 parent = authoredParents[up] ?? objects[up]?.parentID
             }
             path.reverse()
-            let part = path.map { authoredNames == nil ? $0.label : $0.glTFLabel }.joined(separator: "/")
+            let part = path.map { authoredNames == nil ? $0.label : $0.authoredLabel }.joined(separator: "/")
             let data = object.kind.meshData
             var source = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.importHash },
                                       materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform, shapes: data.flatMap(Self.shapeNotes))

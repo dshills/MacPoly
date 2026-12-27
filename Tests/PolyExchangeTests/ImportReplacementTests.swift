@@ -373,6 +373,271 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertThrowsError(try scene.replacingImport(with: changed))
     }
 
+    // Keep object declaration order fixed. Only the root connections dictate
+    // which Bolt gets the first display name. Every revision can renumber models.
+    private func boltFBX(_ roots: [Int], names: [String], change: Double = 0, deleting: Set<Int> = [],
+                         nested: Bool = false, sameParent: Bool = false) throws -> Data {
+        var fbx = FBXFixture()
+        let base: Int64 = change == 0 ? 0 : 1000
+        for i in 0..<2 {
+            let parent = base + Int64(i + 1)
+            fbx.add("Model", parent, ["A", "B"][i], "Null")
+            if nested {
+                fbx.add("Model", parent + 2, "Set", "Null")
+                fbx.link(parent + 2, parent)
+            }
+        }
+        for i in names.indices where !deleting.contains(i) {
+            let model = base + Int64(i + 10), geometry = model + 20
+            fbx.add("Model", model, names[i], "Mesh")
+            var points = FBXFixture.corner
+            points[1].x = 100 * (Double(i + 1) + change)
+            fbx.addMesh(geometry, points: points)
+            fbx.link(geometry, model)
+            if i < 2 {
+                let parent = (sameParent ? 0 : i) + (nested ? 3 : 1)
+                fbx.link(model, base + Int64(parent))
+            }
+        }
+        for i in roots { fbx.link(base + Int64(i + 1), 0) }
+        for i in names.indices where i >= 2 && !deleting.contains(i) { fbx.link(base + Int64(i + 10), 0) }
+        return try fbx.encoded()
+    }
+
+    func testFBXReplacementFollowsModelsAcrossReorderedConnections() throws {
+        let url = folder.appendingPathComponent("Bolts.fbx")
+        let cases = [(["Bolt", "Bolt", "Rod"], false), (["Bolt", "Bolt", "Rod", "Bolt.001"], true),
+                     (["Nut", "Bolt", "Rod"], false), (["\u{e9}", "e\u{301}", "Rod"], false)]
+        for (names, nested) in cases {
+            for roots in [[0, 1], [1, 0]] {
+                let reverse = Array(roots.reversed())
+                try boltFBX(roots, names: names, nested: nested).write(to: url)
+                let scene = try reopen(SceneImportPlan.add([read(url)], to: .makeEmpty(name: "Stage")).snapshot)
+                let meshes = scene.objects.values.filter { $0.kind.meshData != nil }
+                XCTAssertEqual(Set(meshes.map(\.name)).count, names.count)
+                try boltFBX(reverse, names: names, nested: nested).write(to: url)
+                let reordered = try XCTUnwrap(read(url).replacement(in: scene))
+                XCTAssertFalse(reordered.changesAnything)
+                XCTAssertTrue(reordered.missing.isEmpty)
+
+                try boltFBX(reverse, names: names, change: 0.5, nested: nested).write(to: url)
+                let incoming = try read(url)
+                let preview = try XCTUnwrap(incoming.replacement(in: scene))
+                let plan = try SceneImportPlan.add([incoming], to: scene, replacing: [.init()])
+                try checkReplacement(preview, command: plan.command, in: scene)
+
+                for deleted in [0, 1] {
+                    try boltFBX(reverse, names: names, change: 0.5, deleting: [deleted], nested: nested).write(to: url)
+                    let fewer = try XCTUnwrap(read(url).replacement(in: scene))
+                    let missing = try XCTUnwrap(meshes.first { try width($0.name, scene) == Double(deleted + 1) })
+                    XCTAssertEqual(fewer.missing, [missing.id])
+                    XCTAssertTrue(fewer.added.isEmpty)
+                    let applied = try run(fewer.command(), scene)
+                    for mesh in meshes {
+                        let original = try width(mesh.name, scene)
+                        XCTAssertEqual(try width(mesh.name, applied), original + (mesh.id == missing.id ? 0 : 0.5))
+                    }
+                }
+            }
+        }
+    }
+
+    func testFBXRefusesAllocatedLegacyNamesAndIndistinguishableSiblings() throws {
+        let url = folder.appendingPathComponent("Bolts.fbx"), names = ["Bolt", "Bolt", "Rod"]
+        try boltFBX([0, 1], names: names).write(to: url)
+        var legacy = try read(url).snapshot
+        let renamed = try object("Bolt.001", legacy)
+        let source = try XCTUnwrap(renamed.importSource)
+        XCTAssertEqual(source.part, "B/Bolt")
+        legacy.objects[renamed.id]?.importSource = ImportSource(file: source.file, place: source.place, part: "B/Bolt.001", mesh: source.mesh)
+        let saved = try reopen(legacy)
+        try boltFBX([1, 0], names: names, change: 0.5, deleting: [0]).write(to: url)
+        let incoming = try read(url)
+        XCTAssertThrowsError(try incoming.replacement(in: saved)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("ambiguous"), "\(error)")
+        }
+        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: saved, replacing: [.init(edited: .replace)]))
+
+        try boltFBX([0, 1], names: names, sameParent: true).write(to: url)
+        let siblings = try read(url)
+        let old = try reopen(siblings.snapshot)
+        XCTAssertThrowsError(try siblings.replacement(in: old))
+        XCTAssertThrowsError(try incoming.replacement(in: old))
+    }
+
+    private func riggedFBX(drive: Bool) throws -> Data {
+        var file = FBXFixture()
+        file.add("Model", 1, "Rig", "Null", [FBXFixture.property("Lcl Scaling", [2, 2, 2])])
+        file.link(1, 0)
+        file.add("Model", 10, "Skin", "Mesh", [FBXFixture.property("Lcl Translation", [5, 6, 7])])
+        file.link(10, 1)
+        file.addMesh(20)
+        file.link(20, 10)
+        file.add("Deformer", 30, "Skin", "Skin")
+        file.link(30, 20)
+        let bind = simd_double4x4(translation: [10, 0, 0])
+        for bone in 0..<2 {
+            let id = Int64(100 + bone)
+            file.add("Model", id, "Bone\(bone)", "LimbNode", [
+                FBXFixture.property("Lcl Translation", [0, 25, 0]), FBXFixture.property("Lcl Rotation", [0, 0, 15]),
+                FBXFixture.property("PreRotation", [10, 0, 0])])
+            file.link(id, bone == 0 ? 1 : 100)
+            let link = simd_double4x4(translation: [0, 40 * Double(bone), 0]) * simd_double4x4(diagonal: [2, 2, 2, 1])
+            file.add("Deformer", id + 100, "Bone\(bone)", "Cluster", [], [
+                .init("Indexes", [.ints(bone == 0 ? [0, 1, 2, 3] : [2])]),
+                .init("Weights", [.reals(bone == 0 ? [1, 1, 0.5, 1] : [0.5])]),
+                .init("Transform", [FBXFixture.matrix(link.inverse * bind)]), .init("TransformLink", [FBXFixture.matrix(link)])])
+            file.link(id + 100, 30)
+            file.link(id, id + 100)
+        }
+        if drive {
+            file.addTake(50, "Drive", stop: FBXFixture.second)
+            file.animate(60, layer: 51, 1, "Lcl Translation", ["X": [0, 300]])
+        }
+        return try file.encoded()
+    }
+
+    func testFBXSkinCannotSwitchBetweenParentAndWorldSpaceOnReplacement() throws {
+        let url = folder.appendingPathComponent("Drive.fbx")
+        for drive in [false, true] {
+            try riggedFBX(drive: drive).write(to: url)
+            let scene = try reopen(SceneImportPlan.add([read(url)], to: .makeEmpty()).snapshot)
+            let skin = try object("Skin", scene)
+            XCTAssertEqual(skin.importSource?.part, "Rig/Skin")
+            XCTAssertEqual(skin.parentID == nil, drive)
+            XCTAssertEqual(simd_length(scene.worldMatrix(objectID: skin.id).columns.0), 2, accuracy: 1e-6)
+
+            // Re-reading in the same space preserves placement and evaluated motion.
+            let same = try read(url)
+            let after = try SceneImportPlan.add([same], to: scene, replacing: [.init()]).snapshot
+            XCTAssertEqual(after.worldMatrix(objectID: skin.id), scene.worldMatrix(objectID: skin.id))
+            let clip = scene.clips.values.first { $0.name == "Drive" }?.id
+            XCTAssertEqual(clip != nil, drive)
+            for frame in [0, 15, 30] {
+                let before = try XCTUnwrap(FBXFixture.points(scene, clip: clip, frame: frame)["Skin"])
+                let now = try XCTUnwrap(FBXFixture.points(after, clip: clip, frame: frame)["Skin"])
+                XCTAssertLessThan(FBXFixture.distance(before, now), 1e-5)
+            }
+
+            var place = skin.transform
+            place.translation.x += 3
+            let moved = try run(.setTransform(objectID: skin.id, transform: place), scene)
+            let copies = try run(.duplicateObjects(objectIDs: [skin.id], linked: false, offset: [2, 0, 0]), moved)
+            let copy = try XCTUnwrap(copies.objectOrder.first { scene.objects[$0] == nil && copies.objects[$0]?.kind.meshData != nil })
+            let preview = try XCTUnwrap(same.replacement(in: copies))
+            XCTAssertTrue(preview.matched.contains(copy))
+            let kept = try run(preview.command(), copies)
+            XCTAssertEqual(kept.objects[skin.id]?.transform, place)
+            XCTAssertEqual(kept.objects[copy]?.transform, copies.objects[copy]?.transform)
+
+            try riggedFBX(drive: !drive).write(to: url)
+            let changed = try read(url)
+            XCTAssertEqual(try object("Skin", changed.snapshot).importSource?.part, skin.importSource?.part)
+            for original in [scene, copies] {
+                let hash = original.semanticHash()
+                XCTAssertThrowsError(try changed.replacement(in: original)) { error in
+                    for detail in ["Drive.fbx", "Skin", "world space", "parent", "new copy"] {
+                        XCTAssertTrue(error.localizedDescription.contains(detail), "\(error)")
+                    }
+                }
+                XCTAssertThrowsError(try SceneImportPlan.add([changed], to: original, replacing: [.init(edited: .replace)]))
+                XCTAssertEqual(original.semanticHash(), hash)
+            }
+        }
+    }
+
+    func testGLBSkinKeepsItsSpaceAcrossNormalAndStaticOnlyReads() throws {
+        // The joint holds the triangle at scale two. Both motion and a scale
+        // that disagrees with the bind pose detach Body before stripping skins.
+        enum Variant: CaseIterable { case parented, moving, rescaled }
+        let url = folder.appendingPathComponent("Bind.glb")
+        func readSkin(_ variant: Variant, staticOnly: Bool) throws -> ExchangeImportResult {
+            var bytes = Data()
+            for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            bytes.append(Data(count: 12))
+            for _ in 0..<3 { bytes.append(contentsOf: [255, 0, 0, 0]) }
+            // Two time samples and a translation of one metre for the moving variant.
+            for value: Float in [0, 1, 0, 0, 0, 1, 0, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            let scale = variant == .rescaled ? 1.5 : 1.0
+            var root: [String: Any] = [
+                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0]]],
+                "nodes": [["name": "Rig", "scale": [2, 2, 2], "children": [1]],
+                          ["name": "Body", "mesh": 0, "skin": 0, "scale": [scale, scale, scale]]],
+                "skins": [["joints": [0]]],
+                "meshes": [["primitives": [["attributes": ["POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2]]]]],
+                "accessors": [
+                    ["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]],
+                    ["bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4"],
+                    ["bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4", "normalized": true],
+                    ["bufferView": 3, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]],
+                    ["bufferView": 4, "componentType": 5126, "count": 2, "type": "VEC3"]
+                ],
+                "bufferViews": [["buffer": 0, "byteLength": 36], ["buffer": 0, "byteOffset": 36, "byteLength": 12],
+                                ["buffer": 0, "byteOffset": 48, "byteLength": 12], ["buffer": 0, "byteOffset": 60, "byteLength": 8],
+                                ["buffer": 0, "byteOffset": 68, "byteLength": 24]],
+                "buffers": [["byteLength": bytes.count]]
+            ]
+            if variant == .moving {
+                root["animations"] = [["name": "Drive", "samplers": [["input": 3, "output": 4]],
+                                       "channels": [["sampler": 0, "target": ["node": 0, "path": "translation"]]]]]
+            }
+            try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            var settings = SceneImportSettings()
+            settings.staticOnly = staticOnly
+            return try settings.read(url)
+        }
+        var reads = [ExchangeImportResult]()
+        for still in [false, true] {
+            for variant in Variant.allCases {
+                let result = try readSkin(variant, staticOnly: still)
+                let body = try object("Body", result.snapshot)
+                XCTAssertEqual(body.importSource?.part, "Rig/Body")
+                XCTAssertEqual(body.parentID == nil, variant != .parented)
+                XCTAssertEqual(body.kind.meshData?.skinBinding == nil, still)
+                XCTAssertEqual(simd_length(result.snapshot.worldMatrix(objectID: body.id).columns.0), 2, accuracy: 1e-6)
+                reads.append(result)
+            }
+        }
+        for first in reads {
+            let saved = try reopen(first.snapshot)
+            let body = try object("Body", saved)
+            for second in reads {
+                let next = try object("Body", second.snapshot)
+                if (body.parentID == nil) == (next.parentID == nil) {
+                    let preview = try XCTUnwrap(second.replacement(in: saved))
+                    XCTAssertTrue(preview.matched.contains(body.id))
+                    let after = try SceneImportPlan.add([second], to: saved, replacing: [.init(edited: .replace)]).snapshot
+                    XCTAssertEqual(after.worldMatrix(objectID: body.id), saved.worldMatrix(objectID: body.id))
+                } else {
+                    let hash = saved.semanticHash()
+                    XCTAssertThrowsError(try second.replacement(in: saved)) { error in
+                        XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+                    }
+                    XCTAssertThrowsError(try SceneImportPlan.add([second], to: saved, replacing: [.init(edited: .replace)]))
+                    XCTAssertEqual(saved.semanticHash(), hash)
+                }
+            }
+        }
+    }
+
+    func testAnAuthoredReparentToOrFromTheRootStillMatches() throws {
+        let url = folder.appendingPathComponent("Parts.glb")
+        for startedAtRoot in [false, true] {
+            let original = parts(["Rig", "Body"], order: [0, 1], parents: startedAtRoot ? [:] : [1: 0])
+            let changed = parts(["Rig", "Body"], order: [0, 1], change: 0.5, parents: startedAtRoot ? [1: 0] : [:])
+            let scene = try reopen(original.rememberingImport(of: url))
+            let body = try object("Body", scene)
+            let result = try XCTUnwrap(scene.replacingImport(with: changed.rememberingImport(of: url)))
+            XCTAssertTrue(result.replaced.contains(body.id))
+            XCTAssertEqual(result.snapshot.objects[body.id]?.parentID, body.parentID)
+            XCTAssertEqual(try width("Body", result.snapshot), 2.5)
+        }
+    }
+
     func testTheSameFileChangesNothing() throws {
         let scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
         let source = try XCTUnwrap(object("Wheel A", scene).importSource)
@@ -454,6 +719,65 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertEqual(one.left.map(\.id), [body])
         XCTAssertEqual(one.replaced.count, 1)
         XCTAssertNoThrow(try run(one.command(), scene))
+    }
+
+    private func bodyFile(_ directory: String, width: Double) throws -> ExchangeImportResult {
+        let location = folder.appendingPathComponent(directory)
+        try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+        let url = location.appendingPathComponent("Model.glb")
+        let doc = parts(["Body"], order: [0], change: width - 1)
+        let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes
+        try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: url)
+        return try read(url)
+    }
+
+    func testAppendingAnotherLocationCannotExpandAReplacementPreview() throws {
+        let a = try bodyFile("A", width: 1), b = try bodyFile("B", width: 2), c = try bodyFile("C", width: 3)
+        let scene = try reopen(SceneImportPlan.add([a], to: .makeEmpty(name: "Stage")).snapshot)
+        let body = try object("Body", scene).id
+        let preview = try XCTUnwrap(c.replacement(in: scene))
+        XCTAssertFalse(preview.isSameFile)
+        XCTAssertEqual(preview.replaced, [body])
+        XCTAssertEqual(try width("Body", preview.snapshot), 3)
+
+        // The second step sees the first append, even though the preview did not.
+        let before = scene.semanticHash()
+        XCTAssertThrowsError(try SceneImportPlan.add([b, c], to: scene, replacing: [nil, .init()])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Model.glb"), "\(error)")
+            XCTAssertTrue(error.localizedDescription.contains("more than one location"), "\(error)")
+        }
+        XCTAssertEqual(scene.semanticHash(), before)
+        XCTAssertEqual(try width("Body", scene), 1)
+        let both = try reopen(SceneImportPlan.add([b], to: scene).snapshot)
+        XCTAssertThrowsError(try c.replacement(in: both, .init(edited: .replace, addsNew: false)))
+        XCTAssertEqual(try SceneImportPlan.add([c], to: both).objects.count, 1)
+    }
+
+    func testExactLocationWinsAndCopiesShareOneFallbackLocation() throws {
+        let a = try bodyFile("A", width: 1), b = try bodyFile("B", width: 2), c = try bodyFile("C", width: 1.5)
+        let scene = try SceneImportPlan.add([a], to: .makeEmpty(name: "Stage")).snapshot
+        let body = try object("Body", scene).id
+        let copies = try reopen(run(.duplicateObjects(objectIDs: [body], linked: true, offset: [0, 0, 4]), scene))
+        let fallback = try XCTUnwrap(c.replacement(in: copies))
+        XCTAssertFalse(fallback.isSameFile)
+        XCTAssertEqual(fallback.replaced.count, 2)
+        try checkReplacement(fallback, command: fallback.command(), in: copies)
+
+        // In the same batch an exact source still wins over a newly added namesake.
+        let updated = try bodyFile("A", width: 4)
+        let batch = try SceneImportPlan.add([b, updated], to: copies, replacing: [nil, .init()])
+        let exact = try XCTUnwrap(batch.replacements.first)
+        XCTAssertTrue(exact.isSameFile)
+        XCTAssertEqual(exact.replaced, fallback.replaced)
+        let applied = try run(batch.command, copies)
+        let other = try XCTUnwrap(batch.objects.first { applied.objects[$0]?.kind.meshData != nil })
+        for id in fallback.replaced + [other] {
+            let mesh = try XCTUnwrap(applied.objects[id]?.kind.meshData.flatMap { applied.meshes[$0.meshID] })
+            let x = mesh.vertices.map { Double($0.position.x) }
+            XCTAssertEqual(try XCTUnwrap(x.max()) - XCTUnwrap(x.min()), id == other ? 2 : 4)
+        }
+        let updatedB = try bodyFile("B", width: 5)
+        XCTAssertEqual(try updatedB.replacement(in: applied)?.replaced, [other])
     }
 
     func testOlderImportsAndOtherFilesOfTheSameName() throws {
