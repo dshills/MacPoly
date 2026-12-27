@@ -230,7 +230,9 @@ extension LightShapes.Shape {
         case .profile(let columns, let levels):
             let rows = levels.count / columns
             let down = acos(min(1, max(-1, along))) * Float(rows - 1) / .pi
-            let part = atan2(side.y, side.x) / (2 * .pi) + 1, turn = (part - part.rounded(.down)) * Float(columns)
+            // The poles have no azimuth. Use the first column for either sign of zero.
+            let azimuth = columns == 1 || side == .zero ? 0 : atan2(side.y, side.x)
+            let part = azimuth / (2 * .pi) + 1, turn = (part - part.rounded(.down)) * Float(columns)
             let row = min(Int(down), rows - 2), column = Int(turn) % columns, next = (column + 1) % columns
             let a = down - Float(row), b = columns == 1 ? 0 : turn - turn.rounded(.down)
             func level(_ row: Int, _ column: Int) -> Float { levels[row * columns + column] }
