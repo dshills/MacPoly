@@ -1129,6 +1129,56 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertNil(try wearing(.soft, walk.rig.id, next).clips[clip]?.blockHeels)
     }
 
+    /// An armature that is written where it stands takes what its heels added along: into its new space, and onto the keys of a clip that had to be sampled.
+    func testASettledFigureTakesItsHeelsOff() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]
+        /// The first figure stands elsewhere, turned and larger. `slow` plays the clip through a layer at half speed.
+        func placed(_ scene: DocumentSnapshot, slow: Bool, axis: SIMD3<Double> = [0, 1, 0]) throws -> DocumentSnapshot {
+            var next = try run(.setTransform(objectID: pair.ids[0], transform: Transform(translation: [2, 0.5, -1], rotation: Quatd(axis: axis, angleDegrees: 70), scale: [1.5, 1.5, 1.5])), scene)
+            guard slow else { return next }
+            var own = next.clips[clip]!, action = own.layered()
+            action.layers[0].strips[0].end += own.endTick - own.startTick
+            own.endFrame *= 2
+            own.action = action
+            next.clips[clip] = own
+            return next
+        }
+        for slow in [false, true] {
+            let name = slow ? "layers" : "keys", flat = try placed(pair.bare, slow: slow).settlingRigs(), scene = try placed(wearing(.heeled, other, wearing(.heeled, rig, pair.bare)), slow: slow), settled = try scene.settlingRigs()
+            XCTAssertNil(flat.clips[clip]?.blockHeels, name)
+            try expectOwnKeys(clip, pair.rigs, settled, name)
+            if !slow { XCTAssertEqual(settled.clips[clip]?.blockHeels?.filter { $0.rig == other }, scene.clips[clip]?.blockHeels?.filter { $0.rig == other }) }
+            for next in [settled, try reopened(settled)] {
+                let first = try wearing(.soft, rig, next), last = try wearing(.soft, other, first)
+                try expectSameGoals(clip, rig, first, clip, flat, name)
+                try expectSameKeys(keys(clip, other, first), keys(clip, other, next), name + ", beside")
+                try expectSameGoals(clip, other, last, clip, flat, name)
+                XCTAssertNil(last.clips[clip]?.blockHeels, name)
+            }
+            // The heels of a figure that leans are not measured well once it is settled, with or without a record. What the record says is right all the same.
+            let lean: SIMD3<Double> = [0.2, 1, 0.1], straight = try placed(pair.bare, slow: slow, axis: lean).settlingRigs(), leaning = try placed(wearing(.heeled, rig, pair.bare), slow: slow, axis: lean).settlingRigs()
+            try expectOwnKeys(clip, [rig], leaning, name)
+            for heel in leaning.clips[clip]?.blockHeels ?? [] {
+                func goals(_ scene: DocumentSnapshot) throws -> [Keyframe] { try XCTUnwrap(scene.clips[clip]?.tracks.first { $0.target == .objectTranslation(heel.goal) }).keyframes }
+                // The record speaks of the armature, the keys of what the goal hangs on.
+                let above = try XCTUnwrap(leaning.objects[heel.goal]).parentID.map { leaning.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4, ways = Dictionary(uniqueKeysWithValues: heel.ways.map { ($0.key, $0) })
+                let lowered = try goals(leaning).map { key in
+                    guard case .vec3(let place) = key.value, let way = ways[key.id]?.change else { return key }
+                    return Keyframe(id: key.id, tick: key.tick, value: .vec3(place - above.inverse.transformDirection([way[0], way[1], way[2]])))
+                }
+                try expectSameKeys([lowered], [goals(straight)], name + ", leaning")
+            }
+        }
+        // A clip of another figure stays as it is, and one where nothing was moved as well.
+        var scene = try placed(wearing(.heeled, rig, pair.bare), slow: false)
+        var alone = AnimationClip(name: "Alone", fps: 30, startFrame: 0, endFrame: 24, tracks: scene.clips[clip]!.tracks.filter { $0.target.objectID.rawValue == other.rawValue })
+        alone.setBlockHeels([])
+        scene.clips[alone.id] = alone
+        XCTAssertEqual(try scene.settlingRigs().clips[alone.id], alone)
+        let still = try wearing(.heeled, rig, pair.bare)
+        XCTAssertEqual(try still.settlingRigs().clips, still.clips)
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
