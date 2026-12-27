@@ -677,6 +677,17 @@ schemes:
       config: Debug
       targets:
         - PolyCoreTests
+  MacPoly-Focused-MetalTests:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+        PolyEvaluation: all
+        PolyMetal: all
+    test:
+      config: Debug
+      targets:
+        - PolyMetalTests
   MacPoly-Metal:
     build:
       targets:
