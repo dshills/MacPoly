@@ -552,7 +552,7 @@
             "type" : "string"
           },
           "frame" : {
-            "description" : "Simulation frame starting at zero.",
+            "description" : "Nonnegative frame for active clip inputs and simulation, default zero.",
             "type" : "integer"
           },
           "includeCheckpoint" : {

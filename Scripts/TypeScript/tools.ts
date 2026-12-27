@@ -162,7 +162,7 @@ export interface GeoNodesSpreadsheetTool {
   readonly checkpointJSON?: string;
   /** Domain, default face. */
   readonly domain?: "vertex" | "edge" | "face" | "corner" | "point" | "instance";
-  /** Simulation frame starting at zero. */
+  /** Nonnegative frame for active clip inputs and simulation, default zero. */
   readonly frame?: number;
   /** Include a resumable checkpoint for the field domain. */
   readonly includeCheckpoint?: boolean;
