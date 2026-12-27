@@ -396,10 +396,18 @@ public enum MeshEditOperation: Sendable {
             }
             var onlyMoves = false
             if case .transform = self { onlyMoves = true }
-            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh, onlyMoves: onlyMoves)))
+            let edited = try mesh.protectingHiddenParts(in: output.mesh, onlyMoves: onlyMoves)
+            outputs.append((data.meshID, edited))
             remaps[id] = output.remap
             for note in output.notes where !notes.contains(note) { notes.append(note) }
-            if case .transform = self { continue }
+            if case .transform = self {
+                if !output.remap.faceDescendants.isEmpty && (!components.faces.isEmpty || !components.corners.isEmpty) {
+                    var after = components
+                    after.followSplits(output.remap, from: mesh, to: edited, domain: input)
+                    next.setComponents(after, for: id)
+                }
+                continue
+            }
             var after = MeshComponentSelection()
             if case .deleteLoose = self {
                 after[input] = Set(ids.filter { output.mesh.containsComponent($0, in:input) })
@@ -466,6 +474,38 @@ public enum MeshEditOperation: Sendable {
         } catch {
             history.invalidatePreviewResult(for: token)
             throw error
+        }
+    }
+}
+
+private extension MeshComponentSelection {
+    mutating func followSplits(_ remap: MeshRemapTable, from source: MeshHandle, to edited: MeshHandle, domain: ComponentDomain) {
+        for parent in remap.deletedFaces {
+            guard let children = remap.faceDescendants[parent] else { continue }
+            let selected = faces.remove(parent) != nil
+            // A vertex identifies a corner only within its own face. A seam can
+            // have independently selected UVs on the other side of the same edge.
+            var picked = Set<UInt64>()
+            if !corners.isEmpty, let face = source.findFace(id: parent) {
+                let start = Int(face.cornerStart)
+                for corner in source.corners[start..<(start + Int(face.cornerCount))] {
+                    if corners.remove(corner.id) != nil { picked.insert(corner.vertexID) }
+                }
+            }
+            guard selected || !picked.isEmpty else { continue }
+            for child in children {
+                guard let face = edited.findFace(id: child), face.flags & MeshHandle.hiddenBit == 0 else { continue }
+                if selected {
+                    faces.insert(child)
+                    if domain == .face && active == parent { active = child }
+                }
+                if !picked.isEmpty {
+                    let start = Int(face.cornerStart)
+                    for corner in edited.corners[start..<(start + Int(face.cornerCount))] where picked.contains(corner.vertexID) {
+                        corners.insert(corner.id)
+                    }
+                }
+            }
         }
     }
 }
