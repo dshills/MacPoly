@@ -491,6 +491,90 @@ extension BlendCharacterTests {
         XCTAssertTrue(BlendSave.preflight(snapshot:source,editableMotion:true).isBlocked)
     }
 
+    /// Straight from the character command: carried by its mesh, blinking, and with twist bones on both forearms.
+    private func untouchedHero(_ detail: CharacterBody.Detail) throws -> (DocumentSnapshot,SkeletonID) {
+        let doc = empty()
+        let hero = try doc.characterCommand(CharacterBody(.hero,detail:detail),name:"Hero",moves:.init(moves:[.walk]))
+        return (try DocumentReducer.apply(command:hero.command,to:doc,selection:.init()).get().snapshot,hero.skeletonID)
+    }
+
+    private func refusal(_ doc: DocumentSnapshot, line: UInt = #line) throws -> String {
+        let errors = BlendSave.preflight(snapshot:doc,editableMotion:true).errors
+        XCTAssertEqual(errors.count,1,line:line)
+        let text = try XCTUnwrap(errors.first,line:line)
+        XCTAssertTrue(text.contains("Choose Keep Poses"),text,line:line)
+        for word in ["Remove","remove","Bake","Invalid input","Unsupported feature"] { XCTAssertFalse(text.contains(word),text,line:line) }
+        return text
+    }
+
+    func testLiveIKRefusalNamesTheCharacterAndItsCause() throws {
+        for detail in [CharacterBody.Detail.lowPoly,.medium] {
+            var (doc,id) = try untouchedHero(detail)
+            let carried = try refusal(doc)
+            XCTAssertTrue(carried.hasPrefix("Hero cannot be saved with live IK: its bones are attached to the object Hero"),carried)
+            XCTAssertEqual(carried.contains("Forearm Twist.L and Forearm Twist.R"),detail == .medium,carried)
+            doc.skeletons[id]?.carrier = nil
+            guard detail == .medium else {
+                XCTAssertFalse(BlendSave.preflight(snapshot:doc,editableMotion:true).isBlocked)
+                continue
+            }
+            XCTAssertEqual(try refusal(doc),"Hero cannot be saved with live IK: active bone constraints on Forearm Twist.L and Forearm Twist.R "
+                + "(Share the Hand's Roll and Stay Along the Arm). Choose Keep Poses to save the finished motion instead. The rig in MacPoly stays as it is.")
+        }
+
+        let source = try editableRig(), id = try XCTUnwrap(source.skeletons.keys.first)
+        func check(_ expected: String, line: UInt = #line, _ change: (inout SkeletonResource) -> Void) throws {
+            var doc = source
+            change(&doc.skeletons[id]!)
+            let text = try refusal(doc,line:line)
+            XCTAssertTrue(text.contains(expected),text,line:line)
+        }
+        try check("Reach does not have full influence") { $0.ikConstraints[0].weight = 0.5 }
+        try check("Reach also controls the foot tilt") { $0.ikConstraints[0].flatTurn = .identity }
+        try check("Reach refers to a missing goal or pole object") { $0.ikConstraints[0].targetObjectID = ObjectID() }
+        try check("Reach does not use a two-bone chain") { $0.ikConstraints[0].chainLength = 1 }
+        // Without a mesh the armature has the only name there is.
+        try check("\(source.skeletons[id]!.name) cannot be saved with live IK") { $0.ikConstraints[0].weight = 0.5 }
+    }
+
+    func testLiveIKRefusalNamesSampledMotion() throws {
+        var (doc,id) = try untouchedHero(.lowPoly)
+        doc.skeletons[id]?.carrier = nil
+        let key = try XCTUnwrap(doc.clips.keys.first), bone = try XCTUnwrap(doc.skeletons[id]?.joints.first)
+        var cycled = doc
+        for i in try XCTUnwrap(doc.clips[key]).tracks.indices { cycled.clips[key]?.tracks[i].extrapolation = .cycle }
+        let looping = try refusal(cycled)
+        XCTAssertTrue(looping.contains("its motion in the clip Hero Walk has to be sampled (cycled or empty tracks)"),looping)
+        XCTAssertFalse(looping.contains("driver") || looping.contains("bone constraints"),looping)
+
+        var driven = doc
+        driven.propertyAnimation = PropertyAnimation(drivers:[.init(target:.init(id.rawValue,.jointY,element:bone.id.rawValue),expression:"0.9+0.02*sin(time)")])
+        let driver = try refusal(driven)
+        XCTAssertTrue(driver.contains("live IK: drivers on \(bone.name)."),driver)
+    }
+
+    func testUntouchedMediumCharacterSavesItsPoses() throws {
+        let (doc,id) = try untouchedHero(.medium)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let url = directory.appendingPathComponent("Hero.blend")
+        XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:true)) {
+            XCTAssertTrue($0.localizedDescription.contains("Choose Keep Poses"),$0.localizedDescription)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:directory.path),[])
+
+        // Writing compares every bone of the reopened file with this rig, constraints and carrier included.
+        XCTAssertEqual(doc.skeletons[id]?.relations.filter(\.isActive).count,4)
+        XCTAssertNotNil(doc.skeletons[id]?.carrier)
+        let report = try BlendSave.write(snapshot:doc,to:url,acceptLosses:true)
+        XCTAssertTrue(report.losses.contains { $0.contains("on bone Forearm Twist.L is not saved. Its result is part of the sampled motion.") })
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:directory.path),["Hero.blend"])
+        let copy = try XCTUnwrap(BlendProject(from:url).convert(acceptLosses:true).skeletons.values.first)
+        XCTAssertEqual(copy.joints.count,doc.skeletons[id]?.joints.count)
+        XCTAssertFalse(copy.ikConstraints.contains { $0.weight > 0 })
+    }
+
     func testEditableArmatureStripsShareTheirAction() throws {
         var doc = empty()
         add(&doc,"Marker")
