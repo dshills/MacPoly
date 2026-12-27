@@ -826,23 +826,29 @@ static inline float ptComputeHeightFogFactor(
     if (d <= 1e-5f) {
         return 0.0f;
     }
-    float t0 = min(dist, startDist);
-    float y0 = startPosRel.y + rayDir.y * t0;
-    float y1 = startPosRel.y + rayDir.y * dist;
-    float baseH = fogHeightParams.y;
     float falloff = max(fogHeightParams.x, 0.0f);
-    float h0 = max(y0 - baseH, 0.0f);
-    float h1 = max(y1 - baseH, 0.0f);
-
-    float opticalDepth;
-    if (falloff <= 1e-4f) {
-        opticalDepth = density * d;
-    } else {
-        float a = falloff * (h1 - h0);
-        float factor = (abs(a) > 1e-4f)
-            ? ((1.0f - exp(-clamp(a, -40.0f, 40.0f))) / a)
-            : (1.0f - 0.5f * a);
-        opticalDepth = density * d * exp(-min(falloff * h0, 40.0f)) * factor;
+    float opticalDepth = density * d;
+    if (falloff > 0.0f) {
+        float height = startPosRel.y - fogHeightParams.y;
+        float h0 = height + rayDir.y * startDist;
+        float h1 = height + rayDir.y * dist;
+        float low = min(h0, h1);
+        float high = max(h0, h1);
+        if (high > 0.0f) {
+            // Below the base the density is constant. Integrate the part
+            // above it from low to high so the exponential always decays.
+            float bottom = max(low, 0.0f);
+            float a = falloff * (high - bottom);
+            // Mean of exp(-a*t) on [0,1]. Avoid cancellation near horizontal.
+            float mean = a < 0.05f
+                ? 1.0f - a * (0.5f - a * (1.0f / 6.0f - a / 24.0f))
+                : (1.0f - exp(-a)) / a;
+            mean *= exp(-falloff * bottom);
+            if (low < 0.0f) {
+                mean = (high * mean - low) / (high - low);
+            }
+            opticalDepth *= mean;
+        }
     }
     return clamp(1.0f - exp(-max(opticalDepth, 0.0f)), 0.0f, maxOpacity);
 }

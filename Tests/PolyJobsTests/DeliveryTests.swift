@@ -31,18 +31,18 @@ final class DeliveryTests: XCTestCase {
         var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
                                 shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
         let backend = MockFrameRenderBackend()
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v4/\(backend.engineName)/delivery-1"
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v5/\(backend.engineName)/delivery-1"
         func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
         XCTAssertEqual(identity(), previous)
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-va")
+        XCTAssertEqual(identity(), previous + "/exr-vb")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-da")
+        XCTAssertEqual(current, previous + "/exr-db")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
@@ -53,14 +53,16 @@ final class DeliveryTests: XCTestCase {
                                 current: RenderJobRequest.defaultRendererBuild)
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v3",
                                 current: RenderJobRequest.defaultRendererBuild)
-        // The same product and settings previously produced different sky colors at the poles.
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v4",
+                                current: RenderJobRequest.defaultRendererBuild)
+        // Traced frames also need the revised height fog integral.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "d9" : "v9")-\(digest)"
+            let previous = "\(base)-metal-visibility-\(denoise ? "da" : "va")-\(digest)"
             try checkDeliveryResume(previous: previous,
                                     current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
         }

@@ -74,6 +74,7 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         let product = "\(PolyCoreModule.version)+\(PolyCoreModule.build)"
         try check("Quick", previous: "MacPoly-\(product)-raster-v2", current: RenderJobRequest.defaultRendererBuild)
         try check("QuickUV", previous: "MacPoly-\(product)-raster-v3", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickFog", previous: "MacPoly-\(product)-raster-v4", current: RenderJobRequest.defaultRendererBuild)
         // Reconstruct the previous default independently of the current backend.
         let priorBase = "MacPoly-PathTracer-\(product)"
         let encoder = JSONEncoder()
@@ -83,8 +84,8 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
                 let settings = PathTracerSettings(enableDenoiser: denoise, motionBlurShutter: shutter)
                 let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
                 let suffix = shutter > 0 ? "-shutter-v2" : ""
-                let oldRevision = denoise ? "d9" : "v9"
-                let revision = denoise ? "da" : "va"
+                let oldRevision = denoise ? "da" : "va"
+                let revision = denoise ? "db" : "vb"
                 let custom = String(repeating: "x", count: 32)
                 for (name, oldBase, base) in [("Default", priorBase, PathTracedFrameRenderBackend.defaultRendererBuild),
                                              ("Custom", custom, custom)] {

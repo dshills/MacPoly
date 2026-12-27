@@ -79,6 +79,79 @@ final class SunShaftTests: XCTestCase {
         XCTAssertLessThanOrEqual(try apart(hall(1, sun: false), hall(0, sun: false)), 1, "\(name) changes a picture without a sun")
     }
 
+    func testHeightFogCrossingAndGrazingRays() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        // Integrate the density profile directly, independent of the shader's antiderivative.
+        typealias V = SIMD4<Float>
+        // Origin Y, direction Y, distance, density / falloff, base, onset, opacity cap.
+        let fog: V = [0.7, 1, 0, 1]
+        let rays: [(V, V)] = [
+            ([3, -0.25, 24, 0.08], fog), ([-3, 0.25, 24, 0.08], fog),
+            ([3, -0.25, 8, 0.08], fog), ([1, -0.25, 16, 0.08], fog),
+            ([1.5, -0.0001, 12, 0.04], [0.09, 0, 0, 1]),
+            ([1.5, 0.0001, 12, 0.04], [0.09, 0, 0, 1]),
+            ([3, -0.25, 24, 0.08], [0.7, 1, 4, 1]),
+            ([3, -0.25, 24, 0.08], [0.7, 1, 10, 1]),
+            ([3, -0.25, 24, 0.08], [0.7, 1, 24, 1]),
+            ([3, -0.25, 24, 0.08], [0.7, 1, 0, 0.72]),
+            ([3, 0, 24, 0.08], fog), ([0, 0, 24, 0.08], fog),
+            ([3, -0.25, 24, 0.08], [0, 1, 0, 1]),
+            ([100, -1, 99, 0.08], fog), ([1, 1, 99, 0.08], fog),
+            ([0, 1, 2048, 0.0005], [0.0001, 0, 0, 1])
+        ]
+        func reference(_ ray: V, _ air: V) -> Float {
+            let step = max(0, Double(ray.z) - Double(air.z)) / 8192
+            var total = 0.0
+            for i in 0..<8192 {
+                let t = Double(air.z) + (Double(i) + 0.5) * step
+                let h = Double(ray.x) + Double(ray.y) * t - Double(air.y)
+                total += exp(-Double(air.x) * max(0, h))
+            }
+            return min(air.w, Float(-expm1(-Double(ray.w) * step * total)))
+        }
+        func helper(_ source: String, _ name: String) throws -> Substring {
+            let start = try XCTUnwrap(source.range(of: "static inline float \(name)(")).lowerBound
+            let end = try XCTUnwrap(source[start...].range(of: "\n}")).upperBound
+            return source[start..<end]
+        }
+        let live = try helper(ShaderSources.macPolyShadersMSL, "computeHeightFogFactor")
+        let final = try helper(PathTracerShaderSources.pathTracerMSL, "ptComputeHeightFogFactor")
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: """
+        #include <metal_stdlib>
+        using namespace metal;
+        \(live)
+        \(final)
+        kernel void fogTest(uint i [[thread_position_in_grid]], constant float4 *data [[buffer(0)]],
+                            device float2 *results [[buffer(1)]]) {
+            float4 r = data[2*i], air = data[2*i+1], color = float4(0, 0, 0, r.w);
+            float3 p = float3(0, r.x, 0), d = float3(0, r.y, 0);
+            results[i] = float2(computeHeightFogFactor(p, d, r.z, color, air),
+                                ptComputeHeightFogFactor(p, d, r.z, color, air));
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "fogTest")))
+        let out = try XCTUnwrap(device.makeBuffer(length: rays.count * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared))
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        rays.flatMap { [$0.0, $0.1] }.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+        encoder.setBuffer(out, offset: 0, index: 1)
+        encoder.dispatchThreads(MTLSize(width: rays.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertNil(command.error)
+        let values = out.contents().bindMemory(to: SIMD2<Float>.self, capacity: rays.count)
+        for (i, (ray, air)) in rays.enumerated() {
+            XCTAssertEqual(values[i].x, values[i].y, "live vs final at \(i)")
+            XCTAssertEqual(values[i].x, reference(ray, air), accuracy: 2e-6, "ray \(i)")
+        }
+        let split = 1 - (1 - values[2].x) * (1 - values[3].x)
+        XCTAssertEqual(values[0].x, split, accuracy: 2e-6)
+    }
+
     func testTheLiveViewDrawsSunbeams() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = try OffscreenRenderer(device: device)

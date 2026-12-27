@@ -249,7 +249,10 @@ final class PathTraceTileTests: XCTestCase {
         if cpu && !temporal {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
-        if !cpu { cases.append((false, false, false, new, new + "-fiber-v1")) }
+        if !cpu {
+            cases.append((false, false, false, new, new + "-fiber-v1"))
+            cases.append((false, false, false, new, new + "-height-fog-v1"))
+        }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
@@ -261,6 +264,9 @@ final class PathTraceTileTests: XCTestCase {
             if current.hasSuffix("-fiber-v1") {
                 let id = try XCTUnwrap(scene.materials.keys.first)
                 scene.materials[id]?.hairRoughness = 0.33
+            }
+            if current.hasSuffix("-height-fog-v1") {
+                scene.environment.atmosphere = .goldenMist
             }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
@@ -274,8 +280,8 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let fiber = revision.hasSuffix("-fiber-v1") ? "-fiber-v1" : ""
-                return "metal-visibility-\(revision.dropLast(fiber.count))-\(registryID)-\(sceneUnits)-stationary\(fiber)"
+                let suffix = ["-fiber-v1", "-height-fog-v1"].first { revision.hasSuffix($0) } ?? ""
+                return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 
             // Seed a valid but unmistakably stale tile, then verify the exact replacement key independently.
