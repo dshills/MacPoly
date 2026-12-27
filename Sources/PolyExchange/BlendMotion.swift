@@ -136,6 +136,7 @@ struct BlendMotion {
         // filtering as PropertyDriverEvaluator when a strip rebinds an object.
         if let curves = doc.propertyAnimation?.curves, !curves.isEmpty {
             let byClip = Dictionary(grouping:curves,by:\.clipID)
+            var unsupported = [ClipID:[ActionSlot?:AnimatedChannel]]()
             for strip in layers.lazy.flatMap(\.strips) {
                 for curve in byClip[strip.clipID] ?? [] {
                     var path = curve.target
@@ -143,7 +144,27 @@ struct BlendMotion {
                         guard path.channel.isObjectProperty, path.owner == slot.source.rawValue else { continue }
                         path = AnimatedPath(slot.target.rawValue,path.channel,element:path.element,key:path.key)
                     }
-                    if let owner = BlendMotionOwner(path) { owners.insert(owner) }
+                    if let owner = BlendMotionOwner(path) {
+                        owners.insert(owner)
+                    } else if path.channel == .faceControlX || path.channel == .faceControlY {
+                        // Face sliders are baked into the mesh's shape weights.
+                        owners.insert(.shapes(ObjectID(rawValue:path.owner)))
+                    } else {
+                        unsupported[strip.clipID,default:[:]][strip.slot] = path.channel
+                    }
+                }
+            }
+            // Use the evaluator's strip selection so muted, zero-weight and
+            // out-of-range strips cannot block an otherwise valid composition.
+            if !unsupported.isEmpty {
+                for frame in try BlendSamples.frameRange(clip) {
+                    try Task.checkCancellation()
+                    for sample in clip.actionSamples(at:clip.tick(atFrame:frame)) {
+                        if let channel = unsupported[sample.clipID]?[sample.slot] {
+                            throw ExchangeError.unsupportedFeature(
+                                "Keep Poses cannot save \(channel.rawValue) from a strip in \(clip.name).")
+                        }
+                    }
                 }
             }
         }

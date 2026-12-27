@@ -551,6 +551,58 @@ extension BlendCharacterTests {
         }
     }
 
+    func testKeepPosesRequiresTimingForPropertyOnlyLightStrip() throws {
+        var source = stripData(scalar:true)
+        source.propertyAnimation?.curves.removeAll { $0.target.channel != .lightIntensity }
+        XCTAssertTrue(source.clips.values.allSatisfy { $0.tracks.isEmpty })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+        defer { try? FileManager.default.removeItem(at:url) }
+        try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+        var copy = try BlendProject(from:url).convert(acceptLosses:true)
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        let glow = try XCTUnwrap(copy.objects.values.first { $0.name == "Glow" })
+        for frame in 0...48 {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,frame:frame)
+            let t = Double(12 - abs(12 - frame % 24)) / 12
+            XCTAssertEqual(try XCTUnwrap(result.pose.lightIntensities[glow.id]),100 + 400 * t,accuracy:1e-5)
+        }
+        let plan = BlendSavePlan(source)
+        copy.clips[active]?.fps = 25
+        XCTAssertThrowsError(try plan.verifyCharacters(source:source,reopened:copy)) {
+            XCTAssertTrue($0.localizedDescription.contains("Animation timing"))
+        }
+        copy.clips = [:]
+        copy.renderSettings.activeClipID = nil
+        XCTAssertThrowsError(try plan.verifyCharacters(source:source,reopened:copy)) {
+            XCTAssertTrue($0.localizedDescription.contains("Animation timing"))
+        }
+    }
+
+    func testKeepPosesRefusesUnsupportedStripPropertyBeforePublishing() throws {
+        var doc = empty()
+        let light = add(&doc,"Glow",kind:.light(.init(kind:.point,intensity:100)))
+        let pulse = AnimationClip(name:"Pulse",endFrame:48)
+        let clip = AnimationClip(name:"Layered",endFrame:48,action:.init(layers:[
+            .init(name:"Color",strips:[.init(clip:pulse)])]))
+        doc.clips = [pulse.id:pulse,clip.id:clip]
+        doc.renderSettings.activeClipID = clip.id
+        doc.propertyAnimation = .init(curves:[.init(clipID:pulse.id,target:.init(light.rawValue,.lightRed),keys:[
+            .init(tick:0,value:.scalar(1)),.init(tick:pulse.tick(atFrame:12),value:.scalar(0.25)),
+            .init(tick:pulse.endTick,value:.scalar(1))])])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let report = BlendSave.preflight(snapshot:doc,editableMotion:false)
+        XCTAssertTrue(report.errors.contains { $0.contains("lightRed") && $0.contains("Layered") })
+        XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+
+        doc.clips[clip.id]?.action?.layers[0].muted = true
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc,editableMotion:false).isBlocked)
+        doc.clips[clip.id] = nil
+        doc.renderSettings.activeClipID = pulse.id
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc,editableMotion:false).isBlocked)
+    }
+
     func testKeepPosesSamplesConstraintInfluenceInReferencedAction() throws {
         var source = empty()
         let target = add(&source,"Parent",.init(translation:[1,0,0]))

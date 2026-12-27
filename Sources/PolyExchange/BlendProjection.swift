@@ -18,14 +18,18 @@ struct BlendSamples {
     var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
+    static func frameRange(_ clip: AnimationClip?) throws -> ClosedRange<Int> {
+        let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
+        try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
+        return start...stop
+    }
+
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
          stripOwners: Set<BlendMotionOwner> = []) throws {
         settledOwners = forced.subtracting(stripOwners)
         owners = forced.union(stripOwners)
-        let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
-        try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
         let curves = doc.rigCurves
-        for frame in start...stop {
+        for frame in try Self.frameRange(clip) {
             try Task.checkCancellation()
             let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip?.id,frame:frame)
             guard !result.hasErrors else {
