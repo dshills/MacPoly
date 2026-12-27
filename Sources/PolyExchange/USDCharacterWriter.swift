@@ -57,8 +57,18 @@ struct USDCharacters {
         /// One still joint that only carries the shape keys of a mesh without an armature. USD moves shape keys no other way.
         /// It stands inside its object, whose own motion stays as it is.
         var isStandIn = false
+        /// USD default time is the solved pose without a clip, even for a one-frame clip.
+        var untimed: [Transform]?
         /// For each frame, one per joint.
         var poses = [[Transform]]()
+
+        func transforms(_ solved: EvaluatedPose) -> [Transform] {
+            joints.map { joint in
+                let rest = joint.restLocalTransform
+                return Transform(translation: solved.jointTranslations[joint.id] ?? rest.translation, rotation: solved.jointRotations[joint.id] ?? rest.rotation,
+                                 scale: solved.jointScales[joint.id] ?? rest.scale)
+            }
+        }
     }
 
     /// What keeps a mesh from following a skeleton in the file, and what the person can do about it.
@@ -141,12 +151,12 @@ struct USDCharacters {
             guard !overflow, span < Self.maximumFrames else { throw Self.tooLong }
             frames = Array(live.startFrame...end)
         }
-        func pose(_ frame: Int) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) {
-            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live?.id, tick: live?.tick(atFrame: frame) ?? 0)
+        func pose(_ frame: Int, clip: AnimationClip?) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip?.id, tick: clip?.tick(atFrame: frame) ?? 0)
             guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
             return (result.pose, try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose))
         }
-        let start = try pose(frames[0])
+        let start = try pose(frames[0], clip: live)
         try addRigs(scene, ids: figureIDs, worlds: start.worlds)
         let instances = Dictionary(packet.instances.map { ($0.objectID, $0) }, uniquingKeysWith: { a, _ in a })
         var tokens = [SkeletonID: Set<String>](), reworked = [String]()
@@ -170,7 +180,13 @@ struct USDCharacters {
             } catch let error as Obstacle { refused[id] = error }
         }
         rigs = rigs.filter { rig in figures.values.contains { $0.rig == rig.key } }
-        let stuck = refused.keys.filter(faces.contains), moving = try sample(scene, faces: Set(stuck), start: start.worlds, pose: pose)
+        if live != nil, rigs.values.contains(where: { !$0.isStandIn }) {
+            // Solve in world space just as for numeric times, including armature placement, IK and pose overrides.
+            let rest = try pose(0, clip: nil)
+            let solved = try SkinningEvaluator.bakingRig(snapshot: scene, pose: rest.pose, objectWorldMatrices: rest.worlds, inWorld: true)
+            for id in rigs.keys { rigs[id]!.untimed = rigs[id]!.transforms(solved) }
+        }
+        let stuck = refused.keys.filter(faces.contains), moving = try sample(scene, faces: Set(stuck), start: start.worlds) { try pose($0, clip: live) }
         // Only what moves needs another way. A face at rest is written as before.
         for id in stuck where !moving.contains(id) { refused[id] = nil }
         for id in faces where figures[id]?.shapes.allSatisfy({ shape in shape.values.allSatisfy { $0 == shape.values.first } }) == true { figures[id] = nil }
@@ -343,11 +359,7 @@ struct USDCharacters {
             try Task.checkCancellation()
             let now = try pose(frame), solved = try SkinningEvaluator.bakingRig(snapshot: scene, pose: now.pose, objectWorldMatrices: now.worlds, inWorld: true)
             for id in rigs.keys {
-                rigs[id]!.poses.append(rigs[id]!.joints.map { joint in
-                    let rest = joint.restLocalTransform
-                    return Transform(translation: solved.jointTranslations[joint.id] ?? rest.translation, rotation: solved.jointRotations[joint.id] ?? rest.rotation,
-                                     scale: solved.jointScales[joint.id] ?? rest.scale)
-                })
+                rigs[id]!.poses.append(rigs[id]!.transforms(solved))
             }
             for (id, key) in watched {
                 let weight = solved.shapeKeyWeights[key.id] ?? key.weight
@@ -496,17 +508,22 @@ struct USDCharacters {
                 return turns.last.map { turn.ensuredSignContinuity(relativeTo: $0[joint]) } ?? turn
             })
         }
-        attribute("float3[] translations", rig.poses.map { "[" + $0.map { Self.triple($0.translation) }.joined(separator: ", ") + "]" }, indent: deep, into: &lines)
-        attribute("quatf[] rotations", turns.map { "[" + $0.map { "(\(Self.number($0.w)), \(Self.number($0.x)), \(Self.number($0.y)), \(Self.number($0.z)))" }.joined(separator: ", ") + "]" },
-                  indent: deep, into: &lines)
-        attribute("half3[] scales", rig.poses.map { "[" + $0.map { Self.triple($0.scale) }.joined(separator: ", ") + "]" }, indent: deep, into: &lines)
+        func vectors(_ pose: [Transform], _ component: KeyPath<Transform, SIMD3<Double>>) -> String {
+            "[" + pose.map { Self.triple($0[keyPath: component]) }.joined(separator: ", ") + "]"
+        }
+        func rotations(_ pose: [Quatd]) -> String {
+            "[" + pose.map { "(\(Self.number($0.w)), \(Self.number($0.x)), \(Self.number($0.y)), \(Self.number($0.z)))" }.joined(separator: ", ") + "]"
+        }
+        attribute("float3[] translations", rig.poses.map { vectors($0, \.translation) }, untimed: rig.untimed.map { vectors($0, \.translation) }, indent: deep, into: &lines)
+        attribute("quatf[] rotations", turns.map(rotations), untimed: rig.untimed.map { rotations($0.map { $0.rotation.normalized() ?? .identity }) }, indent: deep, into: &lines)
+        attribute("half3[] scales", rig.poses.map { vectors($0, \.scale) }, untimed: rig.untimed.map { vectors($0, \.scale) }, indent: deep, into: &lines)
     }
 
-    /// The first value for programs that show no motion, and every frame where it changes.
-    private func attribute(_ name: String, _ values: [String], indent: String, into lines: inout [String]) {
-        guard let first = values.first else { return }
-        lines.append("\(indent)\(name) = \(first)")
-        guard values.contains(where: { $0 != first }) else { return }
+    /// A constant playback value still needs samples when it overrides the default.
+    private func attribute(_ name: String, _ values: [String], untimed: String? = nil, indent: String, into lines: inout [String]) {
+        guard let value = untimed ?? values.first else { return }
+        lines.append("\(indent)\(name) = \(value)")
+        guard values.contains(where: { $0 != value }) else { return }
         lines.append("\(indent)\(name).timeSamples = { \(zip(frames, values).map { "\($0): \($1)" }.joined(separator: ", ")) }")
     }
 

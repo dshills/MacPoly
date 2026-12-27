@@ -120,6 +120,87 @@ final class USDMotionTests: XCTestCase {
         }
     }
 
+    func testUSDCharacterRoundTripKeepsUntimedPoseSeparateFromPlayback() throws {
+        let sparse = rootPose.replacingOccurrences(of: "Root", with: "Root/Child")
+            .replacingOccurrences(of: "rotations = [(1,0,0,0)]", with: "rotations.timeSamples = { 11: [(1,0,0,0)] }")
+        // UsdSkel at Default uses the explicit root pose or the sparse child's complete rest pose.
+        // Both give X = 4 for the first point. Numeric time zero already uses the first sample.
+        let cases: [(String, Bool, [Int], [Double])] = [
+            ("11: [(7,0,0)]", false, [11, 11], [6, 6, 6]),
+            ("10: [(7,0,0)], 12: [(7,0,0)]", false, [10, 12], [6, 6, 6]),
+            ("11: [(7,0,0)]", true, [11, 11], [7, 7, 7]),
+            ("10: [(7,0,0)], 12: [(9,0,0)]", false, [10, 12], [6, 7, 8]),
+            ("10: [(5,0,0)], 12: [(9,0,0)]", false, [10, 12], [4, 6, 8])
+        ]
+        for (samples, child, range, expected) in cases {
+            let text = jointScene((child ? sparse : rootPose) + "\nfloat3[] translations.timeSamples = { \(samples) }", child: child)
+            let source = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let report = USDExporter.preflightUSDExport(snapshot: source)
+            XCTAssertEqual(report.errors.map(\.message), [])
+            XCTAssertFalse(report.requiredLossCodes.contains(.animation))
+            let usd = try USDExporter.exportUSDA(snapshot: source, options: .init(approvedLosses: report.requiredLossCodes)).usdaString
+            let reopened = try USDImporter.importUSD(data: Data(usd.utf8)).snapshot
+            for var doc in [source, reopened] {
+                XCTAssertEqual(doc.skeletons.values.first?.joints.count, child ? 2 : 1, samples)
+                XCTAssertEqual(doc.clips.count, 1, samples)
+                if let clip = doc.clips.values.first {
+                    XCTAssertEqual([clip.startFrame, clip.endFrame], range, samples)
+                    XCTAssertFalse(clip.tracks.isEmpty, samples)
+                }
+                for (frame, x) in zip([0.0, 11, 12], expected) {
+                    XCTAssertEqual(try points(doc, seconds: frame / 24).first?.points.map(\.x).sorted(), [x, x, x + 1], samples)
+                }
+                doc.renderSettings.activeClipID = nil
+                XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [4, 4, 5], samples)
+            }
+        }
+    }
+
+    func testUSDCharacterWithoutClipAndFrozenFramesStayDistinct() throws {
+        let text = jointScene(rootPose + "\nfloat3[] translations.timeSamples = { 10: [(7,0,0)], 12: [(9,0,0)] }")
+        var source = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        func check(_ options: USDExportOptions, bones: Bool, x: Double) throws {
+            var approved = options
+            let report = USDExporter.preflightUSDExport(snapshot: source, options: options)
+            XCTAssertEqual(report.errors.map(\.message), [])
+            XCTAssertEqual(report.requiredLossCodes.contains(.animation), !bones)
+            approved.approvedLosses = report.requiredLossCodes
+            let usd = try USDExporter.exportUSDA(snapshot: source, options: approved).usdaString
+            XCTAssertEqual(usd.contains("def Skeleton "), bones)
+            XCTAssertFalse(usd.contains("translations.timeSamples"))
+            let still = try USDImporter.importUSD(data: Data(usd.utf8)).snapshot
+            XCTAssertTrue(still.clips.isEmpty)
+            XCTAssertEqual(try points(still, seconds: 0).first?.points.map(\.x).sorted(), [x, x, x + 1])
+        }
+        try check(.init(includeAnimation: false), bones: false, x: 6)
+        try check(.init(currentPoseFrame: 11), bones: false, x: 7)
+        source.clips = [:]
+        source.renderSettings.activeClipID = nil
+        try check(.init(), bones: true, x: 4)
+    }
+
+    func testHeldRotationAndScaleRoundTrip() throws {
+        let text = jointScene(rootPose + "\n" + """
+        quatf[] rotations.timeSamples = { 10: [(0,0,0,1)] }
+        half3[] scales.timeSamples = { 12: [(2,1,1)] }
+        """)
+        let source = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let report = USDExporter.preflightUSDExport(snapshot: source)
+        XCTAssertFalse(report.requiredLossCodes.contains(.animation))
+        let usd = try USDExporter.exportUSDA(snapshot: source, options: .init(approvedLosses: report.requiredLossCodes)).usdaString
+        XCTAssertFalse(usd.contains("translations.timeSamples"))
+        var copy = try USDImporter.importUSD(data: Data(usd.utf8)).snapshot
+        let clip = try XCTUnwrap(copy.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+        XCTAssertEqual(clip.tracks.count, 2)
+        // A half turn around Z after doubling X moves the point at the origin to X = 5 + 2.
+        for frame in [0.0, 10, 11, 12, 20] {
+            XCTAssertEqual(try points(copy, seconds: frame / 24).first?.points.map(\.x).sorted(), [5, 7, 7])
+        }
+        copy.renderSettings.activeClipID = nil
+        XCTAssertEqual(try points(copy, seconds: 0).first?.points.map(\.x).sorted(), [4, 4, 5])
+    }
+
     func testSparseJointNeedsCompleteUntimedPose() throws {
         for (channel, value) in [("quatf[] rotations", "(1,0,0,0)"), ("half3[] scales", "(1,1,1)")] {
             let animation = rootPose.replacingOccurrences(of: "Root", with: "Root/Child")

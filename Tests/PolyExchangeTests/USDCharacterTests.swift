@@ -691,6 +691,7 @@ final class USDCharacterTests: XCTestCase {
 
     func testACharacterWithoutAClipKeepsItsBonesAndItsPose() throws {
         var (doc, _, rigID, _) = try hero([.walk], at: [1, 0, 2], turn: 40)
+        let walking = doc
         doc.clips = [:]
         doc.renderSettings.activeClipID = nil
         doc.propertyAnimation = nil
@@ -705,6 +706,17 @@ final class USDCharacterTests: XCTestCase {
         doc.skeletons[rigID] = rig
         XCTAssertNotEqual(try text(doc), before, "The arm moved.")
         try assertSamePose(doc, "Hero")
+
+        // Reattaching the walk must not change the solved default pose of this placed character.
+        var animated = walking
+        animated.skeletons[rigID] = rig
+        func untimed(_ source: DocumentSnapshot) throws -> [JointNode] {
+            let file = try USDImporter.importUSD(data: Data(text(source).utf8)).snapshot
+            return try XCTUnwrap(file.skeletons.values.first).joints
+        }
+        let still = try untimed(doc), moving = try untimed(animated)
+        XCTAssertEqual(still.map(\.name), moving.map(\.name))
+        XCTAssertEqual(still.map(\.restLocalTransform), moving.map(\.restLocalTransform))
     }
 
     /// A twist after the bones depends on the bent shape. No skeleton gives the same, so the pose stays plain geometry.
