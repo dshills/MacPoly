@@ -41,8 +41,8 @@ public enum USDImporter {
     /// A mesh or area light can arrive with its own group or folded into it.
     /// Replacement preserves scene parenting, so present the incoming pose
     /// in the saved layout. Never change the source notes of held copies.
-    static func replacementFile(_ input: ExchangeImportResult, from origin: ImportSource, in scene: DocumentSnapshot,
-                                addsNew: Bool) throws -> DocumentSnapshot? {
+    static func replacement(_ input: ExchangeImportResult, from origin: ImportSource, in scene: DocumentSnapshot,
+                            choice: SceneImportReplace) throws -> ImportReplacement? {
         let file = input.snapshot
         let named = scene.objectOrder.filter {
             scene.objects[$0]?.importSource?.file.caseInsensitiveCompare(origin.file) == .orderedSame
@@ -269,24 +269,15 @@ public enum USDImporter {
                 result.collections[id]?.objectIDs.removeAll { foldedGroups.contains($0) }
             }
         }
-        let verified = try checkLightMotion(in: result, against: scene, previous: previous, addsNew: addsNew) {
+        // Ask Core once, before applying any command. Its plan knows which
+        // copies really match, which edits stay and which parents actually move.
+        guard let plan = try scene.replacingImport(with: result, edited: choice.edited, addsNew: choice.addsNew,
+                                                   requiresUniquePaths: true) else { return nil }
+        let verified = try checkLightMotion(in: result, against: scene, previous: previous, plan: plan) {
             saved[key($0)] ?? []
         }
-
-        // Only a matched object that will follow the projected placement
-        // can move an existing descendant. New or skipped parts cannot.
-        var moving = [ObjectID: String]()
-        for id in result.objectOrder {
-            guard let source = result.objects[id]?.importSource, let matches = saved[key(source.part)] else { continue }
-            for match in matches {
-                guard let parent = scene.objects[match], let old = parent.importSource,
-                      old.part.utf8.elementsEqual(source.part.utf8), old.transform != source.transform,
-                      !savedMotion.contains(match), !scene.effectiveLocked(objectID: match),
-                      followsPlacement(parent.transform, from: old.transform, to: source.transform) else { continue }
-                moving[match] = parent.name
-            }
-        }
-        guard !moving.isEmpty else { return result }
+        guard !plan.moved.isEmpty else { return plan }
+        let moving = Set(plan.moved)
 
         // A matching USD take can follow its static parent. Local and foreign
         // animation, including targets assigned through slots, stays here.
@@ -308,36 +299,22 @@ public enum USDImporter {
             else if held.contains(id) { reason = "animated" }
             else { continue }
             while visited.insert(parent).inserted {
-                if let name = moving[parent] {
+                if moving.contains(parent), let name = scene.objects[parent]?.name {
                     throw PolyCoreError.invalidOperation("Changing the placement of “\(name)” in “\(origin.file)” could move its \(reason) descendant “\(child.name)”. Import the file as a new copy instead.")
                 }
                 guard let next = scene.objects[parent]?.parentID else { break }
                 parent = next
             }
         }
-        return result
-    }
-
-    /// Mirror ImportReplacement's component-wise following rule. A local edit
-    /// can hold translation while the same object still takes a new scale.
-    private static func followsPlacement(_ current: PolyCore.Transform, from old: PolyCore.Transform,
-                                         to new: PolyCore.Transform) -> Bool {
-        func near(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool {
-            (0..<3).allSatisfy { abs(a[$0] - b[$0]) <= 1e-9 * max(1, abs(b[$0])) }
-        }
-        func near(_ a: Quatd, _ b: Quatd) -> Bool {
-            abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w) >= 1 - 1e-12
-        }
-        return near(current.translation, old.translation) && !near(current.translation, new.translation)
-            || near(current.rotation, old.rotation) && !near(current.rotation, new.rotation)
-            || near(current.scale, old.scale) && !near(current.scale, new.scale)
+        return plan
     }
 
     /// Replacement retains scene clips and appends new objects without their
     /// clips. A static parent can move safely only if the saved child tracks
     /// still describe the incoming motion in that space.
     private static func checkLightMotion(in file: DocumentSnapshot, against scene: DocumentSnapshot,
-                                         previous: [ObjectID], addsNew: Bool, copies: (String) -> [ObjectID]) throws -> Set<TrackTarget> {
+                                         previous: [ObjectID], plan: ImportReplacement,
+                                         copies: (String) -> [ObjectID]) throws -> Set<TrackTarget> {
         guard !file.clips.isEmpty || !scene.clips.isEmpty else { return [] }
         func owners(in snapshot: DocumentSnapshot, among ids: [ObjectID]) -> Set<ObjectID> {
             var result = Set<ObjectID>()
@@ -362,11 +339,24 @@ public enum USDImporter {
             }
         }
 
-        // Use the exact projected paths, never a display name or the active
-        // clip. Every saved copy of a prim has to carry the same channels.
-        let incoming = owners(in: file, among: file.objectOrder)
+        // An omitted new light cannot inherit motion. Start the incoming
+        // ancestor walk only at lights that Core will match or add.
+        var lightPaths = Set<Data>()
+        for id in plan.matched + plan.added {
+            guard let object = plan.snapshot.objects[id], object.kind.lightData != nil,
+                  let note = object.importSource else { continue }
+            lightPaths.insert(Data(note.part.utf8))
+        }
+        let lights = file.objectOrder.filter {
+            guard let object = file.objects[$0], object.kind.lightData != nil, let note = object.importSource else { return false }
+            return lightPaths.contains(Data(note.part.utf8))
+        }
+        let incoming = owners(in: file, among: lights)
         var saved = owners(in: scene, among: previous).intersection(previous)
         guard !incoming.isEmpty || !saved.isEmpty else { return [] }
+        // A different object kind can occupy the same USD path. Only Core's
+        // matched copies supply tracks for the incoming owner.
+        let matched = Set(plan.matched)
         // USD imports one timeline. Compare ticks, including keys between
         // frames, so changes of time-code units alone are harmless.
         let timeline = file.clips.values.first
@@ -375,29 +365,31 @@ public enum USDImporter {
         var required = Set<TrackTarget>()
         for id in file.objectOrder where incoming.contains(id) {
             guard let item = file.objects[id], let source = item.importSource else { continue }
-            let matches = copies(source.part)
+            let matches = copies(source.part).filter(matched.contains)
             // A saved group can still have keys after its last light was
             // deleted. New lights would inherit them even in a static file.
             saved.formUnion(matches)
             for track in tracks[id] ?? [] where channel(track.target, on: id) != nil {
-                if matches.isEmpty {
-                    if addsNew { throw unsafe(item) }
-                    continue
-                }
-                guard source.part.count < ImportSource.maximumText else { throw unsafe(item) }
+                guard !matches.isEmpty, source.part.count < ImportSource.maximumText else { throw unsafe(item) }
                 required.insert(track.target)
                 for old in matches {
                     // Even an intensity track holds its owner's entire placement.
                     guard let object = scene.objects[old], let note = object.importSource,
                           note.part.utf8.elementsEqual(source.part.utf8), note.transform == source.transform,
                           let target = channel(track.target, on: old) else { throw unsafe(item) }
-                    switch (object.kind, item.kind) {
-                    case (.light, .light), (.empty, .empty), (.mesh, .mesh), (.camera, .camera): break
-                    default: throw unsafe(item)
-                    }
                     expected[target] = track
                 }
             }
+        }
+        // A modifier on a different object in this take does not alter
+        // the light. Layers still affect playback of the entire action.
+        func needsBake(_ clip: AnimationClip) -> Bool {
+            guard clip.requiresActionBake else { return false }
+            var motion = clip
+            motion.tracks.removeAll { expected[$0.target] == nil }
+            let ids = Set(motion.tracks.map(\.id))
+            motion.action?.channels.removeAll { !ids.contains($0.trackID) }
+            return motion.requiresActionBake
         }
         var found = Set<TrackTarget>()
         for clip in scene.clips.values {
@@ -417,7 +409,7 @@ public enum USDImporter {
                 found.insert(track.target)
             }
             // Separate actions cannot supply different pieces of one take.
-            if let target = covered.first, covered != required || clip.requiresActionBake {
+            if let target = covered.first, covered != required || needsBake(clip) {
                 throw unsafe(file.objects[target.objectID]!)
             }
         }
