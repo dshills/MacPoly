@@ -167,7 +167,18 @@ extension DocumentSnapshot {
             let base = names.lazy.compactMap { Self.renamed(clip.name, from: $0.0, to: $0.1) }.first ?? "\(names.first?.1 ?? "Copy") \(clip.name)"
             let title = NumberedName.unused(base, among: titles)
             titles.insert(title)
-            let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
+            var made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
+            // The copied keys have new identities, at the same times.
+            var twins = [KeyID: Keyframe]()
+            for track in clip.tracks {
+                guard let place = target(track.target), let copy = tracks.first(where: { $0.target == place }) else { continue }
+                for (old, new) in zip(track.keyframes, copy.keyframes) where old.tick == new.tick { twins[old.id] = new }
+            }
+            made.setBlockHeels((clip.blockHeels ?? []).compactMap { heel in
+                guard case .jointRotation(let rig, let foot)? = target(.jointRotation(heel.rig, heel.foot)), case .objectTranslation(let goal)? = target(.objectTranslation(heel.goal)) else { return nil }
+                func copied(_ shifts: [BlockHeel.Shift]) -> [BlockHeel.Shift] { shifts.map { shift in twins[shift.key].map { .init(key: $0.id, tick: shift.tick, change: shift.change, slope: shift.slope) } ?? shift } }
+                return BlockHeel(rig: rig, foot: foot, goal: goal, ways: copied(heel.ways), turns: copied(heel.turns))
+            })
             clips[made.id] = made
             figures.clips[clip.id] = made.id
         }

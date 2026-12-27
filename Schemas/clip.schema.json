@@ -15,6 +15,29 @@
     "channels"
   ],
   "properties": {
+    "blockHeels": {
+      "description": "Reversible key corrections for raised footwear. Requires block-heels.v1 when present.",
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["rig", "foot", "goal", "ways", "turns"],
+        "properties": {
+          "rig": { "$ref": "#/$defs/uuid" },
+          "foot": { "$ref": "#/$defs/uuid" },
+          "goal": { "$ref": "#/$defs/uuid" },
+          "ways": { "type": "array", "items": {
+            "$ref": "#/$defs/heelShift",
+            "properties": {
+              "change": { "$ref": "#/$defs/vec3" },
+              "slope": { "oneOf": [{ "$ref": "#/$defs/vec3" }, { "type": "null" }] }
+            }
+          } },
+          "turns": { "type": "array", "items": {
+            "$ref": "#/$defs/heelShift",
+            "properties": { "change": { "$ref": "#/$defs/quaternionXYZW" }, "slope": { "type": "null" } }
+          } }
+        }
+      }
+    },
     "action": {
       "type": "object",
       "required": ["layers", "channels", "markers"],
@@ -131,6 +154,14 @@
       "maxItems": 4,
       "items": false
     },
+    "heelShift": {
+      "type": "object", "required": ["key", "tick", "change"],
+      "properties": { "key": { "$ref": "#/$defs/uuid" }, "tick": { "$ref": "#/$defs/int64String" } }
+    },
+    "rotationTangent": {
+      "description": "Four derivative components retained when editing a step or linear rotation key.",
+      "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4
+    },
     "scalarKey": {
       "type": "object",
       "required": ["tick", "interpolation", "value"],
@@ -183,7 +214,9 @@
           "type": "string",
           "enum": ["step", "linear"]
         },
-        "value": { "$ref": "#/$defs/quaternionXYZW" }
+        "value": { "$ref": "#/$defs/quaternionXYZW" },
+        "inTangent": { "$ref": "#/$defs/rotationTangent" },
+        "outTangent": { "$ref": "#/$defs/rotationTangent" }
       },
       "additionalProperties": true
     },

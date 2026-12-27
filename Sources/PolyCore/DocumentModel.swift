@@ -1580,6 +1580,27 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 if let bytes = try? encoder.encode(action) { hasher.update(data: bytes) }
             }
+            // Clips without them, also those from before, keep their hash.
+            let heels = clip.storedBlockHeels
+            if !heels.isEmpty {
+                feedTag("blockHeels")
+                feedInt64(Int64(heels.count))
+                for heel in heels {
+                    feedString(heel.rig.uuidString); feedString(heel.foot.uuidString); feedString(heel.goal.uuidString)
+                    for shifts in [heel.ways, heel.turns] {
+                        feedInt64(Int64(shifts.count))
+                        for shift in shifts {
+                            feedString(shift.key.uuidString)
+                            feedInt64(shift.tick)
+                            for values in [shift.change, shift.slope] {
+                                feedBool(values != nil)
+                                feedInt64(Int64(values?.count ?? 0))
+                                for value in values ?? [] { feedDouble(value) }
+                            }
+                        }
+                    }
+                }
+            }
             feedInt64(Int64(clip.tracks.count))
             for track in clip.tracks {
                 feedString(track.id.uuidString)
