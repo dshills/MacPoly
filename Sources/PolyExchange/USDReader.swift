@@ -34,12 +34,39 @@ final class USDPrim {
     }
 }
 
+/// USD paths distinguish spellings that Swift String compares as canonically equal.
+/// Keep the prim's own string storage and compare and hash its UTF-8 bytes.
+struct USDPrimIndex {
+    private struct Path: Hashable {
+        let spelling: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.spelling.utf8.elementsEqual(rhs.spelling.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            var text = spelling
+            text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+        }
+    }
+
+    private var storage = [Path: USDPrim]()
+    var count: Int { storage.count }
+    var values: some Collection<USDPrim> { storage.values }
+    subscript(_ path: String) -> USDPrim? { storage[Path(spelling: path)] }
+
+    fileprivate mutating func record(_ prim: USDPrim) {
+        let path = Path(spelling: prim.path)
+        if prim.specifier == .define || storage[path] == nil { storage[path] = prim }
+    }
+}
+
 /// Reads the text form of a USD layer. System tools turn every other form into this one.
 /// Works on bytes, because converted scenes run to hundreds of megabytes.
 struct USDReader {
     let data: Data
     let root = USDPrim(.define, type: "", name: "", parent: nil)
-    private(set) var prims = [String: USDPrim]()
+    private(set) var prims = USDPrimIndex()
     /// Paths between single @ marks, in file order.
     private(set) var assets = [Range<Int>]()
     private(set) var descriptiveAssets = Set<Range<Int>>()
@@ -234,7 +261,7 @@ private struct Parser {
 
     let bytes: UnsafeBufferPointer<UInt8>
     var at = 0
-    var prims = [String: USDPrim]()
+    var prims = USDPrimIndex()
     var assets = [Range<Int>]()
     var descriptiveAssets = Set<Range<Int>>()
     var isComposed = false
@@ -485,9 +512,7 @@ private struct Parser {
         guard next == 123 else { throw fail("The USD prim ‘\(prim.name)’ has no contents.") }
         at += 1
         parent.children.append(prim)
-        if prims[prim.path] == nil || specifier == .define {
-            prims[prim.path] = prim
-        }
+        prims.record(prim)
         try body(prim, depth: depth + 1)
     }
 

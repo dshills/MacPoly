@@ -15,6 +15,10 @@ public struct SceneImportReplace: Sendable, Equatable {
     }
 }
 
+private extension ImportSource {
+    var isUSDFile: Bool { ["usd", "usda", "usdc", "usdz"].contains((file as NSString).pathExtension.lowercased()) }
+}
+
 public extension ExchangeImportResult {
     /// The same result, with every object knowing which file it came from. A changed file can then replace it.
     /// Figures take their skeletons along from here on.
@@ -30,13 +34,10 @@ public extension ExchangeImportResult {
     /// What would happen if this file took the place of its earlier import. Nil when the scene has none.
     func replacement(in scene: DocumentSnapshot, _ choice: SceneImportReplace = .init()) throws -> ImportReplacement? {
         guard !report.isBlocked, !isPartialPreview, !snapshot.isReadOnly else { return nil }
-        let incoming: DocumentSnapshot
-        if authoredNames != nil, let origin = snapshot.objects.values.lazy.compactMap(\.importSource).first,
-           ["usd", "usda", "usdc", "usdz"].contains((origin.file as NSString).pathExtension.lowercased()) {
-            guard let projected = try USDImporter.replacementFile(self, from: origin, in: scene) else { return nil }
-            incoming = projected
-        } else { incoming = snapshot }
-        return try scene.replacingImport(with: incoming, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)
+        if authoredNames != nil, let origin = snapshot.objects.values.lazy.compactMap(\.importSource).first, origin.isUSDFile {
+            return try USDImporter.replacement(self, from: origin, in: scene, choice: choice)
+        }
+        return try scene.replacingImport(with: snapshot, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)
     }
 }
 
@@ -57,13 +58,21 @@ public extension ImportReplacement {
         }
         for figure in figures { result += lines(figure) }
         if !places.isEmpty { result.append(.init(symbol: "arrow.up.and.down.and.arrow.left.and.right", text: count(places, "object moves", "objects move") + " as in the file: " + names(places))) }
+        let usd = matched.first.flatMap { snapshot.objects[$0]?.importSource }?.isUSDFile == true
+        if usd && !keptLightIntensities.isEmpty {
+            let lights = names(keptLightIntensities)
+            result.append(.init(symbol: "lightbulb", text: "The file has a different default brightness for \(lights). Replacement keeps your scene’s brightness. Choose Add Another Copy to use the file’s settings."))
+        }
         if !added.isEmpty { result.append(.init(symbol: "plus.circle", text: "New: " + names(added))) }
         if !missing.isEmpty { result.append(.init(symbol: "tray", text: "No longer in the file, but kept in your scene: " + names(missing))) }
         for item in left.prefix(6) { result.append(.init(symbol: "lock", text: "“\(item.name)” keeps its shape. It " + item.reason)) }
         if left.count > 6 { result.append(.init(symbol: "lock", text: "\(left.count - 6) more keep their shape.")) }
         let loose = replaced.filter { GameAssetRealization.hasOutdatedHulls($0, in: snapshot) }
         if !loose.isEmpty { result.append(.init(symbol: "shippingbox", text: "Collision was fitted to the old shape. Fit it again for " + names(loose) + ".")) }
-        if !changesAnything && left.isEmpty { result.append(.init(symbol: "checkmark.circle", text: "Nothing has changed in this file since you imported it.")) }
+        if !changesAnything && left.isEmpty && (!usd || result.isEmpty) {
+            let text = usd ? "There are no changes to apply with these replacement settings." : "Nothing has changed in this file since you imported it."
+            result.append(.init(symbol: "checkmark.circle", text: text))
+        }
         return result
     }
 

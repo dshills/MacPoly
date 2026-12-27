@@ -32,6 +32,21 @@ struct USDSceneBuilder {
         let tint: SIMD4<Double>?
     }
 
+    private struct FaceSet: Hashable {
+        let slot: UInt32
+        let faces: Range<Int>
+    }
+
+    // A Swift String key treats different UTF-8 spellings as equal. Keep the
+    // source prim's exact bytes and the inputs baked into its geometry separate.
+    private struct ShapeCacheKey: Hashable {
+        let source: Data
+        let parts: [FaceSet]
+        let map: Data?
+        let transformedSlots: [MaterialID?]
+        let matrix: [SIMD4<Double>]
+    }
+
     let layer: USDReader
     let samples: USDSamples
     /// Turns the file's up axis to Y.
@@ -47,18 +62,18 @@ struct USDSceneBuilder {
     private var said: Set<String>
     private var omitted = [String: [String]]()
     private var relief = ReliefTurner()
-    private var materials = [String: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
+    private var materials = [Data: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
     private struct TextureMap: Equatable {
         var name: String?
         var matrix = matrix_identity_float3x3
     }
     private var maps = [MaterialID: TextureMap]()
-    private var shapes = [String: Shape?]()
+    private var shapes = [ShapeCacheKey: Shape?]()
     var authoredNames = [ObjectID: String]()
     var authoredParents = [ObjectID: ObjectID]()
     var splitMeshes = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
-    private var missing = Set<String>()
+    private var missing = Set<Data>()
 
     init(layer: USDReader, images: [String: USDImage], usesCopies: Bool, name: String, warnings: [String]) {
         self.layer = layer
@@ -90,20 +105,23 @@ struct USDSceneBuilder {
 
     func children(_ parent: Node) -> [Node] {
         if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
-        var order = [String](), named = [String: [USDPrim]]()
+        var order = [Data](), named = [Data: [USDPrim]]()
         for prim in parent.prims { for child in prim.children {
-            if named[child.name] == nil { order.append(child.name) }
-            named[child.name, default: []].append(child)
+            let name = Data(child.name.utf8)
+            if named[name] == nil { order.append(name) }
+            named[name, default: []].append(child)
         } }
         return order.map { node(named[$0]!) }
     }
 
     /// The prim at a path, which may lead through a reference.
     func locate(_ path: String) -> Node? {
-        if let prim = layer.prims[path] { return node([prim]) }
+        if let prim = layer.prims[path], prim.path.utf8.elementsEqual(path.utf8) { return node([prim]) }
         var current = Node(prims: [layer.root])
-        for name in path.split(separator: "/").prefix(ExchangeLimits.maxHierarchyDepth) {
-            guard let next = children(current).first(where: { $0.prim.name == name }) else { return nil }
+        let names = path.utf8.split(separator: UInt8(ascii: "/"), maxSplits: ExchangeLimits.maxHierarchyDepth)
+        guard names.count <= ExchangeLimits.maxHierarchyDepth else { return nil }
+        for name in names {
+            guard let next = children(current).first(where: { $0.prim.name.utf8.elementsEqual(name) }) else { return nil }
             current = next
         }
         return current
@@ -315,22 +333,63 @@ struct USDSceneBuilder {
         var exact: Transform?
         var resets = false
         var moves = false
+        var authoredScale: SIMD3<Double>?
+
+        /// A pivot or a reset can hide an ordinary TRS. Dividing out its signed
+        /// scale first avoids measuring a rotated minimum column just below 1e-6.
+        /// Only accept the scale if the remaining linear map is a proper rotation.
+        func withAuthoredScale(_ local: simd_double4x4) -> Transform? {
+            guard var scale = authoredScale else { return nil }
+            // A reset's authored scale is in world space. Keep the same local
+            // reflection axis as decompose when a parent animates through unit scale.
+            if resets {
+                scale = abs(scale)
+                if local.upperLeft3x3.determinant < 0 { scale.x = -scale.x }
+            }
+            var unscaled = local
+            for i in 0..<3 { unscaled[i] /= scale[i] }
+            guard var parts = try? Transform.decompose(matrix: unscaled, shearTolerance: 1e-6) else { return nil }
+            parts.scale = .one
+            let rigid = parts.matrix
+            for i in 0..<3 where simd_distance(rigid[i], unscaled[i]) > 128 * Double.ulpOfOne { return nil }
+            parts.scale = scale
+            return parts
+        }
+    }
+
+    private static let plainOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+    /// Placement and clip timing must use the same operations. The last reset
+    /// discards everything before it, including any motion on those properties.
+    func transformOrder(_ node: Node) -> (resets: Bool, entries: ArraySlice<String>) {
+        let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? Self.plainOrder
+        if let reset = order.lastIndex(of: "!resetXformStack!") { return (true, order[(reset + 1)...]) }
+        return (false, order[...])
+    }
+
+    func transformOp(_ entry: String, on node: Node) -> (key: String, inverted: Bool, property: USDPrim.Property)? {
+        let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
+        guard key.hasPrefix("xformOp:"), let property = node.property(key) else { return nil }
+        return (key, inverted, property)
     }
 
     /// Where a prim stands below its parent, at a time or without motion.
     func placement(_ node: Node, at time: Double? = nil) -> Placement {
-        let plain = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-        var result = Placement()
-        let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? plain
+        let order = transformOrder(node)
+        var result = Placement(resets: order.resets)
         var parts = Transform.identity, isPlain = true, previous = -1
-        for entry in order {
-            if entry == "!resetXformStack!" { result.resets = true; result.matrix = matrix_identity_double4x4; continue }
-            let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
-            guard let property = node.property(key), let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
-            if samples.varies(property) { result.moves = true }
+        var sawScale = false
+        for entry in order.entries {
+            guard let (key, inverted, property) = transformOp(entry, on: node),
+                  let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
+            if !result.moves && samples.needsTransformSampling(property) { result.moves = true }
             guard n.count <= 16, n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
-            let step = plain.firstIndex(of: key) ?? -1
-            isPlain = isPlain && !inverted && step > previous
+            // Decomposing a rotated column can round its length below the legal
+            // minimum. Adjacent orient and rotateXYZ ops still form one TRS rotation.
+            let xyz = key == "xformOp:rotateXYZ" && n.count == 3
+            let step = xyz ? 1 : (Self.plainOrder.firstIndex(of: key) ?? -1)
+            let combined = step == 1 && previous == 1
+            isPlain = isPlain && !inverted && (step > previous || combined)
             previous = step
             var m = matrix_identity_double4x4
             switch key.split(separator: ":").dropFirst().first.map(String.init) ?? "" {
@@ -338,17 +397,29 @@ struct USDSceneBuilder {
                 parts.translation = SIMD3(n[0], n[1], n[2]) * unit
                 m = Transform(translation: parts.translation).matrix
             case "scale" where n.count == 3:
-                parts.scale = FBXImporter.usable([n[0], n[1], n[2]])
+                // Preserve every legal USD component, including mixed-validity tuples.
+                // Keep the existing fallback only for genuinely invalid magnitudes.
+                let raw = SIMD3(n[0], n[1], n[2])
+                let repaired = FBXImporter.usable(raw)
+                parts.scale = raw
+                for i in 0..<3 where abs(raw[i]) < Transform.minScaleMagnitude { parts.scale[i] = repaired[i] }
+                // Only a single forward scale in the effective op order is a candidate.
+                result.authoredScale = !sawScale && !inverted && raw == parts.scale ? raw : nil
+                sawScale = true
                 m = Transform(scale: parts.scale).matrix
             case "orient" where n.count == 4:
+                result.authoredScale = nil
                 // Written with the real part first.
                 parts.rotation = Quatd(x: n[1], y: n[2], z: n[3], w: n[0]).normalized() ?? .identity
                 m = Transform(rotation: parts.rotation).matrix
             case "transform" where n.count == 16:
+                result.authoredScale = nil
+                sawScale = true
                 // USD multiplies from the left, so its rows are columns here.
                 m = simd_double4x4(columns: ([n[0], n[1], n[2], n[3]], [n[4], n[5], n[6], n[7]], [n[8], n[9], n[10], n[11]],
                                              [n[12] * unit, n[13] * unit, n[14] * unit, n[15]]))
             case let turn where turn.hasPrefix("rotate"):
+                result.authoredScale = nil
                 let letters = Array(turn.dropFirst(6)), axes: [Character: SIMD3<Double>] = ["X": [1, 0, 0], "Y": [0, 1, 0], "Z": [0, 0, 1]]
                 guard letters.count == n.count else { continue }
                 for letter in letters {
@@ -359,9 +430,16 @@ struct USDSceneBuilder {
             default: continue
             }
             result.matrix = result.matrix * (inverted ? m.inverse : m)
+            if isPlain && (xyz || combined) {
+                parts.rotation = Quatd.fromRotationMatrix(result.matrix.upperLeft3x3)
+            }
         }
-        if !result.matrix.isFinite { result.matrix = matrix_identity_double4x4; isPlain = false }
-        if isPlain, !result.resets { result.exact = parts }
+        if !result.matrix.isFinite {
+            result.matrix = matrix_identity_double4x4
+            result.authoredScale = nil
+        } else if isPlain, !result.resets {
+            result.exact = parts
+        }
         return result
     }
 
@@ -401,6 +479,40 @@ struct USDSceneBuilder {
         func value(_ key: String) -> Double? { number(node, "inputs:" + key, at: time) ?? number(node, key, at: time) }
         let result = (value("intensity") ?? 5) * pow(2, min(64, value("exposure") ?? 0))
         return min(1e12, max(0, result.isFinite ? result : 0))
+    }
+
+    /// Select a camera or light and its clip times from the same supported inputs.
+    /// Constant inputs can cancel each other, e.g. twice the intensity at one stop less.
+    func collectSettingTimes(_ node: Node, for kind: ObjectKind, into keys: inout Set<Double>) -> Bool {
+        // For constant samples any numeric time, including zero, gives the held value.
+        var selected = false
+        func include(_ names: [String], ifChanged changed: @autoclosure () -> Bool) {
+            let inputs = names.compactMap { node.property($0).flatMap(samples.scalarMotion) }
+            guard !inputs.isEmpty, inputs.contains(where: { $0.varying }) || changed() else { return }
+            for input in inputs { keys.formUnion(input.times.lazy.map(\.time)) }
+            selected = true
+        }
+        switch kind {
+        case .camera(let camera):
+            if case .perspective(let rest) = camera.projection {
+                include(["focalLength", "horizontalAperture"], ifChanged: focalLength(node, at: 0) != rest)
+            }
+            for (side, rest) in [("horizontal", camera.optics.shiftX), ("vertical", camera.optics.shiftY)] {
+                let offset = side + "ApertureOffset"
+                guard let property = node.property(offset), rest != 0 || samples.scalarMotion(property) != nil else { continue }
+                include([offset, "horizontalAperture"], ifChanged: shift(node, side, of: camera, at: 0) != rest)
+            }
+            if let focus = camera.optics.focus {
+                include(["focusDistance"], ifChanged: focusDistance(node, at: 0) != focus.distance)
+                include(["fStop"], ifChanged: number(node, "fStop", at: 0) != focus.fStop)
+            }
+        case .light(let light):
+            // Match intensity(_:at:) independently for each modern or legacy input.
+            let names = ["intensity", "exposure"].map { number(node, "inputs:" + $0) == nil ? $0 : "inputs:" + $0 }
+            include(names, ifChanged: intensity(node, at: 0) != light.intensity)
+        default: break
+        }
+        return selected
     }
 
     private mutating func camera(_ node: Node, title: String) -> CameraData {
@@ -487,14 +599,14 @@ struct USDSceneBuilder {
     /// `matrix` moves every point first. `points` gets the point of the file behind each vertex.
     mutating func mesh(_ node: Node, title: String, binding: String?, matrix: simd_double4x4 = matrix_identity_double4x4, points: UnsafeMutablePointer<[Int]>? = nil) throws -> MeshObjectData? {
         // Materials on parts of the mesh win over one for all of it.
-        var slots = [MaterialID?](), parts = [(slot: UInt32, faces: Range<Int>)]()
+        var slots = [MaterialID?](), parts = [FaceSet]()
         if let binding, let material = material(binding) { slots = [material] }
         for part in children(node) where part.type == "GeomSubset" {
             guard let path = self.binding(part), let material = material(path), let faces = part.property("indices").flatMap(current) else { continue }
             if slots.isEmpty { slots = [] }
             let slot = slots.firstIndex(of: material) ?? slots.count
             if slot == slots.count { slots.append(material) }
-            parts.append((UInt32(slot), faces))
+            parts.append(FaceSet(slot: UInt32(slot), faces: faces))
         }
         let isShape = USDShapes.types.contains(node.type)
         guard let source = isShape ? node.prim : node.prims.first(where: { $0.properties["points"] != nil }) else {
@@ -505,9 +617,9 @@ struct USDSceneBuilder {
         let coordinates = slots.map { $0.flatMap { maps[$0] } ?? TextureMap() }
         let map = coordinates.compactMap(\.name).first
         let transformed = coordinates.contains { $0.matrix != matrix_identity_float3x3 }
-        let mappingKey = transformed ? slots.map { $0?.uuidString ?? "-" }.joined(separator: ",") : map ?? ""
-        let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + mappingKey
-            + (matrix == matrix_identity_double4x4 ? "" : "|\(matrix)")
+        let key = ShapeCacheKey(source: Data(source.path.utf8), parts: parts, map: map.map { Data($0.utf8) },
+                                transformedSlots: transformed ? slots : [],
+                                matrix: matrix == matrix_identity_double4x4 ? [] : [matrix[0], matrix[1], matrix[2], matrix[3]])
         let shape: Shape?
         if let known = shapes[key] { shape = known } else {
             shape = try isShape ? describe(node, title: title, slotCount: slots.count, matrix: matrix) : read(node, title: title, parts: parts, coordinates: coordinates, map: map, matrix: matrix)
@@ -581,7 +693,7 @@ struct USDSceneBuilder {
         if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 
-    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], coordinates: [TextureMap], map: String?, matrix: simd_double4x4) throws -> Shape? {
+    private mutating func read(_ node: Node, title: String, parts: [FaceSet], coordinates: [TextureMap], map: String?, matrix: simd_double4x4) throws -> Shape? {
         func range(_ key: String) -> Range<Int>? { node.property(key).flatMap(current) }
         guard let pointRange = range("points"), let countRange = range("faceVertexCounts"), let indexRange = range("faceVertexIndices") else {
             warn("‘\(title)’ has no faces. It came in empty.")
@@ -824,12 +936,16 @@ struct USDSceneBuilder {
     }
 
     private mutating func material(_ path: String) -> MaterialID? {
-        if let known = materials[path] { return known }
-        guard !missing.contains(path) else { return nil }
-        guard let node = locate(path), node.type == "Material" else { missing.insert(path); return nil }
-        let id = materials[node.prim.path] ?? make(node)
-        materials[path] = id
-        materials[node.prim.path] = id
+        // A binding through a reference can have a different path from
+        // its source. Index both spellings exactly, including failed lookups.
+        let binding = Data(path.utf8)
+        if let known = materials[binding] { return known }
+        guard !missing.contains(binding) else { return nil }
+        guard let node = locate(path), node.type == "Material" else { missing.insert(binding); return nil }
+        let source = Data(node.prim.path.utf8)
+        let id = materials[source] ?? make(node)
+        materials[binding] = id
+        materials[source] = id
         return id
     }
 

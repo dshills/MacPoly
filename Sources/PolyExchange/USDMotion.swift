@@ -32,6 +32,64 @@ final class USDSamples {
         return result
     }
 
+    /// A constant sample can override the untimed pose at every numeric time.
+    /// Compare numbers when the default and sample have different spellings.
+    func needsTransformSampling(_ property: Property) -> Bool {
+        guard property.samples != nil else { return false }
+        if varies(property) { return true }
+        guard let value = property.value, let first = list(property).first else { return false }
+        return !layer.same(value, first.value) && numbers(value) != numbers(first.value)
+    }
+
+    /// A sampled scalar contributes times if it changes or overrides its default.
+    /// Compare values so that e.g. 5 and 5.0 do not extend another track's range.
+    func scalarMotion(_ property: Property) -> (times: [(time: Double, value: Range<Int>)], varying: Bool)? {
+        let times = list(property)
+        guard let first = times.first else { return nil }
+        func scalar(_ range: Range<Int>) -> Double? { layer.numbers(range, limit: 1).first }
+        let value = scalar(first.value)
+        if times.dropFirst().contains(where: { !layer.same(first.value, $0.value) && scalar($0.value) != value }) {
+            return (times, true)
+        }
+        guard let rest = property.value, scalar(rest) != value else { return nil }
+        return (times, false)
+    }
+
+    /// Meshes can share one animation and use different subsets of its weight array.
+    /// Compare each sampled array once, including a held override of the untimed pose.
+    func changedWeights(_ property: Property, mapped: Set<Int>) -> Set<Int> {
+        let times = list(property)
+        guard !times.isEmpty, let last = mapped.max(), let rest = numbers(property, at: nil) else { return [] }
+        let indices = mapped.sorted()
+        var changed = Set<Int>(), shortest = rest.count
+        for sample in times {
+            let values = layer.numbers(sample.value, limit: last + 1)
+            shortest = min(shortest, values.count)
+            for index in indices {
+                guard index < values.count else { break }
+                if weight(values, index) != weight(rest, index) { changed.insert(index) }
+            }
+            if changed.count == mapped.count { break }
+        }
+        // A missing entry has weight zero. Check a short tail once, even for many sparse samples.
+        for index in indices where index >= shortest && weight(rest, index) != 0 { changed.insert(index) }
+        return changed
+    }
+
+    private func weight(_ values: [Double], _ index: Int) -> Double {
+        values.indices.contains(index) && values[index].isFinite ? values[index] : 0
+    }
+
+    /// Interpolate only the requested weight. Like numbers(_:at:), hold arrays of unequal length.
+    func weight(_ property: Property, index: Int, at time: Double) -> Double {
+        guard let (low, high, share) = around(property, time) else { return 0 }
+        let a = numbers(low)
+        guard share > 0, low != high, case let b = numbers(high), a.count == b.count,
+              a.indices.contains(index) else { return weight(a, index) }
+        let value = a[index] + (b[index] - a[index]) * share
+        return value.isFinite ? value : 0
+    }
+
     private func numbers(_ range: Range<Int>) -> [Double] {
         if let known = parsed[range.lowerBound] { return known }
         let result = layer.numbers(range, limit: .max)
@@ -121,7 +179,7 @@ extension USDSceneBuilder {
     struct ShapeWeight {
         let object: ObjectID
         let key: ShapeKeyID
-        let animation: Node
+        let property: USDPrim.Property
         let index: Int
     }
 
@@ -136,9 +194,11 @@ extension USDSceneBuilder {
         var rest = [simd_double4x4]()
         var bind = [simd_double4x4]()
         var animation: Node?
+        var animationJointCount = 0
         /// Place in the animation of each joint.
         var channels = [Int?]()
-        var moves = false
+        var motionProperties = [USDPrim.Property]()
+        var moves: Bool { !motionProperties.isEmpty }
         /// Programs without rigs write a skeleton of one still joint just to carry shape keys.
         var isStandIn = false
         /// The world matrix of the skeleton when it stands still.
@@ -169,11 +229,15 @@ extension USDSceneBuilder {
         let own = placement(places[index].node, at: time)
         if let parent = places[index].parent {
             if let exact = own.exact { return (exact, false, own.moves) }
-            let whole = own.resets ? world(parent, at: time, worlds: &worlds).inverse * up * own.matrix : own.matrix, parts = FBXImporter.parts(whole)
+            let whole = own.resets ? world(parent, at: time, worlds: &worlds).inverse * up * own.matrix : own.matrix
+            if let exact = own.withAuthoredScale(whole) { return (exact, false, own.moves) }
+            let parts = FBXImporter.parts(whole)
             return (parts.transform, parts.sheared && Self.slant(whole) > 1e-3, own.moves)
         }
         if up == matrix_identity_double4x4, let exact = own.exact { return (exact, false, own.moves) }
-        let parts = FBXImporter.parts(up * own.matrix)
+        let whole = up * own.matrix
+        if let exact = own.withAuthoredScale(whole) { return (exact, false, own.moves) }
+        let parts = FBXImporter.parts(whole)
         return (parts.transform, parts.sheared && Self.slant(own.matrix) > 1e-3, own.moves)
     }
 
@@ -220,6 +284,63 @@ extension USDSceneBuilder {
         }
     }
 
+    /// Only joints in this skeleton can activate a sampled array. A constant sample
+    /// can replace an explicit default even when there is just one time code.
+    private func jointMotion(_ rig: Rig) -> [USDPrim.Property] {
+        let mapped = rig.channels.compactMap { $0 }
+        guard !mapped.isEmpty, let motion = rig.animation else { return [] }
+        let inputs = [("translations", 3), ("rotations", 4), ("scales", 3)]
+        // A component missing at every time leaves the skeleton at rest.
+        // Morph weights are independent of the joint arrays.
+        guard inputs.allSatisfy({ key, _ in motion.property(key).flatMap(current) != nil }) else { return [] }
+        let sampleOnly = inputs.compactMap { key, _ in motion.property(key) }.filter { $0.value == nil }
+
+        // With incomplete defaults, compare sampled components to the mapped
+        // skeleton rest pose. An unrelated held array must not extend the clip.
+        var restByChannel = [Int: Transform]()
+        if !sampleOnly.isEmpty {
+            for (joint, channel) in rig.channels.enumerated() {
+                if let channel { restByChannel[channel] = try? Transform.decompose(matrix: rig.rest[joint]) }
+            }
+        }
+        let active: [USDPrim.Property] = inputs.compactMap { key, width in
+            guard let property = motion.property(key), property.samples != nil,
+                  let reference = current(property), let rest = samples.numbers(property, at: nil) else { return nil }
+            guard rest.count == rig.animationJointCount * width else { return samples.varies(property) ? property : nil }
+            for sample in samples.list(property) {
+                if sampleOnly.isEmpty && layer.same(sample.value, reference) { continue }
+                let values = layer.numbers(sample.value, limit: rest.count + 1)
+                guard values.count == rest.count else { return samples.varies(property) ? property : nil }
+                for index in mapped {
+                    let i = index * width
+                    let local = restByChannel[index]
+                    if width == 4 {
+                        // Both signs describe the same turn.
+                        func turn(_ a: [Double]) -> SIMD4<Double> {
+                            (Quatd(x: a[i + 1], y: a[i + 2], z: a[i + 3], w: a[i]).normalized() ?? .identity).xyzw
+                        }
+                        let a = local?.rotation.xyzw ?? turn(rest), b = turn(values)
+                        if a != b && a != -b { return property }
+                    } else {
+                        let value = SIMD3(values[i], values[i + 1], values[i + 2])
+                        if let local {
+                            let differs = key == "translations" ? value * unit != local.translation : value != local.scale
+                            if differs { return property }
+                        } else if value != SIMD3(rest[i], rest[i + 1], rest[i + 2]) { return property }
+                    }
+                }
+            }
+            return nil
+        }
+
+        // Even an unchanged sample-only component can complete the numeric
+        // pose and expose a different constant in one of the other components.
+        guard !sampleOnly.isEmpty, !active.contains(where: samples.varies) else { return active }
+        let held = jointWorlds(rig, at: 0, space: rig.space)
+        guard held.indices.contains(where: { held[$0].distance(to: rig.restJoints[$0]) > 1e-9 }) else { return [] }
+        return active.isEmpty ? sampleOnly : active
+    }
+
     mutating func addRigs() throws {
         var names = UniqueNameAllocator(), kept = [Rig]()
         for var rig in rigs {
@@ -252,11 +373,13 @@ extension USDSceneBuilder {
             rig.channels = rest.map { _ in nil }
             if let motion = rig.source.animation.flatMap(locate), motion.type == "SkelAnimation" {
                 rig.animation = motion
-                for (channel, path) in words(motion, "joints").enumerated() { if let joint = slots[path] { rig.channels[joint] = channel } }
-                rig.moves = ["translations", "rotations", "scales"].contains { motion.property($0).map(samples.varies) ?? false } && rig.channels.contains { $0 != nil }
+                let paths = words(motion, "joints")
+                for (channel, path) in paths.enumerated() { if let joint = slots[path] { rig.channels[joint] = channel } }
+                rig.animationJointCount = paths.count
             }
             rig.space = world(rig.place, at: nil, worlds: &restWorlds)
             rig.restJoints = jointWorlds(rig, at: nil, space: rig.space)
+            rig.motionProperties = jointMotion(rig)
             rig.isStandIn = rig.joints.count == 1 && !rig.moves
             guard !rig.isStandIn else { kept.append(rig); continue }
 
@@ -289,18 +412,23 @@ extension USDSceneBuilder {
     private func jointWorlds(_ rig: Rig, at time: Double?, space: simd_double4x4) -> [simd_double4x4] {
         var moves = [Double](), turns = [Double](), sizes = [Double]()
         if let motion = rig.animation {
-            func read(_ key: String, turns: Bool = false) -> [Double] { motion.property(key).flatMap { samples.numbers($0, at: time, turns: turns) } ?? [] }
+            func read(_ key: String, turns: Bool = false) -> [Double] {
+                // UsdSkel requires all three defaults for an untimed pose.
+                guard let property = motion.property(key), time != nil || property.value != nil else { return [] }
+                return samples.numbers(property, at: time, turns: turns) ?? []
+            }
             (moves, turns, sizes) = (read("translations"), read("rotations", turns: true), read("scales"))
         }
         // The format wants all three or none.
-        let count = moves.count / 3, valid = count > 0 && turns.count == count * 4 && (sizes.count == count * 3 || sizes.isEmpty)
+        let count = rig.animationJointCount
+        let valid = count > 0 && moves.count == count * 3 && turns.count == count * 4 && sizes.count == count * 3
         var result = [simd_double4x4]()
         for (joint, parent) in rig.parents.enumerated() {
             var local = rig.rest[joint]
             if valid, let i = rig.channels[joint], i < count {
                 let turn = Quatd(x: turns[i * 4 + 1], y: turns[i * 4 + 2], z: turns[i * 4 + 3], w: turns[i * 4]).normalized() ?? .identity
                 let animated = Transform(translation: SIMD3(moves[i * 3], moves[i * 3 + 1], moves[i * 3 + 2]) * unit, rotation: turn,
-                                         scale: sizes.isEmpty ? .one : FBXImporter.usable([sizes[i * 3], sizes[i * 3 + 1], sizes[i * 3 + 2]])).matrix
+                                         scale: FBXImporter.usable([sizes[i * 3], sizes[i * 3 + 1], sizes[i * 3 + 2]])).matrix
                 if animated.isFinite { local = animated }
             }
             result.append((parent.map { result[$0] } ?? space) * local)
@@ -437,7 +565,8 @@ extension USDSceneBuilder {
         var copies = [Int: [UInt64]](), names = UniqueNameAllocator()
         for (vertex, point) in points.enumerated() { copies[point, default: []].append(vertices[vertex]) }
         let channels = rig.animation.map { words($0, "blendShapes") } ?? []
-        let weights = rig.animation?.property("blendShapeWeights").flatMap { samples.numbers($0, at: nil) } ?? []
+        let property = rig.animation?.property("blendShapeWeights")
+        let weights = property.flatMap { samples.numbers($0, at: nil) } ?? []
         for (token, target) in zip(tokens, targets) {
             try Task.checkCancellation()
             guard let shape = locate(target), let range = shape.property("offsets").flatMap(current) else { omit("Shape keys without any points were left out", title); continue }
@@ -451,28 +580,53 @@ extension USDSceneBuilder {
             let index = channels.firstIndex(of: token), weight = index.flatMap { weights.indices.contains($0) ? weights[$0] : nil } ?? 0
             let key = ShapeKey(name: names.allocate(token, fallback: "Shape"), weight: min(1, max(0, weight.isFinite ? weight : 0)), vertexDeltas: deltas)
             data.shapeKeys.append(key)
-            if let index, let motion = rig.animation { shapeWeights.append(ShapeWeight(object: object, key: key.id, animation: motion, index: index)) }
+            if let index, let property, property.samples != nil {
+                shapeWeights.append(ShapeWeight(object: object, key: key.id, property: property, index: index))
+            }
         }
     }
 
     // MARK: - Clip
 
+    private func activeShapeWeights(into keys: inout Set<Double>) -> [ShapeWeight] {
+        let groups = Dictionary(grouping: shapeWeights.indices) { shapeWeights[$0].property.samples }
+        var active = Set<Int>()
+        for group in groups.values {
+            guard let first = group.first else { continue }
+            let property = shapeWeights[first].property
+            let changed = samples.changedWeights(property, mapped: Set(group.map { shapeWeights[$0].index }))
+            guard !changed.isEmpty else { continue }
+            keys.formUnion(samples.list(property).lazy.map(\.time))
+            for i in group where changed.contains(shapeWeights[i].index) { active.insert(i) }
+        }
+        return shapeWeights.indices.compactMap { active.contains($0) ? shapeWeights[$0] : nil }
+    }
+
     mutating func addMotion() throws {
         let objects = places.indices.filter { places[$0].object != nil && (places[$0].moves || placement(places[$0].node).resets && places[$0].parent.flatMap(carrier) != nil) }
         let moving = rigs.filter { !$0.isStandIn && ($0.moves || carrier($0.place) != nil) }
-        let lenses = settings.filter { item in item.content.prims.contains { $0.properties.contains { !$0.key.hasPrefix("xformOp") && samples.varies($0.value) } } }
-        let weights = shapeWeights.filter { $0.animation.property("blendShapeWeights").map(samples.varies) ?? false }
+        var keys = Set<Double>()
+        let lenses = settings.filter { item in
+            guard let kind = snapshot.objects[item.object]?.kind else { return false }
+            return collectSettingTimes(item.content, for: kind, into: &keys)
+        }
+        let weights = activeShapeWeights(into: &keys)
         guard !objects.isEmpty || !moving.isEmpty || !lenses.isEmpty || !weights.isEmpty || !movers.isEmpty else { return }
 
-        // Every time at which something is written down.
-        var keys = Set<Double>()
         func collect(_ node: Node, _ wanted: (String) -> Bool) {
             for prim in node.prims { for (key, property) in prim.properties where wanted(key) && samples.varies(property) { keys.formUnion(samples.list(property).map(\.time)) } }
         }
-        for place in places { collect(place.node) { $0.hasPrefix("xformOp:") } }
-        for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
-        for item in lenses { collect(item.content) { !$0.hasPrefix("xformOp") } }
-        for item in weights { collect(item.animation) { $0 == "blendShapeWeights" } }
+        for place in places {
+            var collected = Set<String>()
+            for entry in transformOrder(place.node).entries {
+                guard let op = transformOp(entry, on: place.node), op.property.samples != nil,
+                      collected.insert(op.key).inserted, samples.needsTransformSampling(op.property) else { continue }
+                keys.formUnion(samples.list(op.property).lazy.map(\.time))
+            }
+        }
+        for rig in moving {
+            for property in rig.motionProperties { keys.formUnion(samples.list(property).lazy.map(\.time)) }
+        }
         for item in movers { collect(item.content) { $0 == "points" } }
         guard let first = keys.min(), let last = keys.max() else { return }
 
@@ -545,11 +699,7 @@ extension USDSceneBuilder {
         }
         var outside = false
         for item in weights {
-            guard let property = item.animation.property("blendShapeWeights") else { continue }
-            let values = made.samples.map { sample -> Double in
-                let all = samples.numbers(property, at: sample.time) ?? []
-                return all.indices.contains(item.index) && all[item.index].isFinite ? all[item.index] : 0
-            }
+            let values = made.samples.map { samples.weight(item.property, index: item.index, at: $0.time) }
             outside = outside || values.contains { !ShapeKey.limits.contains($0) }
             let rest = snapshot.objects[item.object]?.kind.meshData?.shapeKeys.first { $0.id == item.key }?.weight ?? 0
             made.numbers(.shapeKeyWeight(item.object, item.key), values.map(ShapeKey.arriving), rest: rest)

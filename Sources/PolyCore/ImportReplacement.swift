@@ -28,6 +28,9 @@ public struct ImportReplacement: Sendable {
     public internal(set) var missing = [ObjectID]()
     /// Every object of the earlier import that the file still has.
     public internal(set) var matched = [ObjectID]()
+    /// Matched lights whose default intensity differs from the incoming one.
+    /// Informational only. Replacement keeps the scene’s light data.
+    public internal(set) var keptLightIntensities = [ObjectID]()
     /// Names of shape keys that only the file had.
     public internal(set) var newShapes = [String]()
     /// Figures with bones.
@@ -167,6 +170,9 @@ public extension DocumentSnapshot {
             .union(rigs.filter { if case .held = $0.verdict { true } else { false } }.flatMap(\.members))
         for id in result.matched where !stuck.contains(id) {
             guard var object = after.objects[id], let part = known.pairs[id].flatMap({ file.objects[$0] }), let source = part.importSource else { continue }
+            if let mine = object.kind.lightData, let incoming = part.kind.lightData, mine.intensity != incoming.intensity {
+                result.keptLightIntensities.append(id)
+            }
             // In the file this piece now hangs below the body. Its place there says nothing about one that hangs elsewhere here.
             let isElsewhere = part.parentID.map { up in file.skeletons.values.contains { $0.carrier?.objectID == up } && object.parentID.flatMap { known.pairs[$0] } != up } ?? false
             if let old = object.importSource, old.matchingPath == source.matchingPath, !effectiveLocked(objectID: id), !animated.contains(id), !isElsewhere {
