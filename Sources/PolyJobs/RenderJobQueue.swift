@@ -41,6 +41,41 @@ private final class ProgressBroadcaster: Sendable {
 /// - Never holds the actor lock during CPU evaluation, GPU rendering, or disk I/O (`ARCH-02`).
 /// - Immediate preflight validation in `submit(_:)` and fast cooperative cancellation (`<= 250ms`).
 public actor RenderJobQueue {
+    /// Resolve folder aliases off the actor. Sequences in one directory share a
+    /// manifest even if their frame ranges and filename prefixes are disjoint.
+    private struct Destination: Sendable {
+        let directory: String
+        let target: RenderOutputTarget
+
+        init(_ target: RenderOutputTarget) {
+            directory = target.outputDirectory.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
+            self.target = target
+        }
+
+        func overlaps(_ other: Destination) -> Bool {
+            guard directory == other.directory else { return false }
+            switch (target, other.target) {
+            case (.sequence, .sequence): return true
+            case let (.singleFrame(_, a), .singleFrame(_, b)):
+                return a.lastPathComponent.lowercased() == b.lastPathComponent.lowercased()
+            case let (.singleFrame(_, file), .sequence):
+                return Self.sequence(other.target, contains: file)
+            case let (.sequence, .singleFrame(_, file)):
+                return Self.sequence(target, contains: file)
+            }
+        }
+
+        private static func sequence(_ target: RenderOutputTarget, contains file: URL) -> Bool {
+            let name = file.lastPathComponent.lowercased()
+            if name == RenderSequenceManifest.defaultFilename { return true }
+            // Avoid enumerating a long sequence just to compare one still.
+            guard name.hasSuffix(".png"),
+                  let digits = name.dropLast(4).split(whereSeparator: { $0 == "-" || $0 == "_" }).last,
+                  let frame = Int(digits), (target.startFrame...target.endFrame).contains(frame) else { return false }
+            return target.frameFilename(for: frame).lowercased() == name
+        }
+    }
+
     private struct JobRecord {
         /// Inputs of a queued job. The request holds a whole document snapshot, so the record gives it up
         /// when the job starts or is cancelled, and only `progress` outlives the job.
@@ -48,6 +83,7 @@ public actor RenderJobQueue {
             let request: RenderJobRequest
             let preflight: RenderPreflightSummary
             let backend: any FrameRenderBackend
+            let destination: Destination
         }
         var work: Work?
         let cancellationToken: RenderCancellationToken
@@ -64,7 +100,7 @@ public actor RenderJobQueue {
     private var jobs: [RenderJobID: JobRecord] = [:]
     private var jobOrder: [RenderJobID] = []
     private var pendingQueue: [RenderJobID] = []
-    private var runningJobIDs: Set<RenderJobID> = []
+    private var running: [RenderJobID: Destination] = [:]
     private var preflightingCount: Int = 0
     private var completionWaiters: [RenderJobID: [CheckedContinuation<RenderJobProgress, Never>]] = [:]
 
@@ -127,37 +163,30 @@ public actor RenderJobQueue {
         }
 
         // Run preflight validation off the actor so concurrent progress/cancel queries stay responsive.
-        let preflight = try await Task.detached(priority: .userInitiated) {
-            try RenderJobRunner.preflight(
+        let (preflight, destination) = try await Task.detached(priority: .userInitiated) {
+            let plan = try RenderJobRunner.preflight(
                 request: request,
                 fileSystem: fs,
                 evaluator: eval,
                 largestSide: resolvedBackend.largestSide
             )
+            return (plan, Destination(request.target))
         }.value
 
         let jobID = RenderJobID()
-        let skippedURLs = preflight.verifiedFramesToSkip.values
-            .sorted { $0.frame < $1.frame }
-            .map { request.target.frameURL(for: $0.frame) }
-
+        // A queued job cannot claim files until dispatch verifies them again.
         let initialProgress = RenderJobProgress(
             id: jobID,
             documentName: request.documentName,
             state: .queued,
-            completedFrames: preflight.verifiedFramesToSkip.count,
+            completedFrames: 0,
             totalFrames: preflight.totalFrames,
-            skippedVerifiedFrames: preflight.verifiedFramesToSkip.count,
-            currentFrame: nil,
-            elapsedSeconds: 0.0,
             destinationURL: request.target.destinationURL,
-            writtenFiles: skippedURLs,
-            manifestURL: request.target.manifestURL,
-            diagnostics: preflight.diagnostics
+            diagnostics: preflight.sceneDiagnostics
         )
 
         let record = JobRecord(
-            work: .init(request: request, preflight: preflight, backend: resolvedBackend),
+            work: .init(request: request, preflight: preflight, backend: resolvedBackend, destination: destination),
             cancellationToken: RenderCancellationToken(),
             progress: initialProgress,
             task: nil
@@ -192,6 +221,7 @@ public actor RenderJobQueue {
             jobs[jobID] = record
             broadcaster.yield(record.progress)
             resumeWaiters(for: jobID, finalProgress: record.progress)
+            pumpQueue()
             return
         }
 
@@ -262,13 +292,27 @@ public actor RenderJobQueue {
 
     // MARK: - Internal Scheduling
 
+    /// Keep submission order among conflicting jobs without blocking independent outputs.
+    private func nextRunnableIndex() -> Int? {
+        var waiting: [Destination] = []
+        for (index, id) in pendingQueue.enumerated() {
+            guard let destination = jobs[id]?.work?.destination else { continue }
+            if !running.values.contains(where: destination.overlaps)
+                && !waiting.contains(where: destination.overlaps) {
+                return index
+            }
+            waiting.append(destination)
+        }
+        return nil
+    }
+
     private func pumpQueue() {
-        while runningJobIDs.count < maxConcurrentJobs && !pendingQueue.isEmpty {
-            let nextID = pendingQueue.removeFirst()
+        while running.count < maxConcurrentJobs, let index = nextRunnableIndex() {
+            let nextID = pendingQueue.remove(at: index)
             guard var record = jobs[nextID], let work = record.work else { continue }
             record.work = nil
 
-            runningJobIDs.insert(nextID)
+            running[nextID] = work.destination
             record.progress.state = .running
             jobs[nextID] = record
             broadcaster.yield(record.progress)
@@ -321,7 +365,7 @@ public actor RenderJobQueue {
     }
 
     private func finishJob(jobID: RenderJobID, finalProgress: RenderJobProgress) {
-        runningJobIDs.remove(jobID)
+        running.removeValue(forKey: jobID)
         if var record = jobs[jobID] {
             record.progress = finalProgress
             record.task = nil
