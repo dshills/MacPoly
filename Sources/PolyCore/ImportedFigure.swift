@@ -525,6 +525,13 @@ extension DocumentSnapshot {
         func put(_ clip: AnimationClip, over old: AnimationClip) {
             var next = clips[old.id] ?? old
             let made = rig.tracks(of: clip, carry: incoming, isAdded: laidOver.contains(old.id), hasNewBones: isNew, shapes: shapes, reusing: old), gone = Set(next.tracks.filter { ownScope.label($0.target) != nil }.map(\.id))
+            // The new keys of a foot were turned for a heel only if the file says so. Its goal belongs to this scene and stays as it is.
+            let turned = Set(next.tracks.filter { gone.contains($0.id) }.map(\.target))
+            next.setBlockHeels((next.blockHeels ?? []).map { heel in
+                var heel = heel
+                if turned.contains(.jointRotation(heel.rig, heel.foot)) { heel.turns = clip.blockHeels?.first { $0.rig == rig.theirs.id && rig.joints[$0.foot] == heel.foot }?.turns ?? [] }
+                return heel
+            })
             next.tracks = next.tracks.filter { !gone.contains($0.id) } + made.tracks
             next.fps = clip.fps
             next.startFrame = clip.startFrame

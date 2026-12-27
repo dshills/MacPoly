@@ -1268,7 +1268,11 @@ public enum PackageCodec {
             "channels": .array(channelValues)
         ]
 
-        if let rigs = clip.blockHeels { obj["blockHeels"] = .array(rigs.map { .string($0.uuidString) }) }
+        // A figure that was taken out of a clip leaves nothing of its boots behind.
+        let targets = Set(clip.tracks.map(\.target)), heels = (clip.blockHeels ?? []).filter { targets.contains(.objectTranslation($0.goal)) || targets.contains(.jointRotation($0.rig, $0.foot)) }
+        if !heels.isEmpty {
+            obj["blockHeels"] = .array(try heels.map { .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) })
+        }
         if let settings = clip.action {
             try clip.validateAction()
             let bytes = try JSONEncoder().encode(settings)
@@ -1502,10 +1506,10 @@ public enum PackageCodec {
             tracks: tracks
         )
         if let stored = dict["blockHeels"], !stored.isNull {
-            guard let rigs = stored.arrayValue?.map({ $0.stringValue.flatMap(SkeletonID.init(uuidString:)) }), rigs.allSatisfy({ $0 != nil }) else {
+            guard let heels = try? stored.arrayValue?.map({ try JSONDecoder().decode(BlockHeel.self, from: CanonicalJSONEncoder.encode($0, memberName: member, limits: limits)) }), heels.allSatisfy(\.isValid) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
             }
-            clip.setBlockHeels(rigs.compactMap { $0 })
+            clip.setBlockHeels(heels)
         }
         if let raw = dict["action"] {
             let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)

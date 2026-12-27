@@ -136,7 +136,7 @@ public extension DocumentSnapshot {
         let animated = Set(clip.propertyAnimation?.curves.map(\.clipID) ?? [])
         for (id, var value) in clips {
             value.tracks.removeAll { !owns($0.target) }
-            value.setBlockHeels((value.blockHeels ?? []).filter { clip.skeletons[$0] != nil })
+            value.setBlockHeels((value.blockHeels ?? []).filter { clip.skeletons[$0.rig] != nil })
             if !value.tracks.isEmpty || animated.contains(id) { clip.clips[id] = value }
         }
         // Layers can play a copied action. A layered action that plays none of them says nothing about the copy.
@@ -351,7 +351,7 @@ public extension DocumentSnapshot {
                 !arrives(track.target) || second.clips[id] != nil || (track.target.isTransformChannel && cued[id]?.contains(track.target.objectID) == true)
             }
             if second.clips[id] != nil, next.clips[id] == nil, cued[id] == nil { continue }
-            value.setBlockHeels((value.blockHeels ?? []).filter { newRigs.contains($0) && twins[$0] == nil })
+            value.setBlockHeels((value.blockHeels ?? []).filter { newRigs.contains($0.rig) && twins[$0.rig] == nil })
             var moved = try ns.remap(value)
             moved.setBlockHeels(moved.blockHeels ?? [])
             // What steps aside takes its keys along.

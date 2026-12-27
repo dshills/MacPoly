@@ -306,6 +306,34 @@ public struct AnimationTrack: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// What the block heel of a boot added to the keys of one foot in a clip. Exactly this comes off again, whatever else was changed in the meantime.
+public struct BlockHeel: Sendable, Hashable, Codable {
+    /// What one key got. It belongs to that key, or to a later one at the same time.
+    public struct Shift: Sendable, Hashable, Codable {
+        public var key: KeyID
+        public var tick: Int64
+        /// For a goal its way in the armature. For a foot the turn before its own, as x, y, z and w.
+        public var change: [Double]
+        /// What the tangents of a goal got, per second.
+        public var slope: [Double]?
+
+        public init(key: KeyID, tick: Int64, change: [Double], slope: [Double]? = nil) { (self.key, self.tick, self.change, self.slope) = (key, tick, change, slope) }
+    }
+
+    public var rig: SkeletonID
+    public var foot: JointID
+    public var goal: ObjectID
+    public var ways: [Shift]
+    public var turns: [Shift]
+
+    public init(rig: SkeletonID, foot: JointID, goal: ObjectID, ways: [Shift], turns: [Shift]) { (self.rig, self.foot, self.goal, self.ways, self.turns) = (rig, foot, goal, ways, turns) }
+
+    public var isValid: Bool {
+        ways.allSatisfy { $0.change.count == 3 && $0.change.allSatisfy(\.isFinite) && $0.slope.map { $0.count == 3 && $0.allSatisfy(\.isFinite) } ?? true }
+            && turns.allSatisfy { $0.change.count == 4 && abs($0.change.reduce(0) { $0 + $1 * $1 } - 1) < 1e-6 && $0.slope == nil }
+    }
+}
+
 public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
     public let id: ClipID
     public var name: String
@@ -316,9 +344,8 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
     public var terminalKeyFrame: Int?
     public var tracks: [AnimationTrack]
     public var action: ActionSettings?
-    /// The armatures whose boots stand on their block heels in this clip, in order, or nil. The keys of their feet were moved for the block and come back the same way.
-    /// Everything else, also in files from before, keeps the skin on the ground.
-    public private(set) var blockHeels: [SkeletonID]?
+    /// The feet whose boots stand on their block heels in this clip, in order, or nil. Everything else, also in files from before, keeps the skin on the ground.
+    public private(set) var blockHeels: [BlockHeel]?
 
     public init(
         id: ClipID = ClipID(),
@@ -356,9 +383,10 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
         terminalKeyFrame.map { tick(atFrame: $0) }
     }
 
-    /// The only way to write `blockHeels`, so that the same armatures are always stored the same way.
-    public mutating func setBlockHeels(_ rigs: some Sequence<SkeletonID>) {
-        let all = Set(rigs).sorted()
+    /// The only way to write `blockHeels`, so that the same feet are always stored the same way. The first one counts for each foot.
+    public mutating func setBlockHeels(_ heels: some Sequence<BlockHeel>) {
+        var seen = Set<TrackTarget>()
+        let all = heels.filter { !($0.ways.isEmpty && $0.turns.isEmpty) && seen.insert(.jointRotation($0.rig, $0.foot)).inserted }.sorted { ($0.rig, $0.foot) < ($1.rig, $1.foot) }
         blockHeels = all.isEmpty ? nil : all
     }
 }

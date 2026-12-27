@@ -228,8 +228,8 @@ public indirect enum DocumentCommand: Sendable {
         endFrame: Int? = nil,
         terminalKeyFrame: Int?? = nil,
         name: String? = nil,
-        /// The armatures that stand on block heels afterwards. It goes with the keys that were moved for them.
-        blockHeels: [SkeletonID]? = nil
+        /// The feet that stand on block heels afterwards. It goes with the keys that were moved for them.
+        blockHeels: [BlockHeel]? = nil
     )
     case insertKeyframe(clipID: ClipID, target: TrackTarget, keyframe: Keyframe, replaceExisting: Bool = true)
     case deleteKeyframes(clipID: ClipID, keyIDs: Set<KeyID>)
@@ -1875,7 +1875,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
-                    if let rigs = clip.blockHeels { clip.setBlockHeels(rigs.filter { next.skeletons[$0] != nil }) }
+                    if let heels = clip.blockHeels { clip.setBlockHeels(try checkedHeels(heels, in: next)) }
                     for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
                     if next.renderSettings.activeClipID == nil {
@@ -1919,7 +1919,7 @@ public enum DocumentReducer {
                         clip.name = trimmed
                     }
                     // An older version can leave an armature in here that is gone.
-                    if let blockHeels { clip.setBlockHeels(blockHeels.filter { next.skeletons[$0] != nil }) }
+                    if let blockHeels { clip.setBlockHeels(try checkedHeels(blockHeels, in: next)) }
                     // The note alone changes nothing that is checked here, so boots still go on in a file whose loop ends too early, which can be opened as well.
                     if blockHeels == nil || fps != nil || startFrame != nil || endFrame != nil || terminalKeyFrame != nil || name != nil { try validateClip(clip) }
                     next.clips[clipID] = clip
@@ -2236,7 +2236,7 @@ public enum DocumentReducer {
                     let owner = ObjectID(rawValue: skeletonID.rawValue)
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { $0.target.objectID == owner }
-                        if let rigs = next.clips[cid]?.blockHeels { next.clips[cid]?.setBlockHeels(rigs.filter { $0 != skeletonID }) }
+                        if let heels = next.clips[cid]?.blockHeels { next.clips[cid]?.setBlockHeels(heels.filter { $0.rig != skeletonID }) }
                     }
                     next.propertyAnimation = next.propertyAnimation?.removingOwners([owner])
 
@@ -2908,6 +2908,11 @@ public enum DocumentReducer {
         for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
             throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
         }
+    }
+
+    private static func checkedHeels(_ heels: [BlockHeel], in snapshot: DocumentSnapshot) throws -> [BlockHeel] {
+        guard heels.allSatisfy(\.isValid) else { throw PolyCoreError.invalidAnimationParameter("What a block heel added has to be finite ways and turns.") }
+        return heels.filter { snapshot.skeletons[$0.rig] != nil }
     }
 
     /// What gets a key has to exist and must not be locked.

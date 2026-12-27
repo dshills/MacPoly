@@ -227,48 +227,87 @@ public extension DocumentSnapshot {
         }
         for clip in moves {
             let keys = ClipKeys(clip)
-            // Boots that go on bring the block. It is written down for this armature, and everything that changes its heels later follows it, until they are flat again.
+            // Boots that go on bring the block. What it adds to each foot is written down, and exactly that comes off again once the feet are flat.
             // Without that note the skin stays on the ground, as it did before there was one. A clip changes as a whole, so both feet need a goal that leads them.
-            let wasOnBlock = clip.blockHeels?.contains(rig.id) == true, led = Set(rig.ikConstraints.filter { $0.targetObjectID.map { soles[$0] != nil && keys.span(.objectTranslation($0)) != nil } ?? false }.map(\.endEffectorJointID))
+            // An older version does not know the note. One that is left on flat feet says nothing any more.
+            let known = stand.height > stand.length * 1e-4 ? (clip.blockHeels ?? []).filter { $0.rig == rig.id } : [], wasOnBlock = !known.isEmpty, comesOff = wasOnBlock && meters == 0
+            let led = Set(rig.ikConstraints.filter { $0.targetObjectID.map { soles[$0] != nil && keys.span(.objectTranslation($0)) != nil } ?? false }.map(\.endEffectorJointID))
             var stands = wasOnBlock || withBoots && !lowering ? leaders.filter { $0.value.reads(keys, any: wasOnBlock) } : [:], after = keys
             if !wasOnBlock, !led.isSubset(of: stands.keys) { stands = [:] }
+            func inside(_ id: ObjectID, _ way: SIMD3<Double>) -> SIMD3<Double> { (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse.transformDirection(place.transformDirection(way)) }
+            /// What the tangents get when the keys go these ways.
+            func slopes(_ ways: [SIMD3<Double>], _ keys: [Keyframe]) -> [SIMD3<Double>] {
+                ways.indices.map { i in
+                    let a = max(0, i - 1), b = min(ways.count - 1, i + 1), seconds = ClipKeys.seconds(keys[a].tick, keys[b].tick)
+                    return seconds > 0 ? (ways[b] - ways[a]) / seconds : .zero
+                }
+            }
             /// The keys of a foot goal afterwards, moved by these ways.
-            func raised(_ track: AnimationTrack, by ways: [SIMD3<Double>]) -> [Keyframe] {
-                let ticks = track.keyframes.map(\.tick)
-                return track.keyframes.enumerated().map { i, old in
-                    var key = old
+            func raised(_ keys: [Keyframe], by ways: [SIMD3<Double>], _ slopes: [SIMD3<Double>]) -> [Keyframe] {
+                keys.indices.map { i in
+                    var key = keys[i]
                     if case .vec3(let v) = key.value { key.value = .vec3(v + ways[i]) }
-                    let a = max(0, i - 1), b = min(ticks.count - 1, i + 1), seconds = ClipKeys.seconds(ticks[a], ticks[b])
-                    let slope = seconds > 0 ? (ways[b] - ways[a]) / seconds : .zero
-                    func more(_ t: [Double]) -> [Double] { t.count == 3 ? [t[0] + slope.x, t[1] + slope.y, t[2] + slope.z] : t }
+                    func more(_ t: [Double]) -> [Double] { t.count == 3 ? [t[0] + slopes[i].x, t[1] + slopes[i].y, t[2] + slopes[i].z] : t }
                     (key.inTangent, key.outTangent) = (key.inTangent.map(more), key.outTangent.map(more))
                     return key
                 }
             }
-            func inside(_ id: ObjectID, _ way: SIMD3<Double>) -> SIMD3<Double> { (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse.transformDirection(place.transformDirection(way)) }
             /// The keys of a foot afterwards. The knee bends a little differently below the new ankle, the foot keeps its own turn.
-            func footed(_ track: AnimationTrack, _ leg: LegReach) -> [Keyframe] {
-                track.keyframes.map { old in
+            func footed(_ keys: [Keyframe], _ foot: JointID, by stills: [Quatd]) -> [Keyframe] {
+                zip(keys, stills).map { old, still in
                     var key = old
-                    let still = leg.still(in: keys, after: after, at: key.tick)
                     func held(_ t: [Double]) -> [Double] {
                         guard t.count == 4 else { return t }
-                        let q = still * turned(Quatd(x: t[0], y: t[1], z: t[2], w: t[3]), leg.sole.ends.foot)
+                        let q = still * turned(Quatd(x: t[0], y: t[1], z: t[2], w: t[3]), foot)
                         return [q.x, q.y, q.z, q.w]
                     }
-                    if case .quat(let q) = key.value { key.value = .quat(still * turned(q, leg.sole.ends.foot)) }
+                    if case .quat(let q) = key.value { key.value = .quat(still * turned(q, foot)) }
                     (key.inTangent, key.outTangent) = (key.inTangent.map(held), key.outTangent.map(held))
                     return key
                 }
             }
-            for (foot, leg) in stands {
-                guard let goal = keys.track(.objectTranslation(leg.target)) else { continue }
-                after.replace(goal, with: raised(goal, by: goal.keyframes.map { inside(leg.target, leg.way(in: keys, at: $0.tick)) }))
-                // A foot key between two keys of its goal has to know how the goal moves there afterwards.
-                if let turns = keys.track(.jointRotation(rig.id, foot)) { after.replace(turns, with: footed(turns, leg)) }
+            var done = [TrackTarget: [Keyframe]](), written = [BlockHeel](), trails = [JointID: HeelTrail]()
+            for foot in [stand.body.left.foot, stand.body.right.foot] {
+                let note = known.first { $0.foot == foot }, leg = stands[foot]
+                guard let goal = note?.goal ?? leg?.target else { continue }
+                var heel = BlockHeel(rig: rig.id, foot: foot, goal: goal, ways: [], turns: [])
+                if let track = keys.track(.objectTranslation(goal)) {
+                    let all = track.keyframes, old = HeelTrail(note?.ways ?? [], on: all)
+                    func more(_ key: Keyframe) -> SIMD3<Double> {
+                        if let leg { return leg.way(in: keys, at: key.tick) }
+                        // A goal that leads no foot any more stays where it is until the boots come off.
+                        guard let sole = soles[goal], abs(lift) > 1e-12 else { return .zero }
+                        return rise * (sole.lift(in: keys, at: key.tick) / lift)
+                    }
+                    let ways = all.indices.map { i in comesOff && (old.isKnown(i) || leg == nil) ? -old.way(i) : more(all[i]) }
+                    var tilts = slopes(ways, all)
+                    if comesOff { for i in all.indices { if let slope = old.slope(i) { tilts[i] = -slope } } }
+                    let moved = raised(all, by: ways.map { inside(goal, $0) }, tilts.map { inside(goal, $0) })
+                    done[track.target] = moved
+                    after.replace(track, with: moved)
+                    trails[foot] = HeelTrail(ways, on: all)
+                    heel.ways = all.indices.map { i in
+                        let way = old.way(i) + ways[i], slope = (old.slope(i) ?? .zero) + tilts[i], isBent = all[i].inTangent != nil || all[i].outTangent != nil
+                        return .init(key: all[i].id, tick: all[i].tick, change: [way.x, way.y, way.z], slope: isBent ? [slope.x, slope.y, slope.z] : nil)
+                    }
+                }
+                // Keys that a foot got on heels, by hand or from a file, were never turned for them.
+                if let track = keys.track(.jointRotation(rig.id, foot)), note.map({ !$0.turns.isEmpty }) ?? true {
+                    // A foot key between two keys of its goal has to know how the goal moves there afterwards.
+                    let all = track.keyframes, old = HeelTrail(note?.turns ?? [], on: all)
+                    func more(_ key: Keyframe) -> Quatd { leg?.still(in: keys, after: after, at: key.tick) ?? .identity }
+                    let stills = all.indices.map { i in comesOff && (old.isKnown(i) || leg == nil) ? old.turn(i).inverse : more(all[i]) }
+                    done[track.target] = footed(all, foot, by: stills)
+                    heel.turns = all.indices.map { i in
+                        let q = (stills[i] * old.turn(i)).normalized() ?? .identity
+                        return .init(key: all[i].id, tick: all[i].tick, change: [q.x, q.y, q.z, q.w])
+                    }
+                }
+                written.append(heel)
             }
-            let isOnBlock = meters > 0 && (wasOnBlock || !stands.isEmpty)
-            if isOnBlock != wasOnBlock { commands.append(.updateClipRange(clipID: clip.id, blockHeels: (clip.blockHeels ?? []).filter { $0 != rig.id } + (isOnBlock ? [rig.id] : []))) }
+            if clip.blockHeels?.contains(where: { $0.rig == rig.id }) == true || meters > 0 && !written.isEmpty {
+                commands.append(.updateClipRange(clipID: clip.id, blockHeels: (clip.blockHeels ?? []).filter { $0.rig != rig.id } + (meters > 0 ? written : [])))
+            }
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
                     for var key in track.keyframes {
@@ -277,22 +316,20 @@ public extension DocumentSnapshot {
                         commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key))
                     }
                 }
+                if let moved = done[track.target] {
+                    for key in moved { commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key)) }
+                    continue
+                }
                 func higher(_ way: SIMD3<Double>) { change { if case .vec3(let v) = $0 { .vec3(v + way) } else { $0 } } }
                 switch track.target {
                 case .jointTranslation(rig.id, let joint) where roots.contains(joint): higher(rise)
                 case .objectTranslation(let id):
                     guard let way = rises[id] else { break }
                     guard let sole = soles[id], abs(lift) > 1e-12 else { higher(way); break }
-                    let leg = stands[sole.ends.foot]
                     // The other goals of a foot go along with the one that leads it.
-                    let moved = leg.map { leg in leg.target == id ? after.keyframes(track.target) : raised(track, by: track.keyframes.map { inside(id, leg.way(in: keys, at: $0.tick)) }) }
-                        ?? raised(track, by: track.keyframes.map { way * (sole.lift(in: keys, at: $0.tick) / lift) })
-                    for key in moved { commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key)) }
+                    let trail = trails[sole.ends.foot], all = track.keyframes, ways = all.map { key in trail.map { inside(id, $0.way(at: key.tick)) } ?? way * (sole.lift(in: keys, at: key.tick) / lift) }
+                    for key in raised(all, by: ways, slopes(ways, all)) { commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key)) }
                 case .jointRotation(rig.id, let joint) where turns[joint] != nil:
-                    if stands[joint] != nil {
-                        for key in after.keyframes(track.target) { commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key)) }
-                        break
-                    }
                     change({ if case .quat(let q) = $0 { .quat(turned(q, joint)) } else { $0 } }, slope: {
                         guard $0.count == 4 else { return $0 }
                         let q = turned(Quatd(x: $0[0], y: $0[1], z: $0[2], w: $0[3]), joint)
@@ -470,6 +507,63 @@ private struct LegReach {
     }
 }
 
+/// What a block heel added to the keys of one track, found again after they were changed: by the key itself, or by its time. A new key lies between its neighbors.
+private struct HeelTrail {
+    typealias V = SIMD3<Double>
+    private let ticks: [Int64], changes: [[Double]], slopes: [V?], known: [Bool]
+
+    init(_ ways: [V], on keys: [Keyframe]) { (ticks, changes, slopes, known) = (keys.map(\.tick), ways.map { [$0.x, $0.y, $0.z] }, keys.map { _ in nil }, keys.map { _ in true }) }
+
+    init(_ shifts: [BlockHeel.Shift], on keys: [Keyframe]) {
+        let present = Set(keys.map(\.id)), own = Dictionary(shifts.map { ($0.key, $0) }) { a, _ in a }, left = Dictionary(shifts.filter { !present.contains($0.key) }.map { ($0.tick, $0) }) { a, _ in a }
+        let found = keys.map { own[$0.id] ?? left[$0.tick] }, places = keys.indices.filter { found[$0] != nil }
+        var changes = [[Double]](), slopes = [V?](), known = [Bool](), next = 0
+        // Keys that were all stretched in time have flatter tangents.
+        let paces = zip(places, places.dropFirst()).map { a, b in ClipKeys.seconds(found[a]!.tick, found[b]!.tick) / ClipKeys.seconds(keys[a].tick, keys[b].tick) }
+        let pace = paces.first.flatMap { first in first > 0 && paces.allSatisfy { abs($0 / first - 1) < 1e-4 } ? first : nil } ?? 1
+        for i in keys.indices {
+            while next < places.count, places[next] < i { next += 1 }
+            if let shift = found[i] {
+                changes.append(shift.change)
+                slopes.append(shift.slope.map { V($0[0], $0[1], $0[2]) * pace })
+                known.append(true)
+                continue
+            }
+            slopes.append(nil)
+            guard next > 0, next < places.count, let a = found[places[next - 1]], let b = found[places[next]] else {
+                // Beyond the first and the last one nothing is known. The nearest one is a guess.
+                changes.append((next > 0 ? found[places[next - 1]] : places.first.flatMap { found[$0] })?.change ?? [])
+                known.append(false)
+                continue
+            }
+            let from = keys[places[next - 1]], to = keys[places[next]]
+            let share = from.interpolation == .step ? 0 : ClipKeys.seconds(from.tick, keys[i].tick) / ClipKeys.seconds(from.tick, to.tick)
+            changes.append(Self.between(a.change, b.change, share))
+            known.append(true)
+        }
+        (ticks, self.changes, self.slopes, self.known) = (keys.map(\.tick), changes, slopes, known)
+    }
+
+    private static func quat(_ q: [Double]) -> Quatd { q.count == 4 ? Quatd(x: q[0], y: q[1], z: q[2], w: q[3]) : .identity }
+    private static func between(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] {
+        guard a.count == 4 else { return zip(a, b).map { $0 + ($1 - $0) * t } }
+        let q = Quatd.slerp(quat(a), quat(b).ensuredSignContinuity(relativeTo: quat(a)), t: t)
+        return [q.x, q.y, q.z, q.w]
+    }
+
+    func isKnown(_ i: Int) -> Bool { known[i] }
+    func way(_ i: Int) -> V { changes[i].count == 3 ? V(changes[i][0], changes[i][1], changes[i][2]) : .zero }
+    func turn(_ i: Int) -> Quatd { Self.quat(changes[i]) }
+    func slope(_ i: Int) -> V? { slopes[i] }
+
+    /// The way at any time, for a track with keys of its own.
+    func way(at tick: Int64) -> V {
+        guard let next = ticks.firstIndex(where: { $0 >= tick }) else { return ticks.isEmpty ? .zero : way(ticks.count - 1) }
+        guard next > 0, ticks[next] > tick else { return way(next) }
+        return way(next - 1) + (way(next) - way(next - 1)) * (ClipKeys.seconds(ticks[next - 1], tick) / ClipKeys.seconds(ticks[next - 1], ticks[next]))
+    }
+}
+
 /// The keys of a clip, read as `AnimationEvaluator` shows them. It lives in another module, and long clips need each key found quickly.
 private struct ClipKeys {
     typealias V = SIMD3<Double>
@@ -490,7 +584,6 @@ private struct ClipKeys {
 
     func track(_ target: TrackTarget) -> AnimationTrack? { tracks[target] }
     mutating func replace(_ track: AnimationTrack, with keys: [Keyframe]) { tracks[track.target]?.keyframes = keys }
-    func keyframes(_ target: TrackTarget) -> [Keyframe] { tracks[target]?.keyframes ?? [] }
     func span(_ target: TrackTarget) -> ClosedRange<Int64>? { tracks[target].map { $0.keyframes[0].tick...$0.keyframes[$0.keyframes.count - 1].tick } }
 
     func isSingle(_ target: TrackTarget) -> Bool { !doubled.contains(target) }
