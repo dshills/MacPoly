@@ -73,6 +73,7 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
 
         let product = "\(PolyCoreModule.version)+\(PolyCoreModule.build)"
         try check("Quick", previous: "MacPoly-\(product)-raster-v2", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickUV", previous: "MacPoly-\(product)-raster-v3", current: RenderJobRequest.defaultRendererBuild)
         // Reconstruct the previous default independently of the current backend.
         let priorBase = "MacPoly-PathTracer-\(product)"
         let encoder = JSONEncoder()
