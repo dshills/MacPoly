@@ -12,6 +12,9 @@ public struct GeometryNodeScene: Sendable {
         public let mesh: MeshHandle
         public let instanceSets: [GeometryInstanceSet]
         public let world: simd_double4x4
+        /// Finished geometry and its placement in the host's material slots.
+        /// Supplied only by resolve. Hand-built scenes still use their scene digest.
+        fileprivate var lookupDigest: Data?
 
         public init(name: String, mesh: MeshHandle, instanceSets: [GeometryInstanceSet] = [], world: simd_double4x4) {
             self.name = name
@@ -73,9 +76,8 @@ public struct GeometryNodeScene: Sendable {
         // Faces of an object without slots use slot 0, so its place is kept.
         var slots = own.isEmpty ? [nil] : own
         var hash = SHA256()
-        func feed(_ text: String) {
-            hash.update(data: Data("\(text.utf8.count):\(text)".utf8))
-        }
+        func framed(_ text: String) -> Data { Data("\(text.utf8.count):\(text)".utf8) }
+        func feed(_ text: String) { hash.update(data: framed(text)) }
         func feed(_ matrix: simd_double4x4) {
             for c in 0..<4 {
                 for r in 0..<4 { withUnsafeBytes(of: (matrix[c][r] == 0 ? 0 : matrix[c][r]).bitPattern.littleEndian) { hash.update(bufferPointer: $0) } }
@@ -93,7 +95,15 @@ public struct GeometryNodeScene: Sendable {
                 throw PolyCoreError.invalidOperation("“\(reader)” cannot use “\(object.name)” until its own problem is solved.")
             }
             feed(id.uuidString)
-            feed(result.key)
+            // Keep the full scene key for graph results and checkpoints. A surface
+            // query reads just this finished branch (including instances) and its remap.
+            var surface = SHA256()
+            func feedSurface(_ text: String) {
+                let part = framed(text)
+                hash.update(data: part)
+                surface.update(data: part)
+            }
+            feedSurface(result.key)
             func place(_ mesh: MeshHandle) throws -> MeshHandle {
                 var moved: [Int: UInt32] = [:]
                 for slot in Set(mesh.faces.map { Int($0.materialSlot) }).sorted() {
@@ -102,18 +112,19 @@ public struct GeometryNodeScene: Sendable {
                     if slots.indices.contains(slot), slots[slot] == material { target = slot }
                     else if let known = slots.firstIndex(of: material) { target = known }
                     else { slots.append(material); target = slots.count - 1 }
-                    feed("slot \(slot) \(target) \(material?.uuidString ?? "none")")
+                    feedSurface("slot \(slot) \(target) \(material?.uuidString ?? "none")")
                     if target != slot { moved[slot] = UInt32(target) }
                 }
                 return moved.isEmpty ? mesh : try remap(mesh, moved)
             }
-            let item = Source(name: object.name, mesh: try place(result.mesh), instanceSets: try result.instanceSets.map { set in
+            var item = Source(name: object.name, mesh: try place(result.mesh), instanceSets: try result.instanceSets.map { set in
                 let mesh = try place(set.prototype)
                 if mesh === set.prototype { return set }
                 var copy = try GeometryInstanceSet(prototype: mesh, placements: set.placements)
                 copy.depth = set.depth
                 return copy
             }, world: matrix)
+            item.lookupDigest = Data(surface.finalize())
             scene.objects[id] = item
             return item
         }
@@ -249,7 +260,8 @@ final class GeometrySurfaceLookups {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var hash = SHA256()
-        for part in [Data(scene.digest.utf8), Data("\(id.uuidString) \(node.op.rawValue) \(maxTriangles)".utf8), try encoder.encode(node.value)] {
+        let identity = source.lookupDigest ?? Data(scene.digest.utf8)
+        for part in [identity, Data("\(id.uuidString) \(node.op.rawValue) \(maxTriangles)".utf8), try encoder.encode(node.value)] {
             withUnsafeBytes(of: UInt64(part.count).littleEndian) { hash.update(bufferPointer: $0) }
             hash.update(data: part)
         }
