@@ -42,6 +42,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var speed = 1.0
     public var autoBlink = true
     public var posture: Posture?
+    public var motionFit: MotionFit?
     public var stance: Posture {
         get { posture ?? Posture() }
         set { posture = newValue }
@@ -155,10 +156,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             var template = HairStyle(.long)
             template.drawn = style
             template.layers = style.validationLayers
-            _ = try template.applying(edits.map { try $0.value.edit($0.key, in: template) })
+            _ = try grooming(template, edits: edits)
         }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
-        guard controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
+        guard motionFit?.valid != false, motionFit == nil || fittings.outerwear != .none,
+              controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
               unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
               (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
@@ -171,13 +173,18 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         try validate()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(self)
+        let data = try encoder.encode(self)
+        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("This Studio document exceeds 256 KB.") }
+        return data
     }
 
     public static func read(_ data: Data) throws -> Self {
         guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("This Studio document exceeds 256 KB.") }
         let value = try JSONDecoder().decode(Self.self, from: data)
         try value.validate()
+        // Check the actual generated cut before an open replaces the
+        // current draft and its undo history. make() validates the offsets.
+        if value.motionFit != nil { _ = try value.make(animated: false) }
         return value
     }
 
@@ -238,6 +245,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let layersToFit = garments
         if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
+        if let motionFit { try apply(fitAdjustment(motionFit, scene: scene, body: id)) }
         if outfit == .layered {
             try apply(scene.ruffleCommand(skirt.fitted(to: body), on: id).command)
         }
@@ -251,9 +259,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if let layers {
                 style = try scene.drawnStyle(layers, on: id)
                 if let edits = grooming?[layers.rawValue] {
-                    style = try style.applying(edits.keys.sorted().map { name in
-                        try self[groom: name].edit(name, in: style)
-                    })
+                    style = try grooming(style, edits: edits)
                 }
                 style.overEyes = fringe
                 style.tones = fittings.tones

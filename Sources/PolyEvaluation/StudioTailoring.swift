@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PolyCore
 import simd
@@ -235,6 +236,25 @@ extension StudioCharacter {
     public struct Groom: Sendable, Codable, Equatable {
         public var numbers = [String: Double]()
         public var tips = [Int: SIMD3<Double>]()
+        private var handles: [String: [Int: SIMD3<Double>]]?
+        public enum Side: String, CaseIterable, Sendable { case linked = "Linked", left = "Left", right = "Right" }
+        private static func key(_ side: Side, _ bend: Bool) -> String {
+            side.rawValue + (bend ? "Bend" : "Tip")
+        }
+        public subscript(guide index: Int, side side: Side, bend bend: Bool) -> SIMD3<Double> {
+            get {
+                if side == .linked && !bend { return self[tip: index] }
+                return handles?[Self.key(side, bend)]?[index] ?? .zero
+            }
+            set {
+                if side == .linked && !bend { self[tip: index] = newValue; return }
+                let k = Self.key(side, bend)
+                var all = handles ?? [:], points = all[k] ?? [:]
+                points[index] = newValue == .zero ? nil : newValue
+                all[k] = points.isEmpty ? nil : points
+                handles = all.isEmpty ? nil : all
+            }
+        }
         public init() {}
         public subscript(tip index: Int) -> SIMD3<Double> {
             get { tips[index] ?? .zero }
@@ -246,29 +266,73 @@ extension StudioCharacter {
                 return setting.range.contains(value) && (!setting.isWhole || value.rounded() == value)
             } && tips.allSatisfy { index, value in
                 (0..<HairLayer.mostGuides).contains(index) && value.isFinite && simd_abs(value).max() <= 0.5
+            } && (handles ?? [:]).allSatisfy { name, points in
+                Side.allCases.contains { name == Self.key($0, true) || ($0 != .linked && name == Self.key($0, false)) }
+                    && points.allSatisfy { (0..<HairLayer.mostGuides).contains($0.key) && $0.value.isFinite && simd_abs($0.value).max() <= 0.5 }
             }
+        }
+
+        var splitSides: Bool {
+            (handles ?? [:]).contains { key, points in
+                key != Self.key(.linked, true) && points.values.contains { $0 != .zero }
+            }
+        }
+
+        func adjusted(_ guides: [[SIMD3<Double>]], side: Side) -> [[SIMD3<Double>]] {
+            var adjusted = guides
+            for i in guides.indices {
+                let bend = self[guide: i, side: side, bend: true]
+                let tip = self[guide: i, side: side, bend: false]
+                guard bend != .zero || tip != .zero, guides[i].count > 1 else { continue }
+                let last = guides[i].count - 1
+                for point in 1...last {
+                    let t = Double(point) / Double(last)
+                    let tipWeight = t * t * (3 - 2 * t)
+                    let bendWeight = 4 * t * (1 - t)
+                    adjusted[i][point] += tip * tipWeight
+                    adjusted[i][point] += bend * bendWeight
+                }
+            }
+            return adjusted
         }
 
         func edit(_ name: String, in style: HairStyle) throws -> HairLayerEdit {
             guard let layer = style.layers?.first(where: { $0.name == name }),
+                  !splitSides || (layer.isMirrored && layer.kind == .locks),
+                  (handles ?? [:]).allSatisfy({ key, values in
+                      values.keys.allSatisfy { layer.guides.indices.contains($0) && (!key.hasSuffix("Bend") || layer.guides[$0].count > 2) }
+                  }),
                   tips.keys.allSatisfy(layer.guides.indices.contains) else {
                 throw PolyCoreError.invalidOperation("A hair guide is missing from \(name).")
             }
             var edit = HairLayerEdit(name)
             edit.numbers = numbers
-            if !tips.isEmpty {
-                var guides = layer.guides
-                for (index, delta) in tips {
-                    let last = guides[index].count - 1
-                    for point in 1...last {
-                        let t = Double(point) / Double(last)
-                        guides[index][point] += delta * (t * t * (3 - 2 * t))
-                    }
-                }
-                edit.guides = guides
-            }
+            if !tips.isEmpty || handles != nil { edit.guides = adjusted(layer.guides, side: .linked) }
             return edit
         }
+    }
+
+    func grooming(_ style: HairStyle, edits: [String: Groom]) throws -> HairStyle {
+        var result = try style.applying(edits.keys.sorted().map { try edits[$0]!.edit($0, in: style) })
+        guard let layers = result.layers, edits.values.contains(where: \.splitSides) else { return result }
+        var expanded = [HairLayer]()
+        for var layer in layers {
+            guard let groom = edits[layer.name], groom.splitSides else { expanded.append(layer); continue }
+            // Preserve the two independent variation sequences used by
+            // HairLayerMesh.grow. Each side keeps its own attached roots.
+            layer.isMirrored = false
+            var right = layer
+            right.id = UUID()
+            right.name += " · R"
+            right.seed &+= 911
+            let mirror = layer.guides.map { $0.map { SIMD3(-$0.x, $0.y, $0.z) } }
+            right.guides = groom.adjusted(mirror, side: .right)
+            layer.guides = groom.adjusted(layer.guides, side: .left)
+            expanded += [layer, right]
+        }
+        result.layers = expanded
+        if let problem = result.problem { throw PolyCoreError.invalidOperation(problem) }
+        return result
     }
 
     /// Kept optional in the file so that the first Studio documents remain readable.
@@ -337,9 +401,17 @@ extension StudioCharacter {
     /// Vertex-to-surface samples in millimeters. Only the principal fabric
     /// counts towards the fit target. Trim can intentionally turn inward.
     public struct Clearance: Sendable, Equatable {
+        public struct Frame: Equatable, Sendable {
+            public let number, inside, tight, trimInside: Int
+            public let minimum, trimMinimum: Double
+            public let usedForFit: Bool
+        }
+        public fileprivate(set) var timeline = [Frame]()
         public let ease: Double
         public fileprivate(set) var frames = 0, samples = 0, inside = 0, tight = 0
         public fileprivate(set) var trimSamples = 0, trimInside = 0
+        public fileprivate(set) var trimMinimum = Double.infinity
+        public fileprivate(set) var betweenFrames = 0, betweenInside = 0, betweenTrimInside = 0
         public fileprivate(set) var minimum = Double.infinity
         public fileprivate(set) var worstFrame = 0, worstStep = 0
         public fileprivate(set) var worstIsPose = false
@@ -369,6 +441,9 @@ extension StudioCharacter {
     /// Rebuild from the recipe for each trial. Accepting a proposed fit
     /// changes just ease, so reopening and GLB delivery repeat the same fit.
     public func reviewFit() throws -> FitReview {
+        guard motionFit == nil else {
+            throw PolyCoreError.invalidOperation("Reset motion fit before comparing different cuts.")
+        }
         let current = try measureFit()
         var best = current, trials = 1
         if current.tight > 0 {
@@ -387,33 +462,273 @@ extension StudioCharacter {
         return FitReview(current: current, proposal: best == current ? nil : best, trials: trials)
     }
 
-    public func measureFit() throws -> Clearance {
-        guard fittings.outerwear != .none else { throw PolyCoreError.invalidOperation("Choose a shirt, blouse or jacket.") }
-        let made = try make(), scene = made.scene
-        guard let rig = scene.skeletons[made.skeletonID], let clip = made.clipID.flatMap({ scene.clips[$0] }),
-              let clothID = scene.garments(on: made.bodyID).first(where: {
-                  scene.objects[$0]?.garment?.kind == .shirt || scene.objects[$0]?.garment?.kind == .jacket
-              }), let garment = scene.objects[clothID]?.garment,
-              let meshID = scene.objects[clothID]?.kind.meshData?.meshID, let mesh = scene.meshes[meshID] else {
-            throw PolyCoreError.invalidOperation("Missing fitted garment or motion.")
+    /// Corrections are garment-local offsets, signed hundredths of a
+    /// millimetre in vertex order. Never serialize faces, masks or weights.
+    public struct MotionFit: Codable, Equatable, Sendable {
+        fileprivate let surface: Data
+        fileprivate let offsets: Data
+        public let limitMM: Double
+        public var amount = 1.0
+
+        var valid: Bool {
+            surface.count == 32 && !offsets.isEmpty && offsets.count.isMultiple(of: 6)
+                && offsets.count <= 180_000 && (2...16).contains(limitMM) && (0...1).contains(amount)
         }
-        // Garment meshes also contain strips of visible body around openings.
-        // Collect the cloth and edging by original material before deformation.
-        var fabric = Set<UInt64>(), trim = Set<UInt64>()
-        let slots = garment.tints.count
-        let corners = mesh.corners
-        for face in mesh.faces where Int(face.materialSlot) < slots {
-            for i in 0..<Int(face.cornerCount) {
-                let id = corners[Int(face.cornerStart) + i].vertexID
-                if face.materialSlot == 0 { fabric.insert(id) } else { trim.insert(id) }
+
+        fileprivate static func stamp(_ mesh: MeshHandle) -> Data {
+            // Scene placement may change the final floating-point bits.
+            // Check topology plus rest positions rounded to 0.01 mm.
+            var hash = SHA256()
+            hash.update(data: Data(MeshMotion.topology(of: mesh).utf8))
+            var values = [Int32]()
+            for vertex in mesh.vertices {
+                let p = vertex.position
+                for x in [p.x, p.y, p.z] { values.append(Int32((x * 100_000).rounded()).littleEndian) }
+            }
+            for face in mesh.faces { values.append(Int32(bitPattern: face.materialSlot).littleEndian) }
+            values.withUnsafeBytes { hash.update(bufferPointer: $0) }
+            return Data(hash.finalize())
+        }
+
+        fileprivate func moves(for mesh: MeshHandle) throws -> [SIMD3<Double>] {
+            guard valid, surface == Self.stamp(mesh), offsets.count == mesh.vertexCount * 6 else {
+                throw PolyCoreError.invalidOperation("The garment changed. Reset motion fit and fit again.")
+            }
+            return try offsets.withUnsafeBytes { bytes in
+                func distance(_ i: Int) -> Double {
+                    Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: i, as: Int16.self))) / 100_000
+                }
+                return try stride(from: 0, to: bytes.count, by: 6).map { i in
+                    let d = SIMD3(distance(i), distance(i + 2), distance(i + 4))
+                    guard simd_length(d) * 1000 <= limitMM + 0.001 else {
+                        throw PolyCoreError.invalidOperation("A fabric offset exceeds its motion fit limit.")
+                    }
+                    return d * amount
+                }
             }
         }
-        trim.subtract(fabric)
-        guard !fabric.isEmpty else { throw PolyCoreError.invalidOperation("No fabric found on the selected garment.") }
+    }
+
+    public struct MotionReview: Sendable {
+        public let before, after: Clearance
+        public let fit: MotionFit?
+        public let moved: Int
+        public let largestMM, averageMM: Double
+    }
+
+    /// A different cut or set of body measurements requires a new set
+    /// of offsets. Appearance, gestures and clips can reuse the same shell.
+    public func sameCut(as old: Self) -> Bool {
+        let f = fittings, g = old.fittings
+        return f.outerwear == g.outerwear && f.ease == g.ease && f.sleeves == g.sleeves
+            && f.shoulders == g.shoulders && f.chest == g.chest && f.waist == g.waist && f.hips == g.hips
+            && controls.forearm == old.controls.forearm && controls.upperArm == old.controls.upperArm
+            && controls.knee == old.controls.knee && height == old.height && width == old.width
+            && head == old.head && legs == old.legs && detail == old.detail && hand == old.hand
+            // The cut can meet a glove cuff and uses the lower face to
+            // place the collar. Do not reuse offsets after a recut.
+            && f.gloves == g.gloves && f.boots == g.boots && face == old.face
+            && outfit == old.outfit && tone == old.tone
+    }
+
+    /// Correspondence between native garment materials and vertex indices.
+    /// The body strips at openings must stay where the garment generator put them.
+    private struct Shell {
+        let mesh: MeshHandle
+        let positions: [SIMD3<Double>]
+        let indices: [UInt64: Int]
+        let fabric, trim: Set<UInt64>
+        let fixed: Set<Int>
+        let neighbors: [[Int]]
+
+        init(_ mesh: MeshHandle, slots: Int) throws {
+            self.mesh = mesh
+            positions = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            let ids = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+            indices = ids
+            var fabric = Set<UInt64>(), trim = Set<UInt64>(), fixed = Set<Int>()
+            var links = Array(repeating: Set<Int>(), count: mesh.vertexCount)
+            let corners = mesh.corners
+            for face in mesh.faces {
+                let start = Int(face.cornerStart), count = Int(face.cornerCount)
+                for j in 0..<count {
+                    let id = corners[start + j].vertexID
+                    guard let i = ids[id], let n = ids[corners[start + (j + 1) % count].vertexID] else {
+                        throw PolyCoreError.invalidOperation("A garment corner has no matching point.")
+                    }
+                    if Int(face.materialSlot) >= slots { fixed.insert(i); continue }
+                    if face.materialSlot == 0 { fabric.insert(id) } else { trim.insert(id) }
+                    links[i].insert(n)
+                    links[n].insert(i)
+                }
+            }
+            guard !fabric.isEmpty else { throw PolyCoreError.invalidOperation("No fabric found on the selected garment.") }
+            self.fabric = fabric
+            self.trim = trim.subtracting(fabric)
+            self.fixed = fixed
+            neighbors = links.map { $0.sorted() }
+        }
+
+        func adjusted(_ fit: MotionFit) throws -> MeshHandle {
+            let moves = try fit.moves(for: mesh)
+            var total = 0.0
+            for i in moves.indices {
+                total += simd_length(moves[i])
+                if fixed.contains(i) && moves[i] != .zero {
+                    throw PolyCoreError.invalidOperation("Motion fit cannot move attached skin.")
+                }
+                for j in neighbors[i] where j > i {
+                    if simd_distance(moves[i], moves[j]) > 0.36 * simd_distance(positions[i], positions[j]) + 0.00004 {
+                        throw PolyCoreError.invalidOperation("The requested fit stretches a seam too far.")
+                    }
+                }
+            }
+            guard total <= Double(fabric.count + trim.count) * 0.0025 else {
+                throw PolyCoreError.invalidOperation("Motion fit would change too much of the garment.")
+            }
+            return try mesh.moving(to: zip(positions, moves).map(+)).get()
+        }
+
+        // Transport a small displacement between the posed and bind spaces.
+        // Limit spatial changes across each edge to avoid spikes at contacts.
+        func fit(_ contacts: [UInt64: SIMD3<Double>], limitMM: Double,
+                 trimScale: [UInt64: Double] = [:]) -> MotionFit {
+            var goals = Array(repeating: SIMD3<Double>.zero, count: positions.count)
+            let cap = limitMM * 0.001
+            for (id, delta) in contacts {
+                guard let i = indices[id], !fixed.contains(i) else { continue }
+                goals[i] = delta * min(1, cap / max(1e-8, simd_length(delta)))
+            }
+            var moves = goals
+            for _ in 0..<3 {
+                let previous = moves
+                for i in moves.indices where !fixed.contains(i) && !neighbors[i].isEmpty {
+                    let smoothed = neighbors[i].reduce(SIMD3<Double>.zero) { $0 + previous[$1] } / Double(neighbors[i].count)
+                    let keep = goals[i] == .zero ? 0.35 : 0.65
+                    moves[i] = goals[i] * keep + smoothed * (1 - keep)
+                }
+            }
+            for (id, factor) in trimScale {
+                if let i = indices[id] { moves[i] *= factor }
+            }
+            for _ in 0..<32 {
+                var changed = false
+                for i in moves.indices {
+                    for j in neighbors[i] where j > i {
+                        let delta = moves[i] - moves[j], length = simd_length(delta)
+                        let bound = 0.31 * simd_distance(positions[i], positions[j])
+                        guard length > bound + 0.000001 else { continue }
+                        let excess = delta * (1 - bound / length)
+                        if !fixed.contains(i) { moves[i] -= excess * (fixed.contains(j) ? 1 : 0.5) }
+                        if !fixed.contains(j) { moves[j] += excess * (fixed.contains(i) ? 1 : 0.5) }
+                        changed = true
+                    }
+                }
+                if !changed { break }
+            }
+            var words = [Int16]()
+            for v in moves {
+                for x in [v.x, v.y, v.z] { words.append(Int16(x * 100_000).littleEndian) }
+            }
+            return MotionFit(surface: MotionFit.stamp(mesh), offsets: words.withUnsafeBytes { Data($0) }, limitMM: limitMM)
+        }
+    }
+
+    func fitAdjustment(_ fit: MotionFit, scene: DocumentSnapshot, body: ObjectID) throws -> DocumentCommand {
+        let (_, _, shell) = try outerShell(scene, body)
+        return .replaceMesh(meshID: shell.mesh.meshID, newMesh: try shell.adjusted(fit), label: "Fit clothing through motion")
+    }
+
+    private func outerShell(_ scene: DocumentSnapshot, _ body: ObjectID) throws -> (ObjectID, MeshSkinBinding, Shell) {
+        guard let id = scene.garments(on: body).first(where: {
+            scene.objects[$0]?.garment?.kind == .shirt || scene.objects[$0]?.garment?.kind == .jacket
+        }), let garment = scene.objects[id]?.garment, let data = scene.objects[id]?.kind.meshData,
+              let binding = data.skinBinding, let mesh = scene.meshes[data.meshID] else {
+            throw PolyCoreError.invalidOperation("Choose a shirt, blouse or jacket.")
+        }
+        return (id, binding, try Shell(mesh, slots: garment.tints.count))
+    }
+
+    /// Fit only from the original sparse samples. Judge the rebuilt garment
+    /// independently on every playable frame, including the intervening poses.
+    /// For an already fitted garment, measure the saved offsets at the
+    /// current strength against the uncorrected garment, without refitting.
+    public func reviewMotion(limitMM: Double) throws -> MotionReview {
+        guard (2...16).contains(limitMM) else { throw PolyCoreError.invalidOperation("Choose a limit of 2 to 16 mm.") }
+        var base = self
+        base.motionFit = nil
+        let made = try base.make(), (_, _, shell) = try base.outerShell(made.scene, made.bodyID)
+        var contacts = [UInt64: SIMD3<Double>]()
+        if let fit = motionFit {
+            let lengths = try fit.moves(for: shell.mesh).map { simd_length($0) * 1000 }
+            let before = try base.scan(made, allFrames: true, collect: false, contacts: &contacts)
+            let after = try measureFit(allFrames: true)
+            return MotionReview(before: before, after: after, fit: fit,
+                                moved: lengths.filter { $0 > 0 }.count, largestMM: lengths.max() ?? 0,
+                                averageMM: lengths.reduce(0, +) / Double(shell.fabric.count + shell.trim.count))
+        }
+        var trimGaps = [Int: [UInt64: Double]]()
+        _ = try base.scan(made, allFrames: false, collect: true, contacts: &contacts) { frame, id, gap in
+            trimGaps[frame, default: [:]][id] = gap
+        }
+        let first = shell.fit(contacts, limitMM: limitMM)
+        var candidate = base
+        candidate.motionFit = first
+        // Re-evaluate the bent garment. Its nearest surface can change at
+        // a crease. Accumulate the residual in the original bind space.
+        contacts.removeAll(keepingCapacity: true)
+        _ = try candidate.scan(candidate.make(), allFrames: false, collect: true, contacts: &contacts)
+        let delta = try first.moves(for: shell.mesh)
+        for (id, i) in shell.indices where delta[i] != .zero { contacts[id, default: .zero] += delta[i] }
+        var fit = shell.fit(contacts, limitMM: limitMM)
+        candidate.motionFit = fit
+        // Pulling a cuff away from the torso can push its other side into
+        // the wrist. Where a trim point crossed the skin in any fitting
+        // pose, use at most 65% of its previous gap, then constrain seams
+        // again. The intervening clip frames remain independent checks.
+        var scale = [UInt64: Double]()
+        _ = try candidate.scan(candidate.make(), allFrames: false, collect: false, contacts: &contacts) { frame, id, gap in
+            guard gap < -0.01, let old = trimGaps[frame]?[id], old >= -0.01 else { return }
+            scale[id] = min(scale[id] ?? 1, 0.65 * max(0, old) / (old - gap))
+        }
+        if !scale.isEmpty {
+            fit = shell.fit(contacts, limitMM: limitMM, trimScale: scale)
+            candidate.motionFit = fit
+        }
+        let before = try base.scan(made, allFrames: true, collect: false, contacts: &contacts)
+        let after = try candidate.measureFit(allFrames: true)
+        let lengths = try fit.moves(for: shell.mesh).map { simd_length($0) * 1000 }
+        let approved = after.samples == before.samples && after.trimSamples == before.trimSamples
+            && after.improves(before) && after.betweenInside <= before.betweenInside
+            && after.trimMinimum + 0.01 >= before.trimMinimum && after.betweenTrimInside <= before.betweenTrimInside
+            && zip(before.timeline, after.timeline).allSatisfy { old, new in
+                (old.inside > 0 || new.inside == 0) && (old.trimInside > 0 || new.trimInside == 0)
+            }
+        return MotionReview(before: before, after: after, fit: approved ? fit : nil,
+                            moved: lengths.filter { $0 > 0 }.count, largestMM: lengths.max() ?? 0,
+                            averageMM: lengths.reduce(0, +) / Double(shell.fabric.count + shell.trim.count))
+    }
+
+    public func measureFit(allFrames: Bool = false) throws -> Clearance {
+        guard fittings.outerwear != .none else { throw PolyCoreError.invalidOperation("Choose a shirt, blouse or jacket.") }
+        var unused = [UInt64: SIMD3<Double>]()
+        return try scan(make(), allFrames: allFrames, collect: false, contacts: &unused)
+    }
+
+    private func scan(_ made: Result, allFrames: Bool, collect: Bool, contacts: inout [UInt64: SIMD3<Double>],
+                      trimSample: ((Int, UInt64, Double) -> Void)? = nil) throws -> Clearance {
+        let scene = made.scene
+        guard let rig = scene.skeletons[made.skeletonID], let clip = made.clipID.flatMap({ scene.clips[$0] }) else {
+            throw PolyCoreError.invalidOperation("Missing garment motion.")
+        }
+        let (clothID, binding, shell) = try outerShell(scene, made.bodyID)
+        let fabric = shell.fabric, trim = shell.trim
+        var depths = [UInt64: Double]()
         var result = Clearance(ease: fittings.ease)
-        func sample(_ action: AnimationClip, _ step: Int, standing: Bool) throws {
+        func sample(_ action: AnimationClip, frame: Int, step: Int?, standing: Bool) throws {
             try Task.checkCancellation()
-            let frame = action.startFrame + (action.endFrame - action.startFrame) * step / 24
+            let between = step == nil
+            if between { result.betweenFrames += 1 }
             let evaluation = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: action.id, frame: frame)
             guard !evaluation.hasErrors else { throw PolyCoreError.invalidOperation("Cannot evaluate clothing at frame \(frame).") }
             let pose = evaluation.pose
@@ -427,6 +742,18 @@ extension StudioCharacter {
                 throw PolyCoreError.invalidOperation("Could not evaluate the fitted surfaces at frame \(frame).")
             }
             let surface = try body.makeSurfaceIndex(targetToSource: bodyWorld, documentID: scene.documentID).get()
+            let previousInside = result.inside, previousTrim = result.trimInside, previousTight = result.tight
+            var lowest = Double.infinity, trimLowest = Double.infinity
+            let motion: SkinningEvaluator.BoneMotion?
+            if collect && !between {
+                let back = clothWorld.inverse
+                let matrices = rig.joints.map { bone -> simd_double4x4 in
+                    let bind = solved.place == nil ? bone.inverseBindMatrix : solved.jointInverseBindMatrices[bone.id] ?? bone.inverseBindMatrix
+                    let now = solved.jointWorldMatrices[bone.id] ?? matrix_identity_double4x4
+                    return back * now * bind * clothWorld
+                }
+                motion = SkinningEvaluator.BoneMotion(matrices, dual: binding.useDualQuaternion)
+            } else { motion = nil }
             let start = result.samples
             defer { withExtendedLifetime(cloth) {} }
             for vertex in cloth.vertices {
@@ -435,13 +762,39 @@ extension StudioCharacter {
                 let point = clothWorld.transformPoint(SIMD3(pgVec3d: vertex.position))
                 guard let hit = surface.nearest(to: point) else { throw PolyCoreError.invalidOperation("No skin surface at frame \(frame).") }
                 let gap = hit.distance * (simd_dot(point - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                // g is the derivative of the signed gap with respect to
+                // local position. This works for either native skinning mode.
+                // Leave room for the smoothing step, which shares the
+                // correction with neighboring points. Trim wraps inward.
+                let target = panel ? Clearance.target * 1.5 : 2
+                if let motion, gap < target, gap < depths[vertex.id, default: .infinity],
+                   let weights = binding.vertexWeights[vertex.id] {
+                    let origin = motion.move(.zero, weights)
+                    func slope(_ axis: SIMD3<Double>) -> Double {
+                        simd_dot(hit.normal, clothWorld.transformDirection(motion.move(axis, weights) - origin))
+                    }
+                    let g = SIMD3(slope([1,0,0]), slope([0,1,0]), slope([0,0,1]))
+                    let distance = (target - gap) * 0.001
+                    contacts[vertex.id] = g * (distance / max(simd_length_squared(g), 0.15))
+                    depths[vertex.id] = gap
+                }
                 if !panel {
+                    trimSample?(standing ? -1 : frame, vertex.id, gap)
                     result.trimSamples += 1
-                    if gap < -0.01 { result.trimInside += 1 }
+                    trimLowest = min(trimLowest, gap)
+                    result.trimMinimum = min(result.trimMinimum, gap)
+                    if gap < -0.01 {
+                        result.trimInside += 1
+                        if between { result.betweenTrimInside += 1 }
+                    }
                     continue
                 }
                 result.samples += 1
-                if gap < -0.01 { result.inside += 1 }
+                lowest = min(lowest, gap)
+                if gap < -0.01 {
+                    result.inside += 1
+                    if between { result.betweenInside += 1 }
+                }
                 if gap < Clearance.target {
                     result.tight += 1
                     result.deficit += Clearance.target - gap
@@ -449,25 +802,31 @@ extension StudioCharacter {
                 if gap < result.minimum {
                     result.minimum = gap
                     result.worstFrame = frame
-                    result.worstStep = step
+                    result.worstStep = step ?? (frame - action.startFrame) * 24 / max(1, action.endFrame - action.startFrame)
                     result.worstIsPose = standing
                 }
             }
             guard result.samples - start == fabric.count else { throw PolyCoreError.invalidOperation("Garment topology changed.") }
+            if allFrames {
+                result.timeline.append(.init(number: frame, inside: result.inside - previousInside,
+                                             tight: result.tight - previousTight, trimInside: result.trimInside - previousTrim,
+                                             minimum: lowest, trimMinimum: trimLowest, usedForFit: !between))
+            }
             result.frames += 1
         }
-        // A short, fast motion can have fewer frames than scrubber stops.
-        var seen = Set<Int>()
+        var steps = [Int: Int]()
         for step in stride(from: 0, through: 24, by: 2) {
-            if seen.insert((clip.endFrame - clip.startFrame) * step / 24).inserted {
-                try sample(clip, step, standing: false)
-            }
+            let frame = clip.startFrame + (clip.endFrame - clip.startFrame) * step / 24
+            if steps[frame] == nil { steps[frame] = step }
         }
-        if posture != nil {
+        for frame in clip.startFrame...clip.endFrame where allFrames || steps[frame] != nil {
+            try sample(clip, frame: frame, step: steps[frame], standing: false)
+        }
+        if !allFrames, posture != nil {
             guard let pose = scene.clips.values.first(where: { $0.name.hasSuffix(" Picture Pose") }) else {
                 throw PolyCoreError.invalidOperation("Missing standing pose.")
             }
-            try sample(pose, 0, standing: true)
+            try sample(pose, frame: pose.startFrame, step: 0, standing: true)
         }
         return result
     }

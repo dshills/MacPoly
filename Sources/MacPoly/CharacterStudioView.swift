@@ -7,8 +7,13 @@ struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var dragStart: Int?
     @State private var group = "Face"
+    @State private var facePage = "Front"
     @State private var layerName = "Fringe"
+    @State private var hairPage = "Guides"
+    @State private var lockSide = "Linked"
+    @State private var handle = "Tip"
     @State private var guide = 0
+    @State private var fitSurface = "Fabric"
     @State private var handPage = "Gesture"
     @State private var jointPage = "Arms"
     @State private var digit = HandModel.Finger.index
@@ -49,6 +54,7 @@ struct CharacterStudioView: View {
             Button("Open", systemImage: "folder") { session.open() }
                 .accessibilityIdentifier("studio.open")
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
+                .disabled(session.motionReview != nil)
                 .accessibilityIdentifier("studio.save")
             Spacer()
             Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
@@ -59,12 +65,13 @@ struct CharacterStudioView: View {
                 .accessibilityIdentifier("studio.redo")
             Divider().frame(height: 22)
             Button("Export GLB…", systemImage: "shippingbox") { session.exportGLB() }
+                .disabled(session.motionReview != nil)
                 .accessibilityIdentifier("studio.export")
             Button { session.insert() } label: {
                 Label("Add to Scene", systemImage: "plus").fontWeight(.semibold)
                     .foregroundStyle(Color.black.opacity(0.86)).padding(.horizontal, 14).padding(.vertical, 8)
                     .background(accent, in: RoundedRectangle(cornerRadius: 8))
-            }.accessibilityIdentifier("studio.insert")
+            }.disabled(session.motionReview != nil).accessibilityIdentifier("studio.insert")
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20).frame(height: 58)
@@ -142,7 +149,7 @@ struct CharacterStudioView: View {
                 VStack {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
-                            Text("Full body").tag(false)
+                            Text(session.inspectionFrame == nil ? "Full body" : "Garment").tag(false)
                             Text(session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 158)
                             .onChange(of: session.portrait) { session.refresh() }
@@ -152,6 +159,11 @@ struct CharacterStudioView: View {
                                 Button("\(value)°") { session.angle = value; session.refresh() }
                             }
                         }.fixedSize()
+                    }
+                    if let frame = session.inspectionFrame {
+                        Text("\(draft.motion.title) · Frame \(frame) · \(session.showingFit ? "After" : "Before")")
+                            .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(.black.opacity(0.55), in: Capsule())
                     }
                     Spacer()
                     HStack(spacing: 12) {
@@ -512,7 +524,15 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var facial: some View {
-        StudioFaceMap(face: session.field(\.face), editing: session.editing)
+        tabs(["Front", "Profile"], Binding(get: { facePage }, set: { page in
+            facePage = page
+            session.angle = page == "Profile" ? -90 : 0
+            session.portrait = true
+            session.zoom = 1
+            session.refresh()
+        }), "facePage")
+        StudioFaceMap(face: session.field(\.face), profile: facePage == "Profile", editing: session.editing)
+            .id(facePage)
         let groups = FaceShape.groups.filter { draft.face.style == .anime || $0.title != "Brows" }
         Picker("Features", selection: $group) {
             ForEach(groups, id: \.title) { item in Text(item.title).tag(item.title) }
@@ -588,12 +608,14 @@ struct CharacterStudioView: View {
             }
             if draft.layers != nil {
                 slider("Fringe over eyes", \.fringe)
-                slider("Highlight position", \.fittings.tones.shineHeight)
-                slider("Shine", \.fittings.tones.shineStrength)
-                slider("Root shade", \.fittings.tones.darkness)
-                slider("Swing", \.swing)
-                slider("Stiffness", \.stiffness)
-                if let layer = session.hairLayers.first(where: { $0.name == layerName }) ?? session.hairLayers.first {
+                tabs(["Guides", "Finish"], $hairPage, "hairPage")
+                if hairPage == "Finish" {
+                    slider("Highlight position", \.fittings.tones.shineHeight)
+                    slider("Shine", \.fittings.tones.shineStrength)
+                    slider("Root shade", \.fittings.tones.darkness)
+                    slider("Swing", \.swing)
+                    slider("Stiffness", \.stiffness)
+                } else if let layer = session.hairLayers.first(where: { $0.name == layerName }) ?? session.hairLayers.first {
                     groom(layer)
                 }
             } else {
@@ -612,22 +634,44 @@ struct CharacterStudioView: View {
         let index = max(0, min(guide, layer.guides.count - 1))
         let original = draft.layers?.validationLayers.first { $0.name == layer.name } ?? layer
         let adjustment = session.field(\.[groom: layer.name])
-        let tip = session.field(\.[groom: layer.name][tip: index])
-        Divider()
-        heading("Groom by layer")
-        Picker("Layer", selection: Binding(get: { layer.name }, set: { layerName = $0; guide = 0 })) {
+        let split = original.isMirrored && original.kind == .locks
+        let side = split ? StudioCharacter.Groom.Side(rawValue: lockSide) ?? .linked : .linked
+        let canBend = original.guides.indices.contains(index) && original.guides[index].count > 2
+        let isBend = handle == "Bend" && canBend
+        let offset = session.field(\.[groom: layer.name][guide: index, side: side, bend: isBend])
+        let selection = Binding<String>(get: { layer.name }, set: {
+            layerName = $0; guide = 0; lockSide = "Linked"; handle = "Tip"
+        })
+        Picker("Layer", selection: selection) {
             ForEach(session.hairLayers, id: \.name) { item in Text(item.name).tag(item.name) }
         }
+        HStack {
+            ForEach(["Fringe", "Side Locks"], id: \.self) { name in
+                if session.hairLayers.contains(where: { $0.name == name }) {
+                    Button(name) { selection.wrappedValue = name }.accessibilityIdentifier("studio.layer.\(name)")
+                }
+            }
+            Spacer()
+            if !layer.guides.isEmpty {
+                Stepper("Guide \(index + 1)/\(layer.guides.count)",
+                        value: Binding(get: { index }, set: { guide = $0 }), in: 0...(layer.guides.count - 1))
+                    .disabled(layer.guides.count == 1)
+            }
+        }
         if !layer.guides.isEmpty {
-            Stepper("Guide \(index + 1) of \(layer.guides.count)",
-                    value: Binding(get: { index }, set: { guide = $0 }), in: 0...(layer.guides.count - 1))
-                .disabled(layer.guides.count == 1)
-            StudioTipPad(tip: tip, editing: session.editing)
-                .id("\(layer.name)-\(index)")
-            row("Tip depth", tip.z, -0.5...0.5)
+            if split { tabs(["Linked", "Left", "Right"], $lockSide, "lockSide") }
+            if canBend { tabs(["Tip", "Bend"], $handle, "lockHandle") }
+            StudioTipPad(tip: offset, bend: isBend, editing: session.editing)
+                .id("\(layer.name)-\(index)-\(side.rawValue)-\(isBend)")
+            row(isBend ? "Bend depth" : "Tip depth", offset.z, -0.5...0.5)
             HStack {
-                Button("Reset guide") { tip.wrappedValue = .zero }.disabled(tip.wrappedValue == .zero)
+                Button("Reset handle") { offset.wrappedValue = .zero }.disabled(offset.wrappedValue == .zero)
+                    .accessibilityIdentifier("studio.resetHandle")
                 Button("Reset layer") { adjustment.wrappedValue = .init() }.disabled(adjustment.wrappedValue == .init())
+            }
+            if split {
+                Text("Linked moves the pair. Left and Right add offsets on the character’s own side.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         ForEach(HairLayerSetting.all.filter { $0.kinds.contains(layer.kind) }) { setting in
@@ -646,6 +690,135 @@ struct CharacterStudioView: View {
         }
     }
 
+    private func contactPlot(_ check: StudioCharacter.MotionReview, frame: Int) -> some View {
+        let before = check.before.timeline, after = check.after.timeline
+        let trim = fitSurface == "Trim"
+        let a = before.map { trim ? $0.trimInside : $0.inside }
+        let b = after.map { trim ? $0.trimInside : $0.inside }
+        let peak = Double(max(1, a.max() ?? 0, b.max() ?? 0))
+        let span = Double(max(1, before.count - 1))
+        let increases = before.indices.filter { after[$0].trimInside > before[$0].trimInside }
+        return VStack(spacing: 5) {
+            HStack {
+                tabs(["Fabric", "Trim"], $fitSurface, "fitSurface").frame(width: 118)
+                Spacer()
+                Text("Inside")
+                Text("\(a[frame])").foregroundStyle(.orange)
+                Text("→")
+                Text("\(b[frame])").foregroundStyle(b[frame] <= a[frame] ? accent : .orange)
+            }.font(.callout).monospacedDigit()
+            GeometryReader { bounds in
+                Canvas { context, size in
+                    func line(_ points: [Int], color: Color) {
+                        var path = Path()
+                        for (i, point) in points.enumerated() {
+                            let x = size.width * Double(i) / span
+                            let y = (size.height - 6) * (1 - Double(point) / peak) + 3
+                            if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                            else { path.addLine(to: CGPoint(x: x, y: y)) }
+                        }
+                        context.stroke(path, with: .color(color), lineWidth: 1.6)
+                    }
+                    line(a, color: .orange)
+                    line(b, color: accent)
+                    let x = size.width * Double(frame) / span
+                    context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.white))
+                }
+                .background(.black.opacity(0.18)).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    let index = Int((span * drag.location.x / max(1, bounds.size.width)).rounded())
+                    if frame != index { session.compareFit(session.showingFit, frame: index) }
+                })
+                .help("Drag to inspect any frame. Orange is before fitting and green is after.")
+            }.frame(height: 46)
+            if let first = increases.first {
+                Button {
+                    fitSurface = "Trim"
+                    session.compareFit(session.showingFit, frame: increases.first { $0 > frame } ?? first)
+                } label: {
+                    Label("More trim inside on \(increases.count) of \(before.count) frames", systemImage: "arrow.right.circle")
+                }.buttonStyle(.plain).font(.callout).foregroundStyle(.orange)
+                    .accessibilityIdentifier("studio.trimIncrease")
+            }
+        }
+    }
+
+    @ViewBuilder private func fitComparison(_ check: StudioCharacter.MotionReview) -> some View {
+        let before = check.before, after = check.after
+        let frame = session.inspectionFrame ?? 0
+        let proposed = check.fit != nil
+        let applied = draft.motionFit != nil
+        HStack {
+            heading(applied ? "Current fit" : "Fit through motion")
+            Spacer()
+            Text(draft.motion.title).foregroundStyle(accent)
+        }
+        Text("\(before.frames) frames  ·  \(before.samples) fabric samples").font(.callout).foregroundStyle(.secondary)
+        if proposed {
+            tabs(["Before", "After"], Binding(get: { session.showingFit ? "After" : "Before" },
+                                             set: { session.compareFit($0 == "After") }), "review")
+            if before.timeline.indices.contains(frame) && after.timeline.indices.contains(frame) {
+                contactPlot(check, frame: frame)
+            }
+            HStack {
+                Button { session.compareFit(session.showingFit, frame: frame - 1) } label: { Image(systemName: "chevron.left") }
+                    .disabled(frame == 0).accessibilityLabel("Previous frame")
+                Text("Frame \(frame)").monospacedDigit()
+                Button { session.compareFit(session.showingFit, frame: frame + 1) } label: { Image(systemName: "chevron.right") }
+                    .disabled(frame == before.frames - 1).accessibilityLabel("Next frame").accessibilityIdentifier("studio.fitNext")
+                Spacer()
+                Button("Lowest gap") {
+                    let result = session.showingFit ? after : before
+                    let trim = result.timeline.min { $0.trimMinimum < $1.trimMinimum }
+                    session.compareFit(session.showingFit, frame: fitSurface == "Trim" ? trim?.number : result.worstFrame)
+                }.accessibilityIdentifier("studio.fitWorst")
+            }
+        }
+        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                Text("All frames").gridColumnAlignment(.leading)
+                Text("Before")
+                Text(proposed ? "After" : "Trial").foregroundStyle(proposed ? accent : .orange)
+            }.fontWeight(.semibold)
+            difference("Fabric inside", before.inside, after.inside)
+            difference("Under 5 mm", before.tight, after.tight)
+            difference("Min. gap", before.minimum, after.minimum)
+            difference("Trim inside", before.trimInside, after.trimInside)
+            if before.trimSamples > 0 { difference("Trim gap", before.trimMinimum, after.trimMinimum) }
+        }.monospacedDigit()
+        if let fit = draft.motionFit {
+            Text("Comparing the original cut with \(fit.amount, format: .percent.precision(.fractionLength(0))) of your saved adjustment.")
+                .font(.callout).foregroundStyle(.secondary)
+        } else {
+            Text("Across \(before.betweenFrames) frames excluded from fitting, inside fabric samples changed from \(before.betweenInside) to \(after.betweenInside).")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        stat("Average shift", String(format: "%.2f mm", check.averageMM))
+        stat("Largest shift", String(format: "%.2f mm", check.largestMM))
+        Text(proposed ? "Negative gaps can still clip. The fit changes the local cloth shape. Ease stays the same."
+             : "This trial failed a clearance check. Try a different limit or adjust the sleeves.")
+            .font(.callout).foregroundStyle(.secondary)
+        HStack {
+            if proposed && !applied {
+                Button("Apply fit") { session.acceptMotionFit() }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.acceptMotionFit")
+            }
+            Button("Back") { session.cancelFit() }.accessibilityIdentifier("studio.leaveMotionFit")
+        }
+    }
+
+    private func difference(_ label: String, _ a: Int, _ b: Int) -> some View {
+        GridRow { Text(label); Text(a.formatted()); Text(b.formatted()).foregroundStyle(b <= a ? accent : .orange) }
+    }
+
+    private func difference(_ label: String, _ a: Double, _ b: Double) -> some View {
+        GridRow {
+            Text(label)
+            Text(String(format: "%.1f mm", a))
+            Text(String(format: "%.1f mm", b)).foregroundStyle(b >= a ? accent : .orange)
+        }
+    }
+
     @ViewBuilder private var clearance: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
@@ -658,8 +831,20 @@ struct CharacterStudioView: View {
                     ProgressView().controlSize(.small)
                     Text("Checking clearance…")
                     Spacer()
-                    Button("Cancel") { session.clearFit() }
+                    Button("Cancel") { session.cancelFit() }
                 }
+            } else if let fit = draft.motionFit {
+                row("Fit strength", Binding(get: { draft.motionFit?.amount ?? 1 }, set: {
+                    var copy = draft
+                    copy.motionFit?.amount = $0
+                    session.edit(copy)
+                }), 0...1)
+                Text(String(format: "Local correction · %.1f mm limit", fit.limitMM)).font(.callout)
+                Button("Check current fit") { session.fitThroughMotion() }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.checkCurrentFit")
+                Button("Reset motion fit") { session.field(\.motionFit).wrappedValue = nil }
+                    .accessibilityIdentifier("studio.resetMotionFit")
+                Text("Changing the body, face shape or garment cut resets the fit.").font(.callout).foregroundStyle(.secondary)
             } else if let review = session.fitReview {
                 let fit = review.current
                 let option = review.proposal
@@ -702,9 +887,18 @@ struct CharacterStudioView: View {
                 }
                 Text("Negative gaps flag possible clipping against the full body, including covered areas.")
                     .font(.callout).foregroundStyle(.secondary)
+                Button("Back") { session.cancelFit() }
             } else {
-                Text("Compare sleeve and torso clearance across the clip and any standing pose.")
+                row("Limit per point (mm)", $session.maxShift, 2...16)
+                Text("Adjust local contact areas. Review every frame before applying.")
                     .font(.callout).foregroundStyle(.secondary)
+                Button("Fit through motion", systemImage: "figure.walk.motion") {
+                    fitSurface = "Fabric"
+                    session.fitThroughMotion()
+                }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.fitThroughMotion")
+                Divider()
+                Text("Compare ease on sample frames and the standing pose.").font(.callout).foregroundStyle(.secondary)
                 Button("Check clearance", systemImage: "ruler") { session.measureFit() }
                     .accessibilityIdentifier("studio.measureFit")
             }
@@ -712,6 +906,14 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var outfit: some View {
+        if let check = session.motionReview {
+            fitComparison(check)
+        } else {
+            garments
+        }
+    }
+
+    @ViewBuilder private var garments: some View {
         heading("Fitted layers")
         HStack(spacing: 4) {
             ForEach(StudioCharacter.Fittings.Outerwear.allCases, id: \.self) { layer in
@@ -814,12 +1016,13 @@ struct CharacterStudioView: View {
 
 private struct StudioTipPad: View {
     @Binding var tip: SIMD3<Double>
+    let bend: Bool
     let editing: (Bool) -> Void
     @GestureState private var dragging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Drag to position the tip").foregroundStyle(.secondary)
+            Text(bend ? "Bend the guide between root and tip" : "Drag to position the tip").foregroundStyle(.secondary)
             GeometryReader { box in
                 let w = box.size.width, h = box.size.height
                 let x = 9 + CGFloat(tip.x + 0.5) * (w - 18)
@@ -843,11 +1046,11 @@ private struct StudioTipPad: View {
                     tip = [min(0.5, max(-0.5, dx)), min(0.5, max(-0.5, dy)), tip.z]
                 }.onEnded { _ in editing(false) })
                 .onChange(of: dragging) { if !dragging { editing(false) } }
-            }.frame(height: 116)
-            .accessibilityLabel("Guide tip offset")
+            }.frame(height: 100)
+            .accessibilityLabel(bend ? "Guide bend offset" : "Guide tip offset")
             .accessibilityRepresentation {
-                Slider(value: $tip.x, in: -0.5...0.5) { Text("Tip sideways") }
-                Slider(value: $tip.y, in: -0.5...0.5) { Text("Tip height") }
+                Slider(value: $tip.x, in: -0.5...0.5) { Text("Sideways") }.accessibilityIdentifier("studio.guideX")
+                Slider(value: $tip.y, in: -0.5...0.5) { Text("Height") }.accessibilityIdentifier("studio.guideY")
             }
         }.font(.callout)
     }

@@ -64,6 +64,9 @@ extension MacPolyDocumentController {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !session.busy else { return false }
+        if item.action == #selector(saveDocument(_:)) || item.action == #selector(saveDocumentAs(_:)) {
+            return session.motionReview == nil
+        }
         if item.action == #selector(performStudioUndo(_:)) { item.title = "Undo Studio Edit"; return session.canUndo }
         if item.action == #selector(performStudioRedo(_:)) { item.title = "Redo Studio Edit"; return session.canRedo }
         return true
@@ -391,6 +394,130 @@ extension MacPolyDocumentController {
         try expect(session.recipe == prior && session.fitReview == nil, "undo fit")
         try await act("redo")
         try expect(session.recipe == fitted, "redo fit")
+        try fitted.encoded().write(to: folder.appendingPathComponent("Wave-before.mpcharacter"), options: .atomic)
+        try await act("control.Limit per point (mm)", decrement: true)
+        try expect(session.maxShift < 14, "adjust fitting bound")
+        try await act("control.Limit per point (mm)", increment: true)
+        try await act("fitThroughMotion")
+        let deadline = ContinuousClock.now + .seconds(180)
+        while session.checkingFit && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        guard let check = session.motionReview, let fit = check.fit else {
+            throw PolyCoreError.invalidOperation("No improved motion fit. \(session.error) \(String(describing: session.motionReview?.after))")
+        }
+        var rows = ["frame,used_for_fit,fabric_before,fabric_after,under5_before,under5_after,min_mm_before,min_mm_after,trim_before,trim_after,trim_min_mm_before,trim_min_mm_after"]
+        for (a, b) in zip(check.before.timeline, check.after.timeline) {
+            rows.append("\(a.number),\(a.usedForFit),\(a.inside),\(b.inside),\(a.tight),\(b.tight),\(a.minimum),\(b.minimum),\(a.trimInside),\(b.trimInside),\(a.trimMinimum),\(b.trimMinimum)")
+        }
+        try rows.joined(separator: "\n").write(to: folder.appendingPathComponent("Motion-clearance.csv"), atomically: true, encoding: .utf8)
+        print("STUDIO MOTION \(check.before.frames) frames, inside \(check.before.inside) to \(check.after.inside), trim \(check.before.trimInside) to \(check.after.trimInside)")
+        print("STUDIO SHIFT \(check.moved) points, max \(check.largestMM) mm, average \(check.averageMM) mm")
+        try expect(session.recipe == fitted && check.before.frames == 73 && check.after.betweenFrames == 60
+                   && check.after.inside < check.before.inside && check.after.trimInside <= check.before.trimInside,
+                   "independent full motion check")
+        try await picture("clearance-before")
+        let uncorrected = session.image?.dataProvider?.data
+        try await act("review.After")
+        try await act("Wardrobe")
+        try expect(session.animated && session.showingFit && !session.save(asCopy: true), "review stays on clip and blocks save")
+        try await picture("clearance-after")
+        guard let uncorrected, let corrected = session.image?.dataProvider?.data,
+              !CFEqual(uncorrected, corrected) else { throw PolyCoreError.invalidOperation("No clothing change was visible.") }
+        try expect(session.inspectionFrame == check.before.worstFrame && session.recipe == fitted, "same preview frame")
+        try await act("fitNext")
+        try expect(session.inspectionFrame == check.before.worstFrame + 1, "single frame advance")
+        try await act("fitWorst")
+        try expect(session.inspectionFrame == check.after.worstFrame, "exact lowest gap frame")
+        if zip(check.before.timeline, check.after.timeline).contains(where: { $0.trimInside < $1.trimInside }) {
+            try await act("trimIncrease")
+            let frame = session.inspectionFrame ?? 0
+            try expect(check.after.timeline[frame].trimInside > check.before.timeline[frame].trimInside,
+                       "inspect local trim regression")
+            try await picture("trim")
+        }
+        try await act("fitSurface.Trim")
+        try await act("fitWorst")
+        try expect(check.after.timeline[session.inspectionFrame ?? 0].trimMinimum == check.after.trimMinimum,
+                   "inspect trim minimum separately")
+        try await act("fitSurface.Fabric")
+        try await act("acceptMotionFit")
+        let correctedRecipe = session.recipe
+        try expect(correctedRecipe.motionFit == fit && session.motionReview == nil, "commit reviewed offsets")
+        try await act("undo")
+        try expect(session.recipe == fitted, "one undo removes motion adjustment")
+        try await act("redo")
+        try await act("control.Fit strength", decrement: true)
+        try expect((session.recipe.motionFit?.amount ?? 1) < 1, "scale adjustment")
+        let partial = session.recipe
+        try await picture("strength")
+        try await act("checkCurrentFit")
+        let recheck = ContinuousClock.now + .seconds(180)
+        while session.checkingFit && ContinuousClock.now < recheck { try await Task.sleep(for: .milliseconds(100)) }
+        guard let current = session.motionReview, let amount = partial.motionFit?.amount else {
+            throw PolyCoreError.invalidOperation("Missing current fit check. \(session.error)")
+        }
+        try expect(current.fit == partial.motionFit && current.after.frames == 73 && session.showingFit
+                   && abs(current.averageMM - check.averageMM * amount) < 1e-5, "recheck actual strength")
+        print("STUDIO STRENGTH \(amount), inside \(current.after.inside), trim \(current.after.trimInside), worst \(current.after.minimum)")
+        try await act("leaveMotionFit")
+        try expect(session.recipe == partial, "recheck leaves draft alone")
+        try await act("undo")
+        try expect(session.recipe == correctedRecipe, "undo fit amount")
+        try await act("control.Sleeves", decrement: true)
+        try expect(session.recipe.motionFit == nil, "recut invalidates offsets")
+        try await act("undo")
+        try expect(session.recipe == correctedRecipe, "undo recut restores offsets")
+        try correctedRecipe.encoded().write(to: folder.appendingPathComponent("Wave-after.mpcharacter"), options: .atomic)
+        try await act("Face")
+        try await act("facePage.Profile")
+        try await picture("profile-before")
+        let profile = session.image?.dataProvider?.data
+        try await act("profile.Chin", increment: true)
+        try expect(session.recipe.motionFit == nil, "face edit releases collar")
+        try expect(session.recipe.face[.chin] > fitted.face[.chin] && session.recipe.face[.faceLength] == fitted.face[.faceLength],
+                   "chin projection")
+        try await act("undo")
+        try expect(session.recipe == correctedRecipe, "undo chin projection")
+        try await act("redo")
+        for _ in 0..<6 {
+            try await act("profile.Chin", increment: true)
+            try await act("profile.Nose", increment: true)
+        }
+        try await act("profile.Mouth", decrement: true)
+        try await picture("profile-after")
+        guard let profile, let faceResult = session.image?.dataProvider?.data,
+              !CFEqual(profile, faceResult) else { throw PolyCoreError.invalidOperation("No profile change was visible.") }
+        try await act("facePage.Front")
+        try await act("Hair")
+        try await act("layer.Side Locks")
+        try await act("lockSide.Left")
+        try await picture("locks-before")
+        let hair = session.image?.dataProvider?.data
+        for _ in 0..<2 { try await act("guideX", increment: true) }
+        try await act("guideY", decrement: true)
+        try await act("lockHandle.Bend")
+        try await act("control.Bend depth", increment: true)
+        let locks = session.recipe
+        let side = locks[groom: "Side Locks"]
+        try expect(side[guide: 0, side: .left, bend: false].x > 0 && side[guide: 0, side: .left, bend: true].z > 0
+                   && side[guide: 0, side: .right, bend: false] == .zero, "left lock")
+        try await picture("locks-after")
+        guard let hair, let groomed = session.image?.dataProvider?.data,
+              !CFEqual(hair, groomed) else { throw PolyCoreError.invalidOperation("No changed locks in the preview.") }
+        try await act("lockSide.Right")
+        try await act("control.Bend depth", decrement: true)
+        try expect(session.recipe[groom: "Side Locks"][guide: 0, side: .right, bend: true].z < 0, "right bend")
+        try await act("resetHandle")
+        try expect(session.recipe == locks, "reset only right bend")
+        try await act("undo")
+        try expect(session.recipe[groom: "Side Locks"][guide: 0, side: .right, bend: true].z < 0, "undo right reset")
+        // Fit the new collar so that save, scene and GLB checks exercise
+        // the corrected mesh together with the edited face and locks.
+        try await act("Wardrobe")
+        try await act("fitThroughMotion")
+        let refit = ContinuousClock.now + .seconds(180)
+        while session.checkingFit && ContinuousClock.now < refit { try await Task.sleep(for: .milliseconds(100)) }
+        try await act("acceptMotionFit")
+        try expect(session.recipe.motionFit != nil, "refit edited collar")
         try await act("Motion")
         let saved = session.recipe
         try await act("save")
@@ -404,6 +531,12 @@ extension MacPolyDocumentController {
             try session.open(from: invalid)
             throw PolyCoreError.invalidOperation("A malformed recipe replaced the draft.")
         } catch is DecodingError {}
+        var stale = saved
+        stale.fittings.sleeves = 0.28
+        try JSONEncoder().encode(stale).write(to: invalid, options: .atomic)
+        var rejected = false
+        do { try session.open(from: invalid) } catch { rejected = true }
+        try expect(rejected, "reject a mismatched garment patch before replacing the draft")
         try expect(session.recipe == replacement && session.canUndo && session.isEdited, "failed reopen preserves edits")
         try await act("open")
         try await settle()
@@ -454,6 +587,7 @@ private actor CharacterStudioPreview {
         var leftHand: Bool?
         var animated: Bool
         var zoom: Double
+        var fitting: Bool
     }
     struct Frame: Sendable {
         let image: CGImage
@@ -463,7 +597,7 @@ private actor CharacterStudioPreview {
     }
     private var measure: BodyMeasure?
 
-    func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int) async throws -> Frame {
+    func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int, exactFrame: Int?) async throws -> Frame {
         try Task.checkCancellation()
         if previous != recipe || lastView?.animated != view.animated || cached == nil {
             let result = try model.prepare(recipe, animated: view.animated)
@@ -484,7 +618,7 @@ private actor CharacterStudioPreview {
         }
         let scene = result.scene
         let end = result.clipID.flatMap { scene.clips[$0]?.endFrame } ?? 0
-        let sample = min(end, step * end / 24)
+        let sample = min(end, exactFrame ?? step * end / 24)
         let image: CGImage
         if let existing = images[sample] {
             image = existing
@@ -492,7 +626,10 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if let left = view.leftHand {
+            if view.fitting && !view.portrait {
+                middle.y = h * (recipe.legs + (1 - recipe.head - recipe.legs) * 0.48)
+                radius = SIMD3(0.29, 0.265, 0.12) * h
+            } else if let left = view.leftHand {
                 let arm = try HumanBones(rig).side(isLeft: left)
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: result.clipID, frame: sample).pose
                 let joints = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true).jointWorldMatrices
@@ -521,9 +658,10 @@ private actor CharacterStudioPreview {
                 image = rendered
             } else { throw PolyCoreError.invalidOperation("No image was returned by the preview renderer.") }
             try Task.checkCancellation()
-            if lastView == view, previous == recipe { images[sample] = image }
+            if !view.fitting, lastView == view, previous == recipe { images[sample] = image }
         }
-        let layers = scene.objects.values.lazy.compactMap { $0.hair?.layers }.first ?? []
+        let layers = (scene.objects.values.lazy.compactMap { $0.hair?.layers }.first ?? [])
+            .filter { !$0.name.hasSuffix(" · R") }
         return Frame(image: image, layers: layers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0)
@@ -573,6 +711,10 @@ private actor CharacterStudioPreview {
     var arm = 0.0
     var leg = 0.0
     private(set) var fitReview: StudioCharacter.FitReview?
+    private(set) var motionReview: StudioCharacter.MotionReview?
+    private(set) var showingFit = false
+    private(set) var inspectionFrame: Int?
+    var maxShift = 14.0
     private(set) var checkingFit = false
     private var saved = StudioCharacter()
     private var recipeURL: URL?
@@ -594,6 +736,8 @@ private actor CharacterStudioPreview {
 
     func select(_ target: Section) {
         editing(false)
+        if section == .outfit && target == .outfit && motionReview != nil { return }
+        if section == .outfit && target != .outfit { clearFit() }
         let keepSample = (target == .hands && section == .pose) || (target == .pose && section == .hands && animated)
         section = target
         portrait = target.closeUp
@@ -645,6 +789,12 @@ private actor CharacterStudioPreview {
 
     func edit(_ value: StudioCharacter, key: AnyKeyPath? = nil) {
         guard !busy, value != recipe else { return }
+        var value = value
+        let changedCut = recipe.motionFit != nil && !value.sameCut(as: recipe)
+        if changedCut { value.motionFit = nil }
+        if let origin = dragOrigin, origin.motionFit != nil, value.sameCut(as: origin), value.motionFit == nil {
+            value.motionFit = origin.motionFit
+        }
         clearFit()
         let now = Date()
         // A shared color panel and the name editor stream values without
@@ -660,7 +810,7 @@ private actor CharacterStudioPreview {
         if recipe.layers != value.layers { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
-        notice = ""
+        notice = changedCut ? "Cut changed. Fit through motion again to adjust the new garment." : ""
         playing = false
         // While dragging, finish the in-flight image and then draw the
         // newest setting. Cancelling on every event can starve the preview.
@@ -700,7 +850,7 @@ private actor CharacterStudioPreview {
         drawing?.cancel()
         let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
-                                                    animated: animated, zoom: zoom)
+                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -712,7 +862,11 @@ private actor CharacterStudioPreview {
                     guard let value = self?.recipe else { return }
                     attempted = value
                     let index = self?.step ?? 0
-                    let frame = try await preview.draw(value, view: view, step: index)
+                    var previewValue = value
+                    if let review = self?.motionReview {
+                        previewValue.motionFit = self?.showingFit == true ? review.fit : nil
+                    }
+                    let frame = try await preview.draw(previewValue, view: view, step: index, exactFrame: self?.inspectionFrame)
                     try Task.checkCancellation()
                     guard let self else { return }
                     image = frame.image
@@ -745,10 +899,68 @@ private actor CharacterStudioPreview {
     }
 
     func clearFit() {
+        if checkingFit { notice = "" }
         fitting?.cancel()
         fitting = nil
         fitReview = nil
+        motionReview = nil
+        showingFit = false
+        inspectionFrame = nil
         checkingFit = false
+    }
+
+    func fitThroughMotion() {
+        guard !busy, !checkingFit, recipe.fittings.outerwear != .none else { return }
+        editing(false)
+        clearFit()
+        let value = recipe, limit = recipe.motionFit?.limitMM ?? maxShift
+        checkingFit = true
+        playing = false
+        error = ""
+        notice = value.motionFit == nil ? "Fitting local contact areas and checking every frame…" : "Checking fit at this strength…"
+        fitting = Task { [weak self] in
+            let task = Task.detached(priority: .utility) { try value.reviewMotion(limitMM: limit) }
+            defer {
+                if !Task.isCancelled { self?.checkingFit = false; self?.notice = "" }
+            }
+            do {
+                let check = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+                guard !Task.isCancelled, let self, recipe == value else { return }
+                motionReview = check
+                portrait = false
+                zoom = 1
+                let applied = value.motionFit != nil
+                compareFit(applied, frame: applied ? check.after.worstFrame : check.before.worstFrame)
+            } catch {
+                if !Task.isCancelled { self?.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func compareFit(_ after: Bool, frame: Int? = nil) {
+        guard let review = motionReview else { return }
+        showingFit = after && review.fit != nil
+        animated = true
+        playing = false
+        inspectionFrame = min(review.before.frames - 1, max(0, frame ?? inspectionFrame ?? 0))
+        if let inspectionFrame {
+            step = Int((Double(inspectionFrame * 24) / Double(max(1, review.before.frames - 1))).rounded())
+        }
+        refresh()
+    }
+
+    func cancelFit() {
+        clearFit()
+        notice = ""
+        refresh()
+    }
+
+    func acceptMotionFit() {
+        guard recipe.motionFit == nil, let fit = motionReview?.fit else { return }
+        var next = recipe
+        next.motionFit = fit
+        edit(next)
+        notice = "Applied motion fit. Adjust its strength or undo."
     }
 
     func measureFit() {
@@ -806,6 +1018,10 @@ private actor CharacterStudioPreview {
     }
 
     @discardableResult func save(asCopy: Bool = false) -> Bool {
+        guard motionReview == nil else {
+            notice = "Close the fit comparison before saving."
+            return false
+        }
         #if DEBUG
         if InterfaceSnapshots.isRunning, let testURL {
             do { try save(to: testURL); return true } catch { self.error = error.localizedDescription; return false }

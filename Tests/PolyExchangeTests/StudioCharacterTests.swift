@@ -7,6 +7,192 @@ import simd
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testLocalMotionFitRechecksAllWaveFramesWithoutHidingGeometry() throws {
+        var draft = StudioCharacter()
+        draft.motion = .wave
+        draft.speed = 1.1
+        draft.fittings.outerwear = .shirt
+        draft.fittings.ease = 0.23
+        draft.fittings.chest = 0.32
+        draft.fittings.waist = 0.20
+        draft.controls.upperArm = 1.04
+        draft.controls.forearm = 1.04
+        draft.controls.knee = 0.516
+        draft.fittings.leftHand = .fist
+        draft.fittings.rightHand = .point
+        draft.controls.left.thumb = 0.2
+        draft.controls.right.spread = 0.2
+        for (axis, value) in [46.0, 53, 34, 6].enumerated() { draft.controls.left[.index, axis: axis] = value }
+        draft.controls.right[.thumb, axis: 0] = 64
+        draft.controls.right[.thumb, axis: 1] = 2.5
+        draft.stance.leftArm = 54
+        draft.stance.leftForearm = 133
+        draft.stance.tilt = 3.6
+        draft.stance.joints.left.wristRoll = 17
+        draft.stance.joints.right.wristBend = -11
+        draft.stance.joints.headNod = 6.5
+        draft.stance.joints.headTurn = -13
+        draft.stance.joints.chestTurn = 15.2
+        draft.stance.joints.lean = 4.6
+        draft.stance.joints.left.lift = 0.12
+        draft.stance.joints.left.step = 0.24
+        draft.stance.joints.left.pitch = 6
+        draft.stance.joints.right.toeOut = 5.5
+        let before = try draft.encoded()
+        let original = try draft.measureFit()
+        XCTAssertEqual(original.inside, 685)
+        XCTAssertEqual(original.minimum, -22.46, accuracy: 0.03)
+        let review = try draft.reviewMotion(limitMM: 14)
+        XCTAssertEqual(try draft.encoded(), before)
+        XCTAssertEqual(review.before.frames, 73)
+        XCTAssertEqual(review.before.samples, 140_160)
+        XCTAssertEqual(review.before.betweenFrames, 60)
+        XCTAssertEqual(review.after.frames, review.before.frames)
+        XCTAssertEqual(review.before.timeline.map(\.number), Array(0...72))
+        XCTAssertEqual(review.after.timeline.map(\.number), Array(0...72))
+        XCTAssertEqual(review.after.timeline.filter(\.usedForFit).count, 13)
+        XCTAssertEqual(review.after.timeline.reduce(0) { $0 + $1.inside }, review.after.inside)
+        for (old, new) in zip(review.before.timeline, review.after.timeline) {
+            XCTAssertLessThan(new.inside, old.inside, "Wave frame \(old.number)")
+            if old.trimInside == 0 { XCTAssertEqual(new.trimInside, 0, "Wave trim frame \(old.number)") }
+        }
+        XCTAssertEqual(review.after.samples, review.before.samples)
+        XCTAssertEqual(review.after.trimSamples, review.before.trimSamples)
+        XCTAssertLessThan(review.after.inside, review.before.inside * 3 / 4)
+        XCTAssertLessThan(review.after.betweenInside, review.before.betweenInside * 3 / 4)
+        XCTAssertLessThan(review.after.tight, review.before.tight)
+        XCTAssertLessThan(review.after.trimInside, review.before.trimInside)
+        XCTAssertGreaterThan(review.after.trimMinimum, review.before.trimMinimum)
+        XCTAssertGreaterThan(review.after.minimum, review.before.minimum)
+        XCTAssertLessThanOrEqual(review.largestMM, 14)
+        XCTAssertLessThan(review.averageMM, 2)
+        let rest = try draft.make(at: [1.9, 0.2, -7.33], animated: false)
+        draft.motionFit = try XCTUnwrap(review.fit)
+        let saved = try draft.encoded()
+        let read = try StudioCharacter.read(saved)
+        XCTAssertEqual(try read.encoded(), saved)
+        let rescanned = try read.measureFit(allFrames: true)
+        XCTAssertEqual(rescanned.inside, review.after.inside)
+        XCTAssertEqual(rescanned.trimInside, review.after.trimInside)
+        XCTAssertEqual(rescanned.minimum, review.after.minimum, accuracy: 1e-5)
+        let fitted = try read.make(at: [1.9, 0.2, -7.33], animated: false)
+        func geometry(_ build: StudioCharacter.Result, body: Bool) throws -> (MeshObjectData, MeshHandle) {
+            let id = body ? build.bodyID : try XCTUnwrap(build.scene.garments(on: build.bodyID).first)
+            let data = try XCTUnwrap(build.scene.objects[id]?.kind.meshData)
+            return (data, try XCTUnwrap(build.scene.meshes[data.meshID]))
+        }
+        func points(_ mesh: MeshHandle) -> [SIMD3<Double>] { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+        let (skinA, bodyA) = try geometry(rest, body: true), (skinB, bodyB) = try geometry(fitted, body: true)
+        XCTAssertEqual(skinA.vertexGroups.map(\.weights), skinB.vertexGroups.map(\.weights))
+        XCTAssertEqual(skinA.modifiers.count, skinB.modifiers.count)
+        XCTAssertTrue(points(bodyA) == points(bodyB))
+        let (clothA, a) = try geometry(rest, body: false), (clothB, b) = try geometry(fitted, body: false)
+        XCTAssertEqual(MeshMotion.topology(of: a), MeshMotion.topology(of: b))
+        XCTAssertEqual(a.faces.map(\.materialSlot), b.faces.map(\.materialSlot))
+        XCTAssertEqual(clothA.skinBinding?.vertexWeights, clothB.skinBinding?.vertexWeights)
+        XCTAssertEqual(clothA.modifiers.count, clothB.modifiers.count)
+        let base = points(a), changed = points(b)
+        let shifts = zip(base, changed).map { simd_distance($0, $1) * 1000 }
+        XCTAssertEqual(shifts.filter { $0 > 1e-5 }.count, review.moved)
+        XCTAssertEqual(shifts.max() ?? 0, review.largestMM, accuracy: 1e-5)
+        XCTAssertEqual(shifts.reduce(0, +) / Double(shifts.count), review.averageMM, accuracy: 1e-5)
+        // No change of cut, global inflation, removed faces or collapsed edges.
+        let indices = Dictionary(uniqueKeysWithValues: a.vertices.enumerated().map { ($1.id, $0) })
+        func area(_ p: [SIMD3<Double>]) -> Double {
+            var sum = 0.0
+            for face in a.faces {
+                let ring = (0..<Int(face.cornerCount)).map { indices[a.corners[Int(face.cornerStart) + $0].vertexID]! }
+                for j in 2..<ring.count {
+                    let origin = p[ring[0]]
+                    sum += simd_length(simd_cross(p[ring[j-1]] - origin, p[ring[j]] - origin)) / 2
+                }
+            }
+            return sum
+        }
+        XCTAssertEqual(area(changed) / area(base), 1, accuracy: 0.035)
+        draft.motionFit?.amount = 0.5
+        let half = try points(geometry(draft.make(animated: false), body: false).1)
+        let error = half.indices.map { simd_distance(half[$0], (base[$0] + changed[$0]) / 2) }.max()
+        XCTAssertLessThan(try XCTUnwrap(error), 1e-6)
+        let partial = try draft.reviewMotion(limitMM: 14)
+        XCTAssertEqual(partial.fit, draft.motionFit)
+        XCTAssertEqual(partial.before.inside, review.before.inside)
+        XCTAssertEqual(partial.averageMM, review.averageMM / 2, accuracy: 1e-7)
+        XCTAssertEqual(partial.largestMM, review.largestMM / 2, accuracy: 1e-7)
+        XCTAssertGreaterThan(partial.after.inside, review.after.inside)
+        XCTAssertLessThan(partial.after.inside, review.before.inside)
+        XCTAssertThrowsError(try draft.reviewFit())
+        var edit = draft
+        edit.face[.chin] = 1
+        XCTAssertFalse(edit.sameCut(as: draft))
+        edit = draft
+        edit.fittings.gloves.toggle()
+        XCTAssertFalse(edit.sameCut(as: draft))
+        edit = draft
+        edit.motion = .walk
+        XCTAssertTrue(edit.sameCut(as: draft))
+        edit.fittings.outerwear = .none
+        XCTAssertThrowsError(try edit.validate())
+        draft.fittings.sleeves = 0.25
+        XCTAssertThrowsError(try draft.make(animated: false))
+        let incompatible = try JSONEncoder().encode(draft)
+        XCTAssertThrowsError(try StudioCharacter.read(incompatible))
+        draft.motionFit = nil
+        draft.fittings.sleeves = 0.8
+        XCTAssertEqual(try draft.encoded(), before)
+    }
+
+    func testProfileChinDepthMovesBothFaceStyles() throws {
+        for preset in [StudioCharacter.Preset.theo, .mira] {
+            var draft = StudioCharacter(preset)
+            let u = draft.height * draft.head
+            func projection(_ body: CharacterBody.Made) throws -> Double {
+                let points = body.mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }.filter {
+                    abs($0.x) < 0.07 * u && (-0.02...0.11).contains(($0.y - draft.height + u) / u)
+                }
+                return try XCTUnwrap(points.map(\.z).max())
+            }
+            draft.face[.chin] = -0.7
+            let a = try draft.body.make(name: "A")
+            draft.face[.chin] = 0.7
+            let b = try StudioCharacter.read(draft.encoded()).body.make(name: "B")
+            XCTAssertGreaterThan(try projection(b), try projection(a) + 0.0002)
+            XCTAssertEqual(a.skeleton.joints.map(\.name), b.skeleton.joints.map(\.name))
+            XCTAssertEqual(a.expressions.map(\.expression), b.expressions.map(\.expression))
+        }
+    }
+
+    func testSideLocksSeparateGuideBendsAndTipsAndPreserveOtherSide() throws {
+        var draft = StudioCharacter()
+        let legacy = try draft.encoded()
+        func hair(_ source: StudioCharacter) throws -> ([HairLayer], Set<SIMD3<Double>>, Set<SIMD3<Double>>) {
+            let graph = try source.make(animated: false)
+            let object = try XCTUnwrap(graph.scene.objects.values.first { $0.hair != nil })
+            let mesh = try XCTUnwrap(graph.scene.meshes[try XCTUnwrap(object.kind.meshData?.meshID)])
+            let local = try graph.scene.hairHead(of: graph.bodyID).place.inverse
+            let p = mesh.vertices.map { local.transformPoint(SIMD3(pgVec3d: $0.position)) }
+            return (try XCTUnwrap(object.hair?.layers), Set(p.filter { $0.x > 0.15 }), Set(p.filter { $0.x < -0.15 }))
+        }
+        let a = try hair(draft)
+        let name = "Side Locks"
+        let start = try XCTUnwrap(a.0.first { $0.name == name })
+        draft[groom: name][guide: 0, side: .left, bend: false] = [0.2, -0.1, 0]
+        draft[groom: name][guide: 0, side: .left, bend: true] = [0, 0, 0.1]
+        let b = try hair(StudioCharacter.read(draft.encoded()))
+        let edited = try XCTUnwrap(b.0.first { $0.name == name })
+        XCTAssertEqual(edited.guides[0].first, start.guides[0].first)
+        XCTAssertEqual(edited.guides[0].last, try XCTUnwrap(start.guides[0].last) + SIMD3(0.2, -0.1, 0))
+        XCTAssertGreaterThan(edited.guides[0][2].z, start.guides[0][2].z)
+        XCTAssertEqual(edited.guides[1], start.guides[1])
+        XCTAssertNotEqual(a.1, b.1)
+        XCTAssertEqual(a.2, b.2)
+        draft[groom: name][guide: 0, side: .left, bend: false] = .zero
+        draft[groom: name][guide: 0, side: .left, bend: true] = .zero
+        XCTAssertEqual(try draft.encoded(), legacy)
+        draft[groom: "Fringe"][guide: 0, side: .right, bend: true] = [0.1, 0, 0]
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
     func testReviewShirtThroughMotionAndRebuildProposedFit() throws {
         var draft = StudioCharacter()
         XCTAssertThrowsError(try draft.measureFit())

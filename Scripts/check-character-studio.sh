@@ -67,7 +67,8 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
         [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
-        for view in body left digits right thumb face expression hair wardrobe standing spine legs wave fit; do
+        for view in body left digits right thumb face expression hair wardrobe standing spine legs wave fit \
+                    clearance-before clearance-after strength profile-before profile-after locks-before locks-after; do
             if ! grep -q "^STUDIO PANEL $view visible " "$log"; then
                 echo "Missing visibility check for $view. Rebuild the Debug app and rerun the Studio check." >&2
                 failed=1

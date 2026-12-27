@@ -1,9 +1,10 @@
 import PolyCore
 import SwiftUI
 
-/// A front view of the recipe. Paired points edit the same symmetric settings.
+/// The front and profile maps edit the same symmetric native face.
 struct StudioFaceMap: View {
     @Binding var face: FaceShape
+    let profile: Bool
     let editing: (Bool) -> Void
     @Namespace private var space
     @GestureState private var origin: FaceShape?
@@ -16,18 +17,18 @@ struct StudioFaceMap: View {
     private var active: Feature? { origin == nil ? hovered ?? selected : selected }
 
     var body: some View {
-        let drawing = Drawing(face)
+        let drawing = Drawing(face, profile: profile)
         let border = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(spacing: 0) {
             GeometryReader { box in
                 Canvas { context, size in drawing.draw(in: &context, size: size) }
                     .accessibilityHidden(true)
-                ForEach(Feature.allCases, id: \.self) { feature in
+                ForEach(profile ? [Feature.nose, .mouth, .chin] : Feature.allCases, id: \.self) { feature in
                     let point = drawing.point(feature)
                     let middle = box.size.width / 2
                     handle(feature, side: 1)
                         .position(x: middle + point.x, y: point.y)
-                    if point.x > 0 {
+                    if !profile && point.x > 0 {
                         handle(feature, side: -1)
                             .position(x: middle - point.x, y: point.y)
                     }
@@ -38,10 +39,10 @@ struct StudioFaceMap: View {
             HStack(spacing: 8) {
                 if let active {
                     Text(active.rawValue).fontWeight(.semibold).foregroundStyle(Self.mint)
-                    Text(active.hint)
+                    Text(hint(active))
                 } else {
                     Image(systemName: "hand.draw").foregroundStyle(Self.mint)
-                    Text("Drag a point to shape the face")
+                    Text(profile ? "Drag outward for depth, up for height" : "Drag a point to shape the face")
                 }
                 Spacer(minLength: 0)
             }
@@ -58,6 +59,12 @@ struct StudioFaceMap: View {
         .onChange(of: origin) { if origin == nil { editing(false) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.studio.faceMap")
+    }
+
+    private func hint(_ feature: Feature) -> String {
+        if profile && feature == .chin { return "↔ Projection   ↕ Length" }
+        if profile && feature == .mouth { return "↔ Fullness   ↕ Height" }
+        return feature.hint
     }
 
     private func handle(_ feature: Feature, side: CGFloat) -> some View {
@@ -92,14 +99,14 @@ struct StudioFaceMap: View {
                 return .handled
             }
             .accessibilityLabel(feature.rawValue)
-            .accessibilityIdentifier("studio.landmark.\(feature.rawValue).\(side > 0 ? "L" : "R")")
+            .accessibilityIdentifier(profile ? "studio.profile.\(feature.rawValue)" : "studio.landmark.\(feature.rawValue).\(side > 0 ? "L" : "R")")
             .accessibilityAdjustableAction { direction in
                 let step = direction == .increment ? 2.0 : -2.0
-                let shift = feature == .chin ? CGSize(width: 0, height: step) : CGSize(width: step * side, height: 0)
+                let shift = feature == .chin && !profile ? CGSize(width: 0, height: step) : CGSize(width: step * side, height: 0)
                 adjust(feature, side: side, from: face, by: shift)
             }
-            .accessibilityHint(feature.hint)
-            .help("\(feature.rawValue)  \(feature.hint)")
+            .accessibilityHint(hint(feature))
+            .help("\(feature.rawValue)  \(hint(feature))")
     }
 
     // The pointer can travel farther than the anatomical range. Always measure
@@ -108,7 +115,7 @@ struct StudioFaceMap: View {
         // A replacement from elsewhere in the inspector takes precedence.
         guard face == start || (lastEdit?.before == start && lastEdit?.after == face) else { return }
         selected = feature
-        let next = feature.moved(start, side: side, by: drag)
+        let next = feature.moved(start, side: side, by: drag, profile: profile)
         guard next != face else { return }
         lastEdit = next == start ? nil : (start, next)
         face = next
@@ -130,7 +137,7 @@ struct StudioFaceMap: View {
             }
         }
 
-        func moved(_ start: FaceShape, side: CGFloat, by drag: CGSize) -> FaceShape {
+        func moved(_ start: FaceShape, side: CGFloat, by drag: CGSize, profile: Bool) -> FaceShape {
             var result = start
             let outward = side * drag.width, up = -drag.height
             func move(_ setting: FaceShape.Setting, _ points: CGFloat) {
@@ -141,9 +148,11 @@ struct StudioFaceMap: View {
             case .eyes: move(.eyeSpacing, outward); move(.eyeLevel, up)
             case .cheeks: move(.cheeks, outward)
             case .nose: move(.noseSize, outward); move(.noseLevel, up)
-            case .mouth: move(.mouthWidth, outward); move(.mouthLevel, up)
+            case .mouth: move(profile ? .lips : .mouthWidth, outward); move(.mouthLevel, up)
             case .jaw: move(.jaw, outward)
-            case .chin: move(.faceLength, -up)
+            case .chin:
+                if profile { move(.chin, outward) }
+                move(.faceLength, -up)
             }
             return result
         }
@@ -154,13 +163,23 @@ struct StudioFaceMap: View {
     private struct Drawing {
         let face: FaceShape
         let pins: FaceLandmarks
+        let profile: Bool
 
-        init(_ face: FaceShape) {
+        init(_ face: FaceShape, profile: Bool) {
             self.face = face
+            self.profile = profile
             pins = FaceLandmarks.project(face, height: 1)
         }
 
         func point(_ feature: Feature) -> CGPoint {
+            if profile {
+                switch feature {
+                case .nose: return CGPoint(x: 78 + face[.noseSize] * 12, y: 117 - face[.noseLevel] * 6)
+                case .mouth: return CGPoint(x: 62 + face[.lips] * 8, y: 151 - face[.mouthLevel] * 6)
+                case .chin: return CGPoint(x: 53 + face[.chin] * 13, y: 186 + face[.faceLength] * 7)
+                default: break
+                }
+            }
             switch feature {
             case .temples: return CGPoint(x: 66 + 5 * face[.faceWidth], y: 80)
             case .eyes: return project(pins.rightEye)
@@ -181,7 +200,37 @@ struct StudioFaceMap: View {
             CGPoint(x: (p.x - 0.5) * 206, y: 10 + p.y * 180)
         }
 
+        private func drawProfile(_ context: inout GraphicsContext, _ size: CGSize) {
+            context.translateBy(x: size.width / 2, y: 0)
+            let nose = point(.nose), lips = point(.mouth), chin = point(.chin)
+            let line = Color(red: 0.58, green: 0.74, blue: 0.85)
+            var outline = Path()
+            outline.move(to: CGPoint(x: -35, y: 192))
+            outline.addCurve(to: CGPoint(x: -75, y: 88), control1: CGPoint(x: -26, y: 130), control2: CGPoint(x: -83, y: 147))
+            outline.addCurve(to: CGPoint(x: 55, y: 70), control1: CGPoint(x: -82, y: -8), control2: CGPoint(x: 50, y: -16))
+            outline.addCurve(to: nose, control1: CGPoint(x: 60, y: 89), control2: CGPoint(x: 47, y: 90))
+            outline.addQuadCurve(to: CGPoint(x: 56, y: nose.y + 12), control: CGPoint(x: nose.x + 2, y: nose.y + 10))
+            outline.addQuadCurve(to: lips, control: CGPoint(x: 53, y: lips.y - 7))
+            outline.addCurve(to: chin, control1: CGPoint(x: lips.x + 4, y: lips.y + 13), control2: CGPoint(x: chin.x - 8, y: chin.y - 22))
+            outline.addQuadCurve(to: CGPoint(x: -17, y: 152), control: CGPoint(x: 25, y: chin.y + 5))
+            context.fill(outline, with: .color(line.opacity(0.09)))
+            context.stroke(outline, with: .color(line), lineWidth: 1.6)
+            var details = Path()
+            details.addEllipse(in: CGRect(x: -24, y: 98, width: 20, height: 35))
+            details.addLines([CGPoint(x: 28, y: 98), CGPoint(x: 44, y: 92), CGPoint(x: 43, y: 102), CGPoint(x: 28, y: 98)])
+            details.move(to: CGPoint(x: 23, y: 87))
+            details.addQuadCurve(to: CGPoint(x: 48, y: 85), control: CGPoint(x: 34, y: 78))
+            details.move(to: lips)
+            details.addLine(to: CGPoint(x: 38, y: lips.y))
+            context.stroke(details, with: .color(line.opacity(0.85)), lineWidth: 1.5)
+            for (name, point) in [("Nose", nose), ("Lips", lips), ("Chin", chin)] {
+                context.draw(Text(name).font(.caption).foregroundColor(line),
+                             at: CGPoint(x: point.x + 14, y: point.y), anchor: .leading)
+            }
+        }
+
         func draw(in context: inout GraphicsContext, size: CGSize) {
+            if profile { drawProfile(&context, size); return }
             let slate = Color(red: 0.56, green: 0.70, blue: 0.84)
             let temple = point(.temples), cheek = point(.cheeks), jaw = point(.jaw), chin = point(.chin)
             let eye = point(.eyes), nose = point(.nose), mouth = point(.mouth)
