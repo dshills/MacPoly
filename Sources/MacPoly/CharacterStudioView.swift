@@ -1,0 +1,398 @@
+import SwiftUI
+import simd
+import PolyCore
+import PolyEvaluation
+
+struct CharacterStudioView: View {
+    @Bindable var session: CharacterStudioSession
+    @State private var dragStart: Int?
+    @State private var group = "Face"
+    private let accent = Color(red: 0.37, green: 0.91, blue: 0.79)
+    private let panel = Color(red: 0.098, green: 0.116, blue: 0.148)
+    private var draft: StudioCharacter { session.recipe }
+    private typealias Section = CharacterStudioSession.Section
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            HStack(spacing: 0) {
+                rail.frame(width: 172)
+                Divider()
+                stage
+                Divider()
+                inspector.frame(width: 326)
+            }
+            Divider()
+            status
+        }
+        .frame(minWidth: 940, minHeight: 630)
+        .background(panel)
+        .preferredColorScheme(.dark)
+        .tint(accent)
+        .disabled(session.busy)
+        .onAppear { if session.image == nil { session.refresh() } }
+    }
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "person.crop.square.stack").foregroundStyle(accent).font(.title2)
+            Text("Character Studio").font(.system(size: 16, weight: .semibold))
+            Divider().frame(height: 22)
+            Button("Open", systemImage: "folder") { session.open() }
+            Button("Save", systemImage: "square.and.arrow.down") { session.save() }
+            Spacer()
+            Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                .disabled(!session.canUndo).labelStyle(.iconOnly).help("Undo Studio edit")
+            Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                .disabled(!session.canRedo).labelStyle(.iconOnly).help("Redo Studio edit")
+            Divider().frame(height: 22)
+            Button("Export GLB…", systemImage: "shippingbox") { session.exportGLB() }
+                .accessibilityIdentifier("studio.export")
+            Button { session.insert() } label: {
+                Label("Add to Scene", systemImage: "plus").fontWeight(.semibold)
+                    .foregroundStyle(Color.black.opacity(0.86)).padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(accent, in: RoundedRectangle(cornerRadius: 8))
+            }.accessibilityIdentifier("studio.insert")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20).frame(height: 58)
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.35)
+            .foregroundStyle(.secondary)
+    }
+
+    private var rail: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            heading("Character").padding(.bottom, 4)
+            TextField("Name", text: session.field(\.name))
+                .textFieldStyle(.plain).font(.title2.weight(.medium)).accessibilityLabel("Character name")
+            Menu {
+                ForEach(StudioCharacter.Preset.allCases) { preset in
+                    Button("\(preset.rawValue) · \(StudioCharacter(preset).face.style == .natural ? "Natural" : "Stylized")") {
+                        session.edit(StudioCharacter(preset))
+                        group = "Face"
+                    }
+                }
+            } label: { Label("Presets", systemImage: "square.grid.2x2") }
+            .padding(.bottom, 15)
+            Divider()
+            heading("Edit").padding(.vertical, 9)
+            ForEach(Section.allCases) { item in
+                let chosen = item == session.section
+                Button {
+                    session.select(item)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.icon).frame(width: 19)
+                        Text(item.rawValue)
+                        Spacer()
+                    }
+                    .font(.system(size: 13, weight: chosen ? .semibold : .regular))
+                    .foregroundStyle(chosen ? accent : .white.opacity(0.77))
+                    .padding(.horizontal, 9).frame(height: 34)
+                    .background(chosen ? accent.opacity(0.115) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.\(item.rawValue)")
+            }
+            Spacer(minLength: 6)
+            Divider()
+            heading("Rig").padding(.vertical, 5)
+            stat("Joints", "\(session.joints)")
+            stat("Morphs", "\(session.keys)")
+            stat("Vertices", session.vertices.formatted())
+        }.padding(15)
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).monospacedDigit()
+        }.font(.system(size: 12))
+    }
+
+    private var stage: some View {
+        GeometryReader { g in
+            let size = min(g.size.width * 1.22, g.size.height - 38)
+            ZStack {
+                RadialGradient(colors: [Color(red: 0.32, green: 0.40, blue: 0.47), Color(red: 0.115, green: 0.146, blue: 0.19)],
+                               center: .init(x: 0.46, y: 0.35), startRadius: 10, endRadius: g.size.height * 0.83)
+                if let image = session.image {
+                    Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                        .frame(width: size, height: size).offset(y: 8)
+                        .shadow(color: .black.opacity(0.2), radius: 20, y: 12)
+                        .accessibilityLabel("Character preview")
+                } else if session.error.isEmpty {
+                    ProgressView("Building \(draft.name)…")
+                }
+                VStack {
+                    HStack {
+                        Picker("Framing", selection: $session.portrait) {
+                            Text("Full body").tag(false)
+                            Text("Portrait").tag(true)
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: 158)
+                            .onChange(of: session.portrait) { session.refresh() }
+                        Spacer()
+                        Menu("View") {
+                            ForEach([0, 45, 90, 180, -90, -45], id: \.self) { value in
+                                Button("\(value)°") { session.angle = value; session.refresh() }
+                            }
+                        }.fixedSize()
+                    }
+                    Spacer()
+                    HStack(spacing: 12) {
+                        Button { turn(-15) } label: { Image(systemName: "rotate.left") }.help("Rotate left")
+                        Text("\(session.angle)°").monospacedDigit().frame(width: 44)
+                        Button { turn(15) } label: { Image(systemName: "rotate.right") }.help("Rotate right")
+                        Divider().frame(height: 16)
+                        Button { magnify(-0.1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out")
+                        Button { session.angle = 0; session.zoom = 1; session.refresh() } label: {
+                            Image(systemName: "viewfinder")
+                        }.help("Front view")
+                        Button { magnify(0.1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in")
+                    }
+                    .buttonStyle(.plain).padding(.vertical, 10).padding(.horizontal, 17)
+                    .background(.black.opacity(0.46), in: Capsule())
+                }.padding(18)
+            }
+            .frame(width: g.size.width, height: g.size.height).clipped()
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 6).onChanged { drag in
+                if dragStart == nil { dragStart = session.angle }
+                session.angle = ((dragStart ?? 0) + Int(drag.translation.width / 2)) % 360
+                session.refresh()
+            }.onEnded { _ in dragStart = nil })
+        }
+    }
+
+    private func magnify(_ delta: Double) {
+        session.zoom = max(0.65, min(2.5, session.zoom + delta))
+        session.refresh()
+    }
+
+    private func turn(_ delta: Int) {
+        session.angle = (session.angle + delta) % 360
+        session.refresh()
+    }
+
+    private var status: some View {
+        HStack(spacing: 10) {
+            if session.busy || session.updating { ProgressView().controlSize(.small) }
+            else { Circle().fill(session.error.isEmpty ? accent : .orange).frame(width: 7, height: 7) }
+            if !session.error.isEmpty { Text(session.error).foregroundStyle(.orange).textSelection(.enabled) }
+            else if !session.notice.isEmpty { Text(session.notice) }
+            else if session.updating { Text("Updating preview…") }
+            else { Text("Drag to orbit") }
+            Spacer()
+            Text(draft.face.style == .natural ? "Natural" : "Stylized")
+            Divider().frame(height: 14)
+            Text("\(Int((draft.height * 100).rounded())) cm").monospacedDigit()
+            Divider().frame(height: 14)
+            Text(draft.detail.title + " detail")
+        }.font(.system(size: 12)).foregroundStyle(.secondary)
+            .padding(.horizontal, 17).padding(.vertical, 10).frame(minHeight: 36)
+    }
+
+    private var inspector: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(session.section.rawValue).font(.system(size: 19, weight: .semibold))
+                Spacer()
+                if session.section == .face {
+                    Menu("Face preset") {
+                        Button("Natural") { session.field(\.face).wrappedValue = FaceShape(); group = "Face" }
+                        Divider()
+                        ForEach(FaceShape.Preset.allCases) { preset in
+                            Button(preset.title) { session.field(\.face).wrappedValue = preset.face }
+                        }
+                    }.fixedSize()
+                }
+            }.padding(17)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    switch session.section {
+                    case .body: proportions
+                    case .face: facial
+                    case .expression: expression
+                    case .surface: surfaces
+                    case .hair: grooming
+                    case .outfit: outfit
+                    case .pose: motion
+                    }
+                }.padding(17)
+            }.id(session.section)
+        }
+    }
+
+    private func slider(_ title: String, _ path: WritableKeyPath<StudioCharacter, Double>,
+                        _ range: ClosedRange<Double> = 0...1) -> some View {
+        row(title, session.field(path), range)
+    }
+
+    private func row(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        VStack(spacing: 3) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(binding.wrappedValue, format: .number.precision(.fractionLength(2)))
+                    .monospacedDigit().foregroundStyle(accent)
+            }
+            Slider(value: binding, in: range).controlSize(.small).accessibilityLabel(title)
+        }
+    }
+
+    @ViewBuilder private var proportions: some View {
+        Picker("Detail", selection: session.field(\.detail)) {
+            Text("Medium").tag(CharacterBody.Detail.medium)
+            Text("High").tag(CharacterBody.Detail.high)
+        }.pickerStyle(.segmented)
+        heading("Proportions")
+        slider("Height (m)", \.height, 1.3...2.25)
+        slider("Head share", \.head, 0.10...min(0.25, 0.78 - draft.legs))
+        slider("Leg share", \.legs, 0.36...min(0.59, 0.78 - draft.head))
+        slider("Build", \.width, 0.62...1.5)
+        slider("Muscle definition", \.tone)
+        heading("Hands")
+        slider("Hand size", \.hand.size, 0.6...1.6)
+        slider("Finger length", \.hand.fingerLength, 0.7...1.4)
+        slider("Finger width", \.hand.fingerThickness, 0.7...1.4)
+        slider("Knuckles", \.hand.knuckles, 0...2)
+        slider("Nail length", \.hand.nails, 0...3)
+    }
+
+    private var natural: Set<FaceShape.Setting> {
+        [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .eyeWidth, .eyeHeight, .eyeTilt, .eyeSpacing,
+         .eyeLevel, .noseSize, .noseLevel, .mouthWidth, .mouthLevel, .lips]
+    }
+
+    private func setting(_ key: FaceShape.Setting) -> Binding<Double> {
+        Binding(get: { draft.face[key] }, set: { value in
+            var face = draft.face
+            face[key] = value
+            session.field(\.face).wrappedValue = face
+        })
+    }
+
+    @ViewBuilder private var facial: some View {
+        StudioFaceMap(face: session.field(\.face))
+        let groups = FaceShape.groups.filter { draft.face.style == .anime || $0.title != "Brows" }
+        Picker("Features", selection: $group) {
+            ForEach(groups, id: \.title) { item in Text(item.title).tag(item.title) }
+        }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+        let settings = groups.first(where: { $0.title == group })?.settings ?? groups[0].settings
+        ForEach(settings.filter { draft.face.style == .anime || natural.contains($0) }) { key in
+            row(key.title, setting(key), -1...1).help(key.help)
+        }
+    }
+
+    @ViewBuilder private var expression: some View {
+        heading("Blend expressions")
+        slider("Smile", \.smile)
+        slider("Brows", \.brows, -1...1)
+        slider("Blink", \.blink)
+        slider("Open jaw", \.jaw)
+        if draft.face.style == .anime { slider("Gaze", \.gaze, -1...1) }
+        Toggle("Fitted teeth", isOn: session.field(\.teeth))
+        Toggle("Blink during motion", isOn: session.field(\.autoBlink))
+        Button("Neutral expression") {
+            var copy = draft
+            copy.smile = 0; copy.brows = 0; copy.blink = 0; copy.jaw = 0; copy.gaze = 0
+            session.edit(copy)
+        }
+    }
+
+    private func tint(_ title: String, _ path: WritableKeyPath<StudioCharacter, SIMD3<Double>>) -> some View {
+        ColorPicker(title, selection: Binding(get: {
+            let c = draft[keyPath: path]
+            return Color(.sRGBLinear, red: c.x, green: c.y, blue: c.z)
+        }, set: { color in
+            let c = color.resolve(in: EnvironmentValues())
+            let rgb = SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue))
+            session.field(path).wrappedValue = simd_clamp(rgb, .zero, .one)
+        }), supportsOpacity: false)
+    }
+
+    @ViewBuilder private var surfaces: some View {
+        heading("Complexion")
+        tint("Skin", \.skin)
+        slider("Roughness", \.roughness)
+        slider("Subsurface scattering", \.scatter)
+        Divider()
+        heading("Eyes")
+        tint("Iris color", \.eyes)
+        if draft.face.style == .anime {
+            row("Iris size", setting(.iris), -1...1)
+            row("Catchlights", setting(.highlight), -1...1)
+        }
+    }
+
+    @ViewBuilder private var grooming: some View {
+        Toggle("Fitted hair", isOn: session.field(\.wearsHair))
+        tint("Hair color", \.hair)
+        if draft.wearsHair {
+            Picker("Style", selection: session.field(\.layers)) {
+                Text("Sculpted").tag(LayeredCut?.none)
+                ForEach(LayeredCut.allCases) { cut in Text(cut.title).tag(Optional(cut)) }
+            }
+            if draft.layers != nil {
+                slider("Fringe over eyes", \.fringe)
+                slider("Swing", \.swing)
+                slider("Stiffness", \.stiffness)
+            } else {
+                Picker("Cut", selection: session.field(\.cut)) {
+                    ForEach(HairStyle.Cut.allCases) { cut in Text(cut.title).tag(cut) }
+                }
+                slider("Length", \.length, 0.3...3)
+                slider("Volume", \.volume, 0.3...2.5)
+                slider("Part", \.part, -1...1)
+                slider("Curl", \.curl)
+            }
+        }
+    }
+
+    @ViewBuilder private var outfit: some View {
+        Picker("Style", selection: session.field(\.outfit)) {
+            ForEach(StudioCharacter.Outfit.allCases, id: \.self) { style in
+                Text(style.rawValue.capitalized).tag(style)
+            }
+        }
+        tint("Top", \.top)
+        tint("Bottom", \.bottom)
+        tint("Footwear", \.shoes)
+        if draft.outfit == .pleated {
+            heading("Pleated skirt")
+            slider("Length", \.hem)
+            slider("Flare", \.flare)
+            slider("Drape", \.drape)
+            Text("The fabric settles during fitting and follows the leg bones in motion.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var motion: some View {
+        Picker("Clip", selection: session.field(\.motion)) {
+            ForEach(StudioCharacter.motions) { move in Text(move.title).tag(move) }
+        }
+        slider("Speed", \.speed, 0.5...1.5)
+        HStack {
+            Button(session.playing ? "Pause" : "Play", systemImage: session.playing ? "pause.fill" : "play.fill") {
+                session.playing.toggle()
+                session.refresh()
+            }
+            Slider(value: Binding(get: { Double(session.step) }, set: {
+                session.playing = false; session.step = Int($0); session.refresh()
+            }), in: 0...24, step: 1).accessibilityLabel("Sample pose")
+        }
+        stat("Frame", "\(session.step * session.frameCount / 24) / \(session.frameCount)")
+        Divider()
+        heading("Rest measurements")
+        stat("Shoulder to wrist", String(format: "%.1f cm", session.arm * 100))
+        stat("Hip to ankle", String(format: "%.1f cm", session.leg * 100))
+        Text("The selected motion and idle are included in the scene and GLB. Preview uses 24 intervals per clip.")
+            .font(.callout).foregroundStyle(.secondary)
+    }
+}

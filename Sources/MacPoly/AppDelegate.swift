@@ -283,7 +283,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         comeForward()
         #endif
 
-        if needsStartupDocument(notification) {
+        if ProcessInfo.processInfo.arguments.contains("--character-studio") {
+            documentController.openCharacterStudio(nil)
+        } else if needsStartupDocument(notification) {
             _ = applicationOpenUntitledFile(NSApp)
         }
 
@@ -315,7 +317,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if InterfaceSnapshots.isRunning { return true }
         #endif
         guard documentController.canOpenStarter else { return true }
-        if ProcessInfo.processInfo.arguments.contains("--empty") {
+        if ProcessInfo.processInfo.arguments.contains("--empty") || ProcessInfo.processInfo.arguments.contains("--character-studio") {
             documentController.newEmptyDocumentAction(nil)
         } else {
             documentController.newDefaultDocumentAction(nil)

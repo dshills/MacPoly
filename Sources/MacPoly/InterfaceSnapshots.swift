@@ -1017,6 +1017,9 @@ struct InterfacePicture {
     static let all: [InterfacePicture] = [resetNotices, footage, firstStart, turning, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, lightLayers, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, boneGroups, poseRoom, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, rufflePictures, strapPictures, deletions, motionKeys].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
+        InterfacePicture("character-studio", size: NSSize(width: 1300, height: 850)) { controller in
+            try await CharacterStudioWindow.checkWorkspace(controller)
+        },
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
         sculpt("sets-light", open: ["macpoly.sculpt.faceSets", "Protect Areas"], appearance: .light, sculptSets),
         sculpt("trim", open: ["macpoly.sculpt.stamp", "macpoly.sculpt.trim"], sculptTrim),

@@ -1,0 +1,183 @@
+import Foundation
+import PolyCore
+import simd
+
+/// Authoring settings, independent of generated resource IDs and the host scene.
+/// Lengths are meters, colors are linear RGB, and left/right are the wearer's.
+public struct StudioCharacter: Codable, Equatable, Sendable {
+    public enum Preset: String, CaseIterable, Identifiable, Sendable {
+        case mira = "Mira", theo = "Theo", aya = "Aya", kai = "Kai"
+        public var id: String { rawValue }
+    }
+
+    public enum Outfit: String, Codable, CaseIterable, Sendable {
+        case fitted, shorts, layered, pleated
+    }
+
+    public static let motions: [HumanMove] = [.idle, .wave, .walk, .nod, .cheer, .dance]
+    public private(set) var version = 1
+    public var name = "Mira"
+    public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
+    public var tone = 0.0
+    public var detail = CharacterBody.Detail.medium
+    public var hand = HandModel.Look.ordinary
+    public var face = FaceShape.Preset.atelier.face
+    public var skin = SIMD3(0.74, 0.38, 0.23), eyes = SIMD3(0.034, 0.24, 0.22)
+    public var hair = SIMD3(0.165, 0.045, 0.022), top = SIMD3(0.024, 0.275, 0.265)
+    public var bottom = SIMD3(0.046, 0.062, 0.104), shoes = SIMD3(0.105, 0.058, 0.042)
+    public var roughness = 0.52, scatter = 0.09
+    public var wearsHair = true
+    public var layers: LayeredCut? = .layered
+    public var cut = HairStyle.Cut.swept
+    public var length = 1.0, volume = 1.0, curl = 0.18, part = 0.0
+    public var fringe = 0.18, swing = 0.0, stiffness = 0.35
+    public var smile = 0.18, brows = 0.0, blink = 0.0, jaw = 0.0, gaze = 0.0
+    public var teeth = false
+    public var outfit = Outfit.fitted
+    public var hem = 0.52, flare = 0.48, drape = 0.64
+    public var motion = HumanMove.idle
+    public var speed = 1.0
+    public var autoBlink = true
+
+    public init(_ preset: Preset = .mira) {
+        name = preset.rawValue
+        switch preset {
+        case .mira:
+            face[.eyeWidth] = -0.30
+            face[.eyeHeight] = -0.04
+            face[.iris] = 0.06
+        case .theo:
+            face = FaceShape(.natural, [.jaw: 0.35, .cheeks: -0.18, .noseSize: 0.22])
+            height = 1.84; head = 0.135; legs = 0.50; width = 1.04
+            layers = nil; cut = .short
+            skin = [0.42, 0.19, 0.108]; hair = [0.036, 0.017, 0.012]; eyes = [0.24, 0.118, 0.028]
+            top = [0.18, 0.25, 0.40]; bottom = [0.065, 0.056, 0.045]
+        case .aya:
+            face = FaceShape.Preset.gentle.face
+            height = 1.62; width = 0.77; head = 0.177
+            layers = .highPonytail; outfit = .layered
+            hair = [0.032, 0.024, 0.056]; skin = [0.88, 0.55, 0.40]
+            eyes = [0.18, 0.34, 0.55]; top = [0.55, 0.12, 0.086]; bottom = [0.16, 0.05, 0.08]
+        case .kai:
+            face = FaceShape(.natural, [.jaw: -0.21, .faceWidth: -0.15, .eyeTilt: 0.28])
+            height = 1.69; head = 0.14; legs = 0.495; width = 0.94
+            layers = nil; cut = .curly; curl = 0.74; outfit = .shorts
+            skin = [0.29, 0.109, 0.065]; hair = [0.027, 0.014, 0.009]
+            eyes = [0.18, 0.076, 0.034]; top = [0.76, 0.32, 0.052]
+        }
+    }
+
+    public var body: CharacterBody {
+        var body = CharacterBody(.realistic, height: height, head: head, legs: legs, width: width,
+                                 detail: detail, face: face, hand: hand,
+                                 colors: [.skin: skin, .eyes: eyes, .hair: hair, .top: top, .bottom: bottom, .shoes: shoes])
+        body.bareLegs = outfit != .fitted
+        body.muscleTone = tone
+        return body
+    }
+
+    public func validate() throws {
+        guard version == 1 else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
+              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
+        }
+        if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
+        guard unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
+              (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
+              [.medium, .high].contains(detail), Self.motions.contains(motion) else {
+            throw PolyCoreError.invalidOperation("The Studio document has unsupported settings.")
+        }
+    }
+
+    public func encoded() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    public static func read(_ data: Data) throws -> Self {
+        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("This Studio document exceeds 256 KB.") }
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        try value.validate()
+        return value
+    }
+
+    public struct Result: Sendable {
+        public let scene: DocumentSnapshot
+        public let bodyID: ObjectID
+        public let skeletonID: SkeletonID
+        public let clipID: ClipID?
+        public let command: DocumentCommand
+    }
+
+    /// The same graph powers the draft, the one-step insertion and delivery. A static
+    /// preview omits clip solving. Delivery includes idle plus the selected performance.
+    public func make(in base: DocumentSnapshot = .makeEmpty(), at place: SIMD3<Double> = .zero,
+                     animated: Bool = true) throws -> Result {
+        try validate()
+        try Task.checkCancellation()
+        let id = ObjectID(), label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let made = try NewFigure.add(body, name: label, objectID: id, at: place, blinks: autoBlink,
+                                     moves: .init(moves: []), hair: nil,
+                                     skirt: outfit == .layered ? .layeredSkirt : nil, to: base)
+        var scene = base
+        func apply(_ command: DocumentCommand) throws {
+            try Task.checkCancellation()
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(),
+                                               nextRevision: base.revision).get().snapshot
+        }
+        try apply(made.command)
+        if scene.objects[id]?.figure == nil { try apply(.setFigure(objectID: id, FigureShape(body))) }
+        if outfit == .pleated {
+            try apply(scene.studioGarmentCommand(for: id, length: hem, flare: flare, drape: drape, color: bottom))
+        }
+        if teeth { try apply(scene.studioDentitionCommand(for: id)) }
+        if wearsHair {
+            var style: HairStyle
+            if let layers {
+                style = try scene.drawnStyle(layers, on: id)
+                style.overEyes = fringe
+                style.swing = HairSwing(swing: swing, stiffness: stiffness)
+            } else {
+                style = HairStyle(cut, length: length, volume: volume, part: part, curl: curl, color: hair)
+            }
+            try apply(scene.hairCommand(style, on: id).command)
+        }
+        guard let data = scene.objects[id]?.kind.meshData, let rig = scene.skeletons[made.skeletonID] else {
+            throw PolyCoreError.invalidOperation("The Studio figure is missing its skin or skeleton.")
+        }
+        let bones = try HumanBones(rig)
+        scene.skeletons[rig.id] = rig.applying(try bones.stance(size: BodyMeasure(bones, in: scene)))
+        var controls = data.faceControls
+        let values = ["Smile": SIMD2(0.0, smile), "Open Mouth": [0, -jaw], "Blink": [0, blink],
+                      "Brows": [0, brows], "Look": [gaze, 0]]
+        for i in controls.indices {
+            if let value = values[controls[i].name] { controls[i].value = value }
+        }
+        try apply(.setFaceControls(objectID: id, controls: controls, label: "Expression"))
+        for case let slot? in data.materialSlots {
+            guard var material = scene.materials[slot], material.name == "\(label) \(CharacterBody.Part.skin.title)" else { continue }
+            material.roughnessFactor = roughness
+            material.subsurfaceFactor = scatter
+            material.subsurfaceColor = skin
+            try apply(.updateMaterial(material: material))
+        }
+        var clipID: ClipID?
+        if animated {
+            let moves = motion == .idle ? [motion] : [motion, .idle]
+            let clips = try scene.humanMovesCommand(.init(moves: moves, speed: speed), skeletonID: rig.id, name: label)
+            try apply(clips.command)
+            clipID = clips.moves.first?.clipID
+            scene = try HairMotion.onNewFigure(rig.id, in: scene)
+        }
+        scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
+        let command = DocumentCommand.batch(commands: [
+            .requireRevision(documentID: base.documentID, revision: base.revision),
+            base.change(to: scene, label: "Add \(label)"), .selectObjects(ids: [id])
+        ], label: "Add \(label)")
+        return Result(scene: scene, bodyID: id, skeletonID: rig.id, clipID: clipID, command: command)
+    }
+}
