@@ -52,11 +52,11 @@ enum MCPToolGuide {
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
         "game_asset_check", "game_asset_export", "game_set_looks", "game_set_check", "motion_check",
         "character_studio_inspect", "character_studio_review", "character_studio_review_add",
-        "character_studio_recipe", "character_studio_open", "character_studio_save",
+        "character_studio_preview", "character_studio_export", "character_studio_recipe", "character_studio_open", "character_studio_save",
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
         "cad_link_status", "cad_link_return", "deliver_shots", "light_layers"
     ]
-    private static let writesFiles: Set<String> = ["character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
+    private static let writesFiles: Set<String> = ["character_studio_export", "character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
 
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
@@ -518,6 +518,8 @@ enum MCPToolGuide {
         case "game_set_check": return "Checking what fits the set"
         case "mesh_turn_right_side_out": return "Turning parts right side out"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_studio_preview": return "Previewing a character pose"
+        case "character_studio_export": return "Checking character delivery"
         case "character_studio_recipe": return "Preparing a character recipe"
         case "character_studio_open": return "Opening a character recipe"
         case "character_studio_save": return "Saving a character recipe"

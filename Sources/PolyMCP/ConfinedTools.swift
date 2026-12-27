@@ -3,7 +3,7 @@
 enum ConfinedTools {
     /// These work only on the project. Some can also save a file, and then the setting that names it is refused.
     static let allowed = Set("""
-        character_studio_recipe character_studio_inspect character_studio_add character_studio_edit
+        character_studio_preview character_studio_recipe character_studio_inspect character_studio_add character_studio_edit
         cad_link_finish cad_link_sculpt cad_link_status cad_link_studio
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
         animal_add animal_moves animal_shape building_add character_add character_dress character_face character_gun character_hair character_hands character_moves character_ruffle character_strap clip_action clip_create composite_graph configure_atmosphere configure_post_process constraint_add
@@ -68,7 +68,7 @@ enum ConfinedTools {
     /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none,
     /// and `clipboard_use` can bring in what was copied there.
     static let refused = Set("""
-        character_studio_open character_studio_save
+        character_studio_export character_studio_open character_studio_save
         cad_link_load cad_link_refresh cad_link_return
         asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz match_video
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz

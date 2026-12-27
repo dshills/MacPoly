@@ -5701,6 +5701,79 @@
     },
     {
       "changes" : false,
+      "name" : "character_studio_preview",
+      "settings" : {
+        "properties" : {
+          "azimuth" : {
+            "description" : "Degrees around the wearer. Default 0, facing the camera.",
+            "type" : "number"
+          },
+          "capture" : {
+            "description" : "Include the inline PNG. False reports only measurements and timing.",
+            "type" : "boolean"
+          },
+          "frame" : {
+            "description" : "Playable frame starting at zero. Omit for the standing pose.",
+            "type" : "integer"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "size" : {
+            "description" : "Square image side from 64 to 1024 pixels. Default 384.",
+            "type" : "integer"
+          },
+          "view" : {
+            "description" : "Camera crop. Default body.",
+            "enum" : [
+              "body",
+              "portrait",
+              "leftHand",
+              "rightHand"
+            ],
+            "type" : "string"
+          },
+          "zoom" : {
+            "description" : "Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "recipe"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_export",
+      "settings" : {
+        "properties" : {
+          "acceptReview" : {
+            "description" : "Only after approval, return the exact review ID for this character and delivery report.",
+            "type" : "string"
+          },
+          "character" : {
+            "description" : "Body or armature name or UUID from character_studio_inspect.",
+            "type" : "string"
+          },
+          "outputPath" : {
+            "description" : "New .glb file. Omit for in-memory verification and loss review.",
+            "type" : "string"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination."
+    },
+    {
+      "changes" : false,
       "name" : "character_studio_inspect",
       "settings" : {
         "properties" : {

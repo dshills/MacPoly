@@ -517,7 +517,7 @@ internal final class MCPRenderEngine: Sendable {
         )
     }
 
-    private static func encodePNG(cgImage: CGImage) throws -> Data {
+    static func encodePNG(cgImage: CGImage) throws -> Data {
         let mutableData = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             mutableData as CFMutableData,

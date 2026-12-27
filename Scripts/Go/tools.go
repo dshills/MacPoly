@@ -2242,6 +2242,46 @@ func (t Tools) CharacterStudioSave(settings CharacterStudioSaveTool) (*ToolReply
 	return t.scene.Tool("character_studio_save", settings)
 }
 
+// CharacterStudioPreviewTool holds the settings of Tools.CharacterStudioPreview.
+type CharacterStudioPreviewTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Degrees around the wearer. Default 0, facing the camera.
+	Azimuth *float64 `json:"azimuth,omitempty"`
+	// Include the inline PNG. False reports only measurements and timing.
+	Capture *bool `json:"capture,omitempty"`
+	// Playable frame starting at zero. Omit for the standing pose.
+	Frame *int `json:"frame,omitempty"`
+	// Square image side from 64 to 1024 pixels. Default 384.
+	Size *int `json:"size,omitempty"`
+	// Camera crop. Default body. One of: body, portrait, leftHand, rightHand.
+	View *string `json:"view,omitempty"`
+	// Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.
+	Zoom *float64 `json:"zoom,omitempty"`
+}
+
+// CharacterStudioPreview: Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
+func (t Tools) CharacterStudioPreview(settings CharacterStudioPreviewTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_preview", settings)
+}
+
+// CharacterStudioExportTool holds the settings of Tools.CharacterStudioExport.
+type CharacterStudioExportTool struct {
+	// Only after approval, return the exact review ID for this character and delivery report.
+	AcceptReview *string `json:"acceptReview,omitempty"`
+	// Body or armature name or UUID from character_studio_inspect.
+	Character *string `json:"character,omitempty"`
+	// New .glb file. Omit for in-memory verification and loss review.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe,omitempty"`
+}
+
+// CharacterStudioExport: Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
+func (t Tools) CharacterStudioExport(settings CharacterStudioExportTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_export", settings)
+}
+
 // CharacterStudioInspectTool holds the settings of Tools.CharacterStudioInspect.
 type CharacterStudioInspectTool struct {
 	// Body or armature name or UUID from character_studio_inspect.

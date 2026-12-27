@@ -1,3 +1,4 @@
+import PolyMetal
 import XCTest
 import PolyCore
 import PolyEvaluation
@@ -665,5 +666,105 @@ extension CharacterToolTests {
         let cleared = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": .object(["posture": .null])])
         expected.posture = nil
         XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(cleared["recipe"]))), expected)
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioPreviewAndScriptCaptureMatchNative() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false; draft.motion = .wave; draft.autoBlink = false
+        draft.look([0.34, -0.21], left: false)
+        draft.fittings.waist = -0.16
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = ["recipe": recipe, "frame": .int(11), "size": .int(96), "azimuth": .double(-15)]
+        let response = await tools.serve("tools_run", ["tool": .string("character_studio_preview"), "settings": .object(args)])
+        XCTAssertFalse(response.isError)
+        guard case .text(let text)? = response.content.first,
+              case .image(let data, let mime)? = response.content.last else { return XCTFail("Missing Studio preview") }
+        XCTAssertEqual(mime, "image/png")
+        let info = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        let native = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            return try model.prepare(draft, animated: true)
+        }
+        let last = try XCTUnwrap(native.clipID.flatMap { native.scene.clips[$0]?.endFrame })
+        XCTAssertEqual(info["lastFrame"]?.intValue, last)
+        XCTAssertEqual(info["dimensions"]?["Waist"]?.doubleValue, draft.bodyDimensions(in: native.scene, bodyID: native.bodyID)[.waist])
+        XCTAssertEqual(info["rightEye"]?["gaze"]?.arrayValue?.first?.doubleValue, 0.34)
+        let middle = SIMD3(0, 0.51, 0) * draft.height, radius = SIMD3(0.36, 0.51, 0.18) * draft.height
+        let picture = try StudioSoftwarePreview.draw(native.scene, frame: 11, azimuth: -15,
+                                 region: .init(min: middle - radius, max: middle + radius), width: 96, height: 96)
+        XCTAssertEqual(try MCPRenderEngine.encodePNG(cgImage: picture), Data(base64Encoded: data))
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let settings = try script.prepare("character_studio_preview", settings: JSONEncoder().encode(args))
+        let copy = try script.run("character_studio_preview", settings: settings.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        let reply = try JSONDecoder().decode(JSONValue.self, from: copy.reply)
+        XCTAssertEqual(reply["pictures"]?.arrayValue?.first?["data"]?.stringValue, data)
+        XCTAssertEqual(reply["result"], info)
+        for bad in [["frame": JSONValue.int(Int64(last + 1))], ["size": .int(1025)], ["view": .string("invalid")]] {
+            try await studio("preview", args.merging(bad) { $1 }, fails: true)
+        }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testStudioExportRequiresReviewedSourceAndReopensOnlyThatCharacter() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.name = "Sol"; draft.motion = .wave; draft.wearsHair = false
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Sol.glb")
+        try await call("character_add", #"{"name":"Other","moves":["idle"]}"#)
+        let before = await host.readSnapshot()
+        try await studio("export", ["recipe": recipe, "outputPath": .string(url.path)], fails: true)
+        try await studio("export", ["recipe": recipe, "character": .string("Other")], fails: true)
+        let check = try await studio("export", ["recipe": recipe])
+        XCTAssertEqual(check["written"], .bool(false))
+        XCTAssertTrue(try XCTUnwrap(check["report"]?.stringValue).contains("57 joints"))
+        let token = try XCTUnwrap(check["reviewID"])
+        var args: [String: JSONValue] = ["recipe": recipe, "outputPath": .string(url.path), "acceptReview": token]
+        draft.height += 0.05
+        var wrong = args
+        wrong["recipe"] = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        try await studio("export", wrong, fails: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let saved = try await studio("export", args)
+        XCTAssertEqual(saved["written"], .bool(true))
+        let data = try Data(contentsOf: url)
+        let result = try GLBImporter.importGLB(data: data)
+        XCTAssertFalse(result.isPartialPreview)
+        XCTAssertEqual(result.snapshot.skeletons.count, 1)
+        XCTAssertEqual(result.snapshot.skeletons.values.first?.joints.count, 57)
+        XCTAssertEqual(result.snapshot.clips.values.map(\.name).sorted(), ["Sol Idle", "Sol Wave"])
+        XCTAssertFalse(result.snapshot.objects.values.contains { $0.name == "Other" })
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+        let scripts = MCPScriptTools(folder: folder)
+        args["outputPath"] = .string("Sol.glb")
+        let input = try scripts.prepare("character_studio_export", settings: JSONEncoder().encode(args))
+        XCTAssertEqual(input.folders.map(\.path), [folder.standardizedFileURL.path])
+        XCTAssertThrowsError(try scripts.run("character_studio_export", settings: input.settings, scene: before, selection: .init(), cancelled: { false }))
+        XCTAssertEqual(try Data(contentsOf: url), data)
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioHandViewUsesDegreesLikeBodyView() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let reply = await tools.serve("character_studio_preview", [
+            "recipe": recipe, "view": .string("leftHand"), "azimuth": .int(90), "size": .int(96)
+        ])
+        guard case .image(let data, _)? = reply.content.last else { return XCTFail("Missing hand image") }
+        let png = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(draft, animated: false)
+            let hand = try StudioSoftwarePreview.hand(source, frame: 0, left: true, angle: .pi / 2, side: 96)
+            return try MCPRenderEngine.encodePNG(cgImage: hand.image)
+        }
+        XCTAssertEqual(png, Data(base64Encoded: data))
     }
 }

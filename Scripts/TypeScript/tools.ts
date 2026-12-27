@@ -1511,6 +1511,34 @@ export interface CharacterStudioSaveTool {
   readonly recipe: Json;
 }
 
+export interface CharacterStudioPreviewTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Degrees around the wearer. Default 0, facing the camera. */
+  readonly azimuth?: number;
+  /** Include the inline PNG. False reports only measurements and timing. */
+  readonly capture?: boolean;
+  /** Playable frame starting at zero. Omit for the standing pose. */
+  readonly frame?: number;
+  /** Square image side from 64 to 1024 pixels. Default 384. */
+  readonly size?: number;
+  /** Camera crop. Default body. */
+  readonly view?: "body" | "portrait" | "leftHand" | "rightHand";
+  /** Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification. */
+  readonly zoom?: number;
+}
+
+export interface CharacterStudioExportTool {
+  /** Only after approval, return the exact review ID for this character and delivery report. */
+  readonly acceptReview?: string;
+  /** Body or armature name or UUID from character_studio_inspect. */
+  readonly character?: string;
+  /** New .glb file. Omit for in-memory verification and loss review. */
+  readonly outputPath?: string;
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe?: Json;
+}
+
 export interface CharacterStudioInspectTool {
   /** Body or armature name or UUID from character_studio_inspect. */
   readonly character?: string;
@@ -8988,6 +9016,16 @@ export class Tools {
   /** Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved. */
   characterStudioSave(settings: CharacterStudioSaveTool): Promise<ToolReply> {
     return this.session.tool("character_studio_save", settings);
+  }
+
+  /** Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene. */
+  characterStudioPreview(settings: CharacterStudioPreviewTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_preview", settings);
+  }
+
+  /** Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination. */
+  characterStudioExport(settings: CharacterStudioExportTool = {}): Promise<ToolReply> {
+    return this.session.tool("character_studio_export", settings);
   }
 
   /** List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */

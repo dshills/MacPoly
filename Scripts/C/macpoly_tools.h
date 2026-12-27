@@ -1938,6 +1938,44 @@ static inline mp_tool_reply mp_tool_character_studio_save(mp_scene *scene, mp_to
 }
 
 typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    mp_number azimuth; /* Degrees around the wearer. Default 0, facing the camera. */
+    mp_flag capture; /* Include the inline PNG. False reports only measurements and timing. */
+    mp_integer frame; /* Playable frame starting at zero. Omit for the standing pose. */
+    mp_integer size; /* Square image side from 64 to 1024 pixels. Default 384. */
+    const char *view; /* Camera crop. Default body. One of: body, portrait, leftHand, rightHand. */
+    mp_number zoom; /* Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification. */
+} mp_tool_character_studio_preview_settings;
+/* Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene. */
+static inline mp_tool_reply mp_tool_character_studio_preview(mp_scene *scene, mp_tool_character_studio_preview_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_number(&w, "azimuth", settings.azimuth);
+    mp_set_flag(&w, "capture", settings.capture);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "size", settings.size);
+    mp_set_text(&w, "view", settings.view);
+    mp_set_number(&w, "zoom", settings.zoom);
+    return mp_tool(scene, "character_studio_preview", mp_end(&w));
+}
+
+typedef struct {
+    const char *accept_review; /* Only after approval, return the exact review ID for this character and delivery report. */
+    const char *character; /* Body or armature name or UUID from character_studio_inspect. */
+    const char *output_path; /* New .glb file. Omit for in-memory verification and loss review. */
+    const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+} mp_tool_character_studio_export_settings;
+/* Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination. */
+static inline mp_tool_reply mp_tool_character_studio_export(mp_scene *scene, mp_tool_character_studio_export_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "acceptReview", settings.accept_review);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_json(&w, "recipe", settings.recipe);
+    return mp_tool(scene, "character_studio_export", mp_end(&w));
+}
+
+typedef struct {
     const char *character; /* Body or armature name or UUID from character_studio_inspect. */
 } mp_tool_character_studio_inspect_settings;
 /* List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */

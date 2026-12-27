@@ -183,6 +183,10 @@ public:
     mp_tool_reply character_studio_open(mp_tool_character_studio_open_settings settings) const { auto reply = mp_tool_character_studio_open(raw, settings); check(raw); return reply; }
     /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
     mp_tool_reply character_studio_save(mp_tool_character_studio_save_settings settings) const { auto reply = mp_tool_character_studio_save(raw, settings); check(raw); return reply; }
+    /// Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
+    mp_tool_reply character_studio_preview(mp_tool_character_studio_preview_settings settings) const { auto reply = mp_tool_character_studio_preview(raw, settings); check(raw); return reply; }
+    /// Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
+    mp_tool_reply character_studio_export(mp_tool_character_studio_export_settings settings = {}) const { auto reply = mp_tool_character_studio_export(raw, settings); check(raw); return reply; }
     /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
     mp_tool_reply character_studio_inspect(mp_tool_character_studio_inspect_settings settings = {}) const { auto reply = mp_tool_character_studio_inspect(raw, settings); check(raw); return reply; }
     /// Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.

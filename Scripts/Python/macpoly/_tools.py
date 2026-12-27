@@ -1138,6 +1138,29 @@ class Tools:
         """
         return self._run('character_studio_save', {"outputPath": output_path, "recipe": recipe})
 
+    def character_studio_preview(self, *, recipe: Mapping[str, Any], azimuth: float | None = None, capture: bool | None = None, frame: int | None = None, size: int | None = None, view: Literal["body", "portrait", "leftHand", "rightHand"] | None = None, zoom: float | None = None) -> Any:
+        """Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        azimuth: Degrees around the wearer. Default 0, facing the camera.
+        capture: Include the inline PNG. False reports only measurements and timing.
+        frame: Playable frame starting at zero. Omit for the standing pose.
+        size: Square image side from 64 to 1024 pixels. Default 384.
+        view: Camera crop. Default body.
+        zoom: Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.
+        """
+        return self._run('character_studio_preview', {"recipe": recipe, "azimuth": azimuth, "capture": capture, "frame": frame, "size": size, "view": view, "zoom": zoom})
+
+    def character_studio_export(self, *, accept_review: str | None = None, character: str | None = None, output_path: str | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
+        """Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
+
+        accept_review: Only after approval, return the exact review ID for this character and delivery report.
+        character: Body or armature name or UUID from character_studio_inspect.
+        output_path: New .glb file. Omit for in-memory verification and loss review.
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        """
+        return self._run('character_studio_export', {"acceptReview": accept_review, "character": character, "outputPath": output_path, "recipe": recipe})
+
     def character_studio_inspect(self, *, character: str | None = None) -> Any:
         """List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
 

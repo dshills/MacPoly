@@ -49,6 +49,27 @@ with macpoly.script("Cast Sol", needs=["tools.run"]) as scene:
 
 Run the script in an approved folder. In the CLI, grant `--allow tools.run` and `--files <folder>`. Other language conventions are in [Scripts](SCRIPTING.md).
 
+## Preview and measure before insertion
+
+Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
+
+For Clip playback or scrubbing, send `frame: 0` to read `lastFrame` and `fps`. Then choose any whole frame from zero through that last playable frame. The reply includes sampled face and eye cues. `measurements` and `dimensions` use the rest body regardless of the sampled motion. Dimensions describe torso widths and depths, segment lengths and knee height in metres. For measurements alone, use `capture: false`.
+
+```python
+shot = studio.character_studio_preview(recipe=draft["recipe"], frame=11, size=384, azimuth=-15)
+print(shot["dimensions"], shot["lastFrame"])
+png = shot.pictures[0].data
+```
+
+## Review a rigged GLB
+
+Like Studio’s **Export GLB**, `character_studio_export` builds the character, reimports the GLB and checks the rig, skin weights, morphs, animation and materials. Choose a complete `recipe` or an inserted `character` by name or ID. The latter exports the character with its bound parts and associated clips. Unrelated objects stay out.
+
+1. Call with the source alone. Review the returned `report` with the person, including motion sampling and any appearance losses.
+2. Once approved, repeat with the same source, a new `outputPath` ending in `.glb`, and the returned `reviewID` as `acceptReview`. A changed draft, scene or report requires a new review. Existing files are preserved.
+
+Scripts use `studio.character_studio_export(recipe=draft["recipe"])`, then pass `output_path` and `accept_review` after approval. Delivery requires a script with file access. Keep the recipe for editable Studio controls.
+
 ## Inspect and measure
 
 ```json

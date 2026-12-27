@@ -2634,6 +2634,57 @@ impl Fields for CharacterStudioSaveTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_studio_preview`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioPreviewTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Degrees around the wearer. Default 0, facing the camera.
+    pub azimuth: Option<f64>,
+    /// Include the inline PNG. False reports only measurements and timing.
+    pub capture: Option<bool>,
+    /// Playable frame starting at zero. Omit for the standing pose.
+    pub frame: Option<i64>,
+    /// Square image side from 64 to 1024 pixels. Default 384.
+    pub size: Option<i64>,
+    /// Camera crop. Default body. One of: body, portrait, leftHand, rightHand.
+    pub view: Option<&'a str>,
+    /// Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.
+    pub zoom: Option<f64>,
+}
+impl Fields for CharacterStudioPreviewTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.optional("azimuth", &self.azimuth);
+        out.optional("capture", &self.capture);
+        out.optional("frame", &self.frame);
+        out.optional("size", &self.size);
+        out.optional("view", &self.view);
+        out.optional("zoom", &self.zoom);
+    }
+}
+
+/// The settings of `Tools::character_studio_export`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStudioExportTool<'a> {
+    /// Only after approval, return the exact review ID for this character and delivery report.
+    pub accept_review: Option<&'a str>,
+    /// Body or armature name or UUID from character_studio_inspect.
+    pub character: Option<&'a str>,
+    /// New .glb file. Omit for in-memory verification and loss review.
+    pub output_path: Option<&'a str>,
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: Option<&'a Json>,
+}
+impl Fields for CharacterStudioExportTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("acceptReview", &self.accept_review);
+        out.optional("character", &self.character);
+        out.optional("outputPath", &self.output_path);
+        out.optional("recipe", &self.recipe);
+    }
+}
+
 /// The settings of `Tools::character_studio_inspect`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioInspectTool<'a> {
@@ -15166,6 +15217,16 @@ impl Tools<'_> {
     /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
     pub fn character_studio_save(&self, settings: CharacterStudioSaveTool) -> Result<ToolReply> {
         self.0.tool("character_studio_save", &settings)
+    }
+
+    /// Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
+    pub fn character_studio_preview(&self, settings: CharacterStudioPreviewTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_preview", &settings)
+    }
+
+    /// Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
+    pub fn character_studio_export(&self, settings: CharacterStudioExportTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_export", &settings)
     }
 
     /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.

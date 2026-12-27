@@ -1,4 +1,7 @@
+import CoreGraphics
+import CryptoKit
 import Foundation
+import PolyMetal
 import PolyCore
 import PolyEvaluation
 import PolyExchange
@@ -412,6 +415,24 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "character_studio_save",
                 description: "Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.",
                 inputSchema: S.object(properties: ["recipe": studioRecipeField, "outputPath": S.string("New .mpcharacter file.")], required: ["recipe", "outputPath"])),
+            MCPToolSchema(name: "character_studio_preview",
+                description: "Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField,
+                    "frame": S.integer("Playable frame starting at zero. Omit for the standing pose."),
+                    "view": S.string("Camera crop. Default body.", enumValues: ["body", "portrait", "leftHand", "rightHand"]),
+                    "azimuth": S.number("Degrees around the wearer. Default 0, facing the camera."),
+                    "zoom": S.number("Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification."),
+                    "size": S.integer("Square image side from 64 to 1024 pixels. Default 384."),
+                    "capture": S.boolean("Include the inline PNG. False reports only measurements and timing.")
+                ], required: ["recipe"])),
+            MCPToolSchema(name: "character_studio_export",
+                description: "Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField, "character": target,
+                    "outputPath": S.string("New .glb file. Omit for in-memory verification and loss review."),
+                    "acceptReview": S.string("Only after approval, return the exact review ID for this character and delivery report.")
+                ])),
             MCPToolSchema(name: "character_studio_review_add",
                 description: "Prepare a new editable figure, rig, appearance and clips for the current scene. Review the generated state and placement with the person before character_studio_apply.",
                 inputSchema: studioAddFields),
@@ -577,9 +598,13 @@ extension MCPToolRegistry {
         do {
             switch tool {
             case "character_studio_recipe", "character_studio_open", "character_studio_save":
-                return try studioDraft(tool, args)
+                return try await StudioWork.run { try studioDraft(tool, args) }
+            case "character_studio_preview":
+                return try await StudioWork.run { try studioPreview(args) }
+            case "character_studio_export":
+                return try await StudioWork.run { try studioExport(args, in: scene) }
             case "character_studio_review_add":
-                return try publishReview(prepareAddition(args, in: scene))
+                return try await publishReview(StudioWork.run { try prepareAddition(args, in: scene) })
             case "character_studio_inspect":
                 if args["character"] == nil {
                     let list = scene.objectOrder.compactMap { scene.objects[$0] }.compactMap { StudioFigure($0, in: scene) }
@@ -719,7 +744,7 @@ extension MCPToolRegistry {
             let scene = await host.readSnapshot()
             let proposal: Proposal
             if name == "character_studio_add" {
-                proposal = try prepareAddition(args, in: scene)
+                proposal = try await StudioWork.run { try prepareAddition(args, in: scene) }
             } else {
                 let figure = try studioFigure(requireString("character", in: args), in: scene)
                 proposal = try reviewStudio(args, figure: figure, in: scene)
@@ -763,6 +788,29 @@ extension MCPToolRegistry {
             "undoLabel": .string(review.command.undoLabel),
             "next": .string("Inspect or capture the result. If this is still the last edit, scene_undo takes it back in one step.")
         ]))
+    }
+}
+
+/// A Debug preview prepares several nested document reductions and can
+/// exhaust the cooperative pool's small stacks. Only synchronous draft work
+/// goes here. Preserve task-local context, cancellation and host isolation.
+final class StudioWork: TaskExecutor {
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        let thread = Thread { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+        thread.name = "MacPoly Studio draft"
+        thread.stackSize = 8 << 20
+        thread.qualityOfService = .userInitiated
+        thread.start()
+    }
+
+    static func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let task = Task(executorPreference: StudioWork()) {
+            try Task.checkCancellation()
+            return try work()
+        }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 }
 
@@ -888,5 +936,114 @@ extension MCPToolRegistry {
             throw Self.refused("Give a .\(suffix) location for \(key).")
         }
         return url
+    }
+}
+
+// MARK: - Preview and verified delivery
+
+extension MCPToolRegistry {
+    private static func studioJSON<T: Encodable>(_ value: T) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+    }
+
+    private func studioPreview(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let draft = try Self.readRecipe(args["recipe"])
+        let frame = args["frame"]?.intValue, capture = args["capture"]?.boolValue ?? true
+        let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? 1
+        let view = args["view"]?.stringValue ?? "body", angle = args["azimuth"]?.doubleValue ?? 0
+        guard ["body", "portrait", "leftHand", "rightHand"].contains(view), (64...1024).contains(side),
+              (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
+            throw Self.refused("Check the camera view, size and zoom. Hand views use a fixed crop.")
+        }
+        var model = StudioCharacter.Preview()
+        let source = try model.prepare(draft, animated: frame != nil)
+        let scene = source.scene, sample = frame ?? 0
+        guard let body = scene.objects[source.bodyID], let figure = StudioFigure(body, in: scene) else {
+            throw Self.refused("This recipe has no measurable Studio body.")
+        }
+        let dimensions = draft.bodyDimensions(in: scene, bodyID: source.bodyID)
+        var reply: [String: JSONValue] = [
+            "name": .string(draft.name), "measurements": try figure.measurements(in: scene),
+            "dimensions": .object(Dictionary(uniqueKeysWithValues: dimensions.map { ($0.key.rawValue, .double($0.value)) })),
+            "frame": frame.map { .int(Int64($0)) } ?? .null,
+            "view": .string(view), "azimuth": .double(angle), "zoom": .double(zoom)
+        ]
+        if let frame {
+            guard let clip = source.clipID.flatMap({ scene.clips[$0] }), (0...clip.endFrame).contains(frame) else {
+                throw Self.refused("Choose a playable frame. Preview frame zero to find lastFrame.")
+            }
+            let last = clip.endFrame
+            reply["motion"] = .string(draft.motion.rawValue)
+            reply["lastFrame"] = .int(Int64(last))
+            reply["fps"] = .double(clip.preciseFPS)
+            reply["face"] = try Self.studioJSON(draft.facePose(frame: frame, last: last))
+            reply["leftEye"] = try Self.studioJSON(draft.eyeSample(left: true, frame: frame, last: last))
+            reply["rightEye"] = try Self.studioJSON(draft.eyeSample(left: false, frame: frame, last: last))
+        }
+        guard capture else { return .json(.object(reply)) }
+        let image: CGImage
+        if view.hasSuffix("Hand") {
+            let radians = angle.truncatingRemainder(dividingBy: 360) * .pi / 180
+            image = try StudioSoftwarePreview.hand(source, frame: sample, left: view == "leftHand", angle: radians, side: side).image
+        } else {
+            // Use the editor's body crop and follow the posed head for a portrait.
+            let h = draft.height, u = draft.head * h
+            var middle = SIMD3<Double>(0, h * 0.51, 0), radius = SIMD3(0.36, 0.51, 0.18) * h
+            if view == "portrait" {
+                middle.y = h - 0.67 * u
+                let head = figure.bones.head, rig = figure.bones.skeleton
+                let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: source.clipID, frame: sample)
+                if let rest = rig.restWorldMatrices()[head],
+                   let moved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true).jointWorldMatrices[head] {
+                    middle = (moved * rest.inverse).transformPoint(middle)
+                }
+                radius = SIMD3(0.68, 0.81, 0.4) * u
+            }
+            radius /= zoom
+            let region = BoundingBox3d(min: middle - radius, max: middle + radius)
+            image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: angle, region: region, width: side, height: side)
+        }
+        try Task.checkCancellation()
+        let png = try MCPRenderEngine.encodePNG(cgImage: image)
+        reply["size"] = .int(Int64(side))
+        return .json(.object(reply), extraContent: [.image(base64Data: png.base64EncodedString(), mimeType: "image/png")])
+    }
+
+    private func studioExport(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> MCPToolCallResult {
+        guard (args["recipe"] != nil) != (args["character"] != nil) else { throw Self.refused("Choose one recipe or one scene character.") }
+        guard (args["outputPath"] == nil) == (args["acceptReview"] == nil) else {
+            throw Self.refused("Review the export first. Give outputPath and acceptReview together only after approval.")
+        }
+        let destination = try args["outputPath"].map { _ in try studioLocation("outputPath", args, extension: "glb") }
+        let source: DocumentSnapshot, id: ObjectID, identity: Data
+        if let recipe = args["recipe"] {
+            let draft = try Self.readRecipe(recipe)
+            let made = try draft.make()
+            source = made.scene
+            id = made.bodyID
+            identity = try draft.encoded()
+        } else {
+            source = scene
+            id = try studioFigure(requireString("character", in: args), in: scene).body.id
+            identity = Data("\(scene.documentID.uuidString)/\(scene.semanticHash())/\(id.uuidString)".utf8)
+        }
+        let result = try StudioDelivery.export(source, bodyID: id)
+        // Bind acceptance to the reviewed input and loss report, independent
+        // of the fresh rig IDs allocated each time a draft is generated.
+        let review = SHA256.hash(data: identity + Data([0]) + Data(result.report.utf8)).hexText
+        var fields: [String: JSONValue] = [
+            "report": .string(result.report), "reviewID": .string(review), "written": .bool(false),
+            "bytes": .int(Int64(result.data.count))
+        ]
+        if let destination {
+            guard args["acceptReview"]?.stringValue == review else {
+                throw Self.refused("The character or delivery report differs from the approved review. Review the export again.")
+            }
+            try Task.checkCancellation()
+            try result.data.write(to: destination, options: .withoutOverwriting)
+            fields["outputPath"] = .string(destination.path)
+            fields["written"] = .bool(true)
+        }
+        return .json(.object(fields))
     }
 }
