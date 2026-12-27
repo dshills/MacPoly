@@ -38,6 +38,69 @@ final class SceneImportPlanTests: XCTestCase {
         XCTAssertThrowsError(try settings.read(URL(fileURLWithPath: "/tmp/notes.txt")))
     }
 
+    func testStaticGLTFKeepsAuthoredNamesSidecarAuthorizationAndPartialPreviews() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var bytes = Data()
+        for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0] {
+            withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+        }
+        try bytes.write(to: folder.appendingPathComponent("Triangle.bin"))
+        let triangle: [String: Any] = ["attributes": ["POSITION": 0], "targets": [["POSITION": 0]]]
+        func write(_ format: ExchangeFormat, withPoints: Bool) throws -> URL {
+            let url = folder.appendingPathComponent("Triangle").appendingPathExtension(format.rawValue)
+            var primitives = [triangle]
+            if withPoints { primitives.append(["attributes": ["POSITION": 0], "mode": 0]) }
+            var root: [String: Any] = [
+                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0]]],
+                "nodes": [["name": " Bolt ", "mesh": 0]], "meshes": [["primitives": primitives]],
+                "accessors": [["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]]],
+                "bufferViews": [["buffer": 0, "byteLength": bytes.count]], "buffers": [["byteLength": bytes.count]]
+            ]
+            if format == .glb {
+                try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            } else {
+                root["buffers"] = [["byteLength": bytes.count, "uri": "Triangle.bin"]]
+                try JSONSerialization.data(withJSONObject: root).write(to: url)
+            }
+            return url
+        }
+
+        for format in [ExchangeFormat.glb, .gltf] {
+            let url = try write(format, withPoints: false)
+            var settings = SceneImportSettings()
+            for still in [false, true] {
+                settings.staticOnly = still
+                let options = SceneReadOptions(staticOnly: still)
+                if format == .gltf {
+                    XCTAssertThrowsError(try ExchangeRegistry.read(format, from: url, options: options))
+                    XCTAssertThrowsError(try settings.read(url))
+                }
+                let raw = try ExchangeRegistry.read(format, from: url, authorizedRoot: folder, options: options)
+                let imported = try settings.read(url, folder: folder)
+                for result in [raw.remembering(url), imported] {
+                    let object = try XCTUnwrap(result.snapshot.objects.values.first)
+                    XCTAssertEqual(object.name, "Bolt")
+                    XCTAssertEqual(object.importSource?.part, " Bolt ")
+                    XCTAssertEqual(object.kind.meshData?.shapeKeys.count, still ? 0 : 1)
+                }
+            }
+
+            // One unsupported primitive allows a view-only preview. Stripping
+            // motion must never turn it into a complete, replaceable import.
+            let partial = try write(format, withPoints: true)
+            settings.staticOnly = true
+            XCTAssertThrowsError(try settings.read(partial, folder: folder))
+            settings.allowsPartialPreview = true
+            let preview = try settings.read(partial, folder: folder)
+            XCTAssertTrue(preview.isPartialPreview && preview.snapshot.isReadOnly)
+            XCTAssertTrue(preview.snapshot.objects.values.allSatisfy { $0.importSource == nil })
+            XCTAssertEqual(preview.snapshot.objects.values.first?.kind.meshData?.shapeKeys.count, 1)
+            XCTAssertThrowsError(try SceneImportPlan.add([preview], to: .makeEmpty()))
+        }
+    }
+
     func testSeveralFilesBecomeOneStepAndMove() throws {
         let results = try ["alembic/motion.abc", "usd/motion.usda"].map { try SceneImportSettings().read(file($0)) }
         let empty = DocumentSnapshot.makeEmpty(name: "Stage"), plan = try SceneImportPlan.add(results, to: empty)
