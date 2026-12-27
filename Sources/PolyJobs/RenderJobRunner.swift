@@ -24,6 +24,33 @@ public final class RenderCancellationToken: Sendable {
 
 // MARK: - Preflight Summary
 
+/// The manifest hash is for reuse on disk. A preflight also authorizes a particular
+/// destination, collision policy and camera choice. Retain the frozen values (sharing
+/// the snapshot's copy-on-write storage) so execution need not hash the scene again.
+fileprivate struct RenderPlanInputs: Equatable, Sendable {
+    let target: RenderOutputTarget
+    let policy: RenderCollisionPolicy
+    let rendererBuild: String
+    let settings: RenderSettings
+    let region: FilmRegion?
+    let cameraID: ObjectID?
+    let clipID: ClipID?
+    let documentName: String
+    let snapshot: DocumentSnapshot
+
+    init(_ request: RenderJobRequest) {
+        target = request.target
+        policy = request.collisionPolicy
+        rendererBuild = request.rendererBuild
+        settings = request.settings
+        region = request.region
+        cameraID = request.cameraID
+        clipID = request.clipID
+        documentName = request.documentName
+        snapshot = request.snapshot
+    }
+}
+
 /// Verified preflight plan produced before enqueuing or starting a render job (`REND-03`).
 public struct RenderPreflightSummary: Sendable, Equatable {
     public let contentHash: String
@@ -40,7 +67,10 @@ public struct RenderPreflightSummary: Sendable, Equatable {
     public let estimatedRequiredBytes: Int64
     public let availableDiskBytes: Int64
     public let diagnostics: [DiagnosticItem]
+    fileprivate var inputs: RenderPlanInputs?
 
+    /// A manually constructed summary is for inspection only. Use RenderJobRunner.preflight
+    /// to obtain an executable plan.
     public init(
         contentHash: String,
         resolvedCameraID: ObjectID?,
@@ -434,7 +464,7 @@ public enum RenderJobRunner {
             }
         }
 
-        return RenderPreflightSummary(
+        var summary = RenderPreflightSummary(
             contentHash: contentHash,
             resolvedCameraID: resolvedCameraID,
             resolvedCameraName: resolvedCameraName,
@@ -450,12 +480,18 @@ public enum RenderJobRunner {
             availableDiskBytes: availableBytes,
             diagnostics: diagnostics
         )
+        summary.inputs = RenderPlanInputs(request)
+        return summary
     }
 
     /// Queue submission checks before preflight creates a directory. Direct callers can
     /// also supply a plan from an earlier renderer, so check again before any writes.
     static func sequenceMismatch(_ request: RenderJobRequest, backend: any FrameRenderBackend,
                                  preflight: RenderPreflightSummary? = nil) -> String? {
+        // Check before the still shortcut so a sequence plan cannot be redirected to one file.
+        if let preflight, preflight.inputs != RenderPlanInputs(request) {
+            return "The preflight does not match this render request. Run preflight again before rendering."
+        }
         guard request.target.isSequence else { return nil }
         guard request.rendererBuild == backend.rendererBuild else {
             return "The sequence request and renderer have different builds. Create a request for the selected renderer."

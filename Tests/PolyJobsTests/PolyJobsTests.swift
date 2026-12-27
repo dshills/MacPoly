@@ -642,6 +642,133 @@ final class PolyJobsTests: XCTestCase {
         }
     }
 
+    // MARK: - Direct execution must use the request that passed preflight
+
+    private func assertPlanRefused(_ plan: RenderPreflightSummary, for request: RenderJobRequest,
+                                   cancelled: Bool = false, file: StaticString = #filePath, line: UInt = #line) throws {
+        let folder = request.target.outputDirectory
+        func contents() throws -> [String: Data]? {
+            guard FileManager.default.fileExists(atPath: folder.path) else { return nil }
+            let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            return try Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
+        }
+        let before = try contents()
+        let backend = MockFrameRenderBackend(rendererBuild: request.rendererBuild)
+        let writes = FaultInjectingFileSystem(faults: [.delayWrite(milliseconds: 0)])
+        let token = RenderCancellationToken()
+        if cancelled { token.cancel() }
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan,
+            backend: backend, fileSystem: writes, cancellationToken: token)
+        XCTAssertEqual(backend.renderedCallCount, 0, file: file, line: line)
+        XCTAssertTrue(writes.recordedTriggeredFaults.isEmpty, file: file, line: line)
+        XCTAssertEqual(try contents(), before, file: file, line: line)
+        XCTAssertEqual(result.completedFrames, 0, file: file, line: line)
+        XCTAssertTrue(result.writtenFiles.isEmpty, file: file, line: line)
+        XCTAssertNil(result.manifestURL, file: file, line: line)
+        guard case .failed(let reason) = result.state else {
+            return XCTFail("Unexpected result for a different request: \(result.state)", file: file, line: line)
+        }
+        XCTAssertTrue(reason.localizedCaseInsensitiveContains("preflight"), reason, file: file, line: line)
+    }
+
+    func testDirectResumeRejectsDifferentRequestBeforeWriting() throws {
+        var fixture = makeWindmillFixture(width: 64, height: 48, samplesPerPixel: 1)
+        let secondCamera = ObjectID(), otherClip = ClipID()
+        let camera = try XCTUnwrap(fixture.snapshot.objects[fixture.cameraID])
+        fixture.snapshot.objects[secondCamera] = SceneObject(id: secondCamera, name: "Side", collectionID: camera.collectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(8, 3, 0), target: .zero), kind: camera.kind)
+        fixture.snapshot.objectOrder.append(secondCamera)
+        fixture.snapshot.collections[camera.collectionID]?.objectIDs.append(secondCamera)
+        fixture.snapshot.clips[otherClip] = AnimationClip(id: otherClip, name: "Still", fps: 24, startFrame: 0, endFrame: 47)
+        let folder = try makeTempDirectory()
+        let other = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 11, endFrame: 14, outputDirectory: folder, filenamePrefix: "Turn")
+        func request(source: DocumentSnapshot? = nil, settings: RenderSettings? = nil, camera: ObjectID? = nil,
+                     clip: ClipID? = nil, output: RenderOutputTarget? = nil) -> RenderJobRequest {
+            RenderJobRequest(snapshot: source ?? fixture.snapshot, cameraID: camera, clipID: clip, settings: settings,
+                             target: output ?? target, collisionPolicy: .resume)
+        }
+        let seed = request()
+        let stop = RenderCancellationToken()
+        let images = MockFrameRenderBackend()
+        let partial = RenderJobRunner.execute(jobID: RenderJobID(), request: seed,
+            preflight: try RenderJobRunner.preflight(request: seed), backend: images, cancellationToken: stop,
+            onProgress: { if $0.completedFrames == 2 { stop.cancel() } })
+        XCTAssertEqual(partial.state, .cancelled)
+        XCTAssertEqual(images.renderedFrames, [11, 12])
+        let plan = try RenderJobRunner.preflight(request: seed)
+        XCTAssertEqual(plan.verifiedFramesToSkip.keys.sorted(), [11, 12])
+        XCTAssertEqual(plan.framesToRender, [13, 14])
+        let originals = try partial.writtenFiles.map { try Data(contentsOf: $0) }
+
+        var wider = seed.settings
+        wider.width = 80
+        try assertPlanRefused(plan, for: request(settings: wider))
+        var sampled = seed.settings
+        sampled.samplesPerPixel = 4
+        try assertPlanRefused(plan, for: request(settings: sampled))
+        var changed = fixture.snapshot
+        changed.objects[fixture.towerID]?.transform.translation.y = 3.5
+        try assertPlanRefused(plan, for: request(source: changed))
+        try assertPlanRefused(plan, for: request(source: changed), cancelled: true)
+        // A fixed camera and following the clip can begin with the very same camera.
+        try assertPlanRefused(plan, for: request(camera: fixture.cameraID))
+        try assertPlanRefused(plan, for: request(camera: secondCamera))
+        try assertPlanRefused(plan, for: request(clip: otherClip))
+        try assertPlanRefused(plan, for: request(output: .sequence(startFrame: 11, endFrame: 14,
+            outputDirectory: other, filenamePrefix: "Turn")))
+        try assertPlanRefused(plan, for: request(output: .sequence(startFrame: 11, endFrame: 14,
+            outputDirectory: other.appendingPathComponent("Missing"), filenamePrefix: "Turn")))
+        try assertPlanRefused(plan, for: request(output: .sequence(startFrame: 11, endFrame: 14,
+            outputDirectory: folder, filenamePrefix: "Other")))
+        try assertPlanRefused(plan, for: request(output: .sequence(startFrame: 12, endFrame: 15,
+            outputDirectory: folder, filenamePrefix: "Turn")))
+        try assertPlanRefused(plan, for: request(output: .sequence(startFrame: 14, endFrame: 11,
+            outputDirectory: folder, filenamePrefix: "Turn")))
+        try assertPlanRefused(plan, for: request(output: .singleFrame(frame: 11, outputURL: target.frameURL(for: 11))))
+        var cropped = request()
+        cropped.region = FilmRegion(x: 0, y: 0, width: 32, height: 24)
+        try assertPlanRefused(plan, for: cropped)
+
+        // A separately constructed equivalent request may complete this plan.
+        let finished = RenderJobRunner.execute(jobID: RenderJobID(), request: request(), preflight: plan, backend: images)
+        XCTAssertEqual(finished.state, .completed)
+        XCTAssertEqual(finished.skippedVerifiedFrames, 2)
+        XCTAssertEqual(try partial.writtenFiles.map { try Data(contentsOf: $0) }, originals)
+        let complete = try RenderJobRunner.preflight(request: seed)
+        try assertPlanRefused(complete, for: request(source: changed))
+        for _ in 0..<2 {
+            let repeated = RenderJobRunner.execute(jobID: RenderJobID(), request: seed, preflight: complete, backend: images)
+            XCTAssertEqual(repeated.state, .completed)
+            XCTAssertEqual(repeated.skippedVerifiedFrames, 4)
+        }
+        XCTAssertEqual(images.renderedFrames, [11, 12, 13, 14])
+    }
+
+    func testDirectPreflightBindsFreshTargetAndCollisionPolicy() throws {
+        let snapshot = makeWindmillFixture(width: 64, height: 48).snapshot
+        let dir = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 11, endFrame: 11, outputDirectory: dir, filenamePrefix: "Turn")
+        let keep = RenderJobRequest(snapshot: snapshot, target: target)
+        let replace = RenderJobRequest(snapshot: snapshot, target: target, collisionPolicy: .overwrite)
+        let still = RenderJobRequest(snapshot: snapshot, target: .singleFrame(frame: 11, outputURL: target.frameURL(for: 11)))
+        let plan = try RenderJobRunner.preflight(request: keep)
+        var edited = snapshot
+        edited.environment.postProcess.bloomEnabled.toggle()
+        try assertPlanRefused(plan, for: RenderJobRequest(snapshot: edited, target: target))
+        try assertPlanRefused(plan, for: replace)
+        try assertPlanRefused(plan, for: still)
+        try assertPlanRefused(try RenderJobRunner.preflight(request: still), for: keep)
+        let images = MockFrameRenderBackend()
+        for request in [keep, replace] {
+            let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+                preflight: try RenderJobRunner.preflight(request: request), backend: images)
+            XCTAssertEqual(result.state, .completed)
+            XCTAssertEqual(result.skippedVerifiedFrames, 0)
+        }
+        XCTAssertEqual(images.renderedFrames, [11, 11])
+    }
+
     // MARK: - 5. Default .refuseExisting vs Explicit .overwrite
 
     func testDefaultRefuseExistingCollisionAndOverwrite() async throws {
