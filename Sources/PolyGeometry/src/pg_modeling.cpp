@@ -4,6 +4,7 @@
 #include "pg_layer_sources.hpp"
 #include <algorithm>
 #include <cmath>
+#include <new>
 #include <numeric>
 #include <queue>
 
@@ -2448,10 +2449,20 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
         return true;
     }; };
 
-    // A sparse edit visits faces in vertex order and may see the same face
-    // several times. Collect unique failures before assigning any diagonals.
-    std::array<uint32_t, 64> failed;
-    uint32_t n = 0;
+    // Bound both the overflow indices (16 KiB) and the number of entries in
+    // the diagonal set. Failure to obtain scratch leaves validation to validateLevel.
+    constexpr size_t maxFolds = 4096;
+    std::array<uint32_t, 64> local;
+    std::unique_ptr<uint32_t[]> overflow;
+    std::span<uint32_t> failed(local);
+    auto extend = [&](size_t capacity) {
+        if (capacity <= local.size() || capacity > maxFolds) return false;
+        overflow.reset(new (std::nothrow) uint32_t[capacity]);
+        if (!overflow) return false;
+        failed = {overflow.get(), capacity};
+        return true;
+    };
+    size_t n = 0;
     if (moved && mesh.vertexEdges.size() == mesh.vertices.size() &&
         mesh.vertexCorners.size() == mesh.vertices.size() && mesh.cornerFace.size() == mesh.corners.size()) {
         // The source certificate and unchanged tolerance cover untouched elements.
@@ -2465,9 +2476,16 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
                 if (fi >= mesh.faces.size()) return false;
                 if (checkFace(fi)) continue;
                 if (!keepFolds || mesh.faces[fi].cornerCount != 4) return false;
-                const auto end = failed.begin() + n;
-                if (std::find(failed.begin(), end, fi) != end) continue;
-                if (n == failed.size()) return false;
+                // moved is in vertex index order. Only the first moved corner
+                // owns a failure, even when several corners move after overflow.
+                const auto* v = mesh.cornerVert.data() + mesh.faces[fi].cornerStart;
+                if (j && std::any_of(v, v + 4, [&](uint32_t a) {
+                    return a < i && std::binary_search(moved, moved + j, a);
+                })) continue;
+                if (n == failed.size()) {
+                    if (overflow || !extend(std::min(mesh.faces.size(), maxFolds))) return false;
+                    std::copy(local.begin(), local.end(), failed.begin());
+                }
                 failed[n++] = fi;
             }
         }
@@ -2476,25 +2494,50 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
             !each(mesh.edges.size(), [&] { return edge; })) return false;
         if (!keepFolds) return each(mesh.faces.size(), face);
 
-        // Each dense range owns its faces. Read the slots only after all ranges join.
+        // Workers never grow a shared list. Mark the face ranges containing
+        // overflow, then replay just those ranges after all workers have joined.
         std::atomic<uint32_t> count{0};
+        std::atomic<uint64_t> replay{0};
+        const size_t width = (mesh.faces.size() + 63) / 64;
+        auto rangeBit = [&](size_t i) { return uint64_t{1} << (i / width); };
         if (!each(mesh.faces.size(), [&] {
             return [&, check = face()](uint32_t i) mutable {
                 if (check(i)) return true;
                 if (mesh.faces[i].cornerCount != 4) return false;
                 const auto slot = count.fetch_add(1, std::memory_order_relaxed);
-                if (slot >= failed.size()) return false;
-                failed[slot] = i;
+                if (slot >= maxFolds) return false;
+                if (slot < local.size()) local[slot] = i;
+                else replay.fetch_or(rangeBit(i), std::memory_order_relaxed);
                 return true;
             };
         })) return false;
         n = count.load(std::memory_order_relaxed);
+        if (n > local.size()) {
+            if (!extend(n)) return false;
+            const auto mask = replay.load(std::memory_order_relaxed);
+            size_t used = 0;
+            // Slot order depends on scheduling. A marked range can also
+            // contain inline failures, so replace all of its entries.
+            for (uint32_t i : local) if (!(mask & rangeBit(i))) failed[used++] = i;
+            auto checkFace = face();
+            for (size_t start = 0; start < mesh.faces.size(); start += width) {
+                if (!(mask & rangeBit(start))) continue;
+                const size_t end = std::min(start + width, mesh.faces.size());
+                for (size_t i = start; i < end; ++i) {
+                    if (mesh.faces[i].cornerCount != 4 || checkFace(uint32_t(i))) continue;
+                    if (used == n) return false;
+                    failed[used++] = uint32_t(i);
+                }
+            }
+            if (used != n) return false;
+        }
     }
     if (!n) return true;
     // splitFolds adds an edge, a face and two corners per cut.
     if (mesh.vertexEdges.size() != mesh.vertices.size() || mesh.nextID > UINT64_MAX - 4 * n ||
         mesh.edges.size() >= UINT32_MAX - n || mesh.faces.size() >= UINT32_MAX - n ||
-        mesh.corners.size() >= UINT32_MAX - 2 * n) return false;
+        mesh.corners.size() >= UINT32_MAX - 2 * n ||
+        (mesh.layers && !mesh.layers->withinBudget(mesh.corners.size() + 2 * n))) return false;
 
     // Match splitFolds' face order. Only certify the preferred diagonal on
     // proven topology. Leave conflicts and alternate cuts to validateLevel.
