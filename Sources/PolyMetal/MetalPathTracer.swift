@@ -571,6 +571,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let linesInColor: Bool
         /// 2 takes every other sample, for one of the two halves that the filter compares.
         let sampleStride: Int
+        /// Keep the same guide rounding boundaries even when a visibility retry reduces the row budget.
+        let halfBatchSize: Int?
     }
 
     /// The picture with the ink lines of drawn materials.
@@ -637,8 +639,12 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         let edgeKey = packet.materials.values.contains { $0.shaderGraph?.edgeFinish != nil } ? "-edge-tint-v1" : ""
+        // A composite traces each denoiser half separately. Match HalfTracer's FP32 accumulation
+        // before storing its half-float albedo and normal guides, including when exporting passes.
+        let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
+        let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -657,7 +663,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner, linesInColor: linesInColor, sampleStride: sampleStride)
+            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner,
+                                    linesInColor: linesInColor, sampleStride: sampleStride, halfBatchSize: halfBatchSize)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let resets = recovery.total
@@ -985,9 +992,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         // them before any AOV, checkpoint or denoised image can be published.
         let audit = try (tile != nil && settings.enableAOVExport && prepared.hasGeometry)
             ? PrimaryVisibilityAudit(device: device, pixels: pixelCount) : nil
-        let multiSampleAllowed = audit == nil && tile == nil && prepared.volumes == nil && !settings.enableAOVExport
+        let multiSampleAllowed = tile?.halfBatchSize != nil || (tile == nil && prepared.volumes == nil && !settings.enableAOVExport)
         // Several samples in one dispatch are quicker. Then rows alone keep a command small, see `TraceWork`.
-        let candidateBatch = multiSampleAllowed ? (pixelBudget <= 64 * 64 ? 2 : 8) : max(1, min(4, pixelBudget / pixelCount))
+        let candidateBatch = tile?.halfBatchSize ?? (multiSampleAllowed ? (pixelBudget <= 64 * 64 ? 2 : 8) : max(1, min(4, pixelBudget / pixelCount)))
         let batchSize = audit != nil && candidateBatch == 3 ? 2 : candidateBatch
         // Limit work even when one sample exceeds the command budget. The
         // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
@@ -997,7 +1004,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // the last command completed successfully. Both writes to the shared
         // pass textures and visibility replay require this ordering.
         let serial = pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
-        let work = TraceWork(start: pixelBudget, fixed: !multiSampleAllowed)
+        let work = TraceWork(start: pixelBudget, fixed: !multiSampleAllowed || tile != nil)
         var amounts: [ObjectIdentifier: Int] = [:]
         var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { [self] buffer in
             try finish(buffer) { "\(buffer.label ?? "Trace") at \(width)×\(height): \($0)" }
@@ -1056,15 +1063,17 @@ public final class MetalPathTracer: @unchecked Sendable {
                         throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
                     }
                     let end = row + (multiSampleAllowed ? work.rows(width: width, samples: batchEnd - sampleIdx, left: height - row) : min(rows, max(1, work.size / width), height - row))
-                    if multiSampleAllowed { amounts[ObjectIdentifier(cmdBuf)] = (end - row) * width * (batchEnd - sampleIdx) }
+                    if multiSampleAllowed && tile == nil { amounts[ObjectIdentifier(cmdBuf)] = (end - row) * width * (batchEnd - sampleIdx) }
                     cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
                     if multiSampleAllowed && batchEnd - sampleIdx > 1 {
-                        number(&frameUniforms, sampleIdx)
+                        // The kernel strides the absolute sample itself. Replay below still checks one sample at a time.
+                        frameUniforms.sampleIndex = UInt32(sampleIdx)
+                        if let tile { frameUniforms.passInfo.z = UInt32(tile.plan.sampleStart) }
                         try encodePathTraceSample(
                             commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
                             accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
                             aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit,
-                            sampleCount: batchEnd - sampleIdx
+                            sampleCount: batchEnd - sampleIdx, sampleStep: tile?.sampleStride ?? 1
                         )
                     } else {
                         let sharedWfBufs = (batchEnd - sampleIdx > 1 && usesQuickKernels && !asksEveryLamp

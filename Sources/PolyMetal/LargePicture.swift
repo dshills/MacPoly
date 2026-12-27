@@ -312,6 +312,9 @@ extension MetalPathTracer {
         return FilmScale(small.0, small.1)
     }
 
+    /// Guide textures round to half precision once per batch. Composite tiles must use the same boundaries.
+    static func halfBatchSize(dense: Bool) -> Int { dense ? 2 : 8 }
+
     /// Two halves need a sample each.
     private static func halfSamples(_ settings: PathTracerSettings) -> Int { max(2, min(4096, settings.samplesPerPixel)) }
 
@@ -506,7 +509,7 @@ private struct HalfTracer {
         defer { withExtendedLifetime(prepared) { flight.close() } }
         let multi = prepared.volumes == nil
         let halfCounts = [(samples + 1) / 2, samples / 2]
-        let maxChunk = dense ? 2 : 8
+        let maxChunk = MetalPathTracer.halfBatchSize(dense: dense)
         if multi {
             for halfIndex in 0..<2 where halfCounts[halfIndex] > 0 {
                 let half = halves[halfIndex]

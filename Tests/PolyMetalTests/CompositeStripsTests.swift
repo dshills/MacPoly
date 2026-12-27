@@ -81,6 +81,36 @@ final class CompositeStripsTests: XCTestCase {
         }
     }
 
+    /// The second batch starts at sample 17. Every pass must keep averaging, while IDs keep the first hit.
+    func testStridedPassesMatchIndividualSamplesAcrossBatches() throws {
+        guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
+        var scene = try scene().scene
+        scene.shaderAOVs = [.init(name: "Tint", kind: .color, source: .baseColor)]
+        let packet = packet(scene), tracer = try MetalPathTracer()
+        func tile(start: Int, count: Int, stride: Int) throws -> PathTraceTile {
+            let settings = PathTracerSettings(samplesPerPixel: count, maxBounces: 3, enableDenoiser: false, enableAOVExport: true)
+            let plan = PathTraceTilePlan(width: width, height: height, cropX: 66, cropY: 31, cropWidth: 22, cropHeight: 22, sampleStart: start)
+            var result: PathTraceTile?
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan, linesInColor: false, sampleStride: stride) { result = $0 }
+            return try XCTUnwrap(result)
+        }
+        let batch = try tile(start: 1, count: 10, stride: 2)
+        let singles = try (0..<10).map { try tile(start: 1 + 2 * $0, count: 1, stride: 1) }
+        for name in ["Direct", "Combined_Warm", "Combined_Cool", "Combined_Other Light", "Tint"] {
+            let actual = try XCTUnwrap(batch.passes[name])
+            let samples = try singles.map { try XCTUnwrap($0.passes[name]) }
+            let errors = actual.indices.map { pixel in
+                let mean = samples.reduce(SIMD4<Float>.zero) { $0 + $1[pixel] } / Float(samples.count)
+                return simd_reduce_max(abs(actual[pixel] - mean))
+            }
+            XCTAssertLessThanOrEqual(try XCTUnwrap(errors.max()), 0.00001, name)
+        }
+        for name in ["ObjectID", "MaterialID"] {
+            let ids = try XCTUnwrap(batch.passes[name]), first = try XCTUnwrap(singles[0].passes[name])
+            XCTAssertTrue(zip(ids, first).allSatisfy { $0.x.bitPattern == $1.x.bitPattern }, name)
+        }
+    }
+
     /// A region laid over the whole picture. Without the noise filter it is the same to the last bit. The filter measures its brightness on a
     /// small version for a region, because the rest of the picture is never traced, so there the difference is measured.
     func testARegionLaidOverTheWholePictureShowsNoStep() throws {
