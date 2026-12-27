@@ -44,13 +44,18 @@ public actor RenderJobQueue {
     /// Resolve folder aliases off the actor. Sequences in one directory share a
     /// manifest even if their frame ranges and filename prefixes are disjoint.
     private struct Destination: Sendable {
+        let resolvedPath: String
         let directory: String
         let target: RenderOutputTarget
 
         init(_ target: RenderOutputTarget) {
-            directory = target.outputDirectory.resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
+            resolvedPath = target.outputDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+            directory = resolvedPath.lowercased()
             self.target = target
         }
+
+        // A parent symlink can change after submission. Check it again off the actor.
+        var stillResolvesToReservedDirectory: Bool { Destination(target).resolvedPath == resolvedPath }
 
         func overlaps(_ other: Destination) -> Bool {
             guard directory == other.directory else { return false }
@@ -68,11 +73,16 @@ public actor RenderJobQueue {
         private static func sequence(_ target: RenderOutputTarget, contains file: URL) -> Bool {
             let name = file.lastPathComponent.lowercased()
             if name == RenderSequenceManifest.defaultFilename { return true }
-            // Avoid enumerating a long sequence just to compare one still.
-            guard name.hasSuffix(".png"),
-                  let digits = name.dropLast(4).split(whereSeparator: { $0 == "-" || $0 == "_" }).last,
-                  let frame = Int(digits), (target.startFrame...target.endFrame).contains(frame) else { return false }
-            return target.frameFilename(for: frame).lowercased() == name
+            // frameFilename uses %04d, so the signed low 32 bits can wrap even
+            // for a valid nonnegative frame. Find the first matching residue
+            // in the range, then check the actual spelling (including padding).
+            let prefix = target.frameFilename(for: 0).lowercased().dropLast("0000.png".count)
+            guard name.hasPrefix(prefix), name.hasSuffix(".png"),
+                  let number = Int32(name.dropFirst(prefix.count).dropLast(4)) else { return false }
+            let start = target.startFrame, end = target.endFrame
+            let offset = UInt32(truncatingIfNeeded: number) &- UInt32(truncatingIfNeeded: start)
+            guard start >= 0, end >= start, Int(offset) <= end - start else { return false }
+            return target.frameFilename(for: start + Int(offset)).lowercased() == name
         }
     }
 
@@ -207,6 +217,10 @@ public actor RenderJobQueue {
     /// Queued jobs cancel instantaneously; running jobs immediately transition to `.cancelling`
     /// and stop scheduling further frames.
     public func cancel(jobID: RenderJobID) async {
+        cancel(jobID: jobID, reschedule: true)
+    }
+
+    private func cancel(jobID: RenderJobID, reschedule: Bool) {
         guard var record = jobs[jobID] else { return }
         guard !record.progress.state.isTerminal else { return }
 
@@ -221,7 +235,7 @@ public actor RenderJobQueue {
             jobs[jobID] = record
             broadcaster.yield(record.progress)
             resumeWaiters(for: jobID, finalProgress: record.progress)
-            pumpQueue()
+            if reschedule { pumpQueue() }
             return
         }
 
@@ -239,7 +253,8 @@ public actor RenderJobQueue {
             return !rec.progress.state.isTerminal
         }
         for id in activeIDs {
-            await cancel(jobID: id)
+            // Removing a blocker must not start another job in this same batch.
+            cancel(jobID: id, reschedule: false)
         }
     }
 
@@ -322,6 +337,16 @@ public actor RenderJobQueue {
             let eval = self.evaluator
 
             let workerTask = Task.detached(priority: .utility) { [weak self] in
+                guard work.destination.stillResolvesToReservedDirectory else {
+                    let reason = "The output folder changed while this render was queued. Check the destination and retry."
+                    let cancelled = token.isCancelled || Task.isCancelled
+                    let result = RenderJobProgress(id: nextID, documentName: work.request.documentName,
+                        state: cancelled ? .cancelled : .failed(reason), completedFrames: 0,
+                        totalFrames: work.preflight.totalFrames, destinationURL: work.request.target.destinationURL,
+                        errorMessage: cancelled ? nil : reason)
+                    await self?.finishJob(jobID: nextID, finalProgress: result)
+                    return
+                }
                 let finalProgress = RenderJobRunner.execute(
                     jobID: nextID,
                     request: work.request,
