@@ -890,6 +890,80 @@ extension BlendCharacterTests {
         }
     }
 
+    func testKeepPosesAcceptsOnlyMatchingStoredMaterialFactors() throws {
+        let (source,subject,roughness,pulse,stack) = paintStrip()
+        let paint = MaterialID(rawValue:roughness.owner)
+        let channels: [AnimatedChannel] = [.metallic,.opacity,.baseRed,.baseGreen,.baseBlue,
+                                           .emissionRed,.emissionGreen,.emissionBlue]
+        for channel in channels {
+            var doc = source
+            let path = AnimatedPath(roughness.owner,channel)
+            var material = try XCTUnwrap(doc.materials[paint])
+            material.alphaMode = .blend
+            switch channel {
+            case .metallic: material.metallicFactor = 0.9
+            case .emissionRed, .emissionGreen, .emissionBlue: material.emissiveFactor[channel.component] = 0.9
+            default: material.baseColorFactor[channel.component] = 0.9
+            }
+            doc.materials[paint] = material
+            doc.propertyAnimation = .init(curves:[
+                .init(clipID:pulse.id,target:.init(subject.rawValue,.locationX),keys:[
+                    .init(tick:0,value:.scalar(0),interpolation:.linear),.init(tick:pulse.endTick,value:.scalar(2))]),
+                .init(clipID:pulse.id,target:path,keys:[0,7,24].map {
+                    .init(tick:pulse.tick(atFrame:$0),value:.scalar(0.9),interpolation:.cubicHermite)
+                })])
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:false,editableMotion:false))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+            let report = try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            XCTAssertTrue(report.losses.contains { $0.contains("Stack") && $0.contains("Paint")
+                && $0.contains(channel.rawValue) && $0.contains("32-bit") })
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            let saved = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+            let stored = try AnimatedPath(saved.id.rawValue,channel).defaultValue(in:copy,custom:[])
+            let object = try XCTUnwrap(copy.objects.values.first { $0.name == "Subject" })
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            for frame in 0...24 {
+                let before = AnimationEvaluator.evaluate(snapshot:doc,clipID:stack.id,frame:frame)
+                let after = AnimationEvaluator.evaluate(snapshot:copy,clipID:active,frame:frame)
+                XCTAssertEqual(stored,Double(Float(try XCTUnwrap(before.propertyValues[path]))))
+                XCTAssertEqual(try XCTUnwrap(after.objectTransforms[object.id]).translation.x,Double(frame)/12,accuracy:1e-6)
+            }
+            for adjacent in [Float(0.9).nextDown,Float(0.9).nextUp] {
+                doc.propertyAnimation?.curves[1].keys = [0,23,24].map {
+                    .init(tick:pulse.tick(atFrame:$0),value:.scalar($0 == 23 ? Double(adjacent) : 0.9),interpolation:.step)
+                }
+                let blocked = BlendSave.preflight(snapshot:doc,editableMotion:false)
+                XCTAssertTrue(blocked.errors.contains { $0.contains(channel.rawValue) && $0.contains("frame 23") })
+                let rejected = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".blend")
+                defer { try? FileManager.default.removeItem(at:rejected) }
+                XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:rejected,acceptLosses:true,editableMotion:false))
+                XCTAssertFalse(FileManager.default.fileExists(atPath:rejected.path))
+            }
+        }
+    }
+
+    func testKeepPosesRejectsMaskAndEmissionChangesWithinOneFloat() throws {
+        let (source,_,roughness,pulse,_) = paintStrip()
+        let paint = MaterialID(rawValue:roughness.owner)
+        let lower = Double(Float(0.9))
+        XCTAssertLessThan(lower,0.9)
+        XCTAssertNotEqual(Float(lower/3),Float(0.9/3))
+        for channel in [AnimatedChannel.opacity,.emissionRed] {
+            var doc = source
+            doc.materials[paint]?.baseColorFactor.w = 0.9
+            doc.materials[paint]?.alphaMode = .mask(cutoff:0.9)
+            doc.materials[paint]?.emissiveFactor = [0.9,3,0]
+            let path = AnimatedPath(roughness.owner,channel)
+            doc.propertyAnimation = .init(curves:[.init(clipID:pulse.id,target:path,keys:[0,23,24].map {
+                .init(tick:pulse.tick(atFrame:$0),value:.scalar($0 == 23 ? lower : 0.9),interpolation:.step)
+            })])
+            let report = BlendSave.preflight(snapshot:doc,editableMotion:false)
+            XCTAssertTrue(report.errors.contains { $0.contains(channel.rawValue) && $0.contains("frame 23") })
+        }
+    }
+
     func testKeepPosesChecksEquivalentLensAndZeroShiftAcrossStripGaps() throws {
         for channel in [AnimatedChannel.cameraSensorWidth,.cameraShiftX,.cameraShiftY] {
             var doc = empty()
