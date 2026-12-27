@@ -483,9 +483,7 @@ public struct ModifierStackEvaluator: Sendable {
             }
             for index in prefixKeys.indices.reversed() {
                 guard let hit = prefixes.lookup(prefixKeys[index]) else { continue }
-                // A limited modifier added later needs areas that this result never carried.
-                let needed = sources(after: index).filter { sceneContext?.reach?.weights[$0] != nil }
-                guard needed.allSatisfy({ hit.reachFields.values[$0] != nil }) else { continue }
+                guard hit.reachFields.matches(sceneContext?.reach, sources: sources(after: index), quality: quality) else { continue }
                 fields = hit.reachFields
                 enabledStageIdx = index + 1
                 currentMesh = hit.mesh
@@ -495,7 +493,7 @@ public struct ModifierStackEvaluator: Sendable {
             }
         }
         if enabledStageIdx == 0, sceneContext?.reach != nil {
-            fields = (try? ReachFields(sceneContext?.reach, sources: sources(after: -1), on: baseMesh)) ?? fields
+            fields = (try? ReachFields(sceneContext?.reach, sources: sources(after: -1), on: baseMesh, quality: quality)) ?? fields
         }
         for modifier in enabled.dropFirst(enabledStageIdx) {
             if currentMesh.hasFolds, !Self.takesFolds(modifier) { currentMesh = currentMesh.withoutFolds }
