@@ -159,6 +159,11 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
+    /// Both sequence frames and EXR sources in deliveries depend on the shadow ray origin.
+    static func visibilityRevision(_ settings: PathTracerSettings) -> String {
+        settings.enableDenoiser ? "v8" : "v7"
+    }
+
     /// Sequence manifests already compare rendererBuild. Include the calibrated
     /// Metal GGX revision and every path setting. Raster settings alone cannot
     /// distinguish two Monte Carlo renders of the same scene and camera.
@@ -167,8 +172,7 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(settings)
         let digest = SHA256.hash(data: bytes).hexText
-        // Retire both raw and denoised frames from before the lighting and enamel corrections.
-        let revision = settings.enableDenoiser ? "v6" : "v5"
+        let revision = visibilityRevision(settings)
         let shutter = settings.motionBlurShutter > 0 ? "-shutter-v2" : ""
         let build = "\(base)-metal-visibility-\(revision)-\(digest)\(shutter)"
         // Match the manifest reader. Truncating a custom identity could mix different renders.

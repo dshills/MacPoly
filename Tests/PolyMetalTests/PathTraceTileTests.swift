@@ -173,14 +173,14 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        let (old, new) = cpu ? (temporal ? ("v3", "v4") : ("v4", "v5")) : ("v2", "v3")
+        let (old, new) = cpu ? (temporal ? ("v4", "v5") : ("v5", "v6")) : ("v3", "v4")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         for (surfaces, sceneUnits, planUnits, previous, current) in [
             (false, false, false, old, new),
-            (true, false, false, temporal ? old + "-surfaces" : "v8-surfaces", temporal ? new + "-surfaces" : "v9-surfaces"),
-            (true, true, false, "v8", "v9"),
-            (true, false, true, "v8", "v9")
+            (true, false, false, temporal ? old + "-surfaces" : "v9-surfaces", temporal ? new + "-surfaces" : "v10-surfaces"),
+            (true, true, false, "v9", "v10"),
+            (true, false, true, "v9", "v10")
         ] {
             var scene = DocumentSnapshot.makeDefault()
             scene.realisticSurfaces = surfaces
