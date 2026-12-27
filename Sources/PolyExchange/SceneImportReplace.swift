@@ -30,13 +30,11 @@ public extension ExchangeImportResult {
     /// What would happen if this file took the place of its earlier import. Nil when the scene has none.
     func replacement(in scene: DocumentSnapshot, _ choice: SceneImportReplace = .init()) throws -> ImportReplacement? {
         guard !report.isBlocked, !isPartialPreview, !snapshot.isReadOnly else { return nil }
-        let incoming: DocumentSnapshot
         if authoredNames != nil, let origin = snapshot.objects.values.lazy.compactMap(\.importSource).first,
            ["usd", "usda", "usdc", "usdz"].contains((origin.file as NSString).pathExtension.lowercased()) {
-            guard let projected = try USDImporter.replacementFile(self, from: origin, in: scene) else { return nil }
-            incoming = projected
-        } else { incoming = snapshot }
-        return try scene.replacingImport(with: incoming, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)
+            return try USDImporter.replacement(self, from: origin, in: scene, choice: choice)
+        }
+        return try scene.replacingImport(with: snapshot, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)
     }
 }
 

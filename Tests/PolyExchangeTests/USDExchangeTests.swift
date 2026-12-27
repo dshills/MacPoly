@@ -2,9 +2,181 @@ import XCTest
 import simd
 import PolyCore
 import PolyEvaluation
-import PolyExchange
+import PolyStorage
+@testable import PolyExchange
 
 final class USDExchangeTests: XCTestCase {
+
+    func testUSDVariantPathsThroughPackageAndReplacement() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("scene.usda"), library = folder.appendingPathComponent("parts.usda")
+        func mesh(_ name: String, _ x: Int, _ selected: String) -> String {
+            """
+            def Mesh "\(name)" (
+                variants = { string size = "\(selected)" }
+                prepend variantSets = "size"
+            ) {
+                variantSet "size" = {
+                    "Small" {
+                        double3 xformOp:translate = (\(x), 0, 0)
+                    }
+                    "Large" {
+                        double3 xformOp:translate = (\(x * 10), 0, 0)
+                    }
+                }
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            """
+        }
+        func read(_ wanted: [String: String] = [:]) throws -> ExchangeImportResult {
+            try SceneImportSettings().read(file, folder: folder, variants: wanted)
+        }
+        let a = "caf\u{E9}", b = "cafe\u{301}"
+        for reversed in [false, true] {
+            let parts = [mesh(a, 2, "Small"), mesh(b, -2, "Large")]
+            let text = "#usda 1.0\n" + (reversed ? Array(parts.reversed()) : parts).joined(separator: "\n") + "\n"
+            try Data(text.utf8).write(to: library)
+            let references = """
+            #usda 1.0
+            def "East" (prepend references = @parts.usda@</\(a)>) {}
+            def "West" (prepend references = @parts.usda@</\(b)>) {}
+            """
+            let sublayer = "#usda 1.0\n(subLayers = [@parts.usda@])\n"
+            for (source, aliases) in [(text, false), (sublayer, false), (references, true)] {
+                try Data(source.utf8).write(to: file)
+                let original = try read()
+                let url = folder.appendingPathComponent(UUID().uuidString + ".macpoly")
+                _ = try PackageWriter().write(snapshot: original.snapshot, to: url)
+                let saved = try PackageReader().read(at: url).snapshot
+                let before = saved.semanticHash()
+                XCTAssertEqual(before, original.snapshot.semanticHash())
+                func id(_ name: String) throws -> ObjectID {
+                    try XCTUnwrap(saved.objects.values.first { $0.importSource?.part.utf8.elementsEqual("\"\(name)\"".utf8) == true }?.id)
+                }
+                let east = try id(aliases ? "East" : a), west = try id(aliases ? "West" : b)
+                XCTAssertEqual(saved.objects[east]?.transform.translation.x, 2)
+                XCTAssertEqual(saved.objects[west]?.transform.translation.x, -20)
+                if aliases {
+                    XCTAssertEqual(original.variants.map(\.id), ["/East{size}", "/West{size}"])
+                    XCTAssertEqual(original.variants.map(\.selected), ["Small", "Large"])
+                    let incoming = try read(["/East{size}": "Large", "/West{size}": "Small"])
+                    let preview = try XCTUnwrap(incoming.replacement(in: saved))
+                    let applied = try DocumentReducer.apply(command: preview.command(), to: saved, selection: SelectionState()).get().snapshot
+                    for scene in [preview.snapshot, applied] {
+                        XCTAssertEqual(scene.objectOrder, saved.objectOrder)
+                        XCTAssertEqual(scene.objects[east]?.transform.translation.x, 20)
+                        XCTAssertEqual(scene.objects[west]?.transform.translation.x, -2)
+                    }
+                } else {
+                    XCTAssertTrue(original.variants.isEmpty)
+                    for (name, option) in [(a, "Large"), (b, "Small")] {
+                        XCTAssertThrowsError(try read(["/\(name){size}": option]).replacement(in: saved)) {
+                            XCTAssertTrue($0.localizedDescription.contains("ambiguous"), "\($0)")
+                        }
+                    }
+                }
+                XCTAssertEqual(saved.semanticHash(), before)
+            }
+        }
+    }
+
+    func testUSDVariantOverridesKeepDistinctAncestorSpellings() throws {
+        let a = "caf\u{E9}", b = "cafe\u{301}"
+        let main = try USDReader(Data("#usda 1.0\n".utf8))
+        let left = SceneVariant(path: "/\(a)/Left", name: "size", options: ["Small", "Large"], selected: "Small")
+        let right = SceneVariant(path: "/\(b)/Right", name: "size", options: ["Small", "Large"], selected: "Small")
+        let result = try USDVariantFinder.apply([left.id: "Large", right.id: "Large"], to: [left, right], main: main, file: "Base.usda")
+        let overlay = try USDReader(Data(XCTUnwrap(result.layer).utf8))
+        XCTAssertNotNil(overlay.prims[left.path]?.metadata["variants"])
+        XCTAssertNotNil(overlay.prims[right.path]?.metadata["variants"])
+        XCTAssertNil(overlay.prims["/\(a)/Right"])
+        XCTAssertNil(overlay.prims["/\(b)/Left"])
+    }
+
+    func testUSDVariantPickerRejectsAlternateSpellingsAndCollisions() throws {
+        let a = "caf\u{E9}", b = "cafe\u{301}"
+        let main = try USDReader(Data("#usda 1.0\n".utf8))
+        let safe = SceneVariant(path: "/\(a)", name: "style", options: [a, "plain"], selected: "plain")
+        let unsafe = SceneVariant(path: "/Other", name: "style", options: [a, b], selected: a)
+        func apply(_ wanted: [String: String]) throws -> [SceneVariant] {
+            try USDVariantFinder.apply(wanted, to: [safe, unsafe], main: main, file: "Base.usda").choices
+        }
+        XCTAssertEqual(try apply([:]), [safe])
+        XCTAssertEqual(try apply([safe.id: a]).first?.selected.map { Data($0.utf8) }, Data(a.utf8))
+        XCTAssertThrowsError(try apply(["/\(b){style}": a]))
+        XCTAssertThrowsError(try apply([safe.id: b]))
+        XCTAssertThrowsError(try apply([unsafe.id: a])) { XCTAssertTrue($0.localizedDescription.contains("ambiguous")) }
+
+        // An ID outside the picker limit can still collide with a visible choice.
+        let others = (1...255).map { SceneVariant(path: "/P\($0)", name: "style", options: ["plain"], selected: nil) }
+        let twin = SceneVariant(path: "/\(b)", name: safe.name, options: safe.options, selected: nil)
+        let all = [safe] + others + [twin]
+        let defaults = try USDVariantFinder.apply([:], to: all, main: main, file: "Base.usda")
+        XCTAssertEqual(defaults.choices, others)
+        XCTAssertNil(defaults.layer)
+        XCTAssertThrowsError(try USDVariantFinder.apply([safe.id: a], to: all, main: main, file: "Base.usda")) {
+            XCTAssertTrue($0.localizedDescription.contains("ambiguous"))
+        }
+    }
+
+    func testPrimIndexPreservesDistinctPathsInEitherOrder() throws {
+        for (a, b) in [("Caf\u{E9}", "Cafe\u{301}"), ("East", "West"), ("Paint", "paint")] {
+            for (first, second) in [(a, b), (b, a)] {
+                let layer = try USDReader(Data("""
+                #usda 1.0
+                def Material "\(first)" { def Shader "Surface" {} }
+                def Material "\(second)" { def Shader "Surface" {} }
+                """.utf8))
+                XCTAssertEqual(layer.prims.count, 4)
+                XCTAssertEqual(layer.prims.values.count, 4)
+                for (child, name) in zip(layer.root.children, [first, second]) {
+                    let path = "/" + name
+                    let prim = try XCTUnwrap(layer.prims[path])
+                    XCTAssertTrue(prim === child)
+                    XCTAssertEqual(Array(prim.name.utf8), Array(name.utf8))
+                    let shader = try XCTUnwrap(layer.prims[path + "/Surface"])
+                    XCTAssertTrue(shader.parent === prim)
+                    XCTAssertEqual(Array(shader.path.utf8), Array((path + "/Surface").utf8))
+                }
+            }
+        }
+    }
+
+    func testPrimIndexDoesNotResolveAnAbsentSpelling() throws {
+        let a = "Caf\u{E9}", b = "Cafe\u{301}"
+        for (present, missing) in [(a, b), (b, a)] {
+            let layer = try USDReader(Data("""
+            #usda 1.0
+            def Material "\(present)" { def Shader "Surface" {} }
+            """.utf8))
+            XCTAssertEqual(layer.prims.count, 2)
+            XCTAssertNotNil(layer.prims["/" + present])
+            XCTAssertNil(layer.prims["/" + missing])
+            XCTAssertNil(layer.prims["/" + missing + "/Surface"])
+        }
+    }
+
+    func testPrimIndexKeepsLastExactDefinitionOrFirstOver() throws {
+        let layer = try USDReader(Data("""
+        #usda 1.0
+        over "Caf\u{E9}" {}
+        over "Cafe\u{301}" {}
+        def Xform "Caf\u{E9}" {}
+        def Scope "Caf\u{E9}" {}
+        over "Caf\u{E9}" {}
+        over "Cafe\u{301}" {}
+        """.utf8))
+        XCTAssertEqual(layer.prims.count, 2)
+        let defined = try XCTUnwrap(layer.prims["/Caf\u{E9}"])
+        XCTAssertEqual(defined.type, "Scope")
+        let over = try XCTUnwrap(layer.prims["/Cafe\u{301}"])
+        XCTAssertTrue(over === layer.root.children.dropFirst().first)
+    }
 
     func testUSDZArchive64ByteAlignmentAndAnimatedTexturedScene() throws {
         var snapshot = DocumentSnapshot.makeEmpty(name: "USDWindmill")
