@@ -12,7 +12,23 @@ public enum StudioDelivery {
         let ids = try snapshot.characterGLBSelection(bodyID)
         guard let id = snapshot.objects[bodyID]?.kind.meshData?.skinBinding?.skeletonID,
               let rig = snapshot.skeletons[id] else { throw failure("The character has no skeleton.") }
-        let scene = scopedClips(snapshot, ids: ids, rig: rig)
+        var scene = scopedClips(snapshot, ids: ids, rig: rig)
+        // glTF skins carry the fitted locks. Attached strand instances cannot
+        // follow a skinned host in GLB. Keep all native grooms in the source.
+        let strandHosts = ids.filter { scene.grooms[$0] != nil }
+        for host in strandHosts {
+            guard let groom = scene.grooms.removeValue(forKey: host),
+                  scene.objects[host]?.hair != nil, var data = scene.objects[host]?.kind.meshData,
+                  data.materialSlots.count == 2, groom.materialSlot == 1,
+                  let first = data.materialSlots[0], let emitter = scene.materials[first],
+                  emitter.alphaMode == .mask(cutoff: 0.5), emitter.baseColorFactor.w == 0,
+                  let fiberID = data.materialSlots[1], let fibers = scene.materials[fiberID],
+                  fibers.hairRoughness != nil else { continue }
+            // The hidden strand emitter is the fitted, weighted haircut. Give
+            // it the artist's fiber tint on the export copy so it stays visible.
+            data.materialSlots = [fiberID]
+            scene.objects[host]?.kind = .mesh(data)
+        }
         var options = GLBExportOptions(selectedObjectIDs: ids)
         options.expandObjectSelection = false
         options.eightBones = true
@@ -31,6 +47,16 @@ public enum StudioDelivery {
         }
         let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot, surfaces: result.surfaces)
         var lines = [summary], seen = Set<String>()
+        if !strandHosts.isEmpty {
+            lines.append("Attached strands stay in MacPoly. GLB carries the underlying skinned meshes and their motion.")
+        }
+        if let parts = scene.objects[bodyID]?.kind.meshData?.materialSlots,
+           parts.contains(where: { slot in
+               guard let slot, let map = scene.materials[slot]?.normalTexture else { return false }
+               return scene.images[map.imageID]?.name == "Corneal slope"
+           }) {
+            lines.append("Portrait textures travel with the character. Skin scattering and the exact wet-eye appearance depend on the renderer.")
+        }
         if rig.bodyDynamics != nil && !scene.clips.isEmpty {
             lines.append("Body dynamics are baked into joint keys. Keep the native project for the controls. Motion was checked at every frame and half frame.")
         }

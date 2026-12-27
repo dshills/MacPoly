@@ -6145,6 +6145,13 @@
                   "null"
                 ]
               },
+              "portraitMaterials" : {
+                "description" : "Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True saves version 7. False or null restores the underlying recipe.",
+                "type" : [
+                  "boolean",
+                  "null"
+                ]
+              },
               "upperBodyDynamics" : {
                 "additionalProperties" : false,
                 "description" : "Configure abdomen, waist, upper arms and breathing in version 5 or later. Null clears only upper profiles.",
@@ -7122,7 +7129,7 @@
             "type" : "boolean"
           },
           "portraitMaterials" : {
-            "description" : "Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.",
+            "description" : "Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials.",
             "type" : "boolean"
           },
           "recipe" : {

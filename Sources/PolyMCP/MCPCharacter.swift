@@ -468,6 +468,10 @@ extension MCPToolRegistry {
             "additionalProperties": .bool(true),
             "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately."),
             "properties": .object([
+                "portraitMaterials": .object([
+                    "type": .array([.string("boolean"), .string("null")]),
+                    "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True saves version 7. False or null restores the underlying recipe.")
+                ]),
                 "breastDynamics": .object([
                     "type": nullable, "properties": .object(chest),
                     "description": .string("Chest settings alone use version 2 unpainted or 3 painted. Null clears the chest setup.")
@@ -590,7 +594,7 @@ extension MCPToolRegistry {
                     "frame": S.integer("Playable frame starting at zero. Omit for the standing pose."),
                     "view": S.string("Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
                                      enumValues: ["body", "portrait", "leftHand", "rightHand", "editFigure", "editPortrait", "editProfile"]),
-                    "portraitMaterials": S.boolean("Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged."),
+                    "portraitMaterials": S.boolean("Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials."),
                     "hideHair": S.boolean("In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged."),
                     "azimuth": S.number("Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views."),
                     "zoom": S.number("Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification."),
@@ -1107,6 +1111,10 @@ extension MCPToolRegistry {
         }
         var changes = changes
         var draft = draft
+        if let choice = changes.removeValue(forKey: "portraitMaterials") {
+            guard choice.isNull || choice.boolValue != nil else { throw refused("Use true, false or null for portraitMaterials.") }
+            draft.portraitMaterials = choice.boolValue
+        }
         // Native patchers own defaults, linked sides and recipe versions.
         // Clear a removed section first so that swaps fit the document budget.
         let sections: [(String, (StudioCharacter, Data) throws -> StudioCharacter)] = [
@@ -1311,9 +1319,9 @@ extension MCPToolRegistry {
             draft.posture = nil
         }
         var model = StudioCharacter.Preview()
-        let portraitMaterials = args["portraitMaterials"]?.boolValue == true
-        var source = try model.prepare(draft, animated: frame != nil)
-        if portraitMaterials { source = try source.withPortraitMaterials() }
+        if let override = args["portraitMaterials"]?.boolValue { draft.portraitMaterials = override }
+        let portraitMaterials = draft.portraitMaterials == true
+        let source = try model.prepare(draft, animated: frame != nil)
         let scene = source.scene, sample = frame ?? 0
         guard let body = scene.objects[source.bodyID], let figure = StudioFigure(body, in: scene) else {
             throw Self.refused("This recipe has no measurable Studio body.")

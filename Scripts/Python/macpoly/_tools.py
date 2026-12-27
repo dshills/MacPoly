@@ -1209,7 +1209,7 @@ class Tools:
         capture: Include the inline PNG. False reports only measurements and timing.
         frame: Playable frame starting at zero. Omit for the standing pose.
         hide_hair: In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
-        portrait_materials: Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.
+        portrait_materials: Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials.
         size: Square image side from 64 to 1024 pixels. Default 384.
         view: Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.
         zoom: Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification.

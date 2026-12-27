@@ -1613,7 +1613,7 @@ export interface CharacterStudioPreviewTool {
   readonly frame?: number;
   /** In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */
   readonly hideHair?: boolean;
-  /** Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged. */
+  /** Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials. */
   readonly portraitMaterials?: boolean;
   /** Square image side from 64 to 1024 pixels. Default 384. */
   readonly size?: number;

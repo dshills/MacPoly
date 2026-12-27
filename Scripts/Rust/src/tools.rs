@@ -2802,7 +2802,7 @@ pub struct CharacterStudioPreviewTool<'a> {
     pub frame: Option<i64>,
     /// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
     pub hide_hair: Option<bool>,
-    /// Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.
+    /// Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials.
     pub portrait_materials: Option<bool>,
     /// Square image side from 64 to 1024 pixels. Default 384.
     pub size: Option<i64>,

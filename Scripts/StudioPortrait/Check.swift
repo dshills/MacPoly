@@ -10,7 +10,9 @@ import simd
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
 let recipe = try StudioCharacter.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
 var preview = StudioCharacter.Preview()
-let source = try preview.prepare(recipe, animated: true)
+var plain = recipe
+plain.portraitMaterials = nil
+let source = try preview.prepare(plain, animated: true)
 let original = source.scene
 let oldHash = original.semanticHash()
 let portrait = try source.portraitScene()
@@ -27,7 +29,7 @@ for id in portrait.grooms.keys where original.grooms[id] == nil {
 }
 precondition(restored.objects == original.objects)
 let clip = original.clips[source.clipID!]!
-precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.upperBodyDynamics != nil ? 10 : recipe.lowerBodyDynamics == nil ? 2 : 4))
+precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.upperBodyDynamics != nil ? (recipe.breastDynamics == nil ? 10 : 12) : recipe.lowerBodyDynamics == nil ? 2 : 4))
 let shirt = original.objects.values.first { $0.garment?.kind == .shirt }!
 let hair = original.hair(on: source.bodyID)
 let pair = [source.bodyID, shirt.id] + hair
@@ -42,7 +44,7 @@ for id in pair {
     precondition(old.corners.map(\.vertexID) == new.corners.map(\.vertexID))
     if id == shirt.id { precondition(old === new) }
 }
-let samples = recipe.upperBodyDynamics == nil ? [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] :
+let samples = recipe.motion == .jump ? [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] :
     [0, 32, 68, 76, 96, 2 * clip.endFrame]
 for half in samples {
     let frame = half / 2
@@ -77,23 +79,14 @@ for half in samples {
     }
     print("Exact body, fitted shirt and haircut positions", Double(half) / 2, count)
 }
-// Exercise interchange only on an explicit scratch snapshot. Ordinary delivery uses the recipe.
+// Check the same delivery path as Studio after reopening.
 let package = out.appendingPathComponent("Portrait.macpoly")
 _ = try PackageWriter().write(snapshot: portrait, to: package)
 let saved = try PackageReader().read(at: package).snapshot
 precondition(portrait.semanticHash() == saved.semanticHash())
 precondition(portrait.grooms == saved.grooms)
-// Studio delivers the unmodified recipe. GLB cannot represent attached groom
-// instances on a skin. Also exercise the portrait materials separately, with
-// only this preview's generated fibers removed from the scratch copy.
-let delivery = try StudioDelivery.export(original, bodyID: source.bodyID)
-try delivery.data.write(to: out.appendingPathComponent("Performer.glb"))
-print(delivery.report)
-var materials = saved
-materials.grooms = original.grooms
-materials.objects = restored.objects
-materials.materials = materials.materials.filter { restored.materials[$0.key] != nil }
-let file = try StudioDelivery.export(materials, bodyID: source.bodyID)
+let file = try StudioDelivery.export(saved, bodyID: source.bodyID)
+if !saved.grooms.isEmpty { precondition(file.report.contains("Attached strands")) }
 try file.data.write(to: out.appendingPathComponent("Portrait.glb"))
 let copy = try GLBImporter.importGLB(data: file.data).snapshot
 let eyes = copy.materials.values.first { $0.name.hasSuffix(" Eyes") }!

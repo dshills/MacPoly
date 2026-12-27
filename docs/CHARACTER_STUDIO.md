@@ -18,6 +18,14 @@ Open **File → Character Studio…** in the MacPoly window that should receive 
 
 With the Studio window active, Command-O opens recipes and Command-S saves the current recipe. Use Shift-Command-S to choose a new location. Command-Z and Shift-Command-Z step through draft edits. A slider, face marker or hair guide drag occupies one history step, including any pause. Returning to its starting value keeps the redo history. Opening a recipe starts a fresh history. Switch to the scene window to save or undo scene changes.
 
+## Save a portrait appearance
+
+For a natural face at medium or high detail, choose **Surface → Portrait materials**. This saves the iris detail, wet eye coating, skin maps and eligible fitted hair in the character recipe. **View → Show portrait materials** makes a temporary comparison without changing the file or what **Add to Scene** creates. Reopening restores the saved setting. Switching to a face style that cannot use these materials turns them off.
+
+The saved option requires recipe version 7. Turning it off returns to the version required by the other settings, including guide locks. Short, swept and curly single-material cuts can carry strands. Layered cuts retain their original styling. In a native project the materials, rig and strand guides are editable. GLB carries textures, animation and the skinned haircut. Individual fibers and the exact scattering and eye lighting stay in MacPoly.
+
+Use [the same setting in MCP and scripts](CHARACTER_STUDIO_MCP.md) with `character_studio_recipe` and `changes.portraitMaterials`. Use `character_studio_preview` to compare the two looks.
+
 ## Sculpt the resting face
 
 1. Open **Face → Front**. **Linked** is the default. Choose **Left** or **Right** to see the cheek and jaw handles. L and R follow the character, so L appears on the viewer’s right.

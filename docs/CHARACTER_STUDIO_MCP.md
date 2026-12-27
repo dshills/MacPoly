@@ -170,16 +170,21 @@ if check["proposal"]:
 
 Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
 
-To inspect the eyes on a natural face at medium or high detail, set `portraitMaterials` to true. This choice is independent of the camera crop. It applies iris fibers, eyelid shading, eye coatings and skin detail to the preview copy. Eligible short, swept and curly single-material locks carry up to 3,600 guides with one child per guide on the original fitted mesh. Existing grooms and layered hair stay intact. The extra fibers stay in the native preview. Use the [native portrait study](../Scripts/StudioPortrait/README.md) to compare path-traced skin and highlights.
+For natural faces at medium or high detail, **Surface → Portrait materials** corresponds to `character_studio_recipe` with `changes.portraitMaterials` set to true. Save the returned version 7 recipe to keep the iris, lid and skin maps, eye coating and supported hair. Set the change to false or null to clear it. The remaining settings determine the recipe version.
+
+**View → Show portrait materials** and the optional Boolean `portraitMaterials` on `character_studio_preview` make a temporary comparison. Omit the argument to follow the saved recipe. False shows the plain view even on a version 7 character. The reply includes `portraitMaterials: true` when enabled. The original draft and any pending insertion stay unchanged.
 
 ```python
-kai = studio.character_studio_recipe(preset="Kai")
+theo = studio.character_studio_recipe(preset="Theo", changes={
+    "motion": "jump", "portraitMaterials": True})
 shot = studio.character_studio_preview(
-    recipe=kai["recipe"], view="portrait", portrait_materials=True, size=640)
+    recipe=theo["recipe"], view="portrait", frame=8, size=640)
+plain = studio.character_studio_preview(
+    recipe=theo["recipe"], view="portrait", frame=8, portrait_materials=False, size=640)
 png = shot.pictures[0].data
 ```
 
-The reply includes `portraitMaterials: true` when enabled. Omit the option or set it to false for the original image and reply. Supply a Boolean. Drawn faces reject the opt-in even with `capture: false`. Previewing leaves the recipe, inserted character and GLB materials unchanged.
+Insertion uses the saved choice. Eligible short, swept and curly single-material locks carry up to 3,600 guides with one child per guide on the fitted mesh. Layered hair stays intact. GLB carries the skinned locks and portrait textures. Attached fibers and exact native lighting are excluded. See the [matched render and movement checks](../Scripts/StudioPortrait/README.md).
 
 For the neutral editing camera, use one of the three editor views. They clear the posture on a preview copy and leave the draft untouched. Omit `frame` and `azimuth`. A frame or a conflicting angle is refused. Choose `size` of 1024 to match the settled editor image. Ordinary `portrait` and `body` keep the standing pose or selected animation frame.
 
