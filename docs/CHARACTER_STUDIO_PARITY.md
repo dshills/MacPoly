@@ -1,0 +1,31 @@
+# Character Studio automation coverage
+
+A character made with the same settings should behave the same in the native editor, over MCP and from a script. The [Studio guide](CHARACTER_STUDIO.md) describes the artist's controls. The [MCP guide](CHARACTER_STUDIO_MCP.md) describes the scene tools. Update this table as operations ship. Record a callable name and a passing example or test for each surface before marking a row complete.
+
+## Starting point
+
+Checked on the Studio build at `3c2105b8a`. “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
+
+| Artist operation | MCP | Scripting | Completion check |
+| --- | --- | --- | --- |
+| Start from Theo, Kai, Mira or Aya and edit a named draft | Partial, `character_add` creates a scene figure | Partial, `character_add` | Edit one preset without changing another or inserting into the scene |
+| Inspect a fitted character, review edits and accept or discard | Scene, `character_studio_inspect`, `character_studio_review`, `character_studio_apply` | Open for equivalent review on the script copy | Compare measurements and proposed results, reject a stale proposal, undo once |
+| Save and reopen an editable `.mpcharacter` | Open | Open | Reopen across clients with all settings and keys intact. Reject unsupported versions without overwriting the input |
+| Add a draft to a scene | Open | Open | Verify independent rig, meshes, materials, bound parts, shape keys and clips, including undo and redo |
+| Set proportions, rest shape, profile, locks and resets | Partial, `character_add` | Partial, `character_add` | Compare dimensions and rest joints, reset unlocked controls only |
+| Sculpt the face, set appearance, aim each eye and animate expressions | Partial, `character_face`, `face_slider_edit` | Partial, same tools | Check a one-sided change and keyed samples across a save and reopen |
+| Comb hair, edit individual guides, mirror and lock them | Partial, `character_hair` | Partial, `character_hair` | Compare guide positions and locks after changing the head |
+| Dress, adjust hems and trim, inspect and refine motion fit | Partial, `character_dress`, `character_strap`, `character_ruffle` | Partial, same tools | Compare fit metrics and sample frames, cancel without changes, then apply and reopen |
+| Pose and key the spine, limbs, feet, wrists and fingers | Partial, `character_hands`, `character_moves` | Partial, same tools | Add, replace and delete keys on one side. Compare joint transforms and timing |
+| Preview a draft, measure, scrub and capture a frame | Scene, `render_frame` and `render_multiview_contact_sheet` | Scene, same tools | Match the chosen character, camera, expression and sample time before insertion |
+| Export just the edited character to rigged GLB | Partial, scene `export_glb` | Partial, scene `export_glb` | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
+| Configure, preview and bake body dynamics | In development | In development | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
+
+## How to verify a change
+
+1. Use the same small, disposable fixture and edit in the native workflow, an MCP connection and a supported script. Exercise actual tool dispatch and the script host. Compare the affected values, including units and sample times. Check persistence where applicable.
+2. Keep approvals local to the caller. A live MCP edit must honor the current document, revision, locks and consent. A script works on its private copy and commits through the normal undoable transaction. Never share live approval tokens between clients.
+3. Exercise a denied or invalid edit and confirm the document and existing files stay intact. Check path permissions for recipe and export operations. Report any unsupported settings or lost data.
+4. Keep the tool guide, generated clients and examples aligned. Run `python3 Scripts/scripting/generate.py --check` for generated bindings. Use the focused `ToolGuideTests` and `ScriptToolsTests` checks for discoverability and schema drift. These checks complement the behavioral comparisons above.
+
+A numeric parameter or keyframe command can provide the result of a drag. Expose the selection, units, limits and resulting state needed to reproduce it. Window positions and pointer movements are presentation details.

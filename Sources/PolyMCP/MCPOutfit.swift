@@ -60,7 +60,8 @@ extension MCPToolRegistry {
             if let trim = args["trim"]?.stringValue { request.trim = try Self.color(trim, "trim") }
             let limit = args["triangles"]?.intValue
             if let limit, limit < 4 { throw refused("triangles must be 4 or more.") }
-            let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: limit)
+            // With only the required character argument this is the same as Fit Again.
+            let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: limit, refit: args.count == 1)
             let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
             let done = try await applyRigging(command, from: scene, label: made.command.undoLabel)
             var reply: [String: JSONValue] = [

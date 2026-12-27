@@ -1,17 +1,29 @@
 # MacPoly collaboration
 
-## T3 Code
+## Feature completion
 
-Codex leads the MacPoly team. Claude Code and Google Antigravity take assignments
-from the lead. For a standalone session, follow the user's task directly.
+Every new or expanded user-facing feature must work in the native UI, through
+MCP and through scripting. This includes Character Studio and body dynamics.
+Track incomplete surfaces explicitly. A native-only milestone is partial.
 
-- Give Codex the largest implementation tasks, shared interfaces, review,
-  integration and combined checks. Assign Claude a few well-defined complex
-  tasks. Use Gemini Neon through Antigravity for bug hunting and performance
-  reviews. Reproduce findings before changing code.
-- The Codex lead may use subagents when splitting the work helps. Use native
-  subagents for independent investigations or T3’s `delegate_task` to choose
-  a provider. Give each writer a **new worktree** and disjoint files.
+- Implement the operation once in shared domain code. Provide equivalent
+  inputs, observable results, validation, persistence and undo where applicable.
+  A drag can be exposed as a parameter edit. Preserve client-specific permission,
+  review and transaction boundaries.
+- Document the UI path, MCP tool and scripting call together. Update schemas,
+  tool discovery and supported generated language bindings with the change.
+- Before declaring the feature complete, exercise the same use case locally
+  through all three entry points. Compare the result and test a relevant
+  refusal or rollback. Report the focused checks and remaining gaps.
+- Track Studio operations in [Character Studio automation coverage](docs/CHARACTER_STUDIO_PARITY.md).
+
+## Development workflow
+
+The Codex coordinator owns integration. MacPoly Primary develops features and
+fixes. MacPoly Control External Macs assigns the M1 workers distinct coverage.
+For a standalone session, follow the user's task directly.
+
+- Give each writer an isolated worktree and disjoint files.
   Report assignments, completions and measured Blender comparisons in concise
   updates, with a phone-readable visual when it clarifies the result.
 - As each agent finishes, review its result and assign the next independent
@@ -36,8 +48,8 @@ from the lead. For a standalone session, follow the user's task directly.
 
 ## Keeping main current
 
-The Codex coordinator in the user's session owns T3 merges and pushes to
-`origin/main`. Delegated agents, including the T3 coding lead, hand off local
+The Codex coordinator in the user's session owns merges and pushes to
+`origin/main`. Delegated agents, including Primary, hand off local
 commits and test results. Leave releases and app installations to a separate
 user request.
 
@@ -51,7 +63,7 @@ user request.
   advances, reconcile the changes and rerun affected checks. Never force-push
   main or bypass required reviews.
 - Verify the published SHA on GitHub, check triggered workflows and report
-  the result. Fast-forward clean T3 integration and lead worktrees to the
+  the result. Fast-forward clean integration and lead worktrees to the
   published commit. Coordinate with owners of active or diverged branches.
 
 ## Checks
@@ -64,5 +76,8 @@ is needed. Inspect generated changes before committing. Use each checkout's own
   `metal`, `ui` or `docs` for the affected area.
 - Coordinate GPU benchmarks and UI tests through the lead so they run one at
   a time on this Mac. Use disposable documents for recovery and save tests.
-- For integrated application changes run `Scripts/check.sh all`. UI, docs and
-  sanitizer checks are separate. Report skipped or blocked checks explicitly.
+- Focused local feature checks are sufficient for integration. Run
+  `Scripts/check.sh all` in the background for integrated application changes.
+  External Macs cover distinct cases. Keep merging without waiting for other
+  machines, the full suite or CI. Investigate relevant failures promptly.
+  UI, docs and sanitizer checks are separate. Report skipped or blocked checks.

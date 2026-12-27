@@ -83,6 +83,31 @@ final class OutfitToolTests: XCTestCase {
         XCTAssertEqual(restored.semanticHash(), blouse.semanticHash())
     }
 
+    func testBootChangesKeepShirtUntilDressWithOnlyTheCharacter() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        try await call("character_dress", #"{"character":"Hero","pieces":["shirt","boots"]}"#)
+        let start = await host.readSnapshot()
+        let key = try XCTUnwrap(start.objects.values.first { $0.garment?.kind == .shirt }?.kind.meshData?.meshID)
+        let shirt = try XCTUnwrap(start.meshes[key])
+        let wide = try shirt.applyTransform(Transform(scale: [1.03, 1, 1.03]).matrix).get().mesh
+        _ = try await host.applyCommand(.replaceMesh(meshID: key, newMesh: wide, label: "Widen"), label: nil)
+        for edit in [#"{"character":"Hero","bootShape":"heeled"}"#, #"{"character":"Hero","takeOff":["boots"]}"#,
+                     #"{"character":"Hero","pieces":[]}"#, #"{"character":"Hero","replace":false}"#] {
+            try await call("character_dress", edit)
+            let scene = await host.readSnapshot()
+            XCTAssertEqual(try XCTUnwrap(scene.meshes[key]).bounds.max.x, wide.bounds.max.x, accuracy: 1e-8)
+        }
+        let before = await host.readSnapshot().semanticHash()
+        for bad in [#"{"character":"Hero","bootShape":"high"}"#, #"{"character":"Hero","takeOff":null}"#, #"{"character":"Hero","bootShapes":"soft"}"#] {
+            try await call("character_dress", bad, fails: true)
+        }
+        let after = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(after, before)
+        try await call("character_dress", #"{"character":"Hero"}"#)
+        let fitted = await host.readSnapshot()
+        XCTAssertEqual(try XCTUnwrap(fitted.meshes[key]).bounds.max.x, shirt.bounds.max.x, accuracy: 1e-8)
+    }
+
     func testBootsGetABlockHeel() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
         let high = try await call("character_dress", #"{"character":"Hero","pieces":["boots","shirt"],"bootShape":"heeled"}"#)
