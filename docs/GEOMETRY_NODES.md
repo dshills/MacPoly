@@ -200,6 +200,8 @@ python3 Scripts/geometry_bridge.py .build/Ring-check/Dial/original.macpoly .buil
 
 **Limits.** This is a static geometry preview. It excludes scene context, materials and UV transfer. Use the example’s node names, group boundaries, field program and input bindings. Canvas positions can vary. Arbitrary groups and fields, host animation, drivers reading the host, and action clips are unsupported. A changed source, ambiguous object, mesh or transform edit, changed group, renamed or retyped attribute, animation, or another changed slider stops the return. Blender labels and layout stay in Blender. Keep a separate Blender file for those edits.
 
+**Finder previews.** Both `--nested-ring` and `--animated-scale` omit the optional root `preview.png` from the returned package to avoid a stale Finder thumbnail, even when no value changed. The command reports the omission and leaves the original package and its preview intact. A missing unrelated file, including a nested `preview.png`, or a symbolic link stops the return before the destination is written.
+
 ### Edit animated Copy Scale in Blender (CLI only)
 
 Use `--animated-scale` and exactly one `--object` in **both** directions. The nested ring described above can have **3 to 8 existing Copy Scale keys**. Change any combination of interior key values in Blender. Keep the first and last keys fixed. The base slider stays in MacPoly. The static `--nested-ring` command still refuses animation, and `--animated-copies` is for a different control on a stock Radial Array.
