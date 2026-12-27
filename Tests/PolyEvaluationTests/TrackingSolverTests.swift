@@ -289,6 +289,68 @@ extension TrackingSolverTests {
         XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit))
     }
 
+    func testUnsurveyedTrackDiagnosticsMatchTrainingInputs() throws {
+        var project = try handheld()
+        project.markers[0].samples[0].pixel += [42,-29] // Excluded endpoint pair.
+        project.markers[1].samples.removeLast()         // Incomplete training track.
+        project.markers[3].samples[4].confidence = 0
+        let fit = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertNil(fit.points[project.markers[0].id])
+        XCTAssertNil(fit.points[project.markers[1].id])
+        let original = try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit)
+        XCTAssertEqual(original.map(\.markerID),[project.markers[0].id])
+
+        func rejects(file: StaticString = #filePath, line: UInt = #line, _ edit: (inout TrackingProject) -> Void) {
+            var changed = project
+            edit(&changed)
+            XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(changed,solution:fit),
+                                 file:file,line:line) { error in
+                XCTAssertTrue(error is TrackingError,file:file,line:line)
+            }
+        }
+        rejects { $0.camera.focal *= 1.05 }
+        rejects { $0.camera.principal.x += 1 }
+        rejects { $0.camera.radial.y += 0.001 }
+        rejects { $0.initialCamera.translation.x += 1 }
+        rejects { $0.markers[0].samples[0].pixel -= [42,-29] }
+        rejects { $0.markers[2].samples[11].pixel.y += 1 }
+        rejects { $0.markers[2].samples[4].confidence = 1.0.nextDown }
+        rejects { $0.markers.remove(at:1) }
+        rejects { p in
+            let skipped = p.markers[1]
+            p.markers[1] = TrackingMarker(name:skipped.name,samples:skipped.samples)
+        }
+
+        // An edit to a skipped track leaves the reconstruction equal, but
+        // each solution must retain its own inputs for diagnostic review.
+        var changed = project
+        changed.markers[1].samples[1].pixel.x += 1
+        let revised = try TrackingSolver.solveUnsurveyed(changed,frames:Self.window)
+        XCTAssertEqual(revised,fit)
+        XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(changed,solution:fit))
+        XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:revised))
+        XCTAssertEqual(try TrackingSolver.unsurveyedTrackDiagnostics(changed,solution:revised),original)
+
+        project.markers[3].samples[4].pixel.x += 50 // Zero confidence.
+        project.markers[3].put(.init(frame:23,pixel:[10,10]))
+        project.markers[40].samples[0].pixel.y += 50 // Held out.
+        project.markers[0].name = "Renamed"
+        project.markers.reverse()
+        XCTAssertEqual(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit,frames:Self.window),original)
+    }
+
+    func testUnsurveyedTrackDiagnosticsMatchRequestedFrames() throws {
+        let project = try handheld()
+        let fit = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        for range in [12...22,11...21,10...22,Int.min...Int.max] {
+            XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit,frames:range)) {
+                XCTAssertTrue($0 is TrackingError)
+            }
+        }
+        XCTAssertEqual(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit,frames:Self.window),
+                       try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit))
+    }
+
     func testUnsurveyedTrackDiagnosticsRequireInteriorSupport() throws {
         var p = try handheld()
         let lens = p.camera

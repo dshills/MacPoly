@@ -673,6 +673,99 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertNil(try read(cart()).replacement(in: .makeEmpty(name: "Other")))
     }
 
+    func testPairedOBJReordersExactMaterialSpellingsAfterReopen() throws {
+        let file = folder.appendingPathComponent("Pair.obj"), library = folder.appendingPathComponent("Pair.mtl")
+        let a = "Caf\u{E9}", b = "Cafe\u{301}"
+        func readPair(reversed: Bool, third: String) throws -> ExchangeImportResult {
+            let vertices = [0, 10, 20, 30].map { x in "v \(x) 0 0\nv \(x + 1) 0 0\nv \(x) 1 0" }
+            let left = "usemtl \(a)\nf 1 2 3", right = "usemtl \(b)\nf 4 5 6"
+            let faces = (reversed ? [right, left] : [left, right]) + ["usemtl \(a)\nf 7 8 9", "usemtl \(third)\nf 10 11 12"]
+            let obj = (["mtllib Pair.mtl", "o Pair"] + vertices + faces).joined(separator: "\n")
+            try Data(obj.utf8).write(to: file)
+            try Data("newmtl \(b)\nKd 0 0 1\nnewmtl \(a)\nKd 1 0 0\nnewmtl \(third)\nKd 0 1 0\n".utf8).write(to: library)
+            return try SceneImportSettings().read(file, folder: folder)
+        }
+        for reversed in [false, true] {
+            for edited in [false, true] {
+                var scene = try readPair(reversed: reversed, third: "Green").snapshot
+                let id = try object("Pair", scene).id
+                let first = try XCTUnwrap(scene.objects[id]?.kind.meshData).materialSlots
+                let left = reversed ? 1 : 0, right = 1 - left
+                let red = try XCTUnwrap(first[left]), blue = try XCTUnwrap(first[right])
+                XCTAssertNotEqual(red, blue)
+                XCTAssertEqual(scene.materials[red]?.baseColorFactor, [1, 0, 0, 1])
+                XCTAssertEqual(scene.materials[blue]?.baseColorFactor, [0, 0, 1, 1])
+                if edited {
+                    scene = try run(.renameMaterial(materialID: red, newName: "My paint"), scene)
+                    let custom = MaterialResource(name: "My glaze")
+                    scene = try run(.createMaterial(material: custom), scene)
+                    scene = try run(.assignMaterial(objectID: id, slotIndex: right, materialID: custom.id), scene)
+                }
+                scene = try reopen(scene)
+                let old = try XCTUnwrap(scene.objects[id]?.kind.meshData).materialSlots
+                let expected = [old[left], old[right], old[left], old[2]]
+                let incoming = try readPair(reversed: !reversed, third: edited ? "Jade" : "Green")
+                let preview = try XCTUnwrap(incoming.replacement(in: scene))
+                XCTAssertEqual(preview.replaced, [id])
+                let history = TransactionHistory(initialSnapshot: scene)
+                let command = try preview.command()
+                XCTAssertTrue(history.commit(command: command).isCommitted)
+                for result in [preview.snapshot, history.currentSnapshot, try reopen(history.currentSnapshot)] {
+                    let data = try XCTUnwrap(result.objects[id]?.kind.meshData)
+                    XCTAssertEqual(data.materialSlots, [old[1], old[0], old[2]])
+                    XCTAssertEqual(result.materials, scene.materials)
+                    let mesh = try XCTUnwrap(result.meshes[data.meshID])
+                    XCTAssertEqual(mesh.faceCount, 4)
+                    for face in mesh.faces {
+                        let corner = mesh.corners[Int(face.cornerStart)]
+                        let x = try XCTUnwrap(mesh.findVertex(id: corner.vertexID)).position.x
+                        XCTAssertEqual(data.materialSlots[Int(face.materialSlot)], expected[Int(x / 10)])
+                    }
+                }
+                _ = try history.undo().get()
+                XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
+                XCTAssertEqual(history.currentSnapshot.objects[id]?.kind.meshData?.materialSlots, old)
+            }
+        }
+    }
+
+    func testRepeatedSourceMaterialNamesReserveUnchangedSlotsBeforeMatchingMoves() throws {
+        let file = folder.appendingPathComponent("Parts.glb")
+        func model(_ names: [String], change: Double) throws -> DocumentSnapshot {
+            var scene = parts(["Body"], order: [0], change: change)
+            let body = try object("Body", scene)
+            var data = try XCTUnwrap(body.kind.meshData)
+            data.materialSlots = names.map { name in
+                let material = MaterialResource(name: name)
+                scene.materials[material.id] = material
+                return material.id
+            }
+            scene.objects[body.id]?.kind = .mesh(data)
+            return scene.rememberingImport(of: file)
+        }
+        let scene = try model(["A", "A", "C"], change: 0)
+        let body = try object("Body", scene), old = try XCTUnwrap(body.kind.meshData).materialSlots
+        for order in [[0, 2, 1], [2, 1, 0], [0, 1, 2]] {
+            let incoming = try model(order.map { $0 == 2 ? "C" : "A" }, change: 0.5)
+            let plan = try XCTUnwrap(scene.replacingImport(with: incoming))
+            let after = try run(plan.command(), scene)
+            XCTAssertEqual(after.objects[body.id]?.kind.meshData?.materialSlots, order.map { old[$0] })
+        }
+    }
+
+    func testGLBMaterialRenameKeepsAnArtistAssignmentOnTheBodyAndNewSign() throws {
+        var scene = try read(cart()).snapshot
+        let body = try object("Body", scene).id, paint = MaterialResource(name: "My paint")
+        scene = try run(.createMaterial(material: paint), scene)
+        scene = try run(.assignMaterial(objectID: body, slotIndex: 0, materialID: paint.id), scene)
+        let incoming = try read(cart(length: 2, extras: true, wood: "Oak"))
+        let plan = try XCTUnwrap(incoming.replacement(in: scene))
+        let after = try run(plan.command(), scene)
+        XCTAssertTrue(plan.replaced.contains(body))
+        XCTAssertEqual(after.objects[body]?.kind.meshData?.materialSlots, [paint.id])
+        XCTAssertEqual(try object("Sign", after).kind.meshData?.materialSlots, [paint.id])
+    }
+
     func testAChangedFileKeepsEverythingThatWasDoneInTheScene() throws {
         var scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
         let body = try object("Body", scene).id, wheel = try object("Wheel A", scene).id, red = MaterialResource(name: "Red")

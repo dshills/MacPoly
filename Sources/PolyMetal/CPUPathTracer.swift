@@ -228,10 +228,24 @@ struct LampSample {
             if let shape { power *= shape.color(away: -dir, at: panel, onPanel: true) }
         case .spot:
             let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
-            guard cosine > lo else { return nil }
-            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
-            power *= s*s*(3-2*s)
-            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+            if calibrated && lo < 1 {
+                // Half the squared chord retains 1 - cos(angle) even near the axis.
+                let chord = dir + axis
+                let inside = lo >= 0.5 ? (1 - lo) - 0.5 * simd_dot(chord, chord) : cosine - lo
+                if hi > lo {
+                    guard inside > 0 else { return nil }
+                    let t = min(1, inside / (hi - lo))
+                    power *= t*t*(3 - 2*t)
+                } else if inside < 0 { return nil }
+                // The cubic integrates to half the transition. Subtract before adding.
+                power /= Float.pi * ((1 - hi) + (1 - lo))
+            } else {
+                // Two packed ones cannot distinguish a tiny cone from zero. Keep the old CPU response.
+                guard cosine > lo else { return nil }
+                let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
+                power *= s*s*(3-2*s)
+                if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+            }
         case .point:
             if calibrated { power /= 4 * .pi }
         case .directional: break
@@ -1153,7 +1167,7 @@ public struct CPUPathTracer: Sendable {
                                            liveMaterials: liveMaterials, isCancelled: isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        var engine = integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4"
+        var engine = integrator.calibrated ? (integrator.units ? "cpu-v9" : "cpu-v9-surfaces") : "cpu-v5"
         if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
