@@ -59,6 +59,197 @@ final class SubdivideFoldTests: XCTestCase {
             transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
     }
 
+    private func normalGrid(_ n: Int, seam: Bool = false, normal: ((Int) -> SIMD3<Float>)?) throws -> MeshHandle {
+        var points = [SIMD3<Double>](), indices = [UInt32]()
+        var uv = [SIMD2<Float>](), normals = [SIMD3<Float>]()
+        for z in 0...n {
+            for x in 0...n {
+                points.append([Double(x - n / 2), 0, Double(z - n / 2)])
+                guard x < n && z < n else { continue }
+                let i = z * (n + 1) + x
+                for j in [i, i + n + 1, i + n + 2, i + 1] {
+                    indices.append(UInt32(j))
+                    if let normal { normals.append(normal(x)) }
+                    let u = Float(j % (n + 1)) / Float(n)
+                    uv.append([x < n / 2 ? u : u + 0.25, Float(j / (n + 1)) / Float(n)])
+                }
+            }
+        }
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: .init(repeating: 4, count: n * n),
+            faceVertexIndices: indices, cornerUVs: seam ? uv : nil, cornerNormals: normal == nil ? nil : normals).get().mesh
+        guard seam else { return mesh }
+        let middle = Set(mesh.vertices.filter { $0.position.x == 0 }.map(\.id))
+        let edges = mesh.edges.filter { middle.contains($0.v0) && middle.contains($0.v1) }.map(\.id)
+        return try mesh.setEdgeFlags(edgeIDs: edges, setFlags: UInt32(PG_EDGE_SEAM.rawValue)).get().mesh
+    }
+
+    private func normals(_ mesh: MeshHandle, at id: UInt64) -> [SIMD3<Float>] {
+        withExtendedLifetime(mesh) {
+            mesh.corners.filter { $0.vertexID == id }.map { SIMD3($0.splitNormal.x, $0.splitNormal.y, $0.splitNormal.z) }
+        }
+    }
+
+    func testLiftTransportsAuthoredNormalsBeforeCuttingQuads() throws {
+        // Blender 5.3, four unit quads. Lift the midpoint of the lower boundary.
+        // The stationary center shares two turned and two untouched faces.
+        let up = SIMD3<Float>(0, 1, 0), tilted = SIMD3<Float>(0.6, 0.8, 0)
+        for initial in [up, tilted] {
+            let base = try normalGrid(2) { _ in initial }
+            let center = base.vertices[4].id, moving = base.vertices[1].id
+            let bytes = try base.encodeMPMesh().get()
+            func lift(_ mesh: MeshHandle, _ height: Double) throws -> MeshHandle {
+                try mesh.transformVertices(vertexIDs: [moving], transform: Transform(translation: [0, height, 0]).matrix, pivot: .zero).get().mesh
+            }
+            let half = try lift(base, 0.125)
+            let saved = try half.encodeMPMesh().get()
+            let expected: SIMD3<Float> = initial == up ? [0, 0.99808234, 0.06190027] : [0.57976437, 0.81321996, 0.05046295]
+            for cage in [try lift(base, 0.25), try lift(half, 0.125)] {
+                XCTAssertEqual(cage.faceCount, 6)
+                let samples = normals(cage, at: center)
+                XCTAssertGreaterThanOrEqual(samples.count, 4)
+                XCTAssertEqual(Set(samples).count, 1)
+                let sample = try XCTUnwrap(samples.first)
+                XCTAssertLessThan(simd_distance(sample, expected), 0.0001)
+                let refined = try cage.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+                XCTAssertEqual(refined.faceCount, 16)
+                XCTAssertEqual(normals(refined, at: center), Array(repeating: sample, count: 4))
+            }
+            XCTAssertEqual(try base.encodeMPMesh().get(), bytes)
+            XCTAssertEqual(try half.encodeMPMesh().get(), saved)
+        }
+        for absent in [false, true] {
+            let base = try normalGrid(2, normal: absent ? nil : { _ in .zero })
+            let lift = try base.transformVertices(vertexIDs: [base.vertices[1].id],
+                transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+            XCTAssertTrue(lift.corners.allSatisfy { $0.flags & UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue) == 0 })
+        }
+    }
+
+    func testSlideWithinCutTriangleUpdatesItsControlQuadNormals() throws {
+        let points: [SIMD3<Double>] = [[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]]
+        func quad(_ normal: SIMD3<Float>?) throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+                cornerNormals: normal.map { Array(repeating: $0, count: 4) }).get().mesh
+        }
+        func move(_ m: MeshHandle, _ i: Int, _ delta: SIMD3<Double>) throws -> MeshHandle {
+            try m.transformVertices(vertexIDs: [m.vertices[i].id], transform: Transform(translation: delta).matrix, pivot: .zero).get().mesh
+        }
+        func compare(_ actual: MeshHandle, _ direct: MeshHandle) throws {
+            // The two paths can cut different diagonals. Compare by position.
+            for mesh in [actual, direct] { XCTAssertEqual(mesh.faceCount, 2) }
+            let a = try actual.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+            let b = try direct.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+            XCTAssertEqual(a.faceCount, 4)
+            XCTAssertEqual(b.faceCount, 4)
+            for (lhs, rhs) in [(actual, direct), (a, b)] {
+                for v in lhs.vertices {
+                    let p = SIMD3<Double>(pgVec3d: v.position)
+                    let other = try XCTUnwrap(rhs.vertices.first { SIMD3<Double>(pgVec3d: $0.position) == p })
+                    let expected = try XCTUnwrap(normals(rhs, at: other.id).first)
+                    let samples = normals(lhs, at: v.id)
+                    XCTAssertEqual(Set(samples).count, 1)
+                    XCTAssertTrue(samples.allSatisfy { simd_distance($0, expected) < 0.00001 })
+                }
+            }
+        }
+
+        let up = SIMD3<Float>(0, 1, 0)
+        for initial in [up, SIMD3<Float>(0.6, 0.8, 0)] {
+            let base = try quad(initial)
+            let cut = try move(base, 0, [0, 0.25, 0])
+            let reopened = try MeshHandle.decodeMPMesh(data: cut.encodeMPMesh().get()).get().mesh
+            // The exact slide stays on y = (1 - x - z) / 4. A tiny
+            // departure from that child plane must give the same behavior.
+            for epsilon in [0.0, 0.000001] {
+                let direct = try move(base, 0, [0.25, 0.1875 + epsilon, 0])
+                for source in [cut, reopened] {
+                    try compare(move(source, 0, [0.25, -0.0625 + epsilon, 0]), direct)
+                }
+            }
+            let translated = try cut.transformVertices(vertexIDs: cut.vertices.map(\.id),
+                transform: Transform(translation: [1, 2, 3]).matrix, pivot: .zero).get().mesh
+            for v in cut.vertices { XCTAssertEqual(normals(translated, at: v.id), normals(cut, at: v.id)) }
+            let flat = try move(cut, 0, [0, -0.25, 0])
+            let slide = try move(flat, 2, [0.25, 0, 0])
+            for v in flat.vertices { XCTAssertEqual(normals(slide, at: v.id), normals(flat, at: v.id)) }
+            if initial == up {
+                let shifted = try move(base, 2, [0.25, 0, 0])
+                try compare(move(reopened, 2, [0.25, 0, 0]), move(shifted, 0, [0, 0.25, 0]))
+            }
+        }
+        // Only the corner across the diagonal has an authored direction.
+        let sparse = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+            cornerNormals: [.zero, .zero, up, .zero]).get().mesh
+        let cut = try move(sparse, 0, [0, 0.25, 0])
+        let second = try move(cut, 0, [0.25, -0.0625, 0])
+        let opposite = sparse.vertices[2].id
+        let direction = try XCTUnwrap(normals(second, at: opposite).first)
+        XCTAssertLessThan(simd_distance(direction, [0.10593368, 0.98871440, 0.10593368]), 0.00001)
+        for initial: SIMD3<Float>? in [nil, .zero] {
+            let cut = try move(quad(initial), 0, [0, 0.25, 0])
+            let shifted = try move(cut, 0, [0.25, -0.0625, 0])
+            XCTAssertTrue(shifted.corners.allSatisfy { $0.flags & UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue) == 0 })
+        }
+    }
+
+    func testNormalFansCrossUVSeamsAndPreserveDistantTilts() throws {
+        let base = try normalGrid(8, seam: true) { x in
+            (2..<6).contains(x) ? [0, 1, 0] : [x < 4 ? -0.6 : 0.6, 0.8, 0]
+        }
+        let center = base.vertices[40].id
+        func move(_ offset: SIMD3<Double>) throws -> MeshHandle {
+            try base.transformVertices(vertexIDs: [center], transform: Transform(translation: offset).matrix, pivot: .zero).get().mesh
+        }
+        let slide = try move([0.25, 0, 0])
+        let lift = try move([0, 0.25, 0])
+        XCTAssertEqual(lift.faceCount, 68)
+        XCTAssertEqual(lift.edges.filter { $0.flags & UInt32(PG_EDGE_SEAM.rawValue) != 0 }.count, 8)
+        let neighbor = base.vertices[49].id
+        XCTAssertEqual(Set(lift.corners.filter { $0.vertexID == neighbor }.map(\.uv.x)), Set<Float>([0.5, 0.75]))
+        for vertex in base.vertices {
+            let original = normals(base, at: vertex.id)
+            XCTAssertEqual(normals(slide, at: vertex.id), original)
+            if abs(vertex.position.x) > 1 || abs(vertex.position.z) > 1 {
+                XCTAssertEqual(normals(lift, at: vertex.id), original)
+            }
+        }
+        let refined = try lift.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        XCTAssertEqual(refined.faceCount, 256)
+        for mesh in [lift, refined] {
+            for (id, expected) in [(neighbor, SIMD3<Float>(0, 0.99808234, 0.06190027)),
+                                   (base.vertices[41].id, SIMD3<Float>(0.06190027, 0.99808234, 0))] {
+                let samples = normals(mesh, at: id)
+                XCTAssertGreaterThanOrEqual(samples.count, 4)
+                XCTAssertTrue(samples.allSatisfy { simd_distance($0, expected) < 0.0001 })
+            }
+        }
+
+        let tilted = try normalGrid(8, seam: true) { _ in [0.6, 0.8, 0] }
+        let moving = tilted.vertices[40].id
+        let result = try tilted.transformVertices(vertexIDs: [moving],
+            transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+        // The center's geometric normal stays vertical. Its polar reference changes.
+        let turned = try XCTUnwrap(normals(result, at: moving).first)
+        XCTAssertLessThan(simd_distance(turned, [0.67715871, 0.73583704, 0.00003228]), 0.0001)
+    }
+
+    func testDiscontinuousNormalsStaySeparateAndPlaybackLeavesThemAlone() throws {
+        let base = try normalGrid(2, seam: true) { x in [x == 0 ? -0.6 : 0.6, 0.8, 0] }
+        let center = base.vertices[4].id
+        let cage = try base.transformVertices(vertexIDs: [base.vertices[1].id],
+            transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+        let samples = Set(normals(cage, at: center))
+        XCTAssertEqual(samples.count, 2)
+        for sign: Float in [-1, 1] {
+            let expected = SIMD3<Float>(sign * 0.6158955, 0.7864474, 0.0466185)
+            XCTAssertTrue(samples.contains { simd_distance($0, expected) < 0.0001 })
+        }
+        var points = base.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        points[1].y += 0.25
+        let posed = try XCTUnwrap(base.deformedKeepingFolds(to: points))
+        XCTAssertEqual(normals(posed, at: center), normals(base, at: center))
+    }
+
     func testEditedCageKeepsItsRestFacesAcrossShapeKeysAndRemoteFolds() throws {
         let sub = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true))
         let plane = MeshHandle.plane(segX: 2)
