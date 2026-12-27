@@ -162,7 +162,9 @@ The commands use Python 3, MacPoly's local MCP server and Blender in background 
 | Scatter around an Object | Count, clearance, smallest and largest sizes | MacPoly supplies ordered sites with a fixed seed. Blender measures clearance to the original obstacle and places instances on the surviving sites. Count is capped at twice the original or 512, whichever is higher, up to the MacPoly limit. |
 | Building | Width, depth, floors, floor height, front and side window counts, window width and height | A simplified shell with a roof and framed windows shows the changing size and layout. The original graph rebuilds the door, balconies, lighting and fine trim in MacPoly. |
 
-Use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
+### Default slider exchange
+
+The app and the default command use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
 
 **Animation in MacPoly.** Both sending and returning stop if a listed control on a selected object has MacPoly keyframes in any clip or a driver. For example, a keyed **Copies** slider would override the count brought back from Blender. The message names the object and control. Your keys and drivers stay editable. You can select other starters with `--object` or keep the animated project and send a separate MacPoly copy with constant controls. Use that same copy for the return. Unrelated animation and drivers that only read a transferred control can stay.
 
@@ -173,3 +175,22 @@ Use visible starter meshes with unmodified graphs and constant controls. The sce
 Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return. A second scene may share the same object. A separate copy carrying the same MacPoly ID is ambiguous even in another scene. Fresh exports record node connections so the return can detect rewired controls. Renaming or moving a node is fine. Older exports lack the wiring check. Send a fresh copy before relying on it.
 
 For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes. Run `python3 Scripts/Parity/geometry_animation_tests.py .build/Garden-animation` with a fresh folder for the animation and driver checks.
+
+### Edit animated Copies in Blender (CLI only)
+
+Use `--animated-copies` in both directions to change the **values of existing Copies keys** on one stock Radial Array. For example, give an object named Drum a linear Copies curve with 4 copies at frame 1 and 10 at frame 11. Save the project and send a fresh copy.
+
+```sh
+python3 Scripts/geometry_bridge.py Drum.macpoly Drum.blend --animated-copies --object Drum
+```
+
+In Blender 5.3, select Drum and open the Graph Editor. On the MacPoly modifier's Copies curve, select the frame 11 key and change its value to 12. Keep the frame number and linear interpolation. Frame 6 now shows 8 copies instead of 7. Save as `Drum-edited.blend` and return against the unchanged original.
+
+```sh
+python3 Scripts/geometry_bridge.py Drum.macpoly Drum-returned.macpoly --animated-copies --object Drum --edited Drum-edited.blend
+```
+
+- Use one active, editable 24 fps clip within frames 0–1,048,574, with no terminal key and no extra action settings. Keep the original frame range, frame rate and action slot. Copies keys use the original frame numbers. The GLB preview keeps its own sampled transform timing, which can differ for a clip starting after frame zero.
+- Keep at least two distinct Copies values from 1 through 4096 on whole frames inside the clip. Only linear segments and constant extrapolation are supported. Drivers, NLA playback, curve modifiers, retiming, adding or deleting keys, and changing other modifier sliders stop the exchange.
+- Sending and returning check the Copies curve at every whole frame. Blender and MacPoly can round differently between identical keys. For example, a change from 22 copies at frame 0 to 1 at frame 14 gives 8 copies in MacPoly and 9 in Blender at frame 9. The bridge reports the first differing frame and both counts, leaves the keys untouched and writes no destination. Adjust the values in a separate copy and retry.
+- The return applies only the key values to a new MacPoly package. It checks the reopened scene and other package members before publishing. The base Copies slider, original key identities and timing, unrelated curves, attributes and transforms stay in MacPoly. Changes to Blender objects, materials or other animation are outside this profile.

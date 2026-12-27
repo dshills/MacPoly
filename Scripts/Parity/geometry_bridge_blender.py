@@ -265,6 +265,117 @@ def connections(tree):
                   for link in tree.links)
 
 
+def copies_path(modifier, interface):
+    return f'{modifier.path_from_id()}.properties.inputs.{interface["count"]}.value'
+
+
+def copies_channel(host, path):
+    data = host.animation_data
+    if (not data or not data.action or not data.action_slot or data.use_tweak_mode or data.action_tweak_storage
+            or data.action_influence != 1 or data.action_blend_type != "REPLACE"
+            or any(not track.mute for track in data.nla_tracks)):
+        raise ValueError(f"{host.name} Copies requires one active, full-weight action without NLA playback.")
+    action = data.action
+    if len(action.layers) != 1 or len(action.layers[0].strips) != 1 or action.use_cyclic:
+        raise ValueError("Keep the single Copies action layer and strip.")
+    bag = action.layers[0].strips[0].channelbag(data.action_slot)
+    curves = [f for f in bag.fcurves if f.data_path == path] if bag else []
+    if len(curves) != 1 or curves[0].array_index != 0:
+        raise ValueError(f"Keep exactly one Copies curve on {host.name}'s original modifier input.")
+    return curves[0], bag
+
+
+def copies_binding(host, spec, bag):
+    data = host.animation_data
+    # Catch retargeted or additional channels without relying on display names.
+    paths = sorted((f.data_path, f.array_index) for f in bag.fcurves)
+    return json.dumps([host["mp_object"], spec["clip"], spec["curve"], data.action_slot.identifier,
+                       data.action_extrapolation, paths])
+
+
+def add_copies_keys(host, modifier, spec):
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = spec["start"], spec["end"]
+    scene.render.fps, scene.render.fps_base = 24, 1
+    data = host.animation_data
+    if data and data.action:
+        # The GLB importer also references its action from a muted NLA strip.
+        # Isolate the active slot before adding keys. Leave all TRS keys alone.
+        if not data.action_slot:
+            raise ValueError("Missing active action slot for Copies.")
+        slot = data.action_slot.identifier
+        data.action = data.action.copy()
+        data.action_slot = data.action.slots[slot]
+    interface = json.loads(modifier.node_group["mp_interface"])
+    path = copies_path(modifier, interface)
+    for frame, value in spec["keys"]:
+        modifier.properties.inputs[interface["count"]]["value"] = value
+        if not host.keyframe_insert(data_path=path, frame=frame):
+            raise ValueError(f"Could not insert Copies key at frame {frame}.")
+    curve, bag = copies_channel(host, path)
+    for point in curve.keyframe_points:
+        point.interpolation = "LINEAR"
+    curve.extrapolation = "CONSTANT"
+    curve.update()
+    host.animation_data.action["mp_copies"] = copies_binding(host, spec, bag)
+    scene.frame_set(spec["start"])
+    if read_copies_keys(host, path, spec) != spec["keys"]:
+        raise ValueError("Blender could not represent the original Copies keys exactly.")
+
+
+def check_copies_playback(host, curve, keys, spec):
+    # The native profile bounds the clip to 0...1048574. Walk the keys once
+    # and evaluate only the F-curve, never the scene or geometry per frame.
+    right = 1
+    for frame in range(spec["start"], spec["end"] + 1):
+        if frame <= keys[0][0]:
+            native = keys[0][1]
+        elif frame >= keys[-1][0]:
+            native = keys[-1][1]
+        else:
+            while frame > keys[right][0]:
+                right += 1
+            start, a = keys[right - 1]
+            end, b = keys[right]
+            # Match AnimationEvaluator.rawScalar's Double operation order.
+            # For whole frames at 24 fps the common tick factor cancels.
+            # GeometryNodeGraph.animate rounds positive ties up, unlike round().
+            share = (frame - start) / (end - start)
+            value = a + (b - a) * share
+            native = math.floor(value + 0.5)
+        blender = curve.evaluate(frame)
+        if blender != native:
+            raise ValueError(f"{host.name} Copies differs at frame {frame}: "
+                             f"MacPoly {native}, Blender {blender:g}. "
+                             "Choose key values that play the same in both applications.")
+
+
+def read_copies_keys(host, path, spec):
+    scene = bpy.context.scene
+    render = scene.render
+    if (scene.frame_start != spec["start"] or scene.frame_end != spec["end"] or render.fps != 24
+            or render.fps_base != 1 or render.frame_map_old != render.frame_map_new):
+        raise ValueError("Keep the original Copies clip range, frame rate and timing.")
+    curve, bag = copies_channel(host, path)
+    if host.animation_data.action.get("mp_copies") != copies_binding(host, spec, bag):
+        raise ValueError("The Copies action, slot or curve targets changed. Use the original animated export.")
+    if (curve.mute or (curve.group and curve.group.mute) or curve.modifiers or curve.sampled_points
+            or curve.extrapolation != "CONSTANT" or not curve.is_valid):
+        raise ValueError("Copies must be an active unmodified curve with constant extrapolation.")
+    if len(curve.keyframe_points) != len(spec["keys"]):
+        raise ValueError("Keep the original Copies key count.")
+    keys = []
+    for point, (original_frame, _) in zip(curve.keyframe_points, spec["keys"]):
+        frame, value = point.co
+        if point.interpolation != "LINEAR" or not frame.is_integer() or not value.is_integer():
+            raise ValueError("Copies requires linear integer keys at whole frames.")
+        if frame != original_frame:
+            raise ValueError("Keep the original Copies frame numbers.")
+        keys.append([int(frame), int(value)])
+    check_copies_playback(host, curve, keys, spec)
+    return keys
+
+
 def build(folder, request):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     stage = folder / "stage.glb"
@@ -316,6 +427,8 @@ def build(folder, request):
             scatter(g, copies, row)
         elif row["kind"] == "radial":
             radial(g)
+            if "copies" in row:
+                add_copies_keys(obj, g.mod, row["copies"])
         elif row["kind"] == "building":
             building(g, row)
         tree = next(m.node_group for m in obj.modifiers if m.type == "NODES" and m.node_group
@@ -378,12 +491,16 @@ def animation_paths(owner):
     yield from (("driver", curve.data_path) for curve in data.drivers)
 
 
-def animated_inputs(host, modifier):
+def animated_inputs(host, modifier, allowed_path=None):
     """Map socket identifiers of one modifier to the kinds of animation found on them."""
     found = {}
     # A scene action can reach its objects too.
     for owner in (host, bpy.context.scene):
         for source, path in animation_paths(owner):
+            # Only this one verified F-curve is editable. Other paths to
+            # the same socket (scene, driver, NLA, aliases) still veto it.
+            if owner == host and source == "keyframes" and path == allowed_path:
+                continue
             # Blender accepts both inputs.Socket_2.value and inputs["Socket_2"]["value"].
             match = re.fullmatch(r'(.+)\.properties\.inputs(?:\.(\w+)|\["(\w+)"\])(?:\.\w+|\["\w+"\])', path)
             if not match:
@@ -429,20 +546,31 @@ def extract(folder, request, edited):
             raise ValueError(f"The Geometry Nodes connections changed on {host.name}. "
                              "Apply the slider changes to a fresh Blender copy with the original wiring.")
         values = {}
-        motion = animated_inputs(host, modifier)
+        spec = request["objects"].get(key, {}).get("copies")
+        if spec and ("mp_connections" not in tree or "count" not in interface):
+            raise ValueError("Missing animated Copies wiring. Send a fresh copy.")
+        path = copies_path(modifier, interface) if spec else None
+        motion = animated_inputs(host, modifier, path)
         for name, identifier in interface.items():
             if identifier in motion:
                 animated.append(f"{host.name} {name} ({', '.join(sorted(motion[identifier]))})")
             setting = modifier.properties.inputs[identifier]
             if setting["type"] != 1:
                 raise ValueError(f"{name} requires a constant modifier value")
+            if spec and name == "count":
+                continue  # The current frame's evaluated socket is never a base slider edit.
             values[name] = setting["value"]
         graph = tree["mp_graph"]
         if request["objects"].get(key, {}).get("kind") == "vine":
             # The same network can serve several original graph identities.
             graph = host["mp_graph"]
         edits[key] = {"graph": graph, "values": values}
+        if spec:
+            edits[key].update(curve=spec["curve"], keys=read_copies_keys(host, path, spec))
     if animated:
+        if any("copies" in row for row in request["objects"].values()):
+            raise ValueError("Only the original Copies keys can animate. Additional animation on "
+                             + " • ".join(animated))
         raise ValueError("MacPoly cannot import animation on " + " • ".join(animated)
                          + ". Only constant values transfer. In a copy of the Blender file, remove the animation, set the"
                          " values to keep, save and return the file again.")
