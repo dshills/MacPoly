@@ -1783,6 +1783,133 @@ final class USDFilesTests: XCTestCase {
         }
     }
 
+    func testUSDReplacementProtectsLocalMeshAndAuthoredCameraFromParentMoves() throws {
+        let url = try sandbox().appendingPathComponent("Protected.usda")
+        let stationary = try readPanel(url, scaled: false, camera: true)
+        let original = stationary.snapshot
+        let camera = try XCTUnwrap(original.objects.values.first { $0.kind.cameraData != nil })
+        let panel = try XCTUnwrap(camera.parentID.flatMap { original.objects[$0] })
+        let cube = MeshHandle.cube()
+        let local = SceneObject(name: "Local", collectionID: panel.collectionID, parentID: panel.id,
+                                transform: Transform(translation: [2, 0, 0]), kind: .mesh(.init(meshID: cube.meshID)))
+        let base = try DocumentReducer.apply(command: .addObject(object: local, mesh: cube),
+                                             to: original, selection: .init()).get().snapshot
+        XCTAssertNil(base.objects[local.id]?.importSource)
+        XCTAssertNotNil(camera.importSource)
+        let moving = try readPanel(url, scaled: false, x: 12, camera: true)
+        let absent = try readPanel(url, scaled: false, x: 12)
+        let free = try reopen(SceneImportPlan.add([moving], to: base, replacing: [.init()]).snapshot)
+        for child in [local, camera] {
+            let world = base.worldMatrix(objectID: child.id)
+            XCTAssertEqual(free.worldMatrix(objectID: child.id)[3].x, world[3].x + 9)
+            let driver = PropertyDriver(target: .init(child.id.rawValue, .locationX), expression: String(child.transform.translation.x))
+            for command in [DocumentCommand.setLocked(objectIDs: [child.id], locked: true),
+                            .setPropertyAnimation(.init(drivers: [driver]))] {
+                let scene = try reopen(DocumentReducer.apply(command: command, to: base, selection: .init()).get().snapshot)
+                let reason = scene.effectiveLocked(objectID: child.id) ? "locked" : "driven"
+                let same = try XCTUnwrap(stationary.replacement(in: scene))
+                XCTAssertFalse(same.changesAnything)
+                XCTAssertEqual(same.snapshot.worldMatrix(objectID: child.id), world)
+                XCTAssertThrowsError(try moving.replacement(in: scene)) { error in
+                    for detail in [url.lastPathComponent, panel.name, child.name, reason, "new copy"] {
+                        XCTAssertTrue(error.localizedDescription.contains(detail), "\(error)")
+                    }
+                }
+                try assertRefusedPlacement(moving, in: scene)
+                try assertRefusedPlacement(absent, in: scene)
+            }
+        }
+    }
+
+    func testUSDReplacementKeepsLockedCameraCopyUnderStationaryEditedParent() throws {
+        let url = try sandbox().appendingPathComponent("Copies.usda")
+        let start = try readPanel(url, scaled: false, camera: true).snapshot
+        let camera = try XCTUnwrap(start.objects.values.first { $0.kind.cameraData != nil })
+        let group = try XCTUnwrap(camera.parentID)
+        let command = DocumentCommand.duplicateObjects(objectIDs: [camera.id], linked: false, offset: [0, 0, 4])
+        let pair = try DocumentReducer.apply(command: command, to: start, selection: .init()).get().snapshot
+        let copy = try XCTUnwrap(pair.objectOrder.last)
+        XCTAssertNotEqual(copy, camera.id)
+        XCTAssertEqual(pair.objects[copy]?.parentID, group)
+        let lock = DocumentCommand.setLocked(objectIDs: [copy], locked: true)
+        let locked = try reopen(DocumentReducer.apply(command: lock, to: pair, selection: .init()).get().snapshot)
+        let moved = try readPanel(url, scaled: false, x: 12)
+        try assertRefusedPlacement(moved, in: locked)
+        let edit = DocumentCommand.setTransform(objectID: group, transform: Transform(translation: [34, 1, -2]))
+        let held = try DocumentReducer.apply(command: edit, to: locked, selection: .init()).get().snapshot
+        let plan = try SceneImportPlan.add([moved], to: held, replacing: [.init()])
+        let after = try reopen(plan.snapshot)
+        XCTAssertEqual(after.worldMatrix(objectID: copy), held.worldMatrix(objectID: copy))
+        XCTAssertEqual(after.worldMatrix(objectID: camera.id)[3].x, 35)
+        XCTAssertTrue(try XCTUnwrap(plan.replacements.first).missing.contains(copy))
+        // Translation stays edited but scale would still follow the file.
+        try assertRefusedPlacement(readPanel(url, scaled: true, x: 12, camera: true), in: after)
+    }
+
+    func testUSDReplacementLeavesHeldParentMotionWithOrWithoutAdditions() throws {
+        let url = try sandbox().appendingPathComponent("Held.usda")
+        let pair = "def Cube \"Front\" {}\ndef Cube \"Rear\" {}"
+        let start = try readAssembly(url, x: 3, parts: pair).snapshot
+        let front = try XCTUnwrap(start.objects.values.first { $0.name == "Front" })
+        let parent = try XCTUnwrap(front.parentID)
+        let tick = TimeClock.frameToTicks(frame: 12, fps: 24)
+        let track = AnimationTrack(target: .objectTranslation(parent), keyframes: [
+            Keyframe(tick: 0, value: .vec3([3, 0, 0])), Keyframe(tick: tick, value: .vec3([7, 0, 0]))
+        ])
+        let clip = AnimationClip(name: "Local", tracks: [track])
+        let keyed = try DocumentReducer.apply(command: .createClip(clip: clip), to: start, selection: .init()).get().snapshot
+        let lock = DocumentCommand.setLocked(objectIDs: [front.id], locked: true)
+        let scene = try reopen(DocumentReducer.apply(command: lock, to: keyed, selection: .init()).get().snapshot)
+        let incoming = try readAssembly(url, x: 12, parts: pair + "\ndef Cube \"Spare\" {}")
+        for add in [false, true] {
+            let plan = try SceneImportPlan.add([incoming], to: scene, replacing: [.init(addsNew: add)])
+            let report = try XCTUnwrap(plan.replacements.first)
+            XCTAssertFalse(report.moved.contains(parent))
+            XCTAssertEqual(report.added.count, add ? 1 : 0)
+            let stored = try reopen(plan.snapshot)
+            XCTAssertEqual(stored.clips, scene.clips)
+            XCTAssertEqual(stored.worldMatrix(objectID: front.id)[3].x, 3)
+            let packet = SceneEvaluator().evaluate(snapshot: stored, clipID: clip.id, tick: tick, quality: .full)
+            XCTAssertEqual(packet.worldMatrices[front.id]?[3].x, 7)
+        }
+    }
+
+    func testUSDReplacementProtectsMotionFromAnotherFileThroughNestedParents() throws {
+        let folder = try sandbox()
+        let url = folder.appendingPathComponent("Panel.usda")
+        let panel = try readPanel(url, scaled: false, camera: true)
+        let parent = try XCTUnwrap(panel.snapshot.objects.values.first { $0.kind.cameraData != nil }?.parentID)
+        let other = try motionPanel(folder.appendingPathComponent("Other.usda"), key: pulse, fill: [])
+        let both = try SceneImportPlan.add([other], to: panel.snapshot).snapshot
+        let child = try XCTUnwrap(both.objects.values.first {
+            $0.importSource?.file == "Other.usda" && $0.importSource?.part.hasSuffix(#""Key""#) == true
+        })
+        let group = try XCTUnwrap(child.parentID)
+        let attach = DocumentCommand.reparentObject(objectID: group, newParentID: parent, preserveWorld: false)
+        let scene = try reopen(DocumentReducer.apply(command: attach, to: both, selection: .init()).get().snapshot)
+        let clip = try XCTUnwrap(scene.clips.values.first { $0.tracks.contains { $0.target == .objectTranslation(child.id) } })
+        let tick = TimeClock.frameToTicks(frame: 12, fps: 24)
+        func x(_ document: DocumentSnapshot) throws -> Double {
+            let packet = SceneEvaluator().evaluate(snapshot: document, clipID: clip.id, tick: tick, quality: .full)
+            return try XCTUnwrap(packet.worldMatrices[child.id])[3].x
+        }
+        XCTAssertEqual(try x(scene), 10)
+        let same = try reopen(SceneImportPlan.add([panel], to: scene, replacing: [.init()]).snapshot)
+        XCTAssertEqual(try x(same), 10)
+        XCTAssertEqual(same.clips, scene.clips)
+        let moved = try readPanel(url, scaled: false, x: 12, camera: true)
+        XCTAssertThrowsError(try moved.replacement(in: same)) { error in
+            for detail in ["animated", child.name, "new copy"] {
+                XCTAssertTrue(error.localizedDescription.contains(detail), "\(error)")
+            }
+        }
+        try assertRefusedPlacement(moved, in: same)
+        // Without the parent link the same replacement leaves the other file alone.
+        let independent = try reopen(SceneImportPlan.add([moved], to: both, replacing: [.init()]).snapshot)
+        XCTAssertEqual(try x(independent), try x(both))
+        XCTAssertEqual(independent.worldMatrix(objectID: parent)[3].x, 12)
+    }
+
     func testUSDReplacementProtectsLockedAndDrivenChildCopiesFromParentMoves() throws {
         let url = try sandbox().appendingPathComponent("Copies.usda")
         let original = try readPanel(url, scaled: false, camera: true).snapshot
