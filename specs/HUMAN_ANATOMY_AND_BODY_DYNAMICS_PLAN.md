@@ -227,6 +227,25 @@ Use M5, M7 and M8 surface measurements as references. Prototype a bounded local 
 
 **Exit** — Demonstrate smaller peak absolute volume changes on both builds in lean and seated tests without new inversions, boundary drift or unintended motion elsewhere. Show delivered corrections within G or disclose and gate unsupported delivery.
 
+#### M9 prototype and review · 27 December 2026
+
+The coordinator cleared the CPU study on published M8 at `0b8b29079`. The local cage and tests are in `79a5c0910`. The matched comparisons, checker and export gate are in `5d610aacb`. See [M9 volume study](../docs/BODY_DYNAMICS.md#m9-volume-study) for commands. The solver runs only in the comparison harness.
+
+Peak absolute signed mesh change in mL compares the existing pose with bones enabled to the same pose after the cage. Both use the motion-off reference with the same shape and fixed boundary. These are independent maxima over the full windows. Sparse samples miss transitions.
+
+| Fixture | Frames | Morgan, bones → cage | Robin, bones → cage |
+|---|---|---:|---:|
+| M5 lean | 22–55 | 34.761 → 1.955 | 42.009 → 2.245 |
+| M5 recline | 56–92 | 39.678 → 3.134 | 50.883 → 3.952 |
+| M7 seat, including descent and rise | 0–60 | 22.069 → 0.035 | 30.572 → 0.062 |
+| M8 upper response in Run | 0–17 | 50.366 → 0.034 | 66.851 → 0.044 |
+
+- **Motion.** Morgan used medium Kai. Robin used high Theo with a blouse for the M5 clip and medium Theo for the others. Each M5 clip ran 106 frames. Peak body motion over those clips changed from 8.411 to 8.330 mm and 7.641 to 7.580 mm. M7 peak motion changed from 6.096 to 6.071 mm and 6.665 to 6.651 mm. The seat plane already restrains the held pose. There was no additional intrusion.
+- **Geometry.** All 370 frames retained exact fixed points and rims, with no new inversions or fallback. Peak added tangential motion was below 10⁻⁹ mm. The largest normal correction was 2.588 mm on Robin at frame 78. Peak remaining inward motion relative to the posed reference was 2.218 mm in the M5 clips, 4.982 mm in M7 and 3.326 mm in M8. These are local displacements, separate from the volume metric.
+- **Contact.** Existing negative fitted-top samples for Morgan and Robin were 3,814 and 13,269 over the M5 clips, 3,045 and 3,081 on Seat, and 1,159 and 1,102 on Run. The largest existing count was 140 on Robin’s M5 frame 0. No new near readings in lean, recline or seat. Morgan Run gained one near overlap of 0.0383 mm at frame 0. Run also recorded one remote sign change on Morgan and two on Robin. Review sleeve clearance again in M10. Concealed skin and trim contribute to these measurements.
+- **Cost and verification.** The optimized CPU solver with Debug dependencies took 0.130 ms at the 95th percentile across the 370 evaluations. This excludes both skinning passes, stencil preparation, garment transfer, contact diagnostics and rendering. Focused build, standalone geometry checks, full reports and six Swift type checks passed. The checker refused a partial capture. The runner refused export and conflicting fixture options.
+- **Boundary.** The research exit criteria were met with delivery gated. No runtime feature, native UI, tool, SDK change or schema migration. General rigs, breathing targets, performance in the production evaluator, live cancellation, persistent edits and whole/half-frame delivery remain open before production adoption.
+
 ### M10 · Clothing interaction
 
 Use M9 contact surfaces to test coverage, support and layered pressure. Begin with fitted clothing, then loose panels, lining and overlapping garments. Test removal, refit, changes in layer order, pressure release and cancellation. Keep a comparison with one-way support.
@@ -245,7 +264,7 @@ Freeze stable presets and migration fixtures. Profile single and multiple figure
 
 **Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
 
-Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M9–M12 are scheduled separately after review of their dependencies.
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M10–M12 are scheduled separately after review of their dependencies.
 
 ## Acceptance matrix
 

@@ -144,6 +144,36 @@ bash Scripts/render-anatomy-review.sh --upper --short --sample --run --export
 
 Open `replay.html` and select **Highlight changes** for small differences. The combined runs keep lower motion active in every column, including Off. Free disables arm contact. Left arm pinned keeps contact and restricts only that arm. The native project and GLB contain the second case, Follow or Contact. Use the short sleeves to check exposed upper-arm points in GLB. Long sleeves can hide the entire moving patch.
 
+## M9 volume study
+
+This CPU experiment measures how much secondary motion changes the volume enclosed by a moving patch and its fixed edge. It starts from two versions of the same pose, with dynamics disabled and with the original bone response. Only the third, corrected version uses the local cage. The graph compares absolute changes. The readouts keep the sign. These values describe mesh geometry in millilitres, without estimating tissue volume.
+
+Run from the root after building the Debug MacPoly-Focused-ExchangeTests scheme for testing in a private DerivedData directory. Set `MACPOLY_DERIVED_DATA` to that directory. Each command prints a fresh folder containing `replay.html` and `frames/volume.csv`.
+
+```sh
+# Morgan on the medium Kai cut
+bash Scripts/render-anatomy-review.sh --volume
+bash Scripts/render-anatomy-review.sh --volume --seat
+bash Scripts/render-anatomy-review.sh --volume --run
+# Robin on high Theo for the original blouse study, then medium Theo
+bash Scripts/render-anatomy-review.sh --volume --theo --high --blouse
+bash Scripts/render-anatomy-review.sh --volume --seat --theo
+bash Scripts/render-anatomy-review.sh --volume --run --theo
+```
+
+Select **Peak** for the largest absolute change in the bone version. Use **Highlight changes** for the small pixel differences. The seat is an invisible 0.45 m support plane. The M7 study already damps motion when seated. Watch the descent and release to see the larger changes. **Run** uses M8 upper motion alone so the measurement excludes changes in leg volume. Intentional expansion on Idle is outside this experiment.
+
+For quick checks add `--sample` or skip rendering with `--measure-only`. Check complete results by passing the three frame directories for one character, in order, to the checker. Run the geometry checks separately.
+
+```sh
+python3 Scripts/Parity/body_dynamics_volume_check.py "$lean/frames" "$seat/frames" "$run/frames"
+mkdir -p .build
+xcrun swiftc -j 2 -swift-version 6 Scripts/Parity/body-dynamics-{cage,cage-tests}.swift -o .build/volume-tests
+.build/volume-tests
+```
+
+The experiment accepts no export option. The original native and GLB bone keys cannot reproduce this per-vertex correction. It adds no Studio settings, MCP tools, scripting calls, project features or persistent caches. The established M1–M8 workflows remain available. See the [research contract](../specs/HUMAN_ANATOMY_AND_BODY_DYNAMICS_SPEC.md#m9--volume-preservation) for the production prerequisites.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.

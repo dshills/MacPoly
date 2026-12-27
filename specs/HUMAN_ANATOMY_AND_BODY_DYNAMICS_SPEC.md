@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M7 published · M8 implemented locally · M9–M12 planned**
+**M1–M8 published · M9 research prototype · M10–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -73,7 +73,7 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 
 ## Regional anatomy and whole-body requirements · M6–M12
 
-M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9 is a research prototype. M10–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
 
 ### M6 · Anatomical regions and weight painting
 
@@ -104,6 +104,15 @@ Add optional abdominal, waist and upper-arm profiles. Preserve ribs, spine, elbo
 ### M9 · Volume preservation
 
 Compare a localized post-skinning cage with the bone-only result under leaning, bending and sustained seat contact. Preserve the boundary, prevent inversion and avoid compensating bulges outside the affected patch. Specify pose dependencies, bounded cache identity, cancellation, fallback and interchange before enabling another deformation stage. If the target cannot represent it, offer a measured bake or explicitly disclose the omitted correction.
+
+#### Research contract
+
+- **VOL-01 · Inputs.** Match the M5 chest, M7 seated lower body or M8 running upper body to its own motion-off reference after pose keys, IK, shape evaluation and skinning. Use world metres. Require matching topology, order and fixed rim. The target changes with the source pose. Do not compensate an intentional inhalation or undo an authored bend.
+- **VOL-02 · Cage.** Form connected patches through mobile vertices. Require opposite directed edge pairs at each mobile vertex. Sum oriented triangle contributions relative to a shared origin. The common cap on the fixed boundary cancels in the difference. Use one signed displacement control per connected patch along the posed, area-weighted normals. Each point can travel at most the minimum of 3 mm, 6 mm times the original helper share and 70% of its existing displacement. Limit downward corrections at the support plane. Use up to 12 trials, keeping only an improvement with positive orientation relative to the reference and at least 25% projected triangle area relative to the input.
+- **VOL-03 · Garments and safety.** Transfer through a fixed four-neighbour inverse squared distance stencil on the bind surface with a stabilizer of 10⁻⁷ m². Require an existing helper share, the closest sample within 80 mm and a correction bounded by garment influence. Check body and top orientation and fixed points before accepting each frame. Negative nearest-normal gaps at fitted vertices include concealed skin and trim. Separate already negative samples from new ones at −0.01 mm. Record remote sign changes beyond the sum of peak movements plus 0.01 mm separately. No sliding or two-way cloth solve is implied.
+- **VOL-04 · Lifetime.** Keep one immutable patch layout and garment stencil per comparison. Discard all pose state between samples. No solved-frame cache. Cancel on entry, between patches, within the bounded search and before returning. Cancellation throws without changing the scene. Invalid topology or mismatched array lengths reject the study. Unsafe input orientation or displaced rim returns the original posed points and flags fallback. The checker rejects fallback frames and incomplete reports. Require a valid full report before treating output as a successful study.
+- **VOL-05 · Future reuse.** Scope a reusable layout to the document, ordered body and garment geometry, triangulation, masks, weights, helper mapping, bind transforms and fit revision. Invalidate it after any change to those inputs. A solved result would also require the clip, exact sample time, completed pose, IK and morph state, support, collision planes, limits and solver revision. Color alone changes neither. Retain at most one layout per active study until memory and cancellation tests support more.
+- **VOL-06 · Delivery.** Restrict the prototype to disposable CPU replays. Gate scene and GLB export because current keys omit the correction. Before any product exposure agree on cache ownership, fallback diagnostics and a measured deformation bake. Compare visible body and clothing within 1 mm at whole and half frames through the endpoint. Require the same reviewed operation, cancellation and history in Studio, MCP and scripting.
 
 ### M10 · Clothing interaction
 
