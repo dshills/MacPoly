@@ -65,6 +65,7 @@ public actor RenderJobQueue {
     private var jobOrder: [RenderJobID] = []
     private var pendingQueue: [RenderJobID] = []
     private var runningJobIDs: Set<RenderJobID> = []
+    private var preflightingCount: Int = 0
     private var completionWaiters: [RenderJobID: [CheckedContinuation<RenderJobProgress, Never>]] = [:]
 
     private let broadcaster = ProgressBroadcaster()
@@ -98,6 +99,8 @@ public actor RenderJobQueue {
         _ request: RenderJobRequest,
         backend backendOverride: (any FrameRenderBackend)? = nil
     ) async throws -> RenderJobID {
+        preflightingCount += 1
+        defer { preflightingCount -= 1 }
         let fs = self.fileSystem
         let eval = self.evaluator
 
@@ -217,6 +220,7 @@ public actor RenderJobQueue {
 
     /// Returns `true` while any render job is queued, preflighting, running, or cancelling (for quit confirmation).
     public func hasUnfinishedJobs() async -> Bool {
+        if preflightingCount > 0 { return true }
         for id in jobOrder {
             if let rec = jobs[id], !rec.progress.state.isTerminal {
                 return true

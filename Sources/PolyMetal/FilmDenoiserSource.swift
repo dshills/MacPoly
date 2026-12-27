@@ -151,12 +151,12 @@ enum FilmDenoiserSource {
             uint tileIdx = (gid.y >> 4u) * tilesX + (gid.x >> 4u);
             atomic_store_explicit(&tileFlags[tileIdx], 1u, memory_order_relaxed);
         }
-        ca.rgb = min(ca.rgb, limitA);
-        cb.rgb = min(cb.rgb, limitB);
+        ca.rgb = min(min(ca.rgb, limitA), float3(60000.0f));
+        cb.rgb = min(min(cb.rgb, limitB), float3(60000.0f));
         outA.write(ca, gid);
         outB.write(cb, gid);
         float3 d = ca.rgb - cb.rgb;
-        variance.write(float4(0.5f * d * d, 0.0f), gid);
+        variance.write(float4(min(0.5f * d * d, float3(60000.0f)), 0.0f), gid);
     }
 
     // Separable 7-tap Gaussian variance smoothing (horizontal then vertical) — exact match to 7x7 Gaussian.
@@ -347,7 +347,7 @@ enum FilmDenoiserSource {
     }
 
     // Threadgroup-cooperative separable patch-distance regression kernel for standard R <= 4, P <= 2.
-    // Uses 16x8 tiles (4.38x halo ratio) with double-buffered diffBuf + hSumBuf (160 barriers instead of 240, 13.5 KB TG SRAM).
+    // Uses 16x8 tiles (4.38x halo ratio) with double-buffered diffBuf + hSumBuf + TG-cached f0/f1 (19.6 KB TG SRAM).
     kernel void film_regress_fast(uint2 gid [[thread_position_in_grid]],
                                   uint2 lid [[thread_position_in_threadgroup]],
                                   uint2 tgid [[threadgroup_position_in_grid]],
@@ -359,10 +359,13 @@ enum FilmDenoiserSource {
                                   Target outA [[texture(5)]], Target outB [[texture(6)]]) {
     #pragma METAL fp math_mode(relaxed)
         // Tile 16x8, max R=4, max P=2 => max halo H = 6 => tile footprint 28x20 = 560 pixels!
-        // Total TG memory: 3 * 560 * 6B + 2 * 240 * 4B + 2 * 192 * 4B = 13,536 bytes (< 16 KB!).
+        // Features only need R halo => 24x16 = 384 pixels (6,144 B in half4).
+        // Total TG memory: 13,536 + 6,144 = 19,680 bytes (< 32 KB Apple Silicon TG limit).
         threadgroup packed_half3 sA[20][28];
         threadgroup packed_half3 sB[20][28];
         threadgroup packed_half3 sV[20][28];
+        threadgroup half4 sF0[16][24];
+        threadgroup half4 sF1[16][24];
         threadgroup half2 diffBuf[2][12][20]; // double-buffered (16 + 2*P) x (8 + 2*P)
         threadgroup half2 hSumBuf[2][12][16]; // double-buffered 16 x (8 + 2*P)
 
@@ -371,7 +374,10 @@ enum FilmDenoiserSource {
         const int H = R + P; // <= 6
         const int tileW = 16 + 2 * H;
         const int tileH = 8 + 2 * H;
+        const int fTileW = 16 + 2 * R;
+        const int fTileH = 8 + 2 * R;
         const int2 tileOrigin = int2(int(tgid.x) * 16, int(tgid.y) * 8 + rowStart) - int2(H, H);
+        const int2 fOrigin = int2(int(tgid.x) * 16, int(tgid.y) * 8 + rowStart) - int2(R, R);
         const uint flat = lid.y * 16u + lid.x; // 0..127
 
         const int totalLoad = tileW * tileH;
@@ -382,6 +388,14 @@ enum FilmDenoiserSource {
             sA[ty][tx] = packed_half3(a.read(q).rgb);
             sB[ty][tx] = packed_half3(b.read(q).rgb);
             sV[ty][tx] = packed_half3(variance.read(q).rgb);
+        }
+        const int totalFLoad = fTileW * fTileH;
+        for (int idx = int(flat); idx < totalFLoad; idx += 128) {
+            int fy = idx / fTileW;
+            int fx = idx - fy * fTileW;
+            uint2 q = fdAt(fOrigin + int2(fx, fy), u);
+            sF0[fy][fx] = half4(f0.read(q));
+            sF1[fy][fx] = half4(f1.read(q));
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
@@ -395,12 +409,14 @@ enum FilmDenoiserSource {
 
         int cx = int(lid.x) + H;
         int cy = int(lid.y) + H;
+        int fcx = int(lid.x) + R;
+        int fcy = int(lid.y) + R;
         float3 center = inBounds ? max(float3(sA[cy][cx]), float3(sB[cy][cx])) : float3(1.0f);
         float bright = max(1.0f, max(center.r, max(center.g, center.b)));
         float invBright = 1.0f / bright;
         float limit = 60000.0f / float((2 * R + 1) * (2 * R + 1));
-        float4 c0 = inBounds ? f0.read(uint2(p)) : float4(0.0f);
-        float4 c1 = inBounds ? f1.read(uint2(p)) : float4(0.0f);
+        float4 c0 = inBounds ? float4(sF0[fcy][fcx]) : float4(0.0f);
+        float4 c1 = inBounds ? float4(sF1[fcy][fcx]) : float4(0.0f);
         float scale = 1.0f / float(max(R, 1));
         half k2 = half(u.colorStrength * u.colorStrength);
         float invPatchCount = 1.0f / (float((2 * P + 1) * (2 * P + 1)) * 3.0f);
@@ -432,15 +448,17 @@ enum FilmDenoiserSource {
                     int sx = dx + R;
                     int ty = sy + oy;
                     int tx = sx + ox;
-                    half3 vs = half3(sV[sy][sx]);
-                    half3 vt = half3(sV[ty][tx]);
-                    half3 noise = vs + min(vs, vt);
-                    float3 invDen = 1.0f / (1e-7f + float(k2) * (float3(vs) + float3(vt)));
+                    float3 vs = clamp(float3(sV[sy][sx]), 0.0f, 60000.0f);
+                    float3 vt = clamp(float3(sV[ty][tx]), 0.0f, 60000.0f);
+                    float3 noise = vs + min(vs, vt);
+                    float3 invDen = 1.0f / (1e-7f + float(k2) * (vs + vt));
                     float3 da = float3(sA[sy][sx]) - float3(sA[ty][tx]);
                     float3 db = float3(sB[sy][sx]) - float3(sB[ty][tx]);
-                    float dA = dot((da * da - float3(noise)) * invDen, 1.0f);
-                    float dB = dot((db * db - float3(noise)) * invDen, 1.0f);
-                    diffBuf[dbuf][dy][dx] = half2(half(clamp(dA, -1000.0f, 1000.0f)), half(clamp(dB, -1000.0f, 1000.0f)));
+                    float dA = dot((da * da - noise) * invDen, 1.0f);
+                    float dB = dot((db * db - noise) * invDen, 1.0f);
+                    dA = isfinite(dA) ? clamp(dA, -1000.0f, 1000.0f) : 1000.0f;
+                    dB = isfinite(dB) ? clamp(dB, -1000.0f, 1000.0f) : 1000.0f;
+                    diffBuf[dbuf][dy][dx] = half2(half(dA), half(dB));
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
 
@@ -460,8 +478,8 @@ enum FilmDenoiserSource {
                 if (inBounds) {
                     int2 q = p + int2(ox, oy);
                     if (q.x >= 0 && q.y >= 0 && q.x < u.width && q.y < u.height) {
-                        float4 d0 = f0.read(uint2(q)) - c0;
-                        float4 d1 = f1.read(uint2(q)) - c1;
+                        float4 d0 = float4(sF0[fcy + oy][fcx + ox]) - c0;
+                        float4 d1 = float4(sF1[fcy + oy][fcx + ox]) - c1;
                         float feature = dot(d0, d0) + dot(d1, d1);
                         float wf = exp(-feature * u.featureStrength);
                         if (wf >= 0.005f) {
@@ -569,13 +587,16 @@ enum FilmDenoiserSource {
             float distA = 0.0f, distB = 0.0f;
             for (int j = -P; j <= P; ++j) for (int i = -P; i <= P; ++i) {
                 uint2 s = fdAt(p + int2(i, j), u), t = fdAt(q + int2(i, j), u);
-                float3 vs = variance.read(s).rgb, vt = variance.read(t).rgb;
+                float3 vs = clamp(variance.read(s).rgb, 0.0f, 60000.0f);
+                float3 vt = clamp(variance.read(t).rgb, 0.0f, 60000.0f);
                 float3 noise = vs + min(vs, vt);
                 float3 denominator = 1e-7f + k2 * (vs + vt);
                 float3 da = a.read(s).rgb - a.read(t).rgb;
                 float3 db = b.read(s).rgb - b.read(t).rgb;
-                distA += dot((da * da - noise) / denominator, 1.0f);
-                distB += dot((db * db - noise) / denominator, 1.0f);
+                float termA = dot((da * da - noise) / denominator, 1.0f);
+                float termB = dot((db * db - noise) / denominator, 1.0f);
+                distA += isfinite(termA) ? termA : 1000.0f;
+                distB += isfinite(termB) ? termB : 1000.0f;
             }
             float wa = wf * exp(-max(distB / patchCount, 0.0f));
             float wb = wf * exp(-max(distA / patchCount, 0.0f));

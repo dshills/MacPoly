@@ -59,7 +59,7 @@ enum BlendLimits {
             }
             return ("gzip",data)
         }
-        return ("none",payload)
+        return ("none", payload.startIndex == 0 ? payload : Data(payload))
     }
 }
 

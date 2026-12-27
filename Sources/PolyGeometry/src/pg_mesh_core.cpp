@@ -395,54 +395,172 @@ bool triangulateFaceLocal(
 // ============================================================================
 
 void TriangleBVH::build(const PGMeshOpaque& mesh) {
+    const uint32_t faceCount = static_cast<uint32_t>(mesh.faces.size());
+    const size_t cornerCount = mesh.corners.size();
+    const bool hasCornerVert = mesh.cornerVert.size() == cornerCount;
+    const uint32_t* cVert = hasCornerVert ? mesh.cornerVert.data() : nullptr;
+    const PGVertexRecord* verts = mesh.vertices.data();
+    const PGFaceRecord* faces = mesh.faces.data();
+
+    auto resolveVert = [&](uint32_t ci) -> uint32_t {
+        if (cVert) return cVert[ci];
+        auto vit = mesh.vertIndex.find(mesh.corners[ci].vertexID);
+        return vit == mesh.vertIndex.end() ? kInvalidIdx : vit->second;
+    };
+
+    // Fast parallel extraction when every face is a valid triangle or quad (exact face order preserved).
+    bool allTri = faceCount > 0 && hasCornerVert;
+    bool allQuad = faceCount > 0 && hasCornerVert;
+    if (hasCornerVert) {
+        for (uint32_t fi = 0; fi < faceCount; ++fi) {
+            const uint32_t cc = faces[fi].cornerCount;
+            if (cc != 3) allTri = false;
+            if (cc != 4) allQuad = false;
+            if (!allTri && !allQuad) break;
+        }
+    }
+
     std::vector<TriRef> tris;
-    tris.reserve(mesh.corners.size() >= 3 * mesh.faces.size()
-                 ? mesh.corners.size() - 2 * mesh.faces.size() : mesh.faces.size());
+    if (allTri && faceCount >= 4096) {
+        std::vector<TriRef> raw(faceCount);
+        std::vector<uint8_t> ok(faceCount, 0);
+        runGeometryRanges(faceCount, 4096, [&](uint32_t begin, uint32_t end) {
+            for (uint32_t fi = begin; fi < end; ++fi) {
+                const auto& f = faces[fi];
+                if (static_cast<size_t>(f.cornerStart) + 3 > cornerCount) continue;
+                const uint32_t v0 = cVert[f.cornerStart], v1 = cVert[f.cornerStart + 1], v2 = cVert[f.cornerStart + 2];
+                if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) continue;
+                const PGVec3d& p0 = verts[v0].position;
+                const PGVec3d& p1 = verts[v1].position;
+                const PGVec3d& p2 = verts[v2].position;
+                TriRef tr{};
+                tr.faceIdx = fi;
+                tr.triInFace = 0;
+                tr.v[0] = v0; tr.v[1] = v1; tr.v[2] = v2;
+                tr.bounds.min = {std::min({p0.x, p1.x, p2.x}), std::min({p0.y, p1.y, p2.y}), std::min({p0.z, p1.z, p2.z})};
+                tr.bounds.max = {std::max({p0.x, p1.x, p2.x}), std::max({p0.y, p1.y, p2.y}), std::max({p0.z, p1.z, p2.z})};
+                tr.centroid = mul(add(add(p0, p1), p2), 1.0 / 3.0);
+                raw[fi] = tr;
+                ok[fi] = 1;
+            }
+        });
+        bool allValid = true;
+        for (uint8_t b : ok) if (!b) { allValid = false; break; }
+        if (allValid) {
+            tris = std::move(raw);
+        } else {
+            tris.reserve(faceCount);
+            for (uint32_t fi = 0; fi < faceCount; ++fi) if (ok[fi]) tris.push_back(raw[fi]);
+        }
+        buildFromTriangles(mesh.vertices, std::move(tris));
+        return;
+    }
+
+    if (allQuad && faceCount >= 4096) {
+        std::vector<TriRef> raw(static_cast<size_t>(faceCount) * 2);
+        std::vector<uint8_t> counts(faceCount, 0);
+        runGeometryRanges(faceCount, 4096, [&](uint32_t begin, uint32_t end) {
+            std::vector<PGVec3d> fPts(4);
+            std::vector<std::array<uint32_t, 3>> localTris;
+            for (uint32_t fi = begin; fi < end; ++fi) {
+                const auto& f = faces[fi];
+                if (static_cast<size_t>(f.cornerStart) + 4 > cornerCount) continue;
+                const uint32_t v0 = cVert[f.cornerStart], v1 = cVert[f.cornerStart + 1],
+                               v2 = cVert[f.cornerStart + 2], v3 = cVert[f.cornerStart + 3];
+                if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx || v3 == kInvalidIdx) continue;
+                const uint32_t vIdxs[4] = {v0, v1, v2, v3};
+                fPts[0] = verts[v0].position; fPts[1] = verts[v1].position;
+                fPts[2] = verts[v2].position; fPts[3] = verts[v3].position;
+                PGVec3d n = computeNewellNormal(fPts);
+                cutFace(mesh, fPts, n, localTris);
+                uint8_t cnt = static_cast<uint8_t>(std::min<size_t>(2, localTris.size()));
+                counts[fi] = cnt;
+                for (uint8_t ti = 0; ti < cnt; ++ti) {
+                    TriRef tr{};
+                    tr.faceIdx = fi;
+                    tr.triInFace = ti;
+                    tr.v[0] = vIdxs[localTris[ti][0]];
+                    tr.v[1] = vIdxs[localTris[ti][1]];
+                    tr.v[2] = vIdxs[localTris[ti][2]];
+                    const PGVec3d& p0 = verts[tr.v[0]].position;
+                    const PGVec3d& p1 = verts[tr.v[1]].position;
+                    const PGVec3d& p2 = verts[tr.v[2]].position;
+                    tr.bounds.min = {std::min({p0.x, p1.x, p2.x}), std::min({p0.y, p1.y, p2.y}), std::min({p0.z, p1.z, p2.z})};
+                    tr.bounds.max = {std::max({p0.x, p1.x, p2.x}), std::max({p0.y, p1.y, p2.y}), std::max({p0.z, p1.z, p2.z})};
+                    tr.centroid = mul(add(add(p0, p1), p2), 1.0 / 3.0);
+                    raw[static_cast<size_t>(fi) * 2 + ti] = tr;
+                }
+            }
+        });
+        bool allTwo = true;
+        for (uint8_t c : counts) if (c != 2) { allTwo = false; break; }
+        if (allTwo) {
+            tris = std::move(raw);
+        } else {
+            tris.reserve(static_cast<size_t>(faceCount) * 2);
+            for (uint32_t fi = 0; fi < faceCount; ++fi) {
+                for (uint8_t ti = 0; ti < counts[fi]; ++ti) {
+                    tris.push_back(raw[static_cast<size_t>(fi) * 2 + ti]);
+                }
+            }
+        }
+        buildFromTriangles(mesh.vertices, std::move(tris));
+        return;
+    }
+
+    tris.reserve(cornerCount >= 3 * static_cast<size_t>(faceCount)
+                 ? cornerCount - 2 * static_cast<size_t>(faceCount) : faceCount);
 
     std::vector<PGVec3d> fPts;
     std::vector<uint32_t> vIdxs;
     std::vector<std::array<uint32_t, 3>> localTris;
 
-    for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
-        const auto& f = mesh.faces[fi];
-        if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh.corners.size()) continue;
+    for (uint32_t fi = 0; fi < faceCount; ++fi) {
+        const auto& f = faces[fi];
+        if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
+        if (f.cornerCount == 3) {
+            const uint32_t v0 = resolveVert(f.cornerStart), v1 = resolveVert(f.cornerStart + 1), v2 = resolveVert(f.cornerStart + 2);
+            if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) continue;
+            const PGVec3d& p0 = verts[v0].position;
+            const PGVec3d& p1 = verts[v1].position;
+            const PGVec3d& p2 = verts[v2].position;
+            TriRef tr{};
+            tr.faceIdx = fi;
+            tr.triInFace = 0;
+            tr.v[0] = v0; tr.v[1] = v1; tr.v[2] = v2;
+            tr.bounds.min = {std::min({p0.x, p1.x, p2.x}), std::min({p0.y, p1.y, p2.y}), std::min({p0.z, p1.z, p2.z})};
+            tr.bounds.max = {std::max({p0.x, p1.x, p2.x}), std::max({p0.y, p1.y, p2.y}), std::max({p0.z, p1.z, p2.z})};
+            tr.centroid = mul(add(add(p0, p1), p2), 1.0 / 3.0);
+            tris.push_back(tr);
+            continue;
+        }
         fPts.resize(f.cornerCount);
         vIdxs.resize(f.cornerCount);
         bool validFace = true;
         for (uint32_t k = 0; k < f.cornerCount; ++k) {
-            auto vit = mesh.vertIndex.find(mesh.corners[f.cornerStart + k].vertexID);
-            if (vit == mesh.vertIndex.end()) { validFace = false; break; }
-            vIdxs[k] = vit->second;
-            fPts[k] = mesh.vertices[vit->second].position;
+            const uint32_t vi = resolveVert(f.cornerStart + k);
+            if (vi == kInvalidIdx) { validFace = false; break; }
+            vIdxs[k] = vi;
+            fPts[k] = verts[vi].position;
         }
         if (!validFace) continue;
 
-        if (f.cornerCount == 3) {
+        PGVec3d n = computeNewellNormal(fPts);
+        cutFace(mesh, fPts, n, localTris);
+        for (uint32_t ti = 0; ti < localTris.size(); ++ti) {
             TriRef tr{};
             tr.faceIdx = fi;
-            tr.triInFace = 0;
-            tr.v[0] = vIdxs[0]; tr.v[1] = vIdxs[1]; tr.v[2] = vIdxs[2];
-            tr.bounds.expand(fPts[0]); tr.bounds.expand(fPts[1]); tr.bounds.expand(fPts[2]);
-            tr.centroid = mul(add(add(fPts[0], fPts[1]), fPts[2]), 1.0 / 3.0);
+            tr.triInFace = ti;
+            tr.v[0] = vIdxs[localTris[ti][0]];
+            tr.v[1] = vIdxs[localTris[ti][1]];
+            tr.v[2] = vIdxs[localTris[ti][2]];
+            const PGVec3d& p0 = verts[tr.v[0]].position;
+            const PGVec3d& p1 = verts[tr.v[1]].position;
+            const PGVec3d& p2 = verts[tr.v[2]].position;
+            tr.bounds.min = {std::min({p0.x, p1.x, p2.x}), std::min({p0.y, p1.y, p2.y}), std::min({p0.z, p1.z, p2.z})};
+            tr.bounds.max = {std::max({p0.x, p1.x, p2.x}), std::max({p0.y, p1.y, p2.y}), std::max({p0.z, p1.z, p2.z})};
+            tr.centroid = mul(add(add(p0, p1), p2), 1.0 / 3.0);
             tris.push_back(tr);
-        } else {
-            PGVec3d n = computeNewellNormal(fPts);
-            cutFace(mesh, fPts, n, localTris);
-            for (uint32_t ti = 0; ti < localTris.size(); ++ti) {
-                TriRef tr{};
-                tr.faceIdx = fi;
-                tr.triInFace = ti;
-                tr.v[0] = vIdxs[localTris[ti][0]];
-                tr.v[1] = vIdxs[localTris[ti][1]];
-                tr.v[2] = vIdxs[localTris[ti][2]];
-                tr.bounds.expand(mesh.vertices[tr.v[0]].position);
-                tr.bounds.expand(mesh.vertices[tr.v[1]].position);
-                tr.bounds.expand(mesh.vertices[tr.v[2]].position);
-                tr.centroid = mul(add(add(mesh.vertices[tr.v[0]].position,
-                                          mesh.vertices[tr.v[1]].position),
-                                      mesh.vertices[tr.v[2]].position), 1.0 / 3.0);
-                tris.push_back(tr);
-            }
         }
     }
     buildFromTriangles(mesh.vertices, std::move(tris));
@@ -455,6 +573,135 @@ void TriangleBVH::buildFromTriangles(const std::vector<PGVertexRecord>& verts, s
     if (tris_.empty()) return;
     // Leaves hold up to four triangles. The vector can grow for uneven splits.
     nodes_.reserve(tris_.size());
+
+    // For large meshes, split the top 4 levels serially into <=16 disjoint ranges, then build
+    // each subtree in parallel into its own vector and stitch preserving exact parent < child order
+    // and bit-exact tris_ partitioning order.
+    if (tris_.size() >= 16384) {
+        struct PendingTask { uint32_t parentNode; bool isLeft; uint32_t start; uint32_t count; };
+        std::vector<PendingTask> tasks;
+        tasks.reserve(16);
+
+        std::function<uint32_t(uint32_t, uint32_t, uint32_t)> splitTop = [&](uint32_t start, uint32_t count, uint32_t depth) -> uint32_t {
+            uint32_t nodeIdx = static_cast<uint32_t>(nodes_.size());
+            nodes_.push_back(Node{});
+
+            AABB3d box;
+            AABB3d cbox;
+            for (uint32_t i = start; i < start + count; ++i) {
+                box.expand(tris_[i].bounds);
+                cbox.expand(tris_[i].centroid);
+            }
+            nodes_[nodeIdx].bounds = box;
+
+            if (count <= 4) {
+                nodes_[nodeIdx].firstTri = start;
+                nodes_[nodeIdx].triCount = count;
+                return nodeIdx;
+            }
+
+            PGVec3d ext = cbox.extent();
+            int axis = 0;
+            if (ext.y > ext.x && ext.y >= ext.z) axis = 1;
+            else if (ext.z > ext.x && ext.z > ext.y) axis = 2;
+
+            double split = getCoord(cbox.center(), axis);
+            auto midIt = std::partition(tris_.begin() + start, tris_.begin() + start + count, [&](const TriRef& t) {
+                return getCoord(t.centroid, axis) < split;
+            });
+            uint32_t mid = static_cast<uint32_t>(midIt - tris_.begin());
+            if (mid == start || mid == start + count) {
+                mid = start + count / 2;
+                std::nth_element(tris_.begin() + start, tris_.begin() + mid, tris_.begin() + start + count,
+                                 [&](const TriRef& a, const TriRef& b) {
+                                     return getCoord(a.centroid, axis) < getCoord(b.centroid, axis);
+                                 });
+            }
+
+            uint32_t leftCount = mid - start;
+            uint32_t rightCount = start + count - mid;
+            if (depth >= 3 || leftCount < 1024 || rightCount < 1024) {
+                tasks.push_back({nodeIdx, true, start, leftCount});
+                tasks.push_back({nodeIdx, false, mid, rightCount});
+            } else {
+                uint32_t left = splitTop(start, leftCount, depth + 1);
+                uint32_t right = splitTop(mid, rightCount, depth + 1);
+                nodes_[nodeIdx].left = left;
+                nodes_[nodeIdx].right = right;
+            }
+            nodes_[nodeIdx].triCount = 0;
+            return nodeIdx;
+        };
+
+        splitTop(0, static_cast<uint32_t>(tris_.size()), 0);
+        if (!tasks.empty()) {
+            std::vector<std::vector<Node>> subTrees(tasks.size());
+            runGeometryRanges(static_cast<uint32_t>(tasks.size()), 1, [&](uint32_t begin, uint32_t end) {
+                for (uint32_t ti = begin; ti < end; ++ti) {
+                    const auto& task = tasks[ti];
+                    auto& local = subTrees[ti];
+                    local.reserve(task.count);
+                    std::function<uint32_t(uint32_t, uint32_t)> buildLocal = [&](uint32_t s, uint32_t c) -> uint32_t {
+                        uint32_t idx = static_cast<uint32_t>(local.size());
+                        local.push_back(Node{});
+                        AABB3d b, cb;
+                        for (uint32_t i = s; i < s + c; ++i) {
+                            b.expand(tris_[i].bounds);
+                            cb.expand(tris_[i].centroid);
+                        }
+                        local[idx].bounds = b;
+                        if (c <= 4) {
+                            local[idx].firstTri = s;
+                            local[idx].triCount = c;
+                            return idx;
+                        }
+                        PGVec3d e = cb.extent();
+                        int ax = 0;
+                        if (e.y > e.x && e.y >= e.z) ax = 1;
+                        else if (e.z > e.x && e.z > e.y) ax = 2;
+                        double sp = getCoord(cb.center(), ax);
+                        auto it = std::partition(tris_.begin() + s, tris_.begin() + s + c, [&](const TriRef& t) {
+                            return getCoord(t.centroid, ax) < sp;
+                        });
+                        uint32_t m = static_cast<uint32_t>(it - tris_.begin());
+                        if (m == s || m == s + c) {
+                            m = s + c / 2;
+                            std::nth_element(tris_.begin() + s, tris_.begin() + m, tris_.begin() + s + c,
+                                             [&](const TriRef& a, const TriRef& b2) {
+                                                 return getCoord(a.centroid, ax) < getCoord(b2.centroid, ax);
+                                             });
+                        }
+                        uint32_t l = buildLocal(s, m - s);
+                        uint32_t r = buildLocal(m, s + c - m);
+                        local[idx].left = l;
+                        local[idx].right = r;
+                        local[idx].triCount = 0;
+                        return idx;
+                    };
+                    buildLocal(task.start, task.count);
+                }
+            });
+            size_t totalNodes = nodes_.size();
+            for (const auto& sub : subTrees) totalNodes += sub.size();
+            nodes_.reserve(totalNodes);
+            for (size_t ti = 0; ti < tasks.size(); ++ti) {
+                const uint32_t base = static_cast<uint32_t>(nodes_.size());
+                const auto& task = tasks[ti];
+                if (task.isLeft) nodes_[task.parentNode].left = base;
+                else nodes_[task.parentNode].right = base;
+                for (Node n : subTrees[ti]) {
+                    if (!n.isLeaf()) {
+                        n.left += base;
+                        n.right += base;
+                    }
+                    nodes_.push_back(n);
+                }
+            }
+            return;
+        }
+        return;
+    }
+
     buildNode(0, static_cast<uint32_t>(tris_.size()));
 }
 
@@ -552,15 +799,23 @@ bool TriangleBVH::raycast(
     double bestT = std::numeric_limits<double>::infinity();
     uint32_t bestTriIdx = kInvalidIdx;
 
-    std::vector<uint32_t> stack;
-    stack.reserve(64);
-    stack.push_back(0);
+    double rootEntry = 0.0;
+    if (!nodes_[0].bounds.intersectRayT(origin, invDir, 0.0, bestT, rootEntry)) return false;
 
-    while (!stack.empty()) {
-        uint32_t ni = stack.back();
-        stack.pop_back();
+    uint32_t stackBuf[128];
+    uint32_t sp = 0;
+    std::vector<uint32_t> overflow;
+    auto push = [&](uint32_t ni) {
+        if (sp < 128) stackBuf[sp++] = ni;
+        else overflow.push_back(ni);
+    };
+    push(0);
+
+    while (sp > 0 || !overflow.empty()) {
+        uint32_t ni;
+        if (!overflow.empty()) { ni = overflow.back(); overflow.pop_back(); }
+        else { ni = stackBuf[--sp]; }
         const auto& node = nodes_[ni];
-        if (!node.bounds.intersectRay(origin, invDir, 0.0, bestT)) continue;
 
         if (node.isLeaf()) {
             for (uint32_t i = node.firstTri; i < node.firstTri + node.triCount; ++i) {
@@ -577,8 +832,17 @@ bool TriangleBVH::raycast(
                 }
             }
         } else {
-            stack.push_back(node.left);
-            stack.push_back(node.right);
+            double tL = 0.0, tR = 0.0;
+            const bool hitL = nodes_[node.left].bounds.intersectRayT(origin, invDir, 0.0, bestT, tL);
+            const bool hitR = nodes_[node.right].bounds.intersectRayT(origin, invDir, 0.0, bestT, tR);
+            if (hitL && hitR) {
+                if (tL <= tR) { push(node.right); push(node.left); }
+                else { push(node.left); push(node.right); }
+            } else if (hitL) {
+                push(node.left);
+            } else if (hitR) {
+                push(node.right);
+            }
         }
     }
 
@@ -599,15 +863,19 @@ bool TriangleBVH::raycast(
     double bestVDist = std::numeric_limits<double>::infinity();
     uint64_t nearestEdgeID = 0;
     double bestEDist = std::numeric_limits<double>::infinity();
+    const bool hasCV = mesh.cornerVert.size() == mesh.corners.size();
 
     for (uint32_t k = 0; k < face.cornerCount; ++k) {
-        const auto& c = mesh.corners[face.cornerStart + k];
-        const auto& cn = mesh.corners[face.cornerStart + ((k + 1) % face.cornerCount)];
-        auto itA = mesh.vertIndex.find(c.vertexID);
-        auto itB = mesh.vertIndex.find(cn.vertexID);
-        if (itA == mesh.vertIndex.end() || itB == mesh.vertIndex.end()) continue;
-        const PGVec3d& pa = mesh.vertices[itA->second].position;
-        const PGVec3d& pb = mesh.vertices[itB->second].position;
+        const uint32_t ciA = face.cornerStart + k;
+        const uint32_t ciB = face.cornerStart + ((k + 1) % face.cornerCount);
+        const auto& c = mesh.corners[ciA];
+        const auto& cn = mesh.corners[ciB];
+        uint32_t viA = hasCV ? mesh.cornerVert[ciA] : kInvalidIdx;
+        uint32_t viB = hasCV ? mesh.cornerVert[ciB] : kInvalidIdx;
+        if (viA == kInvalidIdx) { auto it = mesh.vertIndex.find(c.vertexID); if (it == mesh.vertIndex.end()) continue; viA = it->second; }
+        if (viB == kInvalidIdx) { auto it = mesh.vertIndex.find(cn.vertexID); if (it == mesh.vertIndex.end()) continue; viB = it->second; }
+        const PGVec3d& pa = mesh.vertices[viA].position;
+        const PGVec3d& pb = mesh.vertices[viB].position;
 
         double vd = distSq(hitPt, pa);
         if (vd < bestVDist || (vd == bestVDist && c.vertexID < nearestVertID)) {
@@ -862,26 +1130,32 @@ bool meshHasSplitNormals(const PGMeshOpaque& mesh) {
 std::vector<PGVec3d> computeVertexNormals(const PGMeshOpaque& mesh) {
     PGTraceSpan trace("Mesh.normals");
     std::vector<PGVec3d> vNormals(mesh.vertices.size(), {0.0, 0.0, 0.0});
+    const bool hasCV = mesh.cornerVert.size() == mesh.corners.size();
+    const uint32_t* cVert = hasCV ? mesh.cornerVert.data() : nullptr;
     std::vector<PGVec3d> fPts;
+    std::vector<uint32_t> fVerts;
     for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
         const auto& f = mesh.faces[fi];
         if (f.cornerCount < 3) continue;
         fPts.resize(f.cornerCount);
+        fVerts.resize(f.cornerCount);
         bool ok = true;
         for (uint32_t k = 0; k < f.cornerCount; ++k) {
-            auto it = mesh.vertIndex.find(mesh.corners[f.cornerStart + k].vertexID);
-            if (it == mesh.vertIndex.end()) { ok = false; break; }
-            fPts[k] = mesh.vertices[it->second].position;
+            uint32_t vi = hasCV ? cVert[f.cornerStart + k] : kInvalidIdx;
+            if (vi == kInvalidIdx) {
+                auto it = mesh.vertIndex.find(mesh.corners[f.cornerStart + k].vertexID);
+                if (it == mesh.vertIndex.end()) { ok = false; break; }
+                vi = it->second;
+            }
+            fVerts[k] = vi;
+            fPts[k] = mesh.vertices[vi].position;
         }
         if (!ok) continue;
         PGVec3d fn = computeNewellNormal(fPts);
         double area = computePolygonArea(fPts, fn);
         PGVec3d weighted = mul(fn, std::max(area, 1e-12));
         for (uint32_t k = 0; k < f.cornerCount; ++k) {
-            auto it = mesh.vertIndex.find(mesh.corners[f.cornerStart + k].vertexID);
-            if (it != mesh.vertIndex.end()) {
-                vNormals[it->second] = add(vNormals[it->second], weighted);
-            }
+            vNormals[fVerts[k]] = add(vNormals[fVerts[k]], weighted);
         }
     }
     for (auto& vn : vNormals) {
@@ -1813,18 +2087,41 @@ PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport) {
             }
 
             double areaTol = mesh->tolerance * mesh->tolerance;
+            const bool hasCV = mesh->cornerVert.size() == mesh->corners.size();
+            const uint32_t* cVert = hasCV ? mesh->cornerVert.data() : nullptr;
             std::vector<PGVec3d> pts;
             for (const auto& f : mesh->faces) {
                 if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) {
                     degenerateFaces.push_back(f.id);
                     continue;
                 }
+                if (f.cornerCount == 3 && hasCV) {
+                    const uint32_t v0 = cVert[f.cornerStart], v1 = cVert[f.cornerStart + 1], v2 = cVert[f.cornerStart + 2];
+                    if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) {
+                        degenerateFaces.push_back(f.id);
+                        continue;
+                    }
+                    const PGVec3d& p0 = mesh->vertices[v0].position;
+                    const PGVec3d& p1 = mesh->vertices[v1].position;
+                    const PGVec3d& p2 = mesh->vertices[v2].position;
+                    double area = 0.5 * length(cross(sub(p1, p0), sub(p2, p0)));
+                    if (area < areaTol) {
+                        degenerateFaces.push_back(f.id);
+                    } else {
+                        totalArea += area;
+                    }
+                    continue;
+                }
                 pts.resize(f.cornerCount);
                 bool ok = true;
                 for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    auto it = mesh->vertIndex.find(mesh->corners[f.cornerStart + k].vertexID);
-                    if (it == mesh->vertIndex.end()) { ok = false; break; }
-                    pts[k] = mesh->vertices[it->second].position;
+                    uint32_t vi = hasCV ? cVert[f.cornerStart + k] : kInvalidIdx;
+                    if (vi == kInvalidIdx) {
+                        auto it = mesh->vertIndex.find(mesh->corners[f.cornerStart + k].vertexID);
+                        if (it == mesh->vertIndex.end()) { ok = false; break; }
+                        vi = it->second;
+                    }
+                    pts[k] = mesh->vertices[vi].position;
                 }
                 if (!ok) {
                     degenerateFaces.push_back(f.id);
@@ -1854,9 +2151,7 @@ PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport) {
             for (uint32_t job = begin; job < end; ++job) {
                 switch (job) {
                 case 0: {
-                    TriangleBVH bvh;
-                    bvh.build(*mesh);
-                    bvh.findIntersectingFaces(*mesh, intersectingFaces);
+                    rayIndex(mesh)->findIntersectingFaces(*mesh, intersectingFaces);
                     break;
                 }
                 case 1: {
@@ -2011,12 +2306,22 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         if (nextCorner != cornerCount) tiled = false;
         // Flat faces and authored split normals never read smooth accumulators.
         std::vector<uint8_t> vertNeedsPerCornerBFS(hasSmooth ? vertCount : 0, 0);
+        bool hasSharpEdges = false;
         if (hasSmooth) for (const auto& e : mesh->edges) {
             if (e.flags & PG_EDGE_SHARP) {
+                hasSharpEdges = true;
                 auto it0 = mesh->vertIndex.find(e.v0);
                 auto it1 = mesh->vertIndex.find(e.v1);
                 if (it0 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it0->second] = 1;
                 if (it1 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it1->second] = 1;
+            }
+        }
+        std::vector<uint8_t> cornerEdgeSharp;
+        if (hasSharpEdges) {
+            cornerEdgeSharp.assign(cornerCount, 0);
+            for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
+                if (!(mesh->edges[ei].flags & PG_EDGE_SHARP)) continue;
+                for (uint32_t ci : mesh->edgeCorners[ei]) cornerEdgeSharp[ci] = 1;
             }
         }
         // Adjacency is built in corner order. Gather each vertex's incident
@@ -2071,15 +2376,35 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 return smoothVertNormals[vi];
             }
 
-            // Walk smooth connected fan around c.vertexID not crossing sharp edges or flat faces
-            std::unordered_set<uint32_t> visitedFaces;
-            std::queue<uint32_t> q;
-            visitedFaces.insert(fi);
-            q.push(fi);
+            // Walk smooth connected fan around c.vertexID not crossing sharp edges or flat faces.
+            // Stack-allocated small buffers avoid heap allocation in the hot corner loop.
+            uint32_t visitedBuf[64];
+            uint32_t visitedCount = 0;
+            uint32_t queueBuf[64];
+            uint32_t qHead = 0, qTail = 0;
+            std::unordered_set<uint32_t> visitedOverflow;
+            std::vector<uint32_t> queueOverflow;
+
+            auto markVisited = [&](uint32_t fIdx) -> bool {
+                if (visitedOverflow.empty()) {
+                    for (uint32_t k = 0; k < visitedCount; ++k) if (visitedBuf[k] == fIdx) return false;
+                    if (visitedCount < 64) { visitedBuf[visitedCount++] = fIdx; return true; }
+                    visitedOverflow.reserve(128);
+                    for (uint32_t k = 0; k < visitedCount; ++k) visitedOverflow.insert(visitedBuf[k]);
+                }
+                return visitedOverflow.insert(fIdx).second;
+            };
+            auto pushQueue = [&](uint32_t fIdx) {
+                if (qTail < 64) queueBuf[qTail++] = fIdx;
+                else queueOverflow.push_back(fIdx);
+            };
+            size_t qOverflowHead = 0;
+            markVisited(fi);
+            pushQueue(fi);
             PGVec3d accum = mul(faceNormals[fi], std::max(faceAreas[fi], 1e-12));
 
-            while (!q.empty()) {
-                uint32_t curF = q.front(); q.pop();
+            while (qHead < qTail || qOverflowHead < queueOverflow.size()) {
+                uint32_t curF = (qHead < qTail) ? queueBuf[qHead++] : queueOverflow[qOverflowHead++];
                 const auto& cf = mesh->faces[curF];
                 for (uint32_t j = 0; j < cf.cornerCount; ++j) {
                     uint32_t cCur = cf.cornerStart + j;
@@ -2087,17 +2412,15 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     uint32_t cPrev = cf.cornerStart + ((j + cf.cornerCount - 1) % cf.cornerCount);
                     uint32_t edgeCornerPair[2] = { cCur, cPrev };
                     for (uint32_t ecIdx : edgeCornerPair) {
-                        auto eit = mesh->edgeIndex.find(mesh->corners[ecIdx].edgeID);
-                        if (eit == mesh->edgeIndex.end()) continue;
-                        if (mesh->edges[eit->second].flags & PG_EDGE_SHARP) continue;
+                        if (hasSharpEdges && cornerEdgeSharp[ecIdx]) continue;
                         uint32_t twin = mesh->cornerTwin[ecIdx];
                         if (twin == kInvalidIdx) continue;
                         uint32_t nbF = mesh->cornerFace[twin];
                         if (nbF == kInvalidIdx) continue;
                         if (!(mesh->faces[nbF].flags & PG_FACE_SMOOTH)) continue;
-                        if (visitedFaces.insert(nbF).second) {
+                        if (markVisited(nbF)) {
                             accum = add(accum, mul(faceNormals[nbF], std::max(faceAreas[nbF], 1e-12)));
-                            q.push(nbF);
+                            pushQueue(nbF);
                         }
                     }
                 }
@@ -2600,7 +2923,7 @@ PGStatus pg_mesh_build_from_raw(
                 db.flush(outDiagnostics);
                 return PG_ERR_TOPOLOGY_INVARIANT;
             }
-            if (sumCorners > totalCornerCount - faceCornerCounts[fi]) {
+            if (faceCornerCounts[fi] > totalCornerCount - sumCorners) {
                 db.add(PG_ERR_OVERFLOW, PG_DOMAIN_FACE, fi + 1, 0, static_cast<double>(totalCornerCount), "Face corner counts exceed totalCornerCount");
                 db.flush(outDiagnostics);
                 return PG_ERR_OVERFLOW;

@@ -22,7 +22,8 @@ enum StoragePipeline {
         work: @Sendable (Input) throws -> Output,
         consume: (Input, Output) throws -> Void
     ) throws {
-        let window = parallel ? min(8, ProcessInfo.processInfo.activeProcessorCount) : 1
+        let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
+        let window = parallel ? min(cores * 2, max(16, cores)) : 1
         let maxBatchBytes = min(memoryBudget, 128 * 1024 * 1024)
         var first = 0
         while first < inputs.count {
@@ -39,20 +40,31 @@ enum StoragePipeline {
                 let value = try autoreleasepool { try work(inputs[first]) }
                 try consume(inputs[first], value)
             } else {
-                let batch = inputs[first..<end]
-                let results = OSAllocatedUnfairLock(initialState: [Result<Output, Error>?](repeating: nil, count: batch.count))
-                DispatchQueue.concurrentPerform(iterations: batch.count) { offset in
-                    // Dispatch workers can outlive the document. Drain temporary
-                    // Foundation objects while retaining only the returned value.
-                    let value = autoreleasepool {
-                        Result { try work(batch[batch.startIndex + offset]) }
+                let batchStart = first
+                let batchCount = end - batchStart
+                // Schedule largest items first with dynamic stealing across workers so a single huge member never stalls cores.
+                let order = (0..<batchCount).sorted { bytes(inputs[batchStart + $0]) > bytes(inputs[batchStart + $1]) }
+                let workerCount = min(cores, batchCount)
+                let cursor = OSAllocatedUnfairLock(initialState: 0)
+                let results = OSAllocatedUnfairLock(initialState: [Result<Output, Error>?](repeating: nil, count: batchCount))
+                DispatchQueue.concurrentPerform(iterations: workerCount) { _ in
+                    while true {
+                        let pick = cursor.withLock { i -> Int? in
+                            guard i < batchCount else { return nil }
+                            defer { i += 1 }
+                            return i
+                        }
+                        guard let pick else { break }
+                        let offset = order[pick]
+                        let value = autoreleasepool {
+                            Result { try work(inputs[batchStart + offset]) }
+                        }
+                        results.withLock { $0[offset] = value }
                     }
-                    results.withLock { $0[offset] = value }
                 }
-                // concurrentPerform joins all workers, each of which writes one slot.
                 let ordered = results.withLock { $0 }
-                for (offset, input) in batch.enumerated() {
-                    try consume(input, ordered[offset]!.get())
+                for offset in 0..<batchCount {
+                    try consume(inputs[batchStart + offset], ordered[offset]!.get())
                 }
             }
             first = end

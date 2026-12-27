@@ -574,6 +574,13 @@ final class PolyStorageTests: XCTestCase {
         let destination = tempRoot.appendingPathComponent("Migrated.macpoly")
         XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL))
         XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL.appendingPathComponent("Nested.macpoly")))
+        let alias = tempRoot.appendingPathComponent("LegacyAlias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: pkgURL)
+        let nested = alias.appendingPathComponent("Missing/Child.macpoly")
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: nested)) { error in
+            guard case StorageError.readOnlyDocument = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pkgURL.appendingPathComponent("Missing").path))
         XCTAssertThrowsError(try PackageWriter().write(snapshot: result.snapshot, to: pkgURL))
         _ = try PackageMigration.migrateCopy(from: pkgURL, to: destination)
         let migrated = try PackageReader().read(at: destination)
@@ -1727,6 +1734,106 @@ final class PolyStorageTests: XCTestCase {
         manObj["inventory"] = .array(newEntries)
         try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
     }
+
+    func testIncompleteRecoveryScanNeverSweepsLiveBlobs() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        let doc = makeRichSnapshot(name: "Retained")
+        let saved = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+        let dir = saved.checkpointURL.deletingLastPathComponent()
+        let blobDir = tempRoot.appendingPathComponent("blobs")
+        let blobs = try fs.contentsOfDirectory(at: blobDir)
+        XCTAssertFalse(blobs.isEmpty)
+        let orphan = blobDir.appendingPathComponent("orphan")
+        try Data([42]).write(to: orphan)
+
+        // Retiring an unrelated document triggers collection. A failed stat
+        // must stop the whole sweep, even for files that look unreferenced.
+        fs.denyAttributes.withLock { $0 = dir.lastPathComponent }
+        do {
+            try await manager.retireCheckpoints(for: DocumentID())
+            XCTFail("An incomplete scan must report failure")
+        } catch StorageError.permissionDenied { }
+        fs.denyAttributes.withLock { $0 = nil }
+        XCTAssertTrue(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+
+        let metadata = saved.checkpointURL.appendingPathComponent("checkpoint-meta.json")
+        let bytes = try fs.readData(at: metadata)
+        try fs.removeItem(at: metadata)
+        do {
+            try await manager.retireCheckpoints(for: DocumentID())
+            XCTFail("An incomplete checkpoint cannot be ignored during collection")
+        } catch StorageError.fileNotFound { }
+        XCTAssertTrue(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+
+        try fs.writeData(bytes, to: metadata)
+        try await manager.retireCheckpoints(for: DocumentID())
+        XCTAssertFalse(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+    }
+
+    func testRecoveryPrunePreservesFutureReaderAndUnknownFeatureCheckpointsAndBlobs() async throws {
+        for scenario in ["futureReader", "unknownFeature"] {
+            let baseDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("macpoly-prune-\(scenario)-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: baseDir) }
+
+            let fs = LocalFileSystem()
+            let manager = RecoveryManager(baseDirectory: baseDir, fileSystem: fs, limits: .default)
+            let doc1 = DocumentSnapshot.makeDefault(name: "Base")
+            let cp1 = try await manager.writeCheckpoint(for: doc1, isUntitled: false)
+
+            // Sequence 2 adds a unique image blob not referenced by sequence 1.
+            var doc2 = doc1
+            doc2.revision += 1
+            let uniquePNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                                  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                                  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                                  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89])
+            let img = ImageResource(name: "FutureTex.png", format: .png, width: 1, height: 1, encodedBytes: uniquePNG)
+            doc2.images[img.id] = img
+            let cp2 = try await manager.writeCheckpoint(for: doc2, isUntitled: false)
+            XCTAssertEqual(cp2.blobCount, 1)
+
+            let blobsDir = baseDir.appendingPathComponent("blobs", isDirectory: true)
+            let blobsBefore = try fs.contentsOfDirectory(at: blobsDir)
+            XCTAssertEqual(blobsBefore.count, 1, "Expected one unique blob for sequence 2 (\(scenario))")
+
+            // Mutate sequence 2's manifest to simulate a valid checkpoint written by a newer MacPoly version.
+            let manifestURL = cp2.checkpointURL.appendingPathComponent("manifest.json")
+            var manObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifestURL), memberName: "manifest.json")
+            if scenario == "futureReader" {
+                manObj["minimumReaderVersion"] = CanonicalJSONValue.string("99.0.0")
+            } else {
+                manObj["requiredFeatures"] = CanonicalJSONValue.array([CanonicalJSONValue.string("future.feature.v99")])
+            }
+            try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
+
+            // Discovery falls back to sequence 1 and opening it succeeds.
+            let discovered = try await manager.discoverRecoverableDocuments()
+            let info = try XCTUnwrap(discovered.first)
+            XCTAssertEqual(info.checkpointSequence, 1)
+            XCTAssertTrue(info.fellBackFromCorruptCheckpoint)
+            let opened = try await manager.openRecoveredCopy(from: info)
+            XCTAssertEqual(opened.snapshot.revision, doc1.revision)
+
+            // Writing sequences 3 and 4 triggers pruning and blob GC across > maxRetainedCheckpointsPerDocument.
+            var doc3 = doc1
+            doc3.revision += 2
+            _ = try await manager.writeCheckpoint(for: doc3, isUntitled: false)
+            var doc4 = doc1
+            doc4.revision += 3
+            _ = try await manager.writeCheckpoint(for: doc4, isUntitled: false)
+
+            XCTAssertTrue(fs.itemExists(at: cp2.checkpointURL), "Pruning must preserve \(scenario) sequence 2 checkpoint")
+            XCTAssertFalse(fs.itemExists(at: cp1.checkpointURL), "Older readable sequence 1 checkpoint should prune once 3 and 4 exist")
+            let blobsAfter = try fs.contentsOfDirectory(at: blobsDir)
+            XCTAssertEqual(blobsAfter.count, 1, "Pruning must preserve unique blob of \(scenario) sequence 2 checkpoint")
+        }
+    }
 }
 
 /// Runs a hook before each file write, so a test can pause or fail one exact step.
@@ -1750,7 +1857,13 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
         try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
     }
     func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
-    func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+    let denyAttributes = LockedBox<String?>(nil)
+    func attributes(at url: URL) throws -> FileAttributes {
+        if denyAttributes.withLock({ $0 == url.lastPathComponent }) {
+            throw StorageError.permissionDenied(path: url.path)
+        }
+        return try base.attributes(at: url)
+    }
     func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
     func fsync(at url: URL) throws { try base.fsync(at: url) }
     func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }

@@ -1396,7 +1396,6 @@ PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis) {
 
         std::vector<uint64_t> flipped;
         std::vector<uint64_t> collapsed;
-        std::unordered_set<uint64_t> overlapping;
 
         struct UVTri {
             uint32_t faceIdx;
@@ -1409,8 +1408,33 @@ PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis) {
         constexpr double kAreaEps = 1e-8;
         double totalUVArea = 0.0;
 
+        const bool hasCV = mesh->cornerVert.size() == mesh->corners.size();
+        const uint32_t* cVert = hasCV ? mesh->cornerVert.data() : nullptr;
         std::vector<PGVec3d> fPts;
         std::vector<std::array<uint32_t, 3>> localTris;
+        double gMinX = 1e30, gMinY = 1e30, gMaxX = -1e30, gMaxY = -1e30;
+
+        auto pushUVTri = [&](uint32_t fi, uint32_t c0, uint32_t c1, uint32_t c2) {
+            const auto& u0 = mesh->corners[c0].uv;
+            const auto& u1 = mesh->corners[c1].uv;
+            const auto& u2 = mesh->corners[c2].uv;
+            UVTri ut{};
+            ut.faceIdx = fi;
+            ut.p[0] = {static_cast<double>(u0.x), static_cast<double>(u0.y)};
+            ut.p[1] = {static_cast<double>(u1.x), static_cast<double>(u1.y)};
+            ut.p[2] = {static_cast<double>(u2.x), static_cast<double>(u2.y)};
+            double tArea = 0.5 * std::abs((ut.p[1] - ut.p[0]).cross(ut.p[2] - ut.p[0]));
+            if (tArea <= kAreaEps) return;
+            ut.minX = std::min({ut.p[0].x, ut.p[1].x, ut.p[2].x});
+            ut.minY = std::min({ut.p[0].y, ut.p[1].y, ut.p[2].y});
+            ut.maxX = std::max({ut.p[0].x, ut.p[1].x, ut.p[2].x});
+            ut.maxY = std::max({ut.p[0].y, ut.p[1].y, ut.p[2].y});
+            gMinX = std::min(gMinX, ut.minX);
+            gMinY = std::min(gMinY, ut.minY);
+            gMaxX = std::max(gMaxX, ut.maxX);
+            gMaxY = std::max(gMaxY, ut.maxY);
+            uvTris.push_back(ut);
+        };
 
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             const auto& f = mesh->faces[fi];
@@ -1426,52 +1450,177 @@ PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis) {
             }
             totalUVArea += std::abs(signedArea);
 
+            if (f.cornerCount == 3) {
+                pushUVTri(fi, f.cornerStart, f.cornerStart + 1, f.cornerStart + 2);
+                continue;
+            }
+            if (f.cornerCount == 4 && hasCV) {
+                const uint32_t c0 = f.cornerStart;
+                const uint32_t v0 = cVert[c0], v1 = cVert[c0 + 1], v2 = cVert[c0 + 2], v3 = cVert[c0 + 3];
+                if (v0 != kInvalidIdx && v1 != kInvalidIdx && v2 != kInvalidIdx && v3 != kInvalidIdx) {
+                    const PGVec3d& p0 = mesh->vertices[v0].position;
+                    const PGVec3d& p1 = mesh->vertices[v1].position;
+                    const PGVec3d& p2 = mesh->vertices[v2].position;
+                    const PGVec3d& p3 = mesh->vertices[v3].position;
+                    PGVec3d e01 = sub(p1, p0), e12 = sub(p2, p1), e23 = sub(p3, p2), e30 = sub(p0, p3);
+                    PGVec3d fn = add(cross(e01, sub(p2, p0)), cross(sub(p2, p0), sub(p3, p0)));
+                    double d012 = dot(cross(e01, sub(p2, p0)), fn);
+                    double d023 = dot(cross(sub(p2, p0), sub(p3, p0)), fn);
+                    if (d012 >= 0.0 && d023 >= 0.0) {
+                        pushUVTri(fi, c0, c0 + 1, c0 + 2);
+                        pushUVTri(fi, c0, c0 + 2, c0 + 3);
+                        continue;
+                    }
+                    double d123 = dot(cross(e12, sub(p3, p1)), fn);
+                    double d130 = dot(cross(sub(p3, p1), sub(p0, p1)), fn);
+                    if (d123 >= 0.0 && d130 >= 0.0) {
+                        pushUVTri(fi, c0 + 1, c0 + 2, c0 + 3);
+                        pushUVTri(fi, c0 + 1, c0 + 3, c0);
+                        continue;
+                    }
+                }
+            }
+
             fPts.resize(f.cornerCount);
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                fPts[k] = mesh->vertices[mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID)].position;
+                uint32_t vi = hasCV ? cVert[f.cornerStart + k] : kInvalidIdx;
+                if (vi == kInvalidIdx) vi = mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID);
+                fPts[k] = mesh->vertices[vi].position;
             }
             PGVec3d fn = computeNewellNormal(fPts);
             triangulateFaceLocal(fPts, fn, localTris);
 
             for (const auto& lt : localTris) {
-                UVTri ut{};
-                ut.faceIdx = fi;
-                ut.minX = ut.minY = 1e30;
-                ut.maxX = ut.maxY = -1e30;
-                for (int j = 0; j < 3; ++j) {
-                    const auto& c = mesh->corners[f.cornerStart + lt[j]];
-                    ut.p[j] = {static_cast<double>(c.uv.x), static_cast<double>(c.uv.y)};
-                    ut.minX = std::min(ut.minX, ut.p[j].x);
-                    ut.minY = std::min(ut.minY, ut.p[j].y);
-                    ut.maxX = std::max(ut.maxX, ut.p[j].x);
-                    ut.maxY = std::max(ut.maxY, ut.p[j].y);
-                }
-                double tArea = 0.5 * std::abs((ut.p[1] - ut.p[0]).cross(ut.p[2] - ut.p[0]));
-                if (tArea > kAreaEps) uvTris.push_back(ut);
+                pushUVTri(fi, f.cornerStart + lt[0], f.cornerStart + lt[1], f.cornerStart + lt[2]);
             }
         }
-
-        // Sweep-and-prune by minX for fast 2D overlap detection
-        std::sort(uvTris.begin(), uvTris.end(), [](const UVTri& a, const UVTri& b) {
-            return a.minX < b.minX;
-        });
 
         constexpr double kOverlapEps = 1e-6;
-        for (size_t i = 0; i < uvTris.size(); ++i) {
-            const auto& a = uvTris[i];
-            for (size_t j = i + 1; j < uvTris.size(); ++j) {
-                const auto& b = uvTris[j];
-                if (b.minX > a.maxX - kOverlapEps) break;
-                if (a.faceIdx == b.faceIdx) continue;
-                if (b.minY > a.maxY - kOverlapEps || a.minY > b.maxY - kOverlapEps) continue;
-                if (trianglesOverlap2D(a.p, b.p, kOverlapEps)) {
-                    overlapping.insert(mesh->faces[a.faceIdx].id);
-                    overlapping.insert(mesh->faces[b.faceIdx].id);
+        std::vector<uint64_t> overlapVec;
+        const size_t nTris = uvTris.size();
+        if (nTris >= 2) {
+            const double spanX = gMaxX - gMinX;
+            const double spanY = gMaxY - gMinY;
+            if (nTris >= 256 && spanX > 1e-9 && spanY > 1e-9) {
+                // 2D uniform spatial grid (CSR) + parallel cell-pair overlap detection.
+                const double aspect = std::clamp(spanX / spanY, 0.125, 8.0);
+                const double targetCells = std::clamp(static_cast<double>(nTris) * 0.5, 64.0, 65536.0);
+                const uint32_t gridW = static_cast<uint32_t>(std::clamp(std::sqrt(targetCells * aspect), 4.0, 256.0));
+                const uint32_t gridH = static_cast<uint32_t>(std::clamp(std::sqrt(targetCells / aspect), 4.0, 256.0));
+                const double invCellX = static_cast<double>(gridW) / spanX;
+                const double invCellY = static_cast<double>(gridH) / spanY;
+                const uint32_t numCells = gridW * gridH;
+
+                struct TriCells { uint32_t x0, y0, x1, y1; bool large; };
+                std::vector<TriCells> tCells(nTris);
+                std::vector<uint32_t> cellCounts(numCells, 0);
+                std::vector<uint32_t> largeTris;
+
+                for (uint32_t i = 0; i < nTris; ++i) {
+                    const auto& t = uvTris[i];
+                    uint32_t x0 = static_cast<uint32_t>(std::clamp((t.minX - gMinX) * invCellX, 0.0, static_cast<double>(gridW - 1)));
+                    uint32_t x1 = static_cast<uint32_t>(std::clamp((t.maxX - gMinX) * invCellX, 0.0, static_cast<double>(gridW - 1)));
+                    uint32_t y0 = static_cast<uint32_t>(std::clamp((t.minY - gMinY) * invCellY, 0.0, static_cast<double>(gridH - 1)));
+                    uint32_t y1 = static_cast<uint32_t>(std::clamp((t.maxY - gMinY) * invCellY, 0.0, static_cast<double>(gridH - 1)));
+                    const uint32_t areaCells = (x1 - x0 + 1) * (y1 - y0 + 1);
+                    if (areaCells > 32) {
+                        tCells[i] = {x0, y0, x1, y1, true};
+                        largeTris.push_back(i);
+                    } else {
+                        tCells[i] = {x0, y0, x1, y1, false};
+                        for (uint32_t cy = y0; cy <= y1; ++cy) {
+                            const uint32_t rowBase = cy * gridW;
+                            for (uint32_t cx = x0; cx <= x1; ++cx) ++cellCounts[rowBase + cx];
+                        }
+                    }
                 }
+
+                std::vector<uint32_t> cellStart(numCells + 1, 0);
+                for (uint32_t c = 0; c < numCells; ++c) cellStart[c + 1] = cellStart[c] + cellCounts[c];
+                std::vector<uint32_t> cellTris(cellStart[numCells]);
+                std::vector<uint32_t> cursor(cellStart.begin(), cellStart.begin() + numCells);
+                for (uint32_t i = 0; i < nTris; ++i) {
+                    const auto& tc = tCells[i];
+                    if (tc.large) continue;
+                    for (uint32_t cy = tc.y0; cy <= tc.y1; ++cy) {
+                        const uint32_t rowBase = cy * gridW;
+                        for (uint32_t cx = tc.x0; cx <= tc.x1; ++cx) {
+                            cellTris[cursor[rowBase + cx]++] = i;
+                        }
+                    }
+                }
+
+                std::vector<std::atomic<uint8_t>> faceHit(mesh->faces.size());
+                runGeometryRanges(numCells, 256, [&](uint32_t begin, uint32_t end) {
+                    for (uint32_t c = begin; c < end; ++c) {
+                        const uint32_t s = cellStart[c], e = cellStart[c + 1];
+                        if (e - s < 2) continue;
+                        for (uint32_t ii = s; ii < e; ++ii) {
+                            const uint32_t i = cellTris[ii];
+                            const auto& a = uvTris[i];
+                            for (uint32_t jj = ii + 1; jj < e; ++jj) {
+                                const uint32_t j = cellTris[jj];
+                                const auto& b = uvTris[j];
+                                if (a.faceIdx == b.faceIdx) continue;
+                                if (b.minX > a.maxX - kOverlapEps || a.minX > b.maxX - kOverlapEps) continue;
+                                if (b.minY > a.maxY - kOverlapEps || a.minY > b.maxY - kOverlapEps) continue;
+                                // Deduplicate multi-cell pairs by testing only in their first shared cell.
+                                const uint32_t sx = std::max(tCells[i].x0, tCells[j].x0);
+                                const uint32_t sy = std::max(tCells[i].y0, tCells[j].y0);
+                                if (sy * gridW + sx != c) continue;
+                                if (trianglesOverlap2D(a.p, b.p, kOverlapEps)) {
+                                    faceHit[a.faceIdx].store(1, std::memory_order_relaxed);
+                                    faceHit[b.faceIdx].store(1, std::memory_order_relaxed);
+                                }
+                            }
+                        }
+                    }
+                });
+
+                if (!largeTris.empty()) {
+                    runGeometryRanges(static_cast<uint32_t>(nTris), 2048, [&](uint32_t begin, uint32_t end) {
+                        for (uint32_t i = begin; i < end; ++i) {
+                            const auto& a = uvTris[i];
+                            for (uint32_t j : largeTris) {
+                                if (i == j || (tCells[i].large && j <= i)) continue;
+                                const auto& b = uvTris[j];
+                                if (a.faceIdx == b.faceIdx) continue;
+                                if (b.minX > a.maxX - kOverlapEps || a.minX > b.maxX - kOverlapEps) continue;
+                                if (b.minY > a.maxY - kOverlapEps || a.minY > b.maxY - kOverlapEps) continue;
+                                if (trianglesOverlap2D(a.p, b.p, kOverlapEps)) {
+                                    faceHit[a.faceIdx].store(1, std::memory_order_relaxed);
+                                    faceHit[b.faceIdx].store(1, std::memory_order_relaxed);
+                                }
+                            }
+                        }
+                    });
+                }
+
+                for (size_t fi = 0; fi < faceHit.size(); ++fi) {
+                    if (faceHit[fi].load(std::memory_order_relaxed)) overlapVec.push_back(mesh->faces[fi].id);
+                }
+            } else {
+                std::unordered_set<uint64_t> overlapping;
+                std::sort(uvTris.begin(), uvTris.end(), [](const UVTri& a, const UVTri& b) {
+                    return a.minX < b.minX;
+                });
+                for (size_t i = 0; i < nTris; ++i) {
+                    const auto& a = uvTris[i];
+                    for (size_t j = i + 1; j < nTris; ++j) {
+                        const auto& b = uvTris[j];
+                        if (b.minX > a.maxX - kOverlapEps) break;
+                        if (a.faceIdx == b.faceIdx) continue;
+                        if (b.minY > a.maxY - kOverlapEps || a.minY > b.maxY - kOverlapEps) continue;
+                        if (trianglesOverlap2D(a.p, b.p, kOverlapEps)) {
+                            overlapping.insert(mesh->faces[a.faceIdx].id);
+                            overlapping.insert(mesh->faces[b.faceIdx].id);
+                        }
+                    }
+                }
+                overlapVec.assign(overlapping.begin(), overlapping.end());
             }
         }
 
-        std::vector<uint64_t> overlapVec(overlapping.begin(), overlapping.end());
         outAnalysis->overlappingFaces = makeSortedUniqueIDList(std::move(overlapVec));
         outAnalysis->flippedFaces = makeSortedUniqueIDList(std::move(flipped));
         outAnalysis->collapsedFaces = makeSortedUniqueIDList(std::move(collapsed));

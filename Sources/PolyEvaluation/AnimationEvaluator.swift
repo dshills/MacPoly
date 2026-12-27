@@ -215,6 +215,16 @@ public struct AnimationEvaluator: Sendable {
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
         // Figures that this clip leaves alone go on with their own.
+        // Pre-index skeleton joints once per call to avoid O(T * J) linear scans across joint tracks.
+        var jointsBySkeleton: [SkeletonID: [JointID: JointNode]] = [:]
+        jointsBySkeleton.reserveCapacity(snapshot.skeletons.count)
+        for (sid, skel) in snapshot.skeletons {
+            var map: [JointID: JointNode] = [:]
+            map.reserveCapacity(skel.joints.count)
+            for j in skel.joints { map[j.id] = j }
+            jointsBySkeleton[sid] = map
+        }
+
         let samples = Companion.samples(of: clip, at: tick, in: snapshot)
         for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
@@ -222,10 +232,17 @@ public struct AnimationEvaluator: Sendable {
                     message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
                 continue
             }
+            var channelsByTrack: [TrackID: ActionChannel] = [:]
+            if let actionChannels = source.action?.channels, !actionChannels.isEmpty {
+                channelsByTrack.reserveCapacity(actionChannels.count)
+                for ch in actionChannels where channelsByTrack[ch.trackID] == nil {
+                    channelsByTrack[ch.trackID] = ch
+                }
+            }
             for track in source.tracks {
                 guard !track.keyframes.isEmpty else { continue }
                 let sortedKeys = ensureSortedKeyframes(track.keyframes)
-                let channel = source.action?.channels.first(where: { $0.trackID == track.id })
+                let channel = channelsByTrack[track.id]
                 let target: TrackTarget
                 if let slot = sample.slot {
                     guard let remapped = slot.remap(track.target) else { continue }
@@ -356,7 +373,7 @@ public struct AnimationEvaluator: Sendable {
 
                 case .jointTranslation(let skeletonID, let jointID):
                     guard let skeleton = snapshot.skeletons[skeletonID],
-                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                          let joint = jointsBySkeleton[skeletonID]?[jointID] else { continue }
                     let rest = jointTranslations[jointID] ?? skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
                     let sampled = sample.blend(sampleVec3(
                         keyframes: sortedKeys,
@@ -374,7 +391,7 @@ public struct AnimationEvaluator: Sendable {
 
                 case .jointRotation(let skeletonID, let jointID):
                     guard let skeleton = snapshot.skeletons[skeletonID],
-                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                          let joint = jointsBySkeleton[skeletonID]?[jointID] else { continue }
                     let rest = jointRotations[jointID] ?? skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
                     let sampled = sample.blend(sampleQuaternion(
                         keyframes: sortedKeys,
@@ -387,7 +404,7 @@ public struct AnimationEvaluator: Sendable {
 
                 case .jointScale(let skeletonID, let jointID):
                     guard let skeleton = snapshot.skeletons[skeletonID],
-                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                          let joint = jointsBySkeleton[skeletonID]?[jointID] else { continue }
                     let rest = jointScales[jointID] ?? skeleton.poseOverrides[jointID]?.scale ?? joint.restLocalTransform.scale
                     let sampled = sample.blend(sampleVec3(keyframes: sortedKeys, at: sample.tick, defaultValue: rest, trackID: track.id,
                                                           diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation), over: rest)

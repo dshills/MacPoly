@@ -72,20 +72,61 @@ public enum OBJExchange {
         axisProfile: OBJAxisProfile = OBJAxisProfile()
     ) throws -> BoundingBox3d {
         try Task.checkCancellation()
-        guard let text = String(data: data, encoding: .utf8) else {
+        // Validate UTF-8 once via zero-copy scan or String fallback, then scan raw UTF-8 bytes directly
+        // so non-'v ' lines (f/vt/vn/comments) skip straight to the next newline without allocations.
+        guard String(data: data, encoding: .utf8) != nil else {
             throw ExchangeError.invalidInput("OBJ data is not valid UTF-8.")
         }
 
         var bounds = BoundingBox3d.empty
-        for (lineNumber, rawLine) in enumerateLines(text) {
-            if lineNumber & 255 == 0 { try Task.checkCancellation() }
-            let trimmed = stripComment(rawLine).trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-            let parts = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            guard let directive = parts.first else { continue }
-            if directive == "v" {
-                let pos = try parsePosition(parts: parts, lineNumber: lineNumber)
-                let nativePos = axisProfile.toNativePosition(pos)
+        try data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let count = bytes.count
+            var i = 0
+            var lineNumber = 0
+            while i < count {
+                lineNumber += 1
+                if lineNumber & 255 == 0 { try Task.checkCancellation() }
+                let lineStart = i
+                var lineEnd = i
+                while lineEnd < count && bytes[lineEnd] != 10 && bytes[lineEnd] != 13 { lineEnd += 1 }
+                i = lineEnd
+                if i < count && bytes[i] == 13 { i += 1 }
+                if i < count && bytes[i] == 10 { i += 1 }
+
+                // Skip leading spaces/tabs
+                var p = lineStart
+                while p < lineEnd && (bytes[p] == 32 || bytes[p] == 9) { p += 1 }
+                // Only 'v' followed by space/tab is a vertex position line.
+                guard p + 1 < lineEnd, bytes[p] == 118, (bytes[p + 1] == 32 || bytes[p + 1] == 9) else { continue }
+                // Truncate at '#' comment
+                var end = p
+                while end < lineEnd && bytes[end] != 35 { end += 1 }
+                // Parse 3 finite doubles
+                p += 1
+                var coords: (Double, Double, Double) = (0, 0, 0)
+                var parsed = 0
+                while p < end && parsed < 3 {
+                    while p < end && (bytes[p] == 32 || bytes[p] == 9) { p += 1 }
+                    if p >= end { break }
+                    let tokStart = p
+                    while p < end && bytes[p] != 32 && bytes[p] != 9 { p += 1 }
+                    let tokStr = String(decoding: UnsafeBufferPointer(rebasing: bytes[tokStart..<p]), as: UTF8.self)
+                    guard let val = Double(tokStr), val.isFinite else {
+                        throw ExchangeError.invalidInput(
+                            "Invalid floating-point value '\(tokStr)' for v.\(["x", "y", "z"][parsed]).",
+                            line: lineNumber
+                        )
+                    }
+                    if parsed == 0 { coords.0 = val }
+                    else if parsed == 1 { coords.1 = val }
+                    else { coords.2 = val }
+                    parsed += 1
+                }
+                guard parsed == 3 else {
+                    throw ExchangeError.invalidInput("Malformed vertex 'v' (expected at least 3 coordinates).", line: lineNumber)
+                }
+                let nativePos = axisProfile.toNativePosition(SIMD3<Double>(coords.0, coords.1, coords.2))
                 bounds = bounds.expanded(by: nativePos)
             }
         }
@@ -128,8 +169,10 @@ public enum OBJExchange {
     private struct OBJGroupSection {
         let name: String
         var faces: [OBJFace] = []
-        var materialNames: [String] = []
+        /// `nil` entry represents bare (unmaterialed) faces so a named `usemtl Default` never aliases them.
+        var materialNames: [String?] = []
         var materialSlotByName: [String: UInt32] = [:]
+        var bareMaterialSlot: UInt32? = nil
     }
 
     public static func importOBJ(
@@ -275,7 +318,14 @@ public enum OBJExchange {
                         slotIdx = newSlot
                     }
                 } else {
-                    slotIdx = 0
+                    if let bare = sections[secIdx].bareMaterialSlot {
+                        slotIdx = bare
+                    } else {
+                        let newSlot = UInt32(sections[secIdx].materialNames.count)
+                        sections[secIdx].materialNames.append(nil)
+                        sections[secIdx].bareMaterialSlot = newSlot
+                        slotIdx = newSlot
+                    }
                 }
 
                 sections[secIdx].faces.append(OBJFace(corners: corners, materialSlot: slotIdx))
@@ -395,7 +445,11 @@ public enum OBJExchange {
             if sec.materialNames.isEmpty {
                 slotMatIDs = [nil]
             } else {
-                for mName in sec.materialNames {
+                for mNameOpt in sec.materialNames {
+                    guard let mName = mNameOpt else {
+                        slotMatIDs.append(nil)
+                        continue
+                    }
                     if let existingID = materialIDByName[mName] {
                         slotMatIDs.append(existingID)
                     } else {
@@ -855,33 +909,48 @@ public enum OBJExchange {
 
             // One line for each point of the mesh, however many faces, seams and hard edges meet there. Points at the same place that
             // are separate in the mesh stay separate. Maps and normals belong to the corners of the faces.
-            var points = [UInt64: Int](), uvs = [CornerUV: Int](), normals = [SIMD3<Float>: Int]()
+            var points = [UInt64: Int]()
+            var uvs = [CornerUV: Int]()
+            var normals = [SIMD3<Float>: Int]()
+            points.reserveCapacity(vertices.count)
+            uvs.reserveCapacity(vertices.count)
+            normals.reserveCapacity(vertices.count)
+            output.bytes.reserveCapacity(output.bytes.count + vertices.count * 64 + indices.count * 12)
             var corners = [(point: Int, uv: Int, normal: Int)]()
             corners.reserveCapacity(vertices.count)
             for v in vertices {
-                let point = points[v.vertexID] ?? {
+                let point: Int
+                if let existing = points[v.vertexID] {
+                    point = existing
+                } else {
                     pointCount += 1
+                    point = pointCount
+                    points[v.vertexID] = point
                     let world = worldMatrix.transformPoint(SIMD3(Double(v.position.x), Double(v.position.y), Double(v.position.z)))
                     output.vertex("v", profile.fromNativePosition(world))
-                    return pointCount
-                }()
-                points[v.vertexID] = point
+                }
                 // Corners share a map line only at the same point, so that islands that lie on top of each other stay separate.
                 let place = CornerUV(point: point, uv: SIMD2(v.uv.x, v.uv.y))
-                let uv = uvs[place] ?? {
+                let uv: Int
+                if let existing = uvs[place] {
+                    uv = existing
+                } else {
                     uvCount += 1
+                    uv = uvCount
+                    uvs[place] = uv
                     output.vertex("vt", profile.convertUV(SIMD2(Double(v.uv.x), Double(v.uv.y))))
-                    return uvCount
-                }()
-                uvs[place] = uv
+                }
                 let direction = SIMD3(v.normal.x, v.normal.y, v.normal.z)
-                let normal = normals[direction] ?? {
+                let normal: Int
+                if let existing = normals[direction] {
+                    normal = existing
+                } else {
                     normalCount += 1
+                    normal = normalCount
+                    normals[direction] = normal
                     let world = (normalMat * SIMD3<Double>(direction)).normalized() ?? SIMD3(0, 1, 0)
                     output.vertex("vn", profile.fromNativeDirection(world).normalized() ?? SIMD3(0, 1, 0))
-                    return normalCount
-                }()
-                normals[direction] = normal
+                }
                 corners.append((point, uv, normal))
             }
 
@@ -890,17 +959,71 @@ public enum OBJExchange {
             var faceOf = [Int](repeating: -1, count: vertices.count)
             if mesh.meshHandle.cornerCount == vertices.count {
                 withExtendedLifetime(mesh.meshHandle) {
+                    let cornerCount = corners.count
                     for (number, face) in faces.enumerated() {
-                        let range = Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount)
-                        guard range.upperBound <= corners.count, Set(range.map { corners[$0].point }).count == range.count else { continue }
-                        for corner in range { faceOf[corner] = number }
+                        let start = Int(face.cornerStart), count = Int(face.cornerCount)
+                        let end = start + count
+                        guard end <= cornerCount else { continue }
+                        let allDistinct: Bool
+                        if count == 3 {
+                            let p0 = corners[start].point, p1 = corners[start + 1].point, p2 = corners[start + 2].point
+                            allDistinct = p0 != p1 && p1 != p2 && p0 != p2
+                        } else if count == 4 {
+                            let p0 = corners[start].point, p1 = corners[start + 1].point
+                            let p2 = corners[start + 2].point, p3 = corners[start + 3].point
+                            allDistinct = p0 != p1 && p0 != p2 && p0 != p3 && p1 != p2 && p1 != p3 && p2 != p3
+                        } else {
+                            var seen = Set<Int>()
+                            seen.reserveCapacity(count)
+                            var ok = true
+                            for c in start..<end {
+                                if !seen.insert(corners[c].point).inserted { ok = false; break }
+                            }
+                            allDistinct = ok
+                        }
+                        guard allDistinct else { continue }
+                        for corner in start..<end { faceOf[corner] = number }
                     }
                 }
             }
-            func write(_ face: [Int]) {
-                // A mirrored object turns its faces around.
-                let ordered = reverseWinding ? [face[0]] + face.dropFirst().reversed() : face
-                output.line("f" + ordered.map { let c = corners[$0]; return " \(c.point)/\(c.uv)/\(c.normal)" }.joined())
+            @inline(__always)
+            func writeTriangle(_ i0: Int, _ i1: Int, _ i2: Int) {
+                output.beginFace()
+                if reverseWinding {
+                    let c0 = corners[i0], c2 = corners[i2], c1 = corners[i1]
+                    output.faceCorner(c0.point, c0.uv, c0.normal)
+                    output.faceCorner(c2.point, c2.uv, c2.normal)
+                    output.faceCorner(c1.point, c1.uv, c1.normal)
+                } else {
+                    let c0 = corners[i0], c1 = corners[i1], c2 = corners[i2]
+                    output.faceCorner(c0.point, c0.uv, c0.normal)
+                    output.faceCorner(c1.point, c1.uv, c1.normal)
+                    output.faceCorner(c2.point, c2.uv, c2.normal)
+                }
+                output.endFace()
+            }
+            @inline(__always)
+            func writeFaceRange(_ start: Int, _ count: Int) {
+                output.beginFace()
+                let c0 = corners[start]
+                output.faceCorner(c0.point, c0.uv, c0.normal)
+                if reverseWinding {
+                    var idx = start + count - 1
+                    while idx > start {
+                        let c = corners[idx]
+                        output.faceCorner(c.point, c.uv, c.normal)
+                        idx &-= 1
+                    }
+                } else {
+                    var idx = start + 1
+                    let end = start + count
+                    while idx < end {
+                        let c = corners[idx]
+                        output.faceCorner(c.point, c.uv, c.normal)
+                        idx &+= 1
+                    }
+                }
+                output.endFace()
             }
             var bindings = [Int: String](), written = [Bool](repeating: false, count: faces.count)
             if library != nil {
@@ -910,14 +1033,17 @@ public enum OBJExchange {
                     bindings[Int(submesh.indexOffset) / 3] = id.map { OBJMaterials.name($0, in: snapshot) } ?? "Default"
                 }
             }
-            for t in 0..<indices.count / 3 {
+            let triTotal = indices.count / 3
+            for t in 0..<triTotal {
                 if let binding = bindings[t] { output.line("usemtl " + binding) }
-                let triangle = (0..<3).map { Int(indices[t * 3 + $0]) }, number = faceOf[triangle[0]]
-                guard number >= 0 else { write(triangle); continue }
+                let base = t * 3
+                let i0 = Int(indices[base]), i1 = Int(indices[base + 1]), i2 = Int(indices[base + 2])
+                let number = faceOf[i0]
+                guard number >= 0 else { writeTriangle(i0, i1, i2); continue }
                 guard !written[number] else { continue }
                 written[number] = true
                 let face = faces[number]
-                write(Array(Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount)))
+                writeFaceRange(Int(face.cornerStart), Int(face.cornerCount))
             }
         }
 
@@ -1070,6 +1196,53 @@ public enum OBJExchange {
             bytes.append(10)
         }
 
+        @inline(__always)
+        mutating func beginFace() {
+            bytes.append(102) // 'f'
+        }
+
+        @inline(__always)
+        mutating func faceCorner(_ point: Int, _ uv: Int, _ normal: Int) {
+            bytes.append(32) // ' '
+            appendInt(point)
+            bytes.append(47) // '/'
+            appendInt(uv)
+            bytes.append(47) // '/'
+            appendInt(normal)
+        }
+
+        @inline(__always)
+        mutating func endFace() {
+            bytes.append(10) // '\n'
+        }
+
+        @inline(__always)
+        private mutating func appendInt(_ value: Int) {
+            if value < 10 && value >= 0 {
+                bytes.append(48 &+ UInt8(value))
+                return
+            }
+            var v = UInt64(value)
+            var buf: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                      UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) =
+                (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+            var n = 0
+            withUnsafeMutableBytes(of: &buf) { raw in
+                let ptr = raw.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                while v > 0 {
+                    let q = v / 10
+                    ptr[n] = 48 &+ UInt8(v &- q &* 10)
+                    v = q
+                    n &+= 1
+                }
+                var k = n &- 1
+                while k >= 0 {
+                    bytes.append(ptr[k])
+                    k &-= 1
+                }
+            }
+        }
+
         mutating func vertex<Vector: SIMD>(_ directive: String, _ vector: Vector) where Vector.Scalar == Double {
             bytes.append(contentsOf: directive.utf8)
             for index in vector.indices {
@@ -1095,15 +1268,25 @@ public enum OBJExchange {
             if clean < 0 { bytes.append(45) }
             let digits = Int(rounded)
             let whole = digits / 1_000_000
-            if whole < 10 {
-                bytes.append(48 + UInt8(whole))
-            } else {
-                bytes.append(contentsOf: String(whole).utf8)
-            }
+            appendInt(whole)
             bytes.append(46)
-            for divisor in [100_000, 10_000, 1_000, 100, 10, 1] {
-                bytes.append(48 + UInt8(digits / divisor % 10))
-            }
+            let frac = digits &- whole &* 1_000_000
+            let d0 = frac / 100_000
+            let r0 = frac &- d0 &* 100_000
+            let d1 = r0 / 10_000
+            let r1 = r0 &- d1 &* 10_000
+            let d2 = r1 / 1_000
+            let r2 = r1 &- d2 &* 1_000
+            let d3 = r2 / 100
+            let r3 = r2 &- d3 &* 100
+            let d4 = r3 / 10
+            let d5 = r3 &- d4 &* 10
+            bytes.append(48 &+ UInt8(d0))
+            bytes.append(48 &+ UInt8(d1))
+            bytes.append(48 &+ UInt8(d2))
+            bytes.append(48 &+ UInt8(d3))
+            bytes.append(48 &+ UInt8(d4))
+            bytes.append(48 &+ UInt8(d5))
         }
     }
 }

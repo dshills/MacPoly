@@ -346,18 +346,73 @@ public enum SkinningEvaluator {
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
 
+    private struct DenseWeightsKey: Hashable {
+        let count: Int
+        let vertexOrderHash: UInt64
+        let dictStorage: UInt
+    }
+    private struct DenseWeightsEntry {
+        /// Retaining `weights` guarantees Swift CoW cannot mutate or reuse `dictStorage` in place while cached.
+        let weights: [UInt64: VertexSkinInfluence]
+        let vertexIDs: [UInt64]
+        let table: [VertexSkinInfluence?]
+    }
+    private static let denseWeightsLock = NSLock()
+    private nonisolated(unsafe) static var denseWeightsCache: [DenseWeightsKey: DenseWeightsEntry] = [:]
+
+    private static func denseInfluences(for vertices: UnsafeBufferPointer<PGVertexRecord>, binding: MeshSkinBinding) -> [VertexSkinInfluence?] {
+        let count = vertices.count
+        var orderHash: UInt64 = 0xcbf29ce484222325
+        for i in 0..<count {
+            orderHash ^= vertices[i].id
+            orderHash &*= 0x100000001b3
+        }
+        let key = DenseWeightsKey(
+            count: count,
+            vertexOrderHash: orderHash,
+            dictStorage: unsafeBitCast(binding.vertexWeights, to: UInt.self)
+        )
+        let candidate = denseWeightsLock.withLock { denseWeightsCache[key] }
+        if let hit = candidate, hit.vertexIDs.count == count {
+            let exactMatch = hit.vertexIDs.withUnsafeBufferPointer { cachedIDs -> Bool in
+                for i in 0..<count {
+                    if cachedIDs[i] != vertices[i].id { return false }
+                }
+                return true
+            }
+            if exactMatch {
+                return hit.table
+            }
+        }
+        var ids = [UInt64](repeating: 0, count: count)
+        var table = [VertexSkinInfluence?](repeating: nil, count: count)
+        for i in 0..<count {
+            let vid = vertices[i].id
+            ids[i] = vid
+            table[i] = binding.vertexWeights[vid]
+        }
+        denseWeightsLock.withLock {
+            if denseWeightsCache.count >= 4 { denseWeightsCache.removeAll() }
+            denseWeightsCache[key] = DenseWeightsEntry(weights: binding.vertexWeights, vertexIDs: ids, table: table)
+        }
+        return table
+    }
+
     /// Moves every weighted vertex. Each one depends on itself only, so slices give the same bits as one loop.
     static func bend(_ positions: inout [SIMD3<Double>], _ vertices: UnsafeBufferPointer<PGVertexRecord>, _ binding: MeshSkinBinding,
                      slices wanted: Int = 16, _ move: @Sendable (SIMD3<Double>, VertexSkinInfluence) -> SIMD3<Double>) {
         let count = positions.count, slices = count < 4096 ? 1 : wanted
+        let table = denseInfluences(for: vertices, binding: binding)
         positions.withUnsafeMutableBufferPointer { buffer in
-            nonisolated(unsafe) let points = buffer, source = vertices
-            @Sendable func slice(_ k: Int) {
-                for i in (count * k / slices)..<(count * (k + 1) / slices) {
-                    if let influence = binding.vertexWeights[source[i].id] { points[i] = move(points[i], influence) }
+            table.withUnsafeBufferPointer { infBuf in
+                nonisolated(unsafe) let points = buffer, influences = infBuf
+                @Sendable func slice(_ k: Int) {
+                    for i in (count * k / slices)..<(count * (k + 1) / slices) {
+                        if let influence = influences[i] { points[i] = move(points[i], influence) }
+                    }
                 }
+                if slices == 1 { slice(0) } else { DispatchQueue.concurrentPerform(iterations: slices, execute: slice) }
             }
-            if slices == 1 { slice(0) } else { DispatchQueue.concurrentPerform(iterations: slices, execute: slice) }
         }
     }
 

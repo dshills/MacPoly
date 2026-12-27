@@ -769,8 +769,8 @@ public enum USDExporter {
             lines.append("            }")
         }
         if let normal {
-            let s = fmt(mat.normalScale), twice = fmt(2 * mat.normalScale)
-            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), \(twice), 2, 1)", "float4 inputs:bias = (-\(s), -\(s), -1, 0)"])
+            let neg = fmt(-mat.normalScale), twice = fmt(2 * mat.normalScale)
+            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), \(twice), 2, 1)", "float4 inputs:bias = (\(neg), \(neg), -1, 0)"])
         }
         if let glow {
             let e = mat.emissiveFactor
@@ -1130,14 +1130,61 @@ struct USDText {
     }
 
     mutating func integer(_ value: Int) {
-        if (0..<10).contains(value) { bytes.append(48 + UInt8(value)) } else { bytes.append(contentsOf: String(value).utf8) }
+        if value < 0 {
+            bytes.append(45)
+            appendUnsigned(UInt64(bitPattern: Int64(0 &- value)))
+        } else {
+            appendUnsigned(UInt64(value))
+        }
+    }
+
+    private mutating func appendUnsigned(_ value: UInt64) {
+        if value < 10 {
+            bytes.append(48 &+ UInt8(value))
+            return
+        }
+        var buf: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                  UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) =
+            (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+        var v = value
+        var n = 0
+        withUnsafeMutableBytes(of: &buf) { raw in
+            let ptr = raw.baseAddress!.assumingMemoryBound(to: UInt8.self)
+            while v > 0 {
+                let q = v / 10
+                ptr[n] = 48 &+ UInt8(v &- q &* 10)
+                v = q
+                n &+= 1
+            }
+            var k = n &- 1
+            while k >= 0 {
+                bytes.append(ptr[k])
+                k &-= 1
+            }
+        }
+    }
+
+    private mutating func appendComponent(_ value: Float) {
+        if !value.isFinite || abs(value) < 1e-7 { bytes.append(48) } else { general(Double(value), precision: 6) }
+    }
+
+    mutating func tuple(_ a: Float, _ b: Float) {
+        bytes.append(40)
+        appendComponent(a); separator(); appendComponent(b)
+        bytes.append(41)
+    }
+
+    mutating func tuple(_ a: Float, _ b: Float, _ c: Float) {
+        bytes.append(40)
+        appendComponent(a); separator(); appendComponent(b); separator(); appendComponent(c)
+        bytes.append(41)
     }
 
     mutating func tuple(_ values: Float...) {
         bytes.append(40)
         for (i, value) in values.enumerated() {
             if i > 0 { separator() }
-            if !value.isFinite || abs(value) < 1e-7 { bytes.append(48) } else { general(Double(value), precision: 6) }
+            appendComponent(value)
         }
         bytes.append(41)
     }

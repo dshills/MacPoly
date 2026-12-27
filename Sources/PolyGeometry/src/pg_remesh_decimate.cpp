@@ -740,58 +740,67 @@ PGStatus pg_mesh_voxel_remesh(
         const size_t totalGrid = static_cast<size_t>(nx) * ny * nz;
         std::vector<uint8_t> insideX(totalGrid, 0);
         std::vector<uint8_t> insideY(totalGrid, 0);
-        std::vector<double> hitTs;
 
-        // 3a. Scanline +X parity
-        for (uint32_t iz = 0; iz < nz; ++iz) {
-            double z = origin.z + iz * h + h * 1.13e-5;
-            for (uint32_t iy = 0; iy < ny; ++iy) {
-                double y = origin.y + iy * h - h * 1.71e-5;
-                double startX = origin.x - h;
-                bvh.raycastAllT({startX, y, z}, {1.0, 0.0, 0.0}, hitTs);
-                if (hitTs.empty()) continue;
-                std::sort(hitTs.begin(), hitTs.end());
-                size_t p = 0;
-                for (uint32_t ix = 0; ix < nx; ++ix) {
-                    double targetT = (origin.x + ix * h) - startX;
-                    while (p < hitTs.size() && hitTs[p] < targetT) ++p;
-                    insideX[gIdx(ix, iy, iz)] = static_cast<uint8_t>(p & 1u);
-                }
-            }
-        }
-
-        // 3b. Scanline +Y parity for cross-check
-        for (uint32_t iz = 0; iz < nz; ++iz) {
-            double z = origin.z + iz * h - h * 1.37e-5;
-            for (uint32_t ix = 0; ix < nx; ++ix) {
-                double x = origin.x + ix * h + h * 1.93e-5;
-                double startY = origin.y - h;
-                bvh.raycastAllT({x, startY, z}, {0.0, 1.0, 0.0}, hitTs);
-                if (hitTs.empty()) continue;
-                std::sort(hitTs.begin(), hitTs.end());
-                size_t p = 0;
+        // 3a. Scanline +X parity (parallel over iz)
+        runGeometryRanges(nz, 4, [&](uint32_t zBegin, uint32_t zEnd) {
+            std::vector<double> hitTs;
+            for (uint32_t iz = zBegin; iz < zEnd; ++iz) {
+                double z = origin.z + iz * h + h * 1.13e-5;
                 for (uint32_t iy = 0; iy < ny; ++iy) {
-                    double targetT = (origin.y + iy * h) - startY;
-                    while (p < hitTs.size() && hitTs[p] < targetT) ++p;
-                    insideY[gIdx(ix, iy, iz)] = static_cast<uint8_t>(p & 1u);
-                }
-            }
-        }
-
-        // Reconcile signs: boundary shell is strictly outside (0); disagreements resolved by exact winding number
-        std::vector<uint8_t> inside(totalGrid, 0);
-        for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
-            for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
-                for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
-                    size_t id = gIdx(ix, iy, iz);
-                    if (insideX[id] == insideY[id]) {
-                        inside[id] = insideX[id];
-                    } else {
-                        double wn = bvh.generalizedWindingNumber(gPos(ix, iy, iz));
-                        inside[id] = (wn > 0.5) ? 1u : 0u;
+                    double y = origin.y + iy * h - h * 1.71e-5;
+                    double startX = origin.x - h;
+                    bvh.raycastAllT({startX, y, z}, {1.0, 0.0, 0.0}, hitTs);
+                    if (hitTs.empty()) continue;
+                    std::sort(hitTs.begin(), hitTs.end());
+                    size_t p = 0;
+                    for (uint32_t ix = 0; ix < nx; ++ix) {
+                        double targetT = (origin.x + ix * h) - startX;
+                        while (p < hitTs.size() && hitTs[p] < targetT) ++p;
+                        insideX[gIdx(ix, iy, iz)] = static_cast<uint8_t>(p & 1u);
                     }
                 }
             }
+        });
+
+        // 3b. Scanline +Y parity for cross-check (parallel over iz)
+        runGeometryRanges(nz, 4, [&](uint32_t zBegin, uint32_t zEnd) {
+            std::vector<double> hitTs;
+            for (uint32_t iz = zBegin; iz < zEnd; ++iz) {
+                double z = origin.z + iz * h - h * 1.37e-5;
+                for (uint32_t ix = 0; ix < nx; ++ix) {
+                    double x = origin.x + ix * h + h * 1.93e-5;
+                    double startY = origin.y - h;
+                    bvh.raycastAllT({x, startY, z}, {0.0, 1.0, 0.0}, hitTs);
+                    if (hitTs.empty()) continue;
+                    std::sort(hitTs.begin(), hitTs.end());
+                    size_t p = 0;
+                    for (uint32_t iy = 0; iy < ny; ++iy) {
+                        double targetT = (origin.y + iy * h) - startY;
+                        while (p < hitTs.size() && hitTs[p] < targetT) ++p;
+                        insideY[gIdx(ix, iy, iz)] = static_cast<uint8_t>(p & 1u);
+                    }
+                }
+            }
+        });
+
+        // Reconcile signs: boundary shell is strictly outside (0); disagreements resolved by exact winding number
+        std::vector<uint8_t> inside(totalGrid, 0);
+        if (nz > 2) {
+            runGeometryRanges(nz - 2, 4, [&](uint32_t begin, uint32_t end) {
+                for (uint32_t iz = begin + 1; iz < end + 1; ++iz) {
+                    for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
+                        for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
+                            size_t id = gIdx(ix, iy, iz);
+                            if (insideX[id] == insideY[id]) {
+                                inside[id] = insideX[id];
+                            } else {
+                                double wn = bvh.generalizedWindingNumber(gPos(ix, iy, iz));
+                                inside[id] = (wn > 0.5) ? 1u : 0u;
+                            }
+                        }
+                    }
+                }
+            });
         }
 
         // 4. Evaluate exact signed distance only on the narrow band around sign changes
@@ -801,32 +810,38 @@ PGStatus pg_mesh_voxel_remesh(
         }
 
         std::vector<uint8_t> narrow(totalGrid, 0);
-        for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
-            for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
-                for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
-                    size_t id = gIdx(ix, iy, iz);
-                    uint8_t s = inside[id];
-                    if (inside[gIdx(ix + 1, iy, iz)] != s || inside[gIdx(ix - 1, iy, iz)] != s ||
-                        inside[gIdx(ix, iy + 1, iz)] != s || inside[gIdx(ix, iy - 1, iz)] != s ||
-                        inside[gIdx(ix, iy, iz + 1)] != s || inside[gIdx(ix, iy, iz - 1)] != s) {
-                        narrow[id] = 1;
+        if (nz > 2) {
+            runGeometryRanges(nz - 2, 4, [&](uint32_t begin, uint32_t end) {
+                for (uint32_t iz = begin + 1; iz < end + 1; ++iz) {
+                    for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
+                        for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
+                            size_t id = gIdx(ix, iy, iz);
+                            uint8_t s = inside[id];
+                            if (inside[gIdx(ix + 1, iy, iz)] != s || inside[gIdx(ix - 1, iy, iz)] != s ||
+                                inside[gIdx(ix, iy + 1, iz)] != s || inside[gIdx(ix, iy - 1, iz)] != s ||
+                                inside[gIdx(ix, iy, iz + 1)] != s || inside[gIdx(ix, iy, iz - 1)] != s) {
+                                narrow[id] = 1;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        runGeometryRanges(nz, 4, [&](uint32_t zBegin, uint32_t zEnd) {
+            for (uint32_t iz = zBegin; iz < zEnd; ++iz) {
+                for (uint32_t iy = 0; iy < ny; ++iy) {
+                    for (uint32_t ix = 0; ix < nx; ++ix) {
+                        size_t id = gIdx(ix, iy, iz);
+                        if (!narrow[id]) continue;
+                        double d = std::sqrt(bvh.closestDistSq(gPos(ix, iy, iz)));
+                        // Keep non-zero sign magnitude so sign tests never hit exact 0 ambiguity
+                        d = std::max(d, 1e-6 * h);
+                        phi[id] = inside[id] ? -d : d;
                     }
                 }
             }
-        }
-
-        for (uint32_t iz = 0; iz < nz; ++iz) {
-            for (uint32_t iy = 0; iy < ny; ++iy) {
-                for (uint32_t ix = 0; ix < nx; ++ix) {
-                    size_t id = gIdx(ix, iy, iz);
-                    if (!narrow[id]) continue;
-                    double d = std::sqrt(bvh.closestDistSq(gPos(ix, iy, iz)));
-                    // Keep non-zero sign magnitude so sign tests never hit exact 0 ambiguity
-                    d = std::max(d, 1e-6 * h);
-                    phi[id] = inside[id] ? -d : d;
-                }
-            }
-        }
+        });
 
         // 5. Manifold Surface Nets extraction
         return surfaceFromGrid(mesh->uuid, phi, nx, ny, nz, gPos(0, 0, 0), h, bounds.min, maxExt, outMesh, outDiagnostics);

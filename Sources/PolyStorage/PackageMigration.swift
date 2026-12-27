@@ -48,10 +48,23 @@ public enum PackageMigration {
         fileSystem: any StorageFileSystem = LocalFileSystem(), options: PackageWriteOptions = .init()
     ) throws -> PackageWriteResult {
         let original = source.standardizedFileURL.resolvingSymlinksInPath()
-        let target = destination.standardizedFileURL.resolvingSymlinksInPath()
+        // Foundation can leave aliases such as /private/tmp unresolved for a
+        // nonexistent leaf. Resolve the nearest existing parent before the
+        // writer creates any directories, including through symlinks.
+        var parent = destination.deletingLastPathComponent()
+        while true {
+            do {
+                _ = try fileSystem.attributes(at: parent)
+                break
+            } catch StorageError.fileNotFound {
+                let next = parent.deletingLastPathComponent()
+                guard next != parent else { throw StorageError.fileNotFound(path: parent.path) }
+                parent = next
+            }
+        }
         let originalPath = original.pathComponents.map(PackagePathValidator.caseFoldedKey)
-        let targetPath = target.pathComponents.map(PackagePathValidator.caseFoldedKey)
-        guard !targetPath.starts(with: originalPath),
+        let parentPath = parent.standardizedFileURL.resolvingSymlinksInPath().pathComponents.map(PackagePathValidator.caseFoldedKey)
+        guard !parentPath.starts(with: originalPath),
               !fileSystem.itemExists(at: destination) else {
             throw StorageError.readOnlyDocument(reason: "Choose a new package outside the original.")
         }

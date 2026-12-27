@@ -957,23 +957,20 @@ public final class ViewportMTKView: MTKView {
                 $0.zoom(scaleFactor: factor, cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)), viewportSize: size)
             }
         }
-        editorState.persistEditorCamera()
-        editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
+        scheduleNavigation()
     }
 
     // Trackpad pinch zooms about cursor (UI-02)
     public override func magnify(with event: NSEvent) {
         editorState.agent?.personMovedView()
         renderer.recordInput()
-        flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
         let factor = max(0.5, 1.0 + Double(event.magnification))
         let size = bounds.size
         editorState.navigateCamera {
             $0.zoom(scaleFactor: factor, cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)), viewportSize: size)
         }
-        editorState.persistEditorCamera()
-        editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
+        scheduleNavigation()
     }
 
     // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)

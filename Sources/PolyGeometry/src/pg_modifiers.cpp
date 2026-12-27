@@ -1437,7 +1437,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
             for (uint32_t ei : edges) {
                 edgeSum = add(edgeSum, midpoints[ei]);
                 if (!sharp[ei]) continue;
-                explicitCrease |= (src.edges[ei].flags >> 2) != 0;
+                explicitCrease |= creaseWeight(src.edges[ei].flags) > 0.0f;
                 const auto& edge = stencil->inputs[ei];
                 const auto neighbor = src.vertices[edge.a == i ? edge.b : edge.a].position;
                 neighbors = add(neighbors, neighbor);

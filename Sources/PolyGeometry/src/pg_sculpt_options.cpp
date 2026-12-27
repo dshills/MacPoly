@@ -189,6 +189,13 @@ void buildBorder(PGSculptSessionOpaque& s) {
 void pg::startStroke(PGSculptSessionOpaque& s, const SculptDab& dab) {
     auto& stroke = s.now().stroke;
     const auto& o = s.options;
+    if ((o.autoMask & PG_AUTOMASK_CONNECTED) && s.part.empty()) buildParts(s);
+    if ((o.autoMask & PG_AUTOMASK_OPEN_BORDERS) && s.border.empty()) buildBorder(s);
+    if ((o.autoMask & (PG_AUTOMASK_CAVITIES | PG_AUTOMASK_EDGES)) && s.crease.empty()) {
+        s.crease.assign(s.working->vertices.size(), std::numeric_limits<float>::quiet_NaN());
+        s.creaseReach = creaseReachOf(*s.original);
+        s.needStartNormals();
+    }
     if (!stroke.started) {
         const bool middle = dab.symmetryX && std::abs(dab.previous.x) <= kSymPlaneEps;
         const auto* t = nearestTriangle(s, middle ? besidePlane(dab.previous, 1, dab.radius) : dab.previous, dab.radius);
@@ -197,7 +204,6 @@ void pg::startStroke(PGSculptSessionOpaque& s, const SculptDab& dab) {
         stroke.started = true;
         stroke.faceSet = setOf(s.working->faces[t->faceIdx]);
         stroke.mirrorFaceSet = stroke.faceSet;
-        if ((o.autoMask & PG_AUTOMASK_CONNECTED) && s.part.empty()) buildParts(s);
         if (!s.part.empty()) stroke.part = stroke.mirrorPart = s.part[t->v[0]];
         if (dab.symmetryX) {
             if (const auto* other = nearestTriangle(s, middle ? besidePlane(dab.previous, -1, dab.radius) : mirrorX(dab.previous), dab.radius)) {
@@ -206,13 +212,6 @@ void pg::startStroke(PGSculptSessionOpaque& s, const SculptDab& dab) {
                 if (!s.part.empty()) stroke.mirrorPart = s.part[other->v[0]];
             }
         }
-    }
-    if ((o.autoMask & PG_AUTOMASK_CONNECTED) && s.part.empty()) buildParts(s);
-    if ((o.autoMask & PG_AUTOMASK_OPEN_BORDERS) && s.border.empty()) buildBorder(s);
-    if ((o.autoMask & (PG_AUTOMASK_CAVITIES | PG_AUTOMASK_EDGES)) && s.crease.empty()) {
-        s.crease.assign(s.working->vertices.size(), std::numeric_limits<float>::quiet_NaN());
-        s.creaseReach = creaseReachOf(*s.original);
-        s.needStartNormals();
     }
 }
 

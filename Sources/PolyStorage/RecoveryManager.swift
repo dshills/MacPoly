@@ -635,13 +635,13 @@ private enum RecoveryIO {
             guard UInt64(readBack.count) == entry.bytes && PackageCodec.sha256Hex(readBack) == entry.sha256 else {
                 throw StorageError.inventoryMismatch(member: entry.path, detail: "Staged recovery member failed verification.")
             }
-            try fileSystem.fsync(at: fileURL)
+            try fileSystem.fsyncBarrier(at: fileURL)
+        }
+        try fileSystem.fsyncBarrier(at: stagedMetaURL)
+        for sub in createdSubdirs.sorted() {
+            try fileSystem.fsyncBarrier(at: stagingURL.appendingPathComponent(sub, isDirectory: true))
         }
         try fileSystem.fsync(at: stagedManifestURL)
-        try fileSystem.fsync(at: stagedMetaURL)
-        for sub in createdSubdirs.sorted() {
-            try fileSystem.fsync(at: stagingURL.appendingPathComponent(sub, isDirectory: true))
-        }
         try fileSystem.fsync(at: stagingURL)
 
         // 5. Atomic publish into checkpoint-<seq>-<ms>
@@ -687,11 +687,24 @@ private enum RecoveryIO {
         var verifiedKept = 0
         var removedAny = false
         for cp in checkpoints {
-            if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
-                if (try? verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)) != nil {
+            do {
+                _ = try verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
+                if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
                     verifiedKept += 1
                     continue
                 }
+            } catch let err as StorageError {
+                switch err {
+                case .malformedJSON, .inventoryMismatch, .corruptMesh, .missingRequiredMember,
+                     .recoveryFailed, .schemaValidationFailed, .invalidUTF8, .duplicateJSONKey,
+                     .structuralCorruption, .invalidImageHeader, .symlinkRejected:
+                    break // Definitively corrupt checkpoint: safe to remove.
+                default:
+                    // Preserve checkpoints that belong to newer/unsupported versions or fail due to transient I/O/budget errors.
+                    continue
+                }
+            } catch {
+                continue
             }
             try? fileSystem.removeItem(at: cp.url)
             removedAny = true
@@ -761,15 +774,17 @@ private enum RecoveryIO {
             throw StorageError.recoveryFailed(detail: "Invalid checkpoint directory.")
         }
 
+        // A false itemExists can also mean a failed lstat. Use throwing
+        // lookups so pruning never treats a transient I/O error as corruption.
         let metaURL = checkpointURL.appendingPathComponent(metaFilename, isDirectory: false)
-        guard fileSystem.itemExists(at: metaURL), !(try fileSystem.isSymlink(at: metaURL)) else {
+        guard !(try fileSystem.isSymlink(at: metaURL)) else {
             throw StorageError.recoveryFailed(detail: "Missing checkpoint metadata.")
         }
         let metaData = try fileSystem.readData(at: metaURL)
         let meta = try decodeMetadata(from: metaData, limits: limits)
 
         let manifestURL = checkpointURL.appendingPathComponent("manifest.json", isDirectory: false)
-        guard fileSystem.itemExists(at: manifestURL), !(try fileSystem.isSymlink(at: manifestURL)) else {
+        guard !(try fileSystem.isSymlink(at: manifestURL)) else {
             throw StorageError.recoveryFailed(detail: "Missing checkpoint manifest.")
         }
         let manifestData = try fileSystem.readData(at: manifestURL)
@@ -780,7 +795,7 @@ private enum RecoveryIO {
         // Verify every local inventory member (size + SHA-256 + structural parse)
         for entry in manifest.inventory {
             let fileURL = checkpointURL.appendingPathComponent(entry.path, isDirectory: false)
-            guard fileSystem.itemExists(at: fileURL), !(try fileSystem.isSymlink(at: fileURL)) else {
+            guard !(try fileSystem.isSymlink(at: fileURL)) else {
                 throw StorageError.missingRequiredMember(member: entry.path)
             }
             let data = try fileSystem.readData(at: fileURL)
@@ -807,7 +822,7 @@ private enum RecoveryIO {
             // Damaged smoke is no reason to go back to an older scene. Opening the checkpoint checks it.
             if VolumeMember.isMember(blob.relativePath) { continue }
             let blobURL = blobsDir.appendingPathComponent(blob.blobFileName, isDirectory: false)
-            guard fileSystem.itemExists(at: blobURL), !(try fileSystem.isSymlink(at: blobURL)) else {
+            guard !(try fileSystem.isSymlink(at: blobURL)) else {
                 throw StorageError.recoveryFailed(detail: "Missing shared file '\(blob.blobFileName)'.")
             }
             let blobData = try fileSystem.readData(at: blobURL)
@@ -1036,19 +1051,24 @@ private enum RecoveryIO {
 
         var referencedBlobs = Set<String>()
         let docsDir = baseDirectory.appendingPathComponent("documents", isDirectory: true)
-        if fileSystem.itemExists(at: docsDir),
-           let docDirs = try? fileSystem.contentsOfDirectory(at: docsDir) {
-            for docURL in docDirs {
-                guard let cpDirs = try? fileSystem.contentsOfDirectory(at: docURL) else { continue }
-                for cpURL in cpDirs {
-                    let metaURL = cpURL.appendingPathComponent(metaFilename, isDirectory: false)
-                    if let data = try? fileSystem.readData(at: metaURL),
-                       let meta = try? decodeMetadata(from: data, limits: limits) {
-                        for ref in meta.blobRefs {
-                            referencedBlobs.insert(ref.blobFileName)
-                        }
-                    }
+        // Only sweep after a complete scan. Missing or inaccessible directories
+        // are not evidence that the live set is empty.
+        guard fileSystem.itemExists(at: docsDir) else { return }
+        for docURL in try fileSystem.contentsOfDirectory(at: docsDir) {
+            let attrs = try fileSystem.attributes(at: docURL)
+            guard attrs.isDirectory && !attrs.isSymlink else { continue }
+            for cpURL in try fileSystem.contentsOfDirectory(at: docURL) {
+                guard parseCheckpointSequence(fromDirectoryName: cpURL.lastPathComponent) != nil else { continue }
+                let cp = try fileSystem.attributes(at: cpURL)
+                guard cp.isDirectory && !cp.isSymlink else {
+                    throw StorageError.recoveryFailed(detail: "Invalid checkpoint directory.")
                 }
+                let metaURL = cpURL.appendingPathComponent(metaFilename, isDirectory: false)
+                guard !(try fileSystem.isSymlink(at: metaURL)) else {
+                    throw StorageError.symlinkRejected(path: metaURL.path)
+                }
+                let meta = try decodeMetadata(from: fileSystem.readData(at: metaURL), limits: limits)
+                for ref in meta.blobRefs { referencedBlobs.insert(ref.blobFileName) }
             }
         }
 

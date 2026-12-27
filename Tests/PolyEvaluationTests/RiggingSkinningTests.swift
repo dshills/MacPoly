@@ -1,7 +1,8 @@
 import XCTest
 import simd
+import PolyGeometry
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 
 final class RiggingSkinningTests: XCTestCase {
     func testRetopoKeepsCorrectivesFaceKeysAndAnimatedParentInOneUndoStep() throws {
@@ -489,5 +490,45 @@ final class RiggingSkinningTests: XCTestCase {
         XCTAssertEqual(tip12.x, -sin(.pi / 4.0), accuracy: 1e-5)
         XCTAssertEqual(tip12.y, 1.0 + cos(.pi / 4.0), accuracy: 1e-5)
         XCTAssertEqual(tip12.z, 0.0, accuracy: 1e-5)
+    }
+
+    func testDenseSkinningCacheValidatesOrderedVertexIDs() throws {
+        // Same MeshSkinBinding weighted only on vertex ID 2, applied to [1,2,3,4] and then [1,3,2,4].
+        let binding = MeshSkinBinding(
+            skeletonID: SkeletonID(),
+            vertexWeights: [2: VertexSkinInfluence(jointIndices: SIMD4(0, 0, 0, 0), weights: SIMD4(1, 0, 0, 0))],
+            useDualQuaternion: false
+        )
+        let makeVerts: ([UInt64]) -> [PGVertexRecord] = { ids in
+            ids.map { id in
+                var r = PGVertexRecord()
+                r.id = id
+                r.position = PGVec3d(x: Double(id), y: 0, z: 0)
+                return r
+            }
+        }
+        let move: @Sendable (SIMD3<Double>, VertexSkinInfluence) -> SIMD3<Double> = { p, _ in
+            p + SIMD3<Double>(0, 10, 0)
+        }
+
+        let vertsA = makeVerts([1, 2, 3, 4])
+        var posA = vertsA.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        vertsA.withUnsafeBufferPointer { buf in
+            SkinningEvaluator.bend(&posA, buf, binding, move)
+        }
+        XCTAssertEqual(posA[0].y, 0, accuracy: 1e-9)
+        XCTAssertEqual(posA[1].y, 10, accuracy: 1e-9, "Vertex ID 2 at index 1 must move")
+        XCTAssertEqual(posA[2].y, 0, accuracy: 1e-9)
+        XCTAssertEqual(posA[3].y, 0, accuracy: 1e-9)
+
+        let vertsB = makeVerts([1, 3, 2, 4])
+        var posB = vertsB.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        vertsB.withUnsafeBufferPointer { buf in
+            SkinningEvaluator.bend(&posB, buf, binding, move)
+        }
+        XCTAssertEqual(posB[0].y, 0, accuracy: 1e-9)
+        XCTAssertEqual(posB[1].y, 0, accuracy: 1e-9, "Vertex ID 3 at index 1 must NOT move")
+        XCTAssertEqual(posB[2].y, 10, accuracy: 1e-9, "Vertex ID 2 at index 2 must move")
+        XCTAssertEqual(posB[3].y, 0, accuracy: 1e-9)
     }
 }

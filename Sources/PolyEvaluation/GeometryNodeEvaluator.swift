@@ -373,6 +373,7 @@ public enum GeometryNodeEvaluator {
                 let amplitude = finiteFloat(node.parameters["amplitude"], default: 0.25)
                 let detail = max(1, min(8, node.parameters["detail"]?.intValue ?? 3))
                 switch applyPositionNoise(
+                    id: generatedID,
                     to: source,
                     seed: seed,
                     scale: scale,
@@ -429,6 +430,7 @@ public enum GeometryNodeEvaluator {
                     continue
                 }
                 switch instantiateOnPoints(
+                    id: generatedID,
                     instanceMesh: instanceMesh,
                     points: points,
                     seed: seed,
@@ -785,6 +787,7 @@ public enum GeometryNodeEvaluator {
     // MARK: - 3D fBM Noise Vertex Displacement
 
     private static func applyPositionNoise(
+        id: MeshID,
         to mesh: MeshHandle,
         seed: Int,
         scale: Double,
@@ -853,7 +856,7 @@ public enum GeometryNodeEvaluator {
         }.joined())
 
         return buildValidatedMesh(
-            id: MeshID(),
+            id: id,
             positions: displacedPositions,
             faceCornerCounts: faceCornerCounts,
             faceVertexIndices: faceVertexIndices,
@@ -1112,6 +1115,7 @@ public enum GeometryNodeEvaluator {
     // MARK: - Efficient Batched Instancing
 
     private static func instantiateOnPoints(
+        id: MeshID,
         instanceMesh: MeshHandle,
         points: [EvaluatedPointInstance],
         seed: Int,
@@ -1257,7 +1261,7 @@ public enum GeometryNodeEvaluator {
         }
 
         switch buildValidatedMesh(
-            id: MeshID(),
+            id: id,
             positions: allPositions,
             faceCornerCounts: allCounts,
             faceVertexIndices: allIndices,

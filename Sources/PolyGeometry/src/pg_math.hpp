@@ -348,6 +348,25 @@ struct AABB3d {
 
         return tMax >= std::max(0.0, tMin);
     }
+    bool intersectRayT(const PGVec3d& orig, const PGVec3d& invDir, double tMin, double tMax, double& outEntry) const {
+        double tx1 = (min.x - orig.x) * invDir.x;
+        double tx2 = (max.x - orig.x) * invDir.x;
+        tMin = std::max(tMin, std::min(tx1, tx2));
+        tMax = std::min(tMax, std::max(tx1, tx2));
+
+        double ty1 = (min.y - orig.y) * invDir.y;
+        double ty2 = (max.y - orig.y) * invDir.y;
+        tMin = std::max(tMin, std::min(ty1, ty2));
+        tMax = std::min(tMax, std::max(ty1, ty2));
+
+        double tz1 = (min.z - orig.z) * invDir.z;
+        double tz2 = (max.z - orig.z) * invDir.z;
+        tMin = std::max(tMin, std::min(tz1, tz2));
+        tMax = std::min(tMax, std::max(tz1, tz2));
+
+        outEntry = std::max(0.0, tMin);
+        return tMax >= outEntry;
+    }
 };
 
 // Möller-Trumbore ray-triangle intersection (double-sided for picking)

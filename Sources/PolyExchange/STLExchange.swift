@@ -141,7 +141,14 @@ public enum STLExchange {
             allowReadOnlyFallback: true).get()
         let report = try? built.mesh.inspect().get()
         var name = url.deletingPathExtension().lastPathComponent
-        if data.starts(with: "solid ".utf8), let line = String(data: data.prefix(1024).prefix(while: { $0 >= 32 }), encoding:.utf8) {
+        // Only treat "solid <name>" as an ASCII STL label when the file is not a binary STL.
+        let isBinarySTL = data.count >= 84 && {
+            let triCount = data.withUnsafeBytes {
+                Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 80, as: UInt32.self)))
+            }
+            return 84 + triCount * 50 == data.count
+        }()
+        if !isBinarySTL, data.starts(with: "solid ".utf8), let line = String(data: data.prefix(1024).prefix(while: { $0 >= 32 }), encoding:.utf8) {
             let label = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
             if !label.isEmpty { name = label }
         }
@@ -185,13 +192,12 @@ public enum STLExchange {
 
             let mesh = rMesh.meshHandle
             let insp = try? mesh.inspect().get()
-            let scale = obj.transform.scale
-            let volScale = abs(scale.x * scale.y * scale.z)
+            let wm = inst.worldMatrix
+            let det = simd_determinant(wm.upperLeft3x3)
+            let volScale = det.isFinite ? abs(det) : abs(obj.transform.scale.x * obj.transform.scale.y * obj.transform.scale.z)
             let volM3 = abs(insp?.signedVolume ?? 0.0) * volScale
             let volCC = volM3 * 1_000_000.0 // 1 m³ = 1,000,000 cm³
             let areaCM2 = (insp?.surfaceArea ?? 0.0) * pow(volScale, 2.0 / 3.0) * 10_000.0
-
-            let wm = inst.worldMatrix
             var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
             var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
             if mesh.bounds.isValid {

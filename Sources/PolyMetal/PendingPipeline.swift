@@ -23,3 +23,23 @@ final class PendingPipeline: @unchecked Sendable {
         return try made!.get()
     }
 }
+
+/// A compute pipeline compiled asynchronously on Metal's background compiler threads.
+final class PendingComputePipeline: @unchecked Sendable {
+    private let finished = DispatchGroup()
+    private var made: Result<any MTLComputePipelineState, any Error>?
+
+    init(_ device: any MTLDevice, _ function: any MTLFunction, label: String) {
+        finished.enter()
+        device.makeComputePipelineState(function: function) { state, error in
+            self.made = state.map { .success($0) }
+                ?? .failure(PolyMetalError.pipelineCreationFailed("\(label): \(error?.localizedDescription ?? "no reason given")"))
+            self.finished.leave()
+        }
+    }
+
+    func value() throws -> any MTLComputePipelineState {
+        finished.wait()
+        return try made!.get()
+    }
+}

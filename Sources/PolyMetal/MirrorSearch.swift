@@ -37,7 +37,7 @@ final class MirrorSearch: @unchecked Sendable {
 
     /// The surface shaders that write directions only. `tested` is for surfaces with holes.
     static func pipelines(_ catalog: PipelineCatalog, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) throws -> MaterialBinder.Choice {
-        func pipeline(cutout: Bool, plain: Bool) throws -> any MTLRenderPipelineState {
+        func pending(cutout: Bool, plain: Bool) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
             for (index, value) in [(0, cutout), (1, false), (2, false), (4, plain), (11, varied), (12, rippled), (13, wet), (14, soft), (20, true)] {
                 var value = value
@@ -49,9 +49,12 @@ final class MirrorSearch: @unchecked Sendable {
             descriptor.fragmentFunction = try catalog.library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
             descriptor.colorAttachments[0].pixelFormat = .rgba16Unorm
             descriptor.depthAttachmentPixelFormat = .depth32Float
-            return try catalog.device.makeRenderPipelineState(descriptor: descriptor)
+            return PendingPipeline(catalog.device, descriptor)
         }
-        return (opaque: try pipeline(cutout: false, plain: false), plain: try pipeline(cutout: false, plain: true), tested: try pipeline(cutout: true, plain: false))
+        let pOpaque = try pending(cutout: false, plain: false)
+        let pPlain = try pending(cutout: false, plain: true)
+        let pTested = try pending(cutout: true, plain: false)
+        return (opaque: try pOpaque.value(), plain: try pPlain.value(), tested: try pTested.value())
     }
 
     private let lock = NSLock()

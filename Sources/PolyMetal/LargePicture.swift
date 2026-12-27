@@ -175,7 +175,7 @@ extension MetalPathTracer {
                                               width: width, height: height, samples: samples,
                                               isCancelled: isCancelled)
 
-        let denoiser = try FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure)
+        let denoiser = try FilmDenoiser(device: device, queue: commandQueue, recovery: recovery, simulatedFailure: simulatedFailure)
         let scale = try denoiser.measureScale(first: halves.0, second: halves.1, width: width, height: height)
 
         let glow = SceneGlow(packet, settings)
@@ -345,7 +345,7 @@ extension MetalPathTracer {
         }
         var strips: FilmStrips?
         func clean(_ scale: FilmScale) throws -> FilmStrips {
-            try FilmStrips(denoiser: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure),
+            try FilmStrips(denoiser: FilmDenoiser(device: device, queue: commandQueue, recovery: recovery, simulatedFailure: simulatedFailure),
                            width: plan.width, height: plan.height, scale: scale) { _, pixels in try finished(pixels) }
         }
         // All parts are cleaned by one brightness and distance. A picture of ordinary size is kept until it can be measured whole.
@@ -412,7 +412,7 @@ public extension MetalPathTracer {
         let sample = Date().timeIntervalSince(tracing) / Double(9 * width * height * samples)
         var pixel = 0.0
         if settings.enableDenoiser {
-            let denoiser = try FilmDenoiser(device: device, recovery: recovery)
+            let denoiser = try FilmDenoiser(device: device, queue: commandQueue, recovery: recovery)
             for _ in 0..<2 {
                 let cleaning = Date()
                 _ = try denoiser.denoise(warm.0, warm.1, width: width, height: height)
