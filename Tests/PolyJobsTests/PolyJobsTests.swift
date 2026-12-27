@@ -1778,3 +1778,249 @@ extension PolyJobsTests {
         XCTAssertEqual(callbacks.withLock { $0 }, 1)
     }
 }
+
+// MARK: - Sequence preflight and publication
+
+extension PolyJobsTests {
+    /// Same document, revision, clip, camera, settings and renderer. The tower's transform changes the pixels.
+    private func sequenceSources() -> (a: DocumentSnapshot, b: DocumentSnapshot) {
+        let fixture = makeWindmillFixture(width: 96, height: 64)
+        var changed = fixture.snapshot
+        changed.objects[fixture.towerID]?.transform.translation.y = 3.5
+        return (fixture.snapshot, changed)
+    }
+
+    private func twoFrames(_ scene: DocumentSnapshot, in directory: URL, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+        RenderJobRequest(snapshot: scene, target: .sequence(startFrame: 0, endFrame: 1, outputDirectory: directory, filenamePrefix: "Turn"),
+                         collisionPolicy: policy)
+    }
+
+    private func seedSequence(_ scene: DocumentSnapshot, in directory: URL, frames: Int) throws {
+        guard frames > 0 else { return }
+        let request = twoFrames(scene, in: directory, .overwrite)
+        let stop = RenderCancellationToken(), images = MockFrameRenderBackend()
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+            preflight: try RenderJobRunner.preflight(request: request), backend: images, cancellationToken: stop,
+            onProgress: { if frames == 1 && $0.completedFrames == 1 { stop.cancel() } })
+        XCTAssertEqual(result.state, frames == 1 ? .cancelled : .completed)
+        XCTAssertEqual(images.renderedFrames, Array(0..<frames))
+    }
+
+    private func checkRejectedPlan(_ request: RenderJobRequest, _ plan: RenderPreflightSummary, _ label: String,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+        func contents() throws -> [String: Data] {
+            let files = try FileManager.default.contentsOfDirectory(at: request.target.outputDirectory, includingPropertiesForKeys: nil)
+            return try Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
+        }
+        let before = try contents(), images = MockFrameRenderBackend()
+        // A byte-identical manifest rewrite counts as a write, too.
+        let writes = FaultInjectingFileSystem(faults: [.delayWrite(milliseconds: 0)])
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan, backend: images, fileSystem: writes)
+        XCTAssertEqual(images.renderedCallCount, 0, label, file: file, line: line)
+        XCTAssertTrue(writes.recordedTriggeredFaults.isEmpty, label, file: file, line: line)
+        XCTAssertEqual(try contents(), before, label, file: file, line: line)
+        guard case .failed = result.state else {
+            return XCTFail("\(label) accepted a stale plan as \(result.state)", file: file, line: line)
+        }
+    }
+
+    func testDirectSequenceRejectsSameBuildForeignPlan() throws {
+        let (a, b) = sequenceSources()
+        for count in 0...2 {
+            let folder = try makeTempDirectory()
+            try seedSequence(a, in: folder, frames: count)
+            let policy: RenderCollisionPolicy = count == 0 ? .overwrite : .resume
+            let original = twoFrames(a, in: folder, policy), changed = twoFrames(b, in: folder, policy)
+            let plan = try RenderJobRunner.preflight(request: original)
+            XCTAssertEqual(original.rendererBuild, changed.rendererBuild)
+            XCTAssertEqual(plan.verifiedFramesToSkip.count, count)
+            XCTAssertEqual(plan.framesToRender, Array(count..<2))
+            if count == 0 {
+                XCTAssertNotEqual(try RenderJobRunner.preflight(request: changed).contentHash, plan.contentHash)
+            } else {
+                XCTAssertThrowsError(try RenderJobRunner.preflight(request: changed)) { error in
+                    guard case RenderJobError.staleResumeManifest = error else { return XCTFail("Unexpected error \(error)") }
+                }
+            }
+            try checkRejectedPlan(changed, plan, "A's plan for B with \(count) verified frames")
+        }
+    }
+
+    func testDirectResumeRechecksFilesAndManifest() throws {
+        let (a, b) = sequenceSources(), folder = try makeTempDirectory()
+        try seedSequence(a, in: folder, frames: 2)
+        let resume = twoFrames(a, in: folder, .resume), images = MockFrameRenderBackend()
+        let plan = try RenderJobRunner.preflight(request: resume)
+        XCTAssertEqual(plan.verifiedFramesToSkip.count, 2)
+        let manifest = try XCTUnwrap(resume.target.manifestURL)
+        let identity = try LocalFileSystem().fileIdentity(at: manifest)
+        for _ in 0..<2 {
+            let same = RenderJobRunner.execute(jobID: RenderJobID(), request: resume, preflight: plan, backend: images)
+            XCTAssertEqual(same.state, .completed)
+            XCTAssertEqual(same.skippedVerifiedFrames, 2)
+            XCTAssertEqual(try LocalFileSystem().fileIdentity(at: manifest), identity)
+        }
+        XCTAssertEqual(images.renderedCallCount, 0)
+
+        // Only the PNG changes after verification. A fresh resume would repair just this frame.
+        let file = resume.target.frameURL(for: 1), original = try Data(contentsOf: file)
+        try Data(original.prefix(8)).write(to: file)
+        XCTAssertEqual(try RenderJobRunner.preflight(request: resume).framesToRender, [1])
+        let repaired = RenderJobRunner.execute(jobID: RenderJobID(), request: resume, preflight: plan, backend: images)
+        XCTAssertEqual(repaired.state, .completed)
+        XCTAssertEqual(repaired.skippedVerifiedFrames, 1)
+        XCTAssertEqual(images.renderedFrames, [1])
+        XCTAssertEqual(try Data(contentsOf: file), original)
+
+        // The plan and request still agree with each other, but the destination now holds B.
+        try seedSequence(b, in: folder, frames: 2)
+        try checkRejectedPlan(resume, plan, "B replaced A on disk")
+    }
+
+    func testDirectResumeRejectsDifferentPrefixPublishedWhileWaiting() throws {
+        let scene = sequenceSources().a, folder = try makeTempDirectory()
+        let resume = twoFrames(scene, in: folder, .resume)
+        let plan = try RenderJobRunner.preflight(request: resume)
+        let winner = RenderJobRequest(snapshot: scene, target: .sequence(startFrame: 0, endFrame: 1,
+            outputDirectory: folder, filenamePrefix: "Other"), collisionPolicy: .overwrite)
+        let checked = try RenderJobRunner.preflight(request: winner)
+        XCTAssertEqual(plan.contentHash, checked.contentHash)
+        let done = RenderJobRunner.execute(jobID: RenderJobID(), request: winner,
+                                           preflight: checked, backend: MockFrameRenderBackend())
+        XCTAssertEqual(done.state, .completed)
+        try checkRejectedPlan(resume, plan, "A different prefix now owns the manifest")
+    }
+
+    /// Hold the only worker until both requests have inspected the same directory.
+    private func checkQueuedPair(seed: Int, policy: RenderCollisionPolicy, repeatJob: Bool = false) async throws {
+        let root = try makeTempDirectory(), folder = root.appendingPathComponent("Shared"), other = root.appendingPathComponent("Independent")
+        let (a, b) = sequenceSources(), label = "\(policy), \(seed) verified, repeat \(repeatJob)"
+        try seedSequence(a, in: folder, frames: seed)
+        let later = twoFrames(a, in: folder, policy)
+        let earlier = repeatJob ? later : twoFrames(b, in: folder, .overwrite)
+        let reference = twoFrames(earlier.snapshot, in: other, .refuseExisting)
+        let entered = expectation(description: "worker entered mock"), release = DispatchSemaphore(value: 0)
+        let blocker = MockFrameRenderBackend(config: .init(customFault: { _, _, _ in
+            entered.fulfill()
+            return release.wait(timeout: .now() + 30) == .success ? nil : "Queue gate timed out"
+        }))
+        let writer = MockFrameRenderBackend(), follower = MockFrameRenderBackend()
+        let queue = RenderJobQueue(backend: writer, maxConcurrentJobs: 1)
+        let gate = try await queue.submit(RenderJobRequest(snapshot: a,
+            target: .singleFrame(frame: 0, outputURL: root.appendingPathComponent("Gate.png"))), backend: blocker)
+        let first, second, control: RenderJobID
+        do {
+            defer { release.signal() }
+            await fulfillment(of: [entered], timeout: 10)
+            first = try await queue.submit(earlier)
+            second = try await queue.submit(later, backend: follower)
+            if repeatJob {
+                let dropped = try await queue.submit(reference, backend: follower)
+                await queue.cancel(jobID: dropped)
+                let cancelled = await queue.progress(for: dropped)
+                XCTAssertEqual(cancelled?.state, .cancelled, label)
+            }
+            control = try await queue.submit(reference, backend: MockFrameRenderBackend())
+            let waiting = await queue.allJobs()
+            XCTAssertEqual(waiting.filter { !$0.state.isTerminal }.map(\.state), [.running, .queued, .queued, .queued], label)
+            XCTAssertEqual(writer.renderedCallCount, 0, label)
+            XCTAssertEqual(follower.renderedCallCount, 0, label)
+        }
+        let held = await queue.waitForJob(gate), winner = await queue.waitForJob(first)
+        let result = await queue.waitForJob(second), independent = await queue.waitForJob(control)
+        XCTAssertEqual(held.state, .completed, label)
+        XCTAssertEqual(winner.state, .completed, label)
+        XCTAssertEqual(writer.renderedFrames, repeatJob ? Array(seed..<2) : [0, 1], label)
+        XCTAssertEqual(independent.state, .completed, label)
+        XCTAssertEqual(independent.skippedVerifiedFrames, 0, label)
+        XCTAssertEqual(follower.renderedCallCount, 0, label)
+        if repeatJob {
+            XCTAssertEqual(result.state, .completed, label)
+            XCTAssertEqual(result.skippedVerifiedFrames, 2, label)
+        } else if case .failed = result.state {
+            XCTAssertTrue(result.writtenFiles.isEmpty, label)
+        } else {
+            XCTFail("The second job should have refused the changed destination, got \(result.state), \(label)")
+        }
+
+        // Even a fully skipped stale resume can replace the winner's manifest without calling the renderer.
+        let expected = try RenderJobRunner.preflight(request: twoFrames(earlier.snapshot, in: other, .resume))
+        let url = try XCTUnwrap(earlier.target.manifestURL)
+        let saved = try RenderSequenceManifest.parseCanonicalJSON(from: Data(contentsOf: url))
+        XCTAssertEqual(saved.contentHash, expected.contentHash, label)
+        XCTAssertEqual(saved.status, "completed", label)
+        XCTAssertEqual(saved.verifyExistingFrames(in: folder, target: earlier.target, fileSystem: LocalFileSystem()).verified.count, 2, label)
+        for frame in 0...1 {
+            XCTAssertEqual(try Data(contentsOf: earlier.target.frameURL(for: frame)), try Data(contentsOf: reference.target.frameURL(for: frame)), label)
+        }
+    }
+
+    func testQueuedSequenceRechecksInitiallyEmptyDestination() async throws {
+        try await checkQueuedPair(seed: 0, policy: .refuseExisting)
+        try await checkQueuedPair(seed: 0, policy: .resume)
+    }
+
+    func testQueuedResumeRejectsReplacedSequence() async throws {
+        try await checkQueuedPair(seed: 1, policy: .resume)
+        try await checkQueuedPair(seed: 2, policy: .resume)
+    }
+
+    func testQueuedRepeatReusesFramesCompletedWhileWaiting() async throws {
+        try await checkQueuedPair(seed: 1, policy: .resume, repeatJob: true)
+    }
+
+    func testParallelQueueSerializesOnlyOverlappingOutputs() async throws {
+        let folder = try makeTempDirectory(), scene = sequenceSources().a
+        let entered = expectation(description: "first frame rendering")
+        let release = DispatchSemaphore(value: 0)
+        let writer = MockFrameRenderBackend(config: .init(customFault: { call, _, _ in
+            guard call == 0 else { return nil }
+            entered.fulfill()
+            return release.wait(timeout: .now() + 30) == .success ? nil : "Queue gate timed out"
+        }))
+        var limits = ResourceRequest.systemLimits
+        limits.backgroundJobs = 2
+        let evaluator = SceneEvaluator(resourceBroker: ResourceBroker(limits: limits), priority: .background)
+        let follower = MockFrameRenderBackend()
+        let queue = RenderJobQueue(backend: follower, evaluator: evaluator, maxConcurrentJobs: 2)
+        let first = try await queue.submit(twoFrames(scene, in: folder, .refuseExisting), backend: writer)
+        let repeatID: RenderJobID
+        do {
+            defer { release.signal() }
+            await fulfillment(of: [entered], timeout: 10)
+            repeatID = try await queue.submit(twoFrames(scene, in: folder, .resume))
+            // A different prefix still shares the manifest. A still can also name a pending PNG.
+            let shared = try await queue.submit(RenderJobRequest(snapshot: scene,
+                target: .sequence(startFrame: 8, endFrame: 9, outputDirectory: folder, filenamePrefix: "Other"),
+                collisionPolicy: .overwrite))
+            func still(_ name: String) -> RenderJobRequest {
+                RenderJobRequest(snapshot: scene, target: .singleFrame(frame: 0, outputURL: folder.appendingPathComponent(name)),
+                                 collisionPolicy: .overwrite)
+            }
+            let overlap = try await queue.submit(still("Turn-0001.png"))
+            let independent = try await queue.submit(still("Poster.png"), backend: MockFrameRenderBackend())
+            let poster = await queue.waitForJob(independent)
+            XCTAssertEqual(poster.state, .completed)
+            let active = await queue.progress(for: first)
+            XCTAssertEqual(active?.state, .running)
+            for id in [repeatID, shared, overlap] {
+                let pending = await queue.progress(for: id)
+                XCTAssertEqual(pending?.state, .queued)
+            }
+            for id in [shared, overlap] {
+                await queue.cancel(jobID: id)
+                let cancelled = await queue.waitForJob(id)
+                XCTAssertEqual(cancelled.state, .cancelled)
+            }
+            XCTAssertEqual(follower.renderedCallCount, 0)
+        }
+        let completed = await queue.waitForJob(first)
+        let repeated = await queue.waitForJob(repeatID)
+        XCTAssertEqual(completed.state, .completed)
+        XCTAssertEqual(repeated.state, .completed)
+        XCTAssertEqual(repeated.skippedVerifiedFrames, 2)
+        XCTAssertEqual(writer.renderedFrames, [0, 1])
+        XCTAssertEqual(follower.renderedCallCount, 0)
+        XCTAssertEqual(evaluator.resourceBroker.snapshot.highWater.backgroundJobs, 2)
+    }
+}
