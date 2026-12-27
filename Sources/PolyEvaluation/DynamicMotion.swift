@@ -36,7 +36,7 @@ public struct DynamicMotion: Sendable {
     private let source: AnimationClip?
 
     public init(scene: DocumentSnapshot, rigID: SkeletonID, clipID: ClipID?, controls: [Control],
-                cuts: Set<Int64> = [], loops: Bool? = nil,
+                cuts: Set<Int64> = [], loops: Bool? = nil, seatPlanes: [JointID: Double] = [:],
                 cancelled: () -> Bool = { Task.isCancelled }) throws {
         func fail(_ s: String) -> PolyCoreError { .invalidOperation(s) }
         guard let rig = scene.skeletons[rigID] else { throw fail("Choose an armature for body dynamics.") }
@@ -47,6 +47,9 @@ public struct DynamicMotion: Sendable {
         let ids = Set(controls.map(\.joint))
         guard ids.count == controls.count, (1...64).contains(controls.count) else {
             throw fail("Choose one to 64 distinct dynamic controls.")
+        }
+        guard seatPlanes.allSatisfy({ ids.contains($0.key) && $0.value.isFinite }) else {
+            throw fail("Check the seat planes and their dynamic controls.")
         }
         let rest = rig.restWorldMatrices()
         let driven = try controls.map { item -> JointNode in
@@ -106,9 +109,16 @@ public struct DynamicMotion: Sendable {
                 }
                 let axes = simd_quatd(simd_double3x3(columns: (x / scale, y / scale, z / scale))).normalized
                 let p = m.transformPoint(j.restLocalTransform.translation)
-                let proxies = try controls[i].colliders.map { c in
+                var proxies = try controls[i].colliders.map { c in
                     try DynamicBone.Capsule(matrix(c.start).transformPoint(.zero), matrix(c.end).transformPoint(.zero),
                                             radius: c.radius * scale)
+                }
+                // Reuse the solver's contact envelope. This tangent sphere
+                // follows the control in X/Z. Cap its height at the anchor
+                // so a pre-existing penetration can never force a pose change.
+                if let plane = seatPlanes[j.id] {
+                    let below = SIMD3(p.x, min(p.y, plane) - scale, p.z)
+                    proxies.append(.init(below, below, radius: scale))
                 }
                 let cut = cuts.contains { $0 > prior && $0 <= tick }
                     || (anchors[i].last.map { simd_distance($0.point, p) > 0.5 * scale } ?? false)

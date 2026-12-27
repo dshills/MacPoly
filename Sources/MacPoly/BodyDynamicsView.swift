@@ -75,6 +75,8 @@ struct BoneResponseEditor: View {
     var editing: (Bool) -> Void = { _ in }
     var cancel: () -> Void = {}
 
+    var defaults = DynamicBone()
+
     private func number(_ title: String, _ path: WritableKeyPath<DynamicBone, Double>,
                         _ range: ClosedRange<Double>, scale: Double = 1) -> some View {
         let field = Binding<Double>(get: { value[keyPath: path] * scale }, set: {
@@ -103,19 +105,37 @@ struct BoneResponseEditor: View {
             number("Z travel (mm)", \.travel.z, 0...500, scale: 1000)
             number("Tilt (°)", \.tiltDegrees, 0...60)
         }
-        Button("Reset response") { value = DynamicBone() }
+        Button("Reset response") { value = defaults }
+    }
+}
+
+enum DynamicsRegion: String {
+    case chest, glutes, thighs
+
+    func mask(in recipe: StudioCharacter) -> [AnatomyMask.Stamp] {
+        switch self {
+        case .chest: recipe.breastDynamics?.mask ?? []
+        case .glutes: recipe.lowerBodyDynamics?.glutes.mask ?? []
+        case .thighs: recipe.lowerBodyDynamics?.thighs.mask ?? []
+        }
     }
 }
 
 extension CharacterStudioSession {
     /// The gesture stays local to the map until release. A single validated
     /// edit then owns the undo step, including any affected clip fit.
-    func applyAnatomyMask(_ stamps: [AnatomyMask.Stamp]?, to origin: StudioCharacter) throws {
-        guard !busy, !previewingKey, recipe == origin, origin.breastDynamics != nil else {
+    func applyAnatomyMask(_ stamps: [AnatomyMask.Stamp]?, to origin: StudioCharacter,
+                          region: DynamicsRegion = .chest) throws {
+        guard !busy, !previewingKey, recipe == origin,
+              region == .chest ? origin.breastDynamics != nil : origin.lowerBodyDynamics != nil else {
             throw PolyCoreError.invalidOperation("The draft changed. Try painting again.")
         }
-        let patch = try JSONEncoder().encode(["mask": stamps])
-        edit(try origin.applyingBreastDynamicsPatch(patch))
+        let changes = ["mask": stamps]
+        if region == .chest {
+            edit(try origin.applyingBreastDynamicsPatch(JSONEncoder().encode(changes)))
+        } else {
+            edit(try origin.applyingLowerBodyDynamicsPatch(JSONEncoder().encode([region.rawValue: changes])))
+        }
     }
 }
 
@@ -123,6 +143,7 @@ extension CharacterStudioSession {
 /// Always show the retained fraction, independent of the natural falloff.
 private struct AnatomyMaskEditor: View {
     @Bindable var session: CharacterStudioSession
+    var region = DynamicsRegion.chest
     typealias Stamp = AnatomyMask.Stamp
     @State private var mirror = true
     @State private var left = true
@@ -136,7 +157,9 @@ private struct AnatomyMaskEditor: View {
     @State private var cancelled = false
     @State private var message = ""
 
-    private var saved: [Stamp] { session.recipe.breastDynamics?.mask ?? [] }
+    private var identifier: String { region == .chest ? "studio.dynamics" : "studio.lower.\(region.rawValue)" }
+
+    private var saved: [Stamp] { region.mask(in: session.recipe) }
     private var field: AnatomyMask.Field? { try? AnatomyMask.Field(saved + pending) }
     private var stamp: Stamp {
         Stamp(side: mirror ? .both : (left ? .left : .right), x: x, y: y, radius: radius, value: influence)
@@ -144,7 +167,7 @@ private struct AnatomyMaskEditor: View {
 
     private func apply(_ items: [Stamp]?, to original: StudioCharacter) {
         do {
-            try session.applyAnatomyMask(items, to: original)
+            try session.applyAnatomyMask(items, to: original, region: region)
             message = ""
         } catch { message = error.localizedDescription }
     }
@@ -152,7 +175,7 @@ private struct AnatomyMaskEditor: View {
     private func finish(commit: Bool) {
         if let monitor { NSEvent.removeMonitor(monitor) }
         if commit, !cancelled, let origin, !pending.isEmpty {
-            apply((origin.breastDynamics?.mask ?? []) + pending, to: origin)
+            apply(region.mask(in: origin) + pending, to: origin)
         }
         origin = nil
         pending = []
@@ -236,8 +259,8 @@ private struct AnatomyMaskEditor: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { dab($0.location, size: proxy.size) }
                 .onEnded { _ in finish(commit: true) })
-            .accessibilityLabel("Paired chest influence map")
-            .accessibilityIdentifier("studio.dynamics.mask.map")
+            .accessibilityLabel("Paired \(region.rawValue) influence map")
+            .accessibilityIdentifier("\(identifier).mask.map")
         }
         .aspectRatio(2, contentMode: .fit)
         .onDisappear { finish(commit: false) }
@@ -273,7 +296,7 @@ private struct AnatomyMaskEditor: View {
                     Label("Original", systemImage: "circle.fill").foregroundStyle(.teal)
                 }.font(.caption)
                 Toggle("Mirror strokes", isOn: $mirror)
-                    .accessibilityIdentifier("studio.dynamics.mask.mirror")
+                    .accessibilityIdentifier("\(identifier).mask.mirror")
                 control("Radius", $radius, 0.08...2)
                 control("Influence", $influence, 0...1)
                 HStack {
@@ -291,16 +314,102 @@ private struct AnatomyMaskEditor: View {
                     control("Outward", $x, -1...1)
                     control("Up", $y, -1...1)
                     Button("Apply at point") { apply(saved + [stamp], to: session.recipe) }
-                        .accessibilityIdentifier("studio.dynamics.mask.point")
+                        .accessibilityIdentifier("\(identifier).mask.point")
                 }
                 HStack {
                     Button("Clear mask") { apply(nil, to: session.recipe) }
-                        .disabled(saved.isEmpty).accessibilityIdentifier("studio.dynamics.mask.clear")
+                        .disabled(saved.isEmpty).accessibilityIdentifier("\(identifier).mask.clear")
                     Spacer()
                     Text("\(saved.count + pending.count) / \(AnatomyMask.capacity)").monospacedDigit()
                 }
                 if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
             }.controlSize(.small)
+        }
+    }
+}
+
+private struct LowerBodyEditor: View {
+    @Bindable var session: CharacterStudioSession
+    @State private var region = DynamicsRegion.glutes
+    @State private var left = true
+    private var settings: LowerBodyDynamics { session.recipe.lowerBodyDynamics ?? .init() }
+    private var profile: LowerBodyDynamics.Profile { region == .glutes ? settings.glutes : settings.thighs }
+
+    private func edit(_ update: (inout LowerBodyDynamics) -> Void) {
+        var next = settings
+        update(&next)
+        session.field(\.lowerBodyDynamics).wrappedValue = next
+    }
+
+    private func change(_ update: (inout LowerBodyDynamics.Profile) -> Void) {
+        edit { if region == .glutes { update(&$0.glutes) } else { update(&$0.thighs) } }
+    }
+
+    private func slider(_ title: String, range: ClosedRange<Double>, value: Double,
+                        set: @escaping (Double) -> Void) -> some View {
+        let field = Binding(get: { value }, set: { if $0.isFinite { set(min(range.upperBound, max(range.lowerBound, $0))) } })
+        return VStack(spacing: 1) {
+            HStack { Text(title); Spacer(); DynamicsNumber(title: title, value: field) }
+            DynamicsSlider(value: field, range: range, editing: session.editing, cancel: session.cancelDynamicsGesture)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private var pair: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Enable this pair", isOn: Binding(get: { profile.enabled }, set: { flag in change { $0.enabled = flag } }))
+            AnatomyMaskEditor(session: session, region: region)
+            if profile.right == nil {
+                Button("Unlink left and right") { change { $0.right = $0.left } }
+            } else {
+                Picker("Side", selection: $left) {
+                    Text("Left").tag(true)
+                    Text("Right").tag(false)
+                }.pickerStyle(.segmented)
+                Button(left ? "Link using left" : "Link using right") {
+                    change {
+                        if !left, let right = $0.right { $0.left = right }
+                        $0.right = nil
+                    }
+                    left = true
+                }
+            }
+            BoneResponseEditor(value: Binding(get: { left ? profile.left : profile.right ?? profile.left },
+                set: { value in change { if left || $0.right == nil { $0.left = value } else { $0.right = value } } }),
+                editing: session.editing, cancel: session.cancelDynamicsGesture,
+                defaults: region == .glutes ? LowerBodyDynamics().glutes.left : LowerBodyDynamics().thighs.left)
+                .id(left)
+        }.id(region)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if session.recipe.lowerBodyDynamics == nil {
+                Button("Add Lower Body Dynamics") { edit { $0 = .init() } }
+                    .disabled(session.recipe.detail == .lowPoly)
+                    .accessibilityIdentifier("studio.lower.add")
+            } else {
+                Toggle("Lower body motion", isOn: Binding(get: { settings.enabled }, set: { flag in edit { $0.enabled = flag } }))
+                    .accessibilityIdentifier("studio.lower.enabled")
+                Text("Switch off to compare the same pose. Fitted bottoms follow the body. Skirts keep their own swing.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                slider("Fitted bottom support", range: 0...1, value: settings.garmentSupport) { value in
+                    edit { $0.garmentSupport = value }
+                }.disabled(session.recipe.outfit != .fitted && session.recipe.outfit != .shorts)
+                Toggle("Seat contact", isOn: Binding(get: { settings.seatHeight != nil },
+                    set: { flag in edit { $0.seatHeight = flag ? 0.45 : nil } }))
+                if let height = settings.seatHeight {
+                    slider("Seat height (m)", range: 0.1...1.5, value: height) { value in edit { $0.seatHeight = value } }
+                    Text("A horizontal support plane above the character’s floor. Turn off for free movement.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+                Picker("Region", selection: $region) {
+                    Text("Glutes").tag(DynamicsRegion.glutes)
+                    Text("Upper thighs").tag(DynamicsRegion.thighs)
+                }.pickerStyle(.segmented).onChange(of: region) { _, _ in left = true }
+                pair
+                Button("Remove lower body setup") { session.field(\.lowerBodyDynamics).wrappedValue = nil }
+            }
         }
     }
 }
@@ -336,6 +445,8 @@ struct StudioBodyDynamicsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Body Dynamics").font(.headline)
+            LowerBodyEditor(session: session)
+            Divider()
             if session.recipe.breastDynamics == nil {
                 Text("Add independent chest controls to a detailed adult character. Choose the resting shape and test it in a clip.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

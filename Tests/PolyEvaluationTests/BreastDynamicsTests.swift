@@ -5,6 +5,176 @@ import simd
 import XCTest
 
 final class BreastDynamicsTests: XCTestCase {
+    func testLowerPatchesPreserveEarlierRecipesAndRejectUnknownSettings() throws {
+        let original = StudioCharacter(.kai)
+        let chest = try original.applyingBreastDynamicsPatch(Data("{}".utf8))
+        let painted = try chest.applyingBreastDynamicsPatch(Data(#"{"mask":[{"side":"left","x":0,"y":0,"radius":1,"value":0}]}"#.utf8))
+        let patch = Data(#"{"glutes":{"left":{"frequency":6},"right":{"support":0.2}},"thighs":{"mask":[{"side":"both","x":0,"y":0,"radius":0.8,"value":0}]},"seatHeight":0.45}"#.utf8)
+        for base in [original, chest, painted] {
+            let before = try base.encoded()
+            let draft = try base.applyingLowerBodyDynamicsPatch(patch)
+            XCTAssertEqual(draft.version, 4)
+            XCTAssertEqual(draft.breastDynamics, base.breastDynamics)
+            let profile = try XCTUnwrap(draft.lowerBodyDynamics)
+            XCTAssertEqual(profile.glutes.right?.frequency, 6)
+            XCTAssertEqual(profile.glutes.right?.support, 0.2)
+            XCTAssertEqual(try profile.thighs.maskInfluence(left: true, x: 0.6, y: 0), 0.5, accuracy: 1e-12)
+            XCTAssertEqual(try StudioCharacter.read(draft.encoded()), draft)
+            let clear = Data(#"{"glutes":{"right":null},"thighs":{"mask":null},"seatHeight":null,"enabled":false}"#.utf8)
+            let linked = try draft.applyingLowerBodyDynamicsPatch(clear)
+            XCTAssertNil(linked.lowerBodyDynamics?.glutes.right)
+            XCTAssertNil(linked.lowerBodyDynamics?.thighs.mask)
+            XCTAssertNil(linked.lowerBodyDynamics?.seatHeight)
+            XCTAssertEqual(linked.version, 4)
+            XCTAssertEqual(try linked.applyingLowerBodyDynamicsPatch(Data("null".utf8)).encoded(), before)
+            for bad in [#"{"typo":0}"#, #"{"thighs":{"right":{"typo":2}}}"#, #"{"glutes":{"mask":[]}}"#,
+                        #"{"seatHeight":-1}"#, #"{"thighs":{"left":{"frequency":17}}}"#, #"{"glutes":null}"#] {
+                XCTAssertThrowsError(try base.applyingLowerBodyDynamicsPatch(Data(bad.utf8)))
+            }
+            XCTAssertEqual(try base.encoded(), before)
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: draft.encoded()) as? [String: Any])
+            for wrong in [1,2,3,5] {
+                json["version"] = wrong
+                XCTAssertThrowsError(try StudioCharacter.read(JSONSerialization.data(withJSONObject: json)))
+            }
+        }
+    }
+
+    func testLowerBindingPartitionsWeightsAndMirrorsIndependently() throws {
+        var recipe = StudioCharacter(.kai)
+        recipe.outfit = .fitted
+        recipe.motion = .jump
+        let made = try recipe.make()
+        let body = made.bodyID, source = made.scene, rig = try XCTUnwrap(source.skeletons[made.skeletonID])
+        let cut = try XCTUnwrap(source.objects[body]?.kind.meshData)
+        let mesh = try XCTUnwrap(source.meshes[cut.meshID])
+        let bones = try HumanBones(rig)
+        let first = UInt16(rig.joints.count)
+        let donors = try [bones.hips, bones.hips, bones.left.thigh, bones.right.thigh].map { id in
+            UInt16(try XCTUnwrap(rig.joints.firstIndex { $0.id == id }))
+        }
+        recipe.lowerBodyDynamics = .init()
+        func setup() throws -> BreastDynamics.Setup {
+            try XCTUnwrap(recipe.dynamicsSetup(in: source, body: body))
+        }
+        let bound = try setup()
+        XCTAssertTrue(bound.protected.isEmpty)
+        let animated = try bound.animated([XCTUnwrap(made.clipID)])
+        let rigged = try XCTUnwrap(animated.skeletons[rig.id])
+        XCTAssertEqual(rigged.joints.suffix(4).map(\.name), ["Glute.L","Glute.R","UpperThigh.L","UpperThigh.R"])
+        XCTAssertEqual(Array(rigged.joints.prefix(rig.joints.count)), rig.joints)
+        let pants = try source.dressCommand([Garment(.trousers)], on: body).command
+        let separate = try DocumentReducer.apply(command: pants, to: source, selection: .init()).get().snapshot
+        let transfer = try XCTUnwrap(recipe.dynamicsSetup(in: separate, body: body))
+        let garment = try XCTUnwrap(separate.objectOrder.first { separate.objects[$0]?.garment?.kind == .trousers })
+        XCTAssertGreaterThan(transfer.influenced[garment] ?? 0, 0)
+        let w = try XCTUnwrap(animated.objects[body]?.kind.meshData?.skinBinding?.vertexWeights)
+        var counts = [Int](repeating: 0, count: 4)
+        var overlap = 0
+        defer { withExtendedLifetime(mesh) {} }
+        for v in mesh.vertices {
+            let old = try XCTUnwrap(cut.skinBinding?.vertexWeights[v.id])
+            let weights = try XCTUnwrap(w[v.id])
+            let p = SIMD3<Double>(pgVec3d: v.position)
+            if p.y > recipe.height * (recipe.legs + 0.023) || p.y < recipe.height * recipe.legs * 0.6 {
+                XCTAssertEqual(old, weights)
+            }
+            if old == weights { continue }
+            XCTAssertEqual(weights.shares.map(\.share).reduce(0,+), 1, accuracy: 1e-6)
+            var affected = 0
+            for i in 0..<4 {
+                let share = weights.total(of: first + UInt16(i))
+                if share == 0 { continue }
+                XCTAssertEqual(i.isMultiple(of: 2), p.x > 0)
+                XCTAssertEqual(weights.total(of: donors[i]) + share, old.total(of: donors[i]), accuracy: 1e-6)
+                counts[i] += 1
+                affected += 1
+            }
+            if affected == 2 { overlap += 1 }
+        }
+        XCTAssertTrue(counts.allSatisfy { $0 > 0 })
+        XCTAssertGreaterThan(overlap, 0)
+        for side: AnatomyMask.Side in [.left, .both] {
+            let mask = [AnatomyMask.Stamp(side: side, x: 0, y: 0, radius: 2, value: 0)]
+            recipe.lowerBodyDynamics?.glutes.mask = mask
+            recipe.lowerBodyDynamics?.thighs.mask = mask
+            let pinned = try XCTUnwrap(setup().scene.objects[body]?.kind.meshData?.skinBinding?.vertexWeights)
+            for v in mesh.vertices {
+                let left = SIMD3<Double>(pgVec3d: v.position).x > 0
+                XCTAssertEqual(pinned[v.id], left || side == .both ? cut.skinBinding?.vertexWeights[v.id] : w[v.id])
+            }
+        }
+        recipe.lowerBodyDynamics?.enabled = false
+        XCTAssertNil(try recipe.dynamicsSetup(in: source, body: body))
+    }
+
+    func testLowerCoverageDoesNotChangeTheOtherRegionsOrAuthoredSettings() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.outfit = .fitted
+        recipe.motion = .run
+        let made = try recipe.make()
+        recipe.lowerBodyDynamics = .init()
+        let left = try XCTUnwrap(recipe.lowerBodyDynamics?.thighs.left)
+        recipe.lowerBodyDynamics?.thighs.right = left
+        recipe.lowerBodyDynamics?.thighs.right?.travel.z = 0.001
+        func setup(_ r: StudioCharacter) throws -> BreastDynamics.Setup {
+            try XCTUnwrap(r.dynamicsSetup(in: made.scene, body: made.bodyID))
+        }
+        let free = try setup(recipe)
+        let first = UInt16(try XCTUnwrap(made.scene.skeletons[made.skeletonID]).joints.count)
+        let unmasked = try XCTUnwrap(free.scene.objects[made.bodyID]?.kind.meshData?.skinBinding)
+        let upperLimit = try XCTUnwrap(free.controls.last?.settings.travel.z)
+        XCTAssertEqual(upperLimit, 0.001)
+        for support in [0.0, 0.5, 1.0] {
+            recipe.lowerBodyDynamics?.garmentSupport = support
+            let supported = try setup(recipe)
+            XCTAssertTrue(supported.controls.allSatisfy { $0.settings.support == support })
+            XCTAssertEqual(supported.scene.objects[made.bodyID]?.kind.meshData?.skinBinding?.vertexWeights, unmasked.vertexWeights)
+        }
+        recipe.outfit = .layered
+        let skirt = try setup(recipe)
+        XCTAssertTrue(skirt.controls.allSatisfy { $0.settings.support == 0 })
+        XCTAssertEqual(recipe.lowerBodyDynamics?.garmentSupport, 1)
+        let covered = try XCTUnwrap(skirt.scene.objects[made.bodyID]?.kind.meshData?.skinBinding)
+        for (id, old) in unmasked.vertexWeights {
+            let value = try XCTUnwrap(covered.vertexWeights[id])
+            for helper in first..<(first+4) where old.total(of: helper) > 0 {
+                XCTAssertEqual(value.total(of: helper), old.total(of: helper) * 0.2, accuracy: 1e-6)
+            }
+        }
+    }
+
+    func testLowerPreviewReuseSeatAndCombinedControls() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.outfit = .fitted
+        recipe.motion = .jump
+        recipe.breastDynamics = .init()
+        recipe.lowerBodyDynamics = .init()
+        var preview = StudioCharacter.Preview()
+        let free = try preview.prepare(recipe, animated: true)
+        let rig = try XCTUnwrap(free.scene.skeletons[free.skeletonID])
+        XCTAssertEqual(rig.bodyDynamics?.count, 6)
+        recipe.skin.x *= 0.9
+        let color = try preview.prepare(recipe, animated: true)
+        XCTAssertEqual(color.scene.skeletons[rig.id]?.bodyDynamics, rig.bodyDynamics)
+        recipe.lowerBodyDynamics?.seatHeight = 1.5
+        let seated = try preview.prepare(recipe, animated: true)
+        let constrained = try XCTUnwrap(seated.scene.skeletons[rig.id])
+        XCTAssertNotEqual(constrained.bodyDynamics, rig.bodyDynamics)
+        let clip = try XCTUnwrap(seated.scene.renderSettings.activeClipID)
+        let pose = AnimationEvaluator.evaluate(snapshot: seated.scene, clipID: clip, frame: 8)
+        let matrices = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: seated.scene, pose: pose)
+        let solved = SkinningEvaluator.evaluateSkeleton(constrained, pose: pose, objectWorldMatrices: matrices)
+        for bone in constrained.joints.suffix(4) {
+            let parent = try XCTUnwrap(solved.jointWorldMatrices[XCTUnwrap(bone.parentJointID)])
+            let point = try XCTUnwrap(solved.jointWorldMatrices[bone.id]).transformPoint(.zero)
+            XCTAssertLessThan(simd_distance(point, parent.transformPoint(bone.restLocalTransform.translation)), 1e-6)
+        }
+        recipe.lowerBodyDynamics?.glutes.enabled = false
+        let partial = try recipe.make(animated: false)
+        XCTAssertEqual(partial.scene.skeletons[partial.skeletonID]?.bodyDynamics?.count, 4)
+    }
+
     func testAnatomyMaskSamplingAndCanonicalVersions() throws {
         let original = StudioCharacter(.kai)
         let plain = try original.applyingBreastDynamicsPatch(Data("{}".utf8))
