@@ -110,6 +110,43 @@ keys into a separate action. Keep the original binding and action until apply.
 
 **Exit** — Pass the full matrix, visual review and combined checks. List any remaining unsupported cases. The coordinator decides integration timing.
 
+### M5 · Anatomical realism and refinement
+
+Authorized by Davin on 27 December 2026. Work from the integrated M4 implementation. Use the same recipe settings, physical units and rig channels in the UI, MCP and scripting. Preserve resting geometry, saved fits, the disabled path and hand-edited animation. Compare the old solver and each candidate on the same posed surface.
+
+1. Capture matched clothed adults at medium and high detail. Add a scripted stop, unilateral arm lift, turn, forward lean, recline and return to the existing jump, walk and run studies. Distinguish a deliberate pose from an artifact of the dynamic response.
+2. Measure the signed volume difference between moving and disabled patches using the same triangle winding and a shared stationary boundary. Compare peak absolute changes and the change after settling. Check the rim, face orientation, proxy contact, existing shirt and blouse crossings and garment support.
+3. Limit expansion and compression normal to the torso while preserving motion parallel to the chest. Ease the transition into contact and avoid a kick when an arm releases. Measure any loss of motion. Keep the two sides independent, including with linked controls.
+4. Verify neutral equilibrium and return to rest, asymmetric contact, edited and reloaded bakes, half-frame GLB delivery and color-only updates. Use normal speed, slower playback and matched views to judge the result. Check native, MCP and script use of the same inputs and report any untested surface.
+5. Commit the measured improvement and replay together. Hand off the exact revision and remaining limitations. Painted anatomy masks, two-way cloth and other body regions are follow-on work.
+
+**Exit** — A lower peak absolute patch-volume change on both builds under lean and recline while preserving a moving silhouette, the D–G safety checks and the authored travel bounds. Treat the volume estimate as a comparison of mesh surfaces, not an estimate of tissue volume. Report open checks independently from integration status.
+
+### M4 follow-up and M5 local evidence · 27 December 2026
+
+The coordinator cleared the isolated branch from `a9765a7d4`. M4 comparison modules came from `995d6cedb`, M5 solver and replay from `12fc65db8`. The session changes are in `cc28ca04a` and the extra checks in `71c4f1fbd`. These are local revisions. The coordinator handles integration.
+
+**Measured shape.** The matched sequence runs for 106 frames at 30 fps with projection 0.6. Values are peak absolute signed differences between the same bounded patches and the response-off mesh. The interval includes the return from each pose. The last sample still includes the posed stance. The ten-second neutral test is separate.
+
+| Figure and view | Lean, mL M4 → M5 | Recline, mL M4 → M5 | Last sample, mL M4 → M5 | Peak vertical travel, mm M4 → M5 |
+| --- | ---: | ---: | ---: | ---: |
+| Morgan, medium Kai, shirt, profile | 115.616 → 34.761 | 122.720 → 39.678 | 1.973 → 1.997 | 11.586 → 11.775 |
+| Robin, high Theo, blouse, three-quarter | 126.925 → 42.009 | 135.777 → 50.883 | 2.101 → 2.129 | 11.695 → 11.865 |
+
+The candidate reduces peak shape change on both builds while retaining vertical movement. The stop also loses some forward travel. At support 0, 0.5 and 1 the M5 right-side depth peaks were 3.53, 1.70 and 0 mm for Morgan and 4.31, 2.20 and 0 mm for Robin. The first spring trial could oscillate under low damping. Solving resistance at the midpoint passed sustained compression at 3, 6, 12 and 16 Hz with damping ratio 0.1. No new serialized settings.
+
+**Contact and delivery.** In both studies the measured rim stayed fixed, weights were normalized, and no face flipped. Across the four response conditions there were no added negative gap samples relative to each motion-off baseline. Morgan had 3,814 existing samples with at most 40 in one frame, Robin 13,269 with at most 140. Both maxima first occur at frame 0. Counts include hidden body surfaces and trim. A nearest-normal sign is a diagnostic, not proof of exposed clipping. The independent Robin captures differed around the eyes on 16 frames, consistent with different blink phases in these builds. Motion-off torso pixels matched. Morgan matched across all pixels. Medium Theo and high Kai also passed ten front-view samples for rim and inversion without a contact scan.
+
+- On the separate 1.76 m Morgan walk, two additional samples remained at free motion. Frames 2 and 15 showed −0.0549 and −0.0553 mm against 1,646 existing samples. No additions at 65% support or in run and jump. This remains a review item.
+- Reopened projects retained semantic equality. Across 211 samples each, M5 GLB comparisons covered 38,824 Morgan shirt points and 445,632 Robin skin and blouse points including seam duplicates. Maximum error was below 0.00024 mm. Covered Morgan skin is omitted during export. Robin has 24 vertices requiring an eight-weight reader. Walk, run, jump and companion idle also passed visible-point comparison.
+- The shared medium Theo Jump recipe at 45% support produced a peak of 16.698 mm in M4 and 15.281 mm in M5 at frame 8.5, with 28.116 mm free. At 83 whole and half frames the original rig with helper keys removed had 2,065 negative samples. The original motion and both re-solves added none. This check used the anatomy branch and does not establish retiming or facial parity on later main.
+
+**Local checks.** Private Debug app build and 22 focused tests passed. The disposable session check exercised add, unlink, Right, grouped drag, undo, cancellation, redo, numeric commit and recipe reopening. Physical mouse tracking, focus routing and Escape in a visible window remain unverified. The coordinator reported six passes on the automation candidate `f985c631d` with `12fc65db8`, including two real Python workflows and two expected denials. Both figures preserved 14/1 mm authored limits and applied 4.4064384/1 and 5.0448384/1 mm. The largest overshoot across 1,228 exported helper translation keys was 7.3 nm.
+
+**M4 performance.** Local M4 Pro Release software preview at 400 × 500 alternated draw order across the same frame. After 300 warm frames per side, the median of five 300-frame differences in p95 process CPU time was +0.045 ms (−1.072 to +0.978). Other jobs affected wall rate, which ranged from 16.1 to 31.8 fps off and 15.4 to 30.9 on. Separate runs measured 76.23 ms cold solve and keys, 0.029 ms cancellation acknowledgement, 137,510,912 → 145,883,136 bytes peak RSS and 0.0507 ms median random pose p95 on. RSS includes the renderer. The external M1 Pro check at `4a3f353a6` used Debug libraries with an optimized driver, 600 warm frames and 3,000 measured frames. Paired CPU evaluation p95 rose by 0.132 ms. Metal preview including PNG readback ran at 30.285 → 29.852 fps, cache estimate rose by 1,584,440 bytes and cancellation took 1.384 ms. Neither check measures isolated GPU time or M5 Release performance.
+
+Reproduction commands and artifact meanings are in the [review guide](../docs/BODY_DYNAMICS.md).
+
 ## Acceptance matrix
 
 Numbers below are proposed engineering targets, not measured results. Freeze them or document adjustments at M0 before evaluating the implementation. Use the same physical trajectory at each frame rate. Keep disabled and enabled runs paired.

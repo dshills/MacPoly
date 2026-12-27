@@ -11,6 +11,14 @@ The first implementation uses ordinary skin weights and animation keys. It model
 5. Review the garment across the motion. An existing fit can intersect the skin even with motion off. A changed nearest surface around the underarm can also flip the sign of a clearance sample. Review those frames directly.
 6. Save the Studio recipe to retain shape and linking choices. Add the character to a scene to keep the rig, skin weights and editable motion. Export a GLB for baked playback. Studio checks the imported hierarchy, bind pose, weights and morphs and samples the animation at whole and half frames.
 
+## Tuning the response
+
+Travel fields are upper limits. In Studio the effective depth also depends on the figure's size, fullness and projection. This keeps a lean from pushing the entire region too far through the torso. A smaller artist limit still wins. The saved recipe retains what you entered. The generated rig stores the effective travel.
+
+The spring stiffens progressively over the last 30% of each allowed axis. A compressed axis can settle while the others keep moving. This law also applies to newly solved custom dynamic bones. Existing scene keys keep their saved values. Rebuilding a Studio recipe or baking again can change motion near a travel limit.
+
+After unlinking, select **Right** to edit its response separately. Use Return or leave the numeric field to commit, or Escape to drop the draft. A slider drag records one change at release. Cancelling restores the starting recipe, including the previous garment fit. Motion edits preserve static garment corrections and can invalidate a clip-specific fit. Shape edits require a new fit.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.
@@ -33,6 +41,28 @@ bash Scripts/render-anatomy-review.sh --run --profile --contacts
 ```
 
 Each invocation writes to a fresh directory. Open `replay.html` for synchronized views, slow playback and a frame slider. The readout is the right helper's local vertical offset in millimeters. The normal-speed clips use the Studio software renderer at 30 fps. The contact report uses unmasked skin, includes trim and compares each matching vertex and frame against motion off with a threshold of −0.01 mm. The export check compares posed world positions at every whole and half frame for visible points influenced by either helper. Hidden skin is omitted from the GLB by design.
+
+## Matched pose study
+
+Use the same pose script with each build's own Debug modules. The script writes a fresh output directory on each run. The first invocation captures Morgan in profile, the second captures Robin in three-quarter view. Run the session check with the private Debug app built. Use a Release build of the libraries for timing.
+
+```sh
+bash Scripts/render-anatomy-review.sh --poses --profile --render --contacts --export
+bash Scripts/render-anatomy-review.sh --poses --theo --high --blouse --render --contacts --export
+bash Scripts/render-anatomy-review.sh --session
+bash Scripts/render-anatomy-review.sh --timing
+```
+
+Set `before` and `after` to the two matching run directories printed by the script. If the earlier revision predates the review tools, compile the current driver against its private modules using `MACPOLY_DERIVED_DATA`. Record which source revision produced the modules.
+
+```sh
+python3 Scripts/Parity/body_dynamics_metrics.py "$before/frames" "$after/frames"
+python3 Scripts/Parity/body_dynamics_comparison.py "$before/frames" "$after/frames" "$after/review.html"
+```
+
+The signed mesh difference sums oriented triangle volumes on the same moving patch in two poses with a shared rim. A positive value indicates expansion relative to the motion-off surface. This comparison measures a change in mesh shape. It cannot measure tissue volume. Inspect the matching silhouette and the unmasked contact scan as well.
+
+Open `Study.macpoly` for the scripted stop, arm lift, turn, lean and seated recline. The motion uses authored joint rotations on a copy of the solved initial stance with stationary IK goals removed. The camera tracks the chest. The Studio recipe saves the character and response with Idle selected. The custom action travels with the project and its GLB. The separate session check calls the real app's history and binding methods in a disposable process. It does not exercise desktop event routing.
 
 ## Review limits
 

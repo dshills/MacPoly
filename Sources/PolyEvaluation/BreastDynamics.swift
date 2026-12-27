@@ -44,6 +44,13 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
             vertical = span * (0.20 + shape.fullness * 0.026)
             depth = height * shape.projection * 0.032
         }
+        // Axial motion changes the volume under the whole moving patch.
+        // Keep the normal excursion small relative to both its radius and
+        // the authored relief. Leave the tangential axes independent.
+        var normalTravel: Double {
+            min(height * 0.008, min(radius, vertical) * 0.024 + depth * 0.07)
+        }
+
         func amount(_ p: V) -> Double {
             let x = abs(p.x)
             guard p.z > 0, x > width * 0.035, x < spread + radius, abs(p.y - center) < vertical else { return 0 }
@@ -121,7 +128,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 if !tops.isEmpty { response.support = max(response.support, garmentSupport) }
                 // The rib cage and midline remain outside the local travel envelope.
                 response.travel.x = min(response.travel.x, region.spread * 0.50)
-                response.travel.z = min(response.travel.z, region.height * 0.008)
+                response.travel.z = min(response.travel.z, region.normalTravel)
                 var proxies = [DynamicMotion.Control.Collider]()
                 if armContact {
                     // Match DetailedBody.Size.armR and the outer deltoid

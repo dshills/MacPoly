@@ -4531,6 +4531,14 @@ private actor CharacterStudioPreview {
         continuousField = nil
     }
 
+    /// Returning one field to its starting value does not restore a fit
+    /// invalidated during the drag. Restore the whole cut without a history step.
+    func cancelDynamicsGesture() {
+        guard let start = dragOrigin else { return }
+        continuousField = nil
+        restore(start)
+    }
+
     private func remember(_ start: StudioCharacter) {
         previous.append(start)
         if previous.count > 80 { previous.removeFirst() }

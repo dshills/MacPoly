@@ -120,9 +120,16 @@ public struct DynamicMotion: Sendable {
         for i in driven.indices {
             let joint = driven[i], parent = rest[joint.parentJointID!]!
             let neutral = simd_quatd(parent).normalized
-            let result = try controls[i].settings.solve(anchors[i], neutral: neutral,
+            let result: DynamicBone.Response
+            do {
+                result = try controls[i].settings.solve(anchors[i], neutral: neutral,
                                                        looping: loops ?? (clip?.terminalKeyFrame != nil),
                                                        interval: interval, cancelled: cancelled)
+            } catch DynamicBone.Failure.impossibleContact(let sample, let collider) {
+                let tick = first + TimeClock.secondsToTicks(Double(sample) * interval)
+                let frame = String(format: "%.3f", clip?.frame(atTick: tick) ?? 0)
+                throw fail("‘\(joint.name)’ cannot clear collider \(collider + 1) at frame \(frame). Check travel and radius.")
+            }
             solved.append(Channel(joint: joint, settings: controls[i].settings, result: result, scale: scales[i]))
         }
         origin = scene.documentID

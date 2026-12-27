@@ -6,6 +6,20 @@ import XCTest
 final class DynamicBoneTests: XCTestCase {
     typealias A = DynamicBone.Anchor
     let identity = simd_quatd(real: 1, imag: SIMD3<Double>.zero)
+    func testTenSecondsNeutralAndSettlingAfterImpulse() throws {
+        let settings = DynamicBone()
+        let anchors = (0...2400).map { i -> A in
+            A([i <= 240 ? 0 : min(0.3, Double(i - 240) / 800), 0, 0])
+        }
+        let solution = try settings.solve(anchors, neutral: identity)
+        XCTAssertLessThan(solution.offsets.prefix(240).map { simd_length($0) }.max()!, 0.0001)
+        let peak = solution.offsets[480...].map { simd_length($0) }.max()!
+        XCTAssertGreaterThan(solution.offsets[485].x, 0)
+        XCTAssertLessThan(solution.offsets[720...].map { simd_length($0) }.max()!, peak * 0.01)
+        let idle = try settings.solve(Array(repeating: A(.zero), count: 2401), neutral: identity)
+        XCTAssertTrue(idle.offsets.allSatisfy { $0 == .zero })
+    }
+
     func testSteadyTravelStopAndRest() throws {
         let steady = (0...2400).map { A([Double($0) / 480, 0, 0]) }
         var spring = DynamicBone()
@@ -31,6 +45,42 @@ final class DynamicBoneTests: XCTestCase {
         XCTAssertEqual(path.offsets[0].x, -expected, accuracy: 1e-8)
         XCTAssertEqual(path.offsets[1].y, expected, accuracy: 1e-8)
         XCTAssertEqual(path.offsets[2], .zero)
+    }
+
+    func testLowDampingUnderSustainedCompressionSettles() throws {
+        let leaning = A(.zero, axes: simd_quatd(angle: .pi / 2, axis: [1, 0, 0]))
+        let sequence = [A(.zero)] + Array(repeating: leaning, count: 2400)
+        for hz in [3.0, 6, 12, 16] {
+            var spring = DynamicBone()
+            spring.frequency = hz
+            spring.damping = 0.1
+            spring.travel.z = spring.gravityResponse * 9.81 / (2 * pow(2 * .pi * hz, 2))
+            let rest = try spring.solve([leaning], neutral: identity).offsets[0]
+            let response = try spring.solve(sequence, neutral: identity)
+            let error = response.offsets.suffix(240).map { abs($0.z - rest.z) }.max()!
+            XCTAssertLessThan(error, 1e-7)
+        }
+    }
+
+    func testCompressedRestAndReleaseUseTheSameEquilibrium() throws {
+        var spring = DynamicBone()
+        spring.travel.z = 0.004
+        let angle = simd_quatd(angle: -Double.pi / 3, axis: [1, 0, 0])
+        let lean = A(.zero, axes: angle)
+        var sequence = Array(repeating: lean, count: 241)
+        sequence += (1...120).map { i in A(.zero, axes: simd_slerp(angle, identity, Double(i)/120)) }
+        sequence += Array(repeating: A(.zero), count: 240)
+        let response = try spring.solve(sequence, neutral: identity)
+        let settled = response.offsets[0]
+        XCTAssertGreaterThan(abs(settled.z), 0.0028)
+        XCTAssertLessThan(abs(settled.z), spring.travel.z)
+        XCTAssertLessThan(response.offsets.prefix(241).map { simd_distance($0, settled) }.max()!, 1e-8)
+        XCTAssertTrue(response.offsets.allSatisfy { abs($0.z) <= spring.travel.z + 1e-10 })
+        XCTAssertLessThan(simd_length(try XCTUnwrap(response.offsets.last)), 0.00001)
+        let contact = DynamicBone.Capsule([-0.043, -1, 0], [-0.043, 1, 0], radius: 0.04)
+        let left = try spring.solve([A(.zero, axes: angle, contacts: [contact])], neutral: identity)
+        XCTAssertEqual(simd_length(left.offsets[0]), 0, accuracy: 1e-9)
+        XCTAssertEqual(try spring.solve([lean], neutral: identity).offsets[0], settled)
     }
 
     func testCloseArmSupportsMotionWithoutOverridingHardContact() throws {
