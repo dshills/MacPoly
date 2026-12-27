@@ -1,10 +1,103 @@
 import Foundation
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 import PolyExchange
 import PolyStorage
 import simd
 import XCTest
+
+final class StudioPoseClothingTests: XCTestCase {
+    func testInteriorCrossingWithoutInsideVerticesAndTouchExclusions() throws {
+        let a = StudioTriangle([0,0,0], [2,0,0], [0,2,0])
+        let b = StudioTriangle([-1,0.5,-1], [3,0.5,-1], [1,0.5,1])
+        let hit = try XCTUnwrap(a.crosses(b))
+        XCTAssertEqual(hit.length, 1.5, accuracy: 1e-10)
+        XCTAssertLessThan(simd_distance(hit.point, [0.75,0.5,0]), 1e-10)
+        XCTAssertEqual(try XCTUnwrap(b.crosses(a)).length, hit.length, accuracy: 1e-10)
+        XCTAssertNil(a.crosses(a))
+        XCTAssertNil(a.crosses(.init([0,0,0.001], [2,0,0.001], [0,2,0.001])))
+        XCTAssertNil(a.crosses(.init([0,0,0], [1,0,0], [0,0,1])))
+        XCTAssertNil(a.crosses(.init([0.3,0.3,0], [1,0,1], [0,1,1])))
+        XCTAssertNil(a.crosses(.init([0,0,0], [0,0,0], [0,0,1])))
+        XCTAssertNil(a.crosses(.init([3,0,-1], [3,0,1], [0,3,0])))
+    }
+
+    func testKeyedArmAndLegRemeasureTheSavedCut() throws {
+        var draft = StudioCharacter(.mira), preview = StudioCharacter.Preview()
+        draft.wearsHair = false
+        draft.motion = .wave
+        draft.fittings.outerwear = .shirt
+        draft.fittings.ease = 0.23
+        let source = try preview.prepare(draft, animated: true)
+        let last = try XCTUnwrap(source.scene.clips[try XCTUnwrap(source.clipID)]).endFrame
+        let f = last / 2
+        var arm = StudioCharacter.PoseCue(), leg = StudioCharacter.PoseCue()
+        arm[.lift] = 24; arm[.swing] = 12; arm[.elbow] = -35
+        leg[.raise] = 18; leg[.stride] = 18; leg[.outward] = 6
+        try draft.editPose(.add(arm), region: .leftArm, frame: f, last: last)
+        try draft.editPose(.add(leg), region: .leftLeg, frame: f, last: last)
+        let saved = try draft.encoded()
+        let check = try preview.clothing(draft, frame: f, adjusting: .shirt)
+        XCTAssertEqual(try draft.encoded(), saved)
+        let a = try XCTUnwrap(check.pieces.first), b = try XCTUnwrap(check.trial)
+        XCTAssertEqual(a.crossed, a.regions.values.reduce(0) { $0 + $1.count })
+        XCTAssertGreaterThan(a.crossed, b.crossed)
+        XCTAssertLessThanOrEqual(b.lengthMM, a.lengthMM)
+        XCTAssertLessThanOrEqual(b.trim.crossed, a.trim.crossed)
+        for region in StudioCharacter.Clearance.Region.allCases {
+            XCTAssertLessThanOrEqual(b.regions[region]?.count ?? 0, a.regions[region]?.count ?? 0)
+        }
+        XCTAssertLessThanOrEqual(check.maximumMM, 6.02)
+        XCTAssertGreaterThan(check.moved, 0)
+        draft.motionFit = try XCTUnwrap(check.replacement)
+        let copy = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(draft, copy)
+        let after = try XCTUnwrap(preview.clothing(copy, frame: f).pieces.first)
+        XCTAssertEqual(after.fabric, b.fabric)
+        XCTAssertEqual(after.trim, b.trim)
+        let changed = try preview.prepare(copy, animated: true)
+        XCTAssertEqual(source.skeletonID, changed.skeletonID)
+        let id = try XCTUnwrap(source.scene.garments(on: source.bodyID).first)
+        let data = try XCTUnwrap(source.scene.objects[id]?.kind.meshData)
+        XCTAssertEqual(data.skinBinding, changed.scene.objects[id]?.kind.meshData?.skinBinding)
+        XCTAssertEqual(source.scene.meshes[data.meshID]?.faceCount, changed.scene.meshes[data.meshID]?.faceCount)
+        draft.clearGarmentFits()
+        XCTAssertEqual(try draft.encoded(), saved)
+        XCTAssertEqual(try preview.clothing(draft, frame: f).pieces.first?.fabric, a.fabric)
+        XCTAssertThrowsError(try preview.clothing(draft, frame: last + 1))
+        XCTAssertThrowsError(try preview.clothing(draft, frame: f, adjusting: .shirt, budgetMM: .nan))
+    }
+
+    func testSeparateGloveBootAndJacketMeasurements() throws {
+        var draft = StudioCharacter(.theo), preview = StudioCharacter.Preview()
+        draft.motion = .wave
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.fittings.leftHand = .fist
+        let before = try preview.clothing(draft, frame: 36)
+        XCTAssertEqual(Set(before.pieces.map(\.kind)), [.jacket, .boots, .gloves])
+        for piece in before.pieces {
+            XCTAssertTrue(piece.fabric.minimumMM.isFinite)
+            XCTAssertLessThanOrEqual(piece.crossed, piece.fabric.pairs + piece.trim.pairs)
+        }
+        let review = try preview.clothing(draft, frame: 36, adjusting: .jacket, region: .left)
+        XCTAssertEqual(review.pieces.count, 3)
+        if let fit = review.replacement {
+            draft[fit: .jacket] = fit
+            let updated = try preview.clothing(draft, frame: 36)
+            for other in before.pieces where other.kind != .jacket {
+                let piece = try XCTUnwrap(updated.pieces.first { $0.kind == other.kind })
+                XCTAssertEqual(piece.fabric, other.fabric)
+                XCTAssertEqual(piece.trim, other.trim)
+            }
+            draft[fit: .boots] = fit
+            XCTAssertThrowsError(try preview.prepare(draft, animated: true))
+            draft.fittings.boots = false
+            XCTAssertThrowsError(try draft.validate())
+        }
+    }
+}
 
 final class StudioBodyShapingTests: XCTestCase {
     func testShapeSharesLegacyFieldsAndClampsWithoutPersistingEditorState() throws {

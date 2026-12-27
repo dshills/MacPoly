@@ -538,6 +538,36 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var autoBlink = true
     public var posture: Posture?
     public var motionFit: MotionFit?
+    private var bootFit: MotionFit?
+    private var gloveFit: MotionFit?
+
+    public var hasGarmentFit: Bool { motionFit != nil || bootFit != nil || gloveFit != nil }
+
+    public subscript(fit kind: Garment.Kind) -> MotionFit? {
+        get {
+            switch kind {
+            case .shirt, .jacket: motionFit
+            case .boots: bootFit
+            case .gloves: gloveFit
+            default: nil
+            }
+        }
+        set {
+            switch kind {
+            case .shirt, .jacket: motionFit = newValue
+            case .boots: bootFit = newValue
+            case .gloves: gloveFit = newValue
+            default: break
+            }
+        }
+    }
+
+    public mutating func clearGarmentFits() {
+        motionFit = nil
+        bootFit = nil
+        gloveFit = nil
+    }
+
     public var stance: Posture {
         get { posture ?? Posture() }
         set { posture = newValue }
@@ -676,6 +706,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
         guard motionFit?.valid != false, motionFit == nil || fittings.outerwear != .none,
+              bootFit?.valid != false, bootFit == nil || fittings.boots,
+              gloveFit?.valid != false, gloveFit == nil || fittings.gloves,
               controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
               unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
@@ -700,7 +732,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         try value.validate()
         // Check the actual generated cut before an open replaces the
         // current draft and its undo history. make() validates the offsets.
-        if value.motionFit != nil { _ = try value.make(animated: false) }
+        if value.hasGarmentFit { _ = try value.make(animated: false) }
         return value
     }
 
@@ -1112,7 +1144,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let layersToFit = garments
         if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
-        if let motionFit { try apply(fitAdjustment(motionFit, scene: scene, body: id)) }
+        for command in try fitCommands(in: scene, on: id) { try apply(command) }
         if outfit == .layered {
             try apply(scene.ruffleCommand(skirt.fitted(to: body), on: id).command)
         }
@@ -1209,6 +1241,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             var key = recipe
             key.name = "Studio"
+            key.clearGarmentFits()
             key.motion = .idle; key.speed = 1
             key.posture = nil
             key.faceTracks = nil; key.handTracks = nil; key.poseTracks = nil
@@ -1225,6 +1258,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.clearGarmentFits()
                 original.posture = nil
                 original.fittings.leftHand = nil
                 original.fittings.rightHand = nil
@@ -1270,6 +1304,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             let colors = recipe.body.colors
             var commands = [recipe.expression(on: standing.bodyID, data: data)]
+            commands += try recipe.fitCommands(in: scene, on: standing.bodyID)
             for case let id? in data.materialSlots {
                 guard var material = scene.materials[id], material.colorLink == nil,
                       let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),

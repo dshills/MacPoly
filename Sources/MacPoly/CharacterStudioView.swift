@@ -29,7 +29,7 @@ struct CharacterStudioView: View {
             header.disabled(session.previewingKey)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172).disabled(session.editingKey)
+                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing)
                 Divider()
                 stage
                 Divider()
@@ -158,7 +158,7 @@ struct CharacterStudioView: View {
                 VStack {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
-                            Text(session.inspectionFrame == nil ? "Full body" : "Garment").tag(false)
+                            Text(session.focusPoint != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
                             Text(session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
                             .onChange(of: session.portrait) { session.refresh() }
@@ -178,7 +178,11 @@ struct CharacterStudioView: View {
                             .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.black.opacity(0.6), in: Capsule())
                     }
-                    if session.poseTimeline && session.timelineReady {
+                    if session.checkingPoseClothing, let piece = session.sourcePiece {
+                        Text("\(piece.name) · \(session.showingFit ? "Adjusted" : "Source") · F\(session.timelineFrame)")
+                            .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(.black.opacity(0.55), in: Capsule())
+                    } else if session.poseTimeline && session.timelineReady {
                         Text("\(session.poseRegion.title) · \(draft.motion.title) · F\(session.timelineFrame) · \(poseStatus)")
                             .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
                             .background(.black.opacity(0.55), in: Capsule())
@@ -275,12 +279,16 @@ struct CharacterStudioView: View {
                     case .hair: grooming
                     case .outfit: outfit
                     case .pose:
-                        poseMode
-                        if session.poseTimeline { poseKeysPanel }
-                        else if session.animated { motion } else { posture }
+                        if session.checkingPoseClothing {
+                            poseClothing
+                        } else {
+                            poseMode
+                            if session.poseTimeline { poseKeysPanel }
+                            else if session.animated { motion } else { posture }
+                        }
                     }
                 }.padding(17)
-            }.id(session.section.rawValue + (session.motionReview == nil ? "" : ".review"))
+            }.id(session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review"))
         }
     }
 
@@ -385,7 +393,7 @@ struct CharacterStudioView: View {
                 .foregroundStyle(locked ? Color.orange : accent).font(.callout)
             Text("Diagram only. Widths ≈ sampled body spans. Arms use joint lengths. Knees are measured from the sole.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if draft.motionFit != nil {
+            if draft.hasGarmentFit {
                 Text("Reshaping clears the motion fit. Undo restores it.").font(.callout).foregroundStyle(.orange)
             }
         }
@@ -864,6 +872,141 @@ struct CharacterStudioView: View {
         }.frame(height: 32).background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 6))
     }
 
+    private typealias Piece = StudioCharacter.PoseClothing.Piece
+    private typealias Zone = StudioCharacter.Clearance.Region
+
+    private func clothingMetrics(_ piece: Piece, trial: Piece?) -> some View {
+        func count(_ title: String, _ old: Int, _ new: Int?) -> some View {
+            GridRow {
+                Text(title).foregroundStyle(.secondary)
+                Text("\(old)")
+                if let new { Text("\(new)").foregroundStyle(new > old ? Color.orange : accent) }
+            }
+        }
+        return Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 6) {
+            GridRow {
+                Text("Crossed triangles").gridColumnAlignment(.leading)
+                Text("Source")
+                if trial != nil { Text("Trial").foregroundStyle(accent) }
+            }.fontWeight(.semibold)
+            count("Fabric", piece.fabric.crossed, trial?.fabric.crossed)
+            count("Trim", piece.trim.crossed, trial?.trim.crossed)
+            count("Intersection mm", Int(piece.lengthMM.rounded()), trial.map { Int($0.lengthMM.rounded()) })
+            Divider()
+            count("Inside samples", piece.fabric.inside + piece.trim.inside, trial.map { $0.fabric.inside + $0.trim.inside })
+            count("Near · 0 to <5 mm", piece.fabric.near + piece.trim.near, trial.map { $0.fabric.near + $0.trim.near })
+        }.monospacedDigit().padding(12)
+            .frame(maxWidth: .infinity).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+            .help("Transverse intersections with the complete posed body. Length sums all triangle pairs. Inside and near use signed vertex samples.")
+    }
+
+    private func clothingZones(_ piece: Piece, trial: Piece?) -> some View {
+        let garment = piece.kind == .jacket || piece.kind == .shirt
+        let zones: [Zone] = garment ? Zone.allCases : [.left, .right]
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Locate crossings").fontWeight(.medium)
+                Spacer()
+                Button("Full body") { session.focusClothing(nil) }
+                    .controlSize(.small).accessibilityIdentifier("studio.clothFull")
+            }
+            LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 7) {
+                ForEach(zones, id: \.self) { zone in
+                    let chosen = session.fitRegion == zone
+                    let n = piece.regions[zone]?.count ?? 0
+                    let after = trial.map { $0.regions[zone]?.count ?? 0 }
+                    Button { session.focusClothing(zone) } label: {
+                        HStack(spacing: 4) {
+                            Text(garment ? zone.rawValue : (zone == .left ? "Left" : "Right"))
+                            Spacer(minLength: 0)
+                            Text(after.map { "\(n)→\($0)" } ?? "\(n)").monospacedDigit()
+                        }.font(.callout).lineLimit(1).minimumScaleFactor(0.82)
+                            .padding(.horizontal, 9).padding(.vertical, 7)
+                            .foregroundStyle(chosen ? accent : .white)
+                            .background(chosen ? accent.opacity(0.16) : .white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7))
+                    }.buttonStyle(.plain).disabled(n == 0)
+                        .accessibilityIdentifier("studio.clothZone." + zone.rawValue)
+                }
+            }
+            Toggle("Adjust only the selected area", isOn: Binding(get: { session.fitLocal },
+                set: { session.changeShift(session.shiftMM, local: $0) }))
+                .disabled(session.fitRegion == nil).accessibilityIdentifier("studio.clothLocal")
+        }
+    }
+
+    private var poseClothing: some View {
+        let trial = session.attemptedFit ? session.clothing?.trial : nil
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Clothing fit", systemImage: "tshirt").font(.title3.bold())
+                Spacer()
+                Text("\(draft.motion.title) · F\(session.timelineFrame)").foregroundStyle(accent).monospacedDigit()
+            }
+            if let report = session.clothing, let piece = session.sourcePiece {
+                VStack(alignment: .leading, spacing: 11) {
+                    HStack {
+                        if report.pieces.count == 1 {
+                            Text(piece.name).font(.headline)
+                        } else {
+                            Menu(piece.name) {
+                                ForEach(report.pieces, id: \.kind) { item in
+                                    Button("\(item.name) · \(item.crossed)") { session.choosePiece(item.kind) }
+                                }
+                            }.fixedSize()
+                        }
+                        Spacer()
+                        Button("Source") { session.compareClothing(false) }
+                            .foregroundStyle(session.showingFit ? Color.white : accent)
+                            .accessibilityIdentifier("studio.clothSource")
+                        Button("Adjusted") { session.compareClothing(true) }
+                            .disabled(trial == nil).foregroundStyle(session.showingFit ? accent : Color.white)
+                            .accessibilityIdentifier("studio.clothAdjusted")
+                    }
+                    clothingMetrics(piece, trial: trial)
+                    clothingZones(piece, trial: trial)
+                    HStack {
+                        Text("Max shift").fontWeight(.medium)
+                        Slider(value: Binding(get: { session.shiftMM },
+                            set: { session.changeShift($0, local: session.fitLocal) }), in: 1...10, step: 1)
+                            .accessibilityLabel("Maximum additional shift in millimeters")
+                            .accessibilityIdentifier("studio.clothShift")
+                        Text("\(Int(session.shiftMM)) mm").monospacedDigit().frame(width: 48, alignment: .trailing)
+                    }
+                    if let trial {
+                        Text("\(piece.crossed) → \(trial.crossed) crossed  ·  \(String(format: "%.2f", report.maximumMM)) mm peak shift")
+                            .foregroundStyle(accent).monospacedDigit()
+                    } else if session.attemptedFit {
+                        Text("No improvement within these limits. Try another area, shift or frame.").foregroundStyle(.orange)
+                    } else if piece.crossed == 0 {
+                        Text("No transverse crossings at this frame.").foregroundStyle(accent)
+                    }
+                }.disabled(session.checkingFit)
+            }
+            if session.checkingFit {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(session.clothing == nil ? "Checking this pose…" : "Testing across the motion…")
+                }
+            }
+            HStack {
+                Button("Cancel") { session.closeClothing() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.clothCancel")
+                Spacer()
+                if trial != nil {
+                    Button("Apply to garment") { session.closeClothing(apply: true) }
+                        .disabled(!session.showingFit || session.updating || !session.error.isEmpty)
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.clothApply")
+                } else if let piece = session.sourcePiece {
+                    Button("Preview adjustment") { session.checkClothing(adjust: true) }
+                        .disabled(session.checkingFit || piece.crossed == 0 || session.attemptedFit)
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.clothPreview")
+                }
+            }
+            Text("Counts include covered skin. Areas follow the rig. Apply changes this garment in every pose. Other frames can get worse.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var poseKeysPanel: some View {
         let region = session.poseRegion
         let frame = session.timelineFrame
@@ -883,6 +1026,12 @@ struct CharacterStudioView: View {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 15)
                 }.disabled(!session.timelineReady || session.editingKey)
                     .accessibilityLabel(session.playing ? "Pause" : "Play").accessibilityIdentifier("studio.posePlay")
+            }
+            if draft.fittings.outerwear != .none || draft.fittings.boots || draft.fittings.gloves {
+                Button { session.checkClothing() } label: {
+                    Label("Check clothing at this frame", systemImage: "tshirt").frame(maxWidth: .infinity)
+                }.disabled(!session.timelineReady || session.previewingKey || session.playing)
+                    .accessibilityIdentifier("studio.clothCheck")
             }
             poseRegionGrid
             HStack {

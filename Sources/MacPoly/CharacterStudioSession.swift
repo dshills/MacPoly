@@ -144,6 +144,102 @@ extension MacPolyDocumentController {
         InterfaceSnapshots.isReady = { session.image != nil && !session.updating && session.error.isEmpty }
     }
 
+    private func checkGarmentPose(_ tag: String, prior: StudioCharacter,
+                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
+                                  picture: @MainActor (String) async throws -> Void,
+                                  settle: @MainActor () async throws -> Void) async throws {
+        func expect(_ result: Bool, _ message: String) throws {
+            if !result { throw PolyCoreError.invalidOperation("Clothing check failed at \(message)") }
+        }
+        func act(_ name: String) async throws { try await press(name, false, false) }
+        func measured(_ name: String) async throws {
+            let start = ContinuousClock.now
+            try await act(name)
+            while session.checkingFit && ContinuousClock.now - start < .seconds(90) {
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            try expect(!session.checkingFit && session.error.isEmpty, name + " " + session.error)
+            try await settle()
+            print("STUDIO CLOTHING \(tag) \(name) \(ContinuousClock.now - start)")
+        }
+        let left = tag == "Mira"
+        if !session.poseRegion.lowerBody { try await act("posePage.Legs & feet") }
+        try await act(left ? "region.leftLeg" : "region.rightLeg")
+        try await settle()
+        session.angle = left ? 48 : -48
+        session.portrait = false
+        session.seekTimeline(36)
+        try await settle()
+        try expect(session.poseKeys.map(\.frame) == [12,36,48] && abs(session.poseSample[.stride] - 18) < 0.00001
+                   && abs((session.footFrame?.delta.y ?? 0) - 0.18) < 0.00001, "original forward lift")
+        try await picture(tag + "-keyed")
+        try await measured("clothCheck")
+        try await act("clothZone.Hip / hem")
+        try await act("clothLocal")
+        try expect(session.fitLocal && session.fitRegion == .hem, "local adjustment")
+        try await measured("clothPreview")
+        if let trial = session.clothing?.trial, let source = session.sourcePiece {
+            try expect((trial.regions[.hem]?.count ?? 0) < (source.regions[.hem]?.count ?? 0), "targeted improvement")
+            print("STUDIO CLOTHING \(tag) local hem \(source.crossed) -> \(trial.crossed)")
+        } else {
+            try expect(session.attemptedFit && !session.showingFit, "no unsafe trial")
+            print("STUDIO CLOTHING \(tag) local hem withheld")
+        }
+        try await act("clothCancel")
+        try await settle()
+        try expect(session.recipe == prior && !session.canUndo && session.timelineFrame == 36, "cancel")
+        try await measured("clothCheck")
+        try await act(left ? "clothZone.Hip / hem" : "clothZone.Left sleeve")
+        try await picture(tag + "-source")
+        let before = session.image?.dataProvider?.data
+        try await measured("clothPreview")
+        guard let check = session.clothing, let a = session.sourcePiece, let b = check.trial,
+              b.crossed < a.crossed, b.lengthMM < a.lengthMM, a.trim.crossed >= b.trim.crossed,
+              (b.regions[.hem]?.count ?? 0) < (a.regions[.hem]?.count ?? 0) else {
+            throw PolyCoreError.invalidOperation("No verified improvement on \(tag).")
+        }
+        print("STUDIO CLOTHING \(tag) F\(check.frame) fabric \(a.fabric) -> \(b.fabric) trim \(a.trim) -> \(b.trim) moved \(check.moved) max \(check.maximumMM) mm")
+        try await picture(tag + "-adjusted")
+        guard let before, let after = session.image?.dataProvider?.data, !CFEqual(before, after) else {
+            throw PolyCoreError.invalidOperation("No visible change to the garment.")
+        }
+        try expect(!session.save() && session.recipe == prior && !session.canUndo, "isolated preview")
+        try await act("clothSource")
+        try await settle()
+        guard let source = session.image?.dataProvider?.data, CFEqual(before, source) else {
+            throw PolyCoreError.invalidOperation("Source pixels changed.")
+        }
+        try await act("clothAdjusted")
+        try await settle()
+        try await act("clothCancel")
+        try await settle()
+        try expect(!session.canUndo && session.recipe == prior && session.timelineFrame == 36, "discard trial")
+        try await measured("clothCheck")
+        try await measured("clothPreview")
+        try await act("clothApply")
+        let applied = session.recipe
+        var reset = applied
+        reset.motionFit = prior.motionFit
+        try expect(reset == prior && applied != prior && applied.motionFit == check.replacement, "only selected fit changed")
+        try await act("undo")
+        try expect(session.recipe == prior && !session.canUndo, "single undo")
+        try await act("redo")
+        try expect(session.recipe == applied, "redo")
+        try await act("save")
+        try await act("undo")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == applied && !session.isEdited && !session.canUndo, "reopen")
+        session.seekTimeline(36)
+        try await settle()
+        try await measured("clothCheck")
+        try expect(session.sourcePiece?.fabric == b.fabric && session.sourcePiece?.trim == b.trim, "reopened surfaces")
+        try await act("clothFull")
+        try await picture(tag + "-reopened")
+        try await act("clothCancel")
+        try await settle()
+    }
+
     private func checkStep(_ tag: String, prior: StudioCharacter,
                            press: @MainActor (String, Bool, Bool) async throws -> Void,
                            picture: @MainActor (String) async throws -> Void,
@@ -272,7 +368,7 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
-    private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool,
+    private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -304,7 +400,11 @@ extension MacPolyDocumentController {
             session.angle = -24
             try await act("Motion")
             try await act("poseKeys")
-            if lower {
+            if clothing {
+                try await checkGarmentPose(tag, prior: prior, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "unchanged keyed recipe")
+            } else if lower {
                 try await checkStep(tag, prior: prior, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "preserve input recipe")
@@ -455,6 +555,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if clothing {
+            print("STUDIO PASS clothing source, adjustment, cancel, undo/redo, reopen, scene and GLB \(ContinuousClock.now - started)")
+            return
+        }
         print("STUDIO PASS \(lower ? "leg and foot" : "pose") keys, source, collision, cancel, retime, undo/redo, clip switch, reopen, scene and GLB \(ContinuousClock.now - started)")
     }
 
@@ -533,8 +637,9 @@ extension MacPolyDocumentController {
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
         let legs = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_LEG_INPUT"]
-        if let input = legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil,
+        let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
+        if let input = cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }
@@ -1526,6 +1631,12 @@ extension MacPolyDocumentController {
 private actor CharacterStudioPreview {
     private lazy var artist = PictureArtist()
     private var model = StudioCharacter.Preview()
+
+    func clothing(_ recipe: StudioCharacter, frame: Int, adjusting: Garment.Kind?,
+                  region: StudioCharacter.Clearance.Region?, budgetMM: Double) throws -> StudioCharacter.PoseClothing {
+        try model.clothing(recipe, frame: frame, adjusting: adjusting, region: region, budgetMM: budgetMM)
+    }
+
     private var cached: StudioCharacter.Preview.FrameSource?
     private let useSoftware = ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
         || MTLCreateSystemDefaultDevice() == nil
@@ -1701,7 +1812,7 @@ private actor CharacterStudioPreview {
     var handTimeline: Bool { section == .hands && handPage == "Keys" }
     var usingTimeline: Bool { performing || handTimeline || poseTimeline }
     var editingKey: Bool { handTrial != nil || poseTrial != nil }
-    var previewingKey: Bool { editingKey || showingHandSource || showingPoseSource }
+    var previewingKey: Bool { editingKey || showingHandSource || showingPoseSource || checkingPoseClothing }
     var handKeys: [StudioCharacter.HandKey] { timelineReady ? recipe.handKeys(left: leftHand, last: frameCount) : [] }
     var handKey: StudioCharacter.HandKey? { handKeys.first { $0.frame == timelineFrame } }
     var destinationTaken: Bool {
@@ -1902,7 +2013,9 @@ private actor CharacterStudioPreview {
 
     private func previewRecipe() throws -> StudioCharacter {
         var copy = recipe
-        if showingPoseSource {
+        if checkingPoseClothing, showingFit, attemptedFit, let selectedPiece, let fit = clothing?.replacement {
+            copy[fit: selectedPiece] = fit
+        } else if showingPoseSource {
             try copy.editPose(.clear, region: poseRegion, frame: timelineFrame, last: frameCount)
         } else if let trial = poseTrial, !poseDestinationTaken {
             try copy.editPose(trial.replacing ? .replace(frame: trial.start, with: trial.cue) : .add(trial.cue),
@@ -1967,7 +2080,7 @@ private actor CharacterStudioPreview {
     }
 
     func seekTimeline(_ frame: Int) {
-        guard usingTimeline, timelineReady else { return }
+        guard usingTimeline, timelineReady, !checkingPoseClothing else { return }
         editing(false)
         playing = false
         timelineFrame = min(frameCount, max(0, frame))
@@ -2098,7 +2211,7 @@ private actor CharacterStudioPreview {
     }
 
     func select(_ target: Section) {
-        guard !editingKey else { return }
+        guard !editingKey, !checkingPoseClothing else { return }
         editing(false)
         if section == target && (usingTimeline || motionReview != nil) { return }
         if section == .outfit && target != .outfit { clearFit() }
@@ -2186,9 +2299,13 @@ private actor CharacterStudioPreview {
         // can still carry the old offsets even after the first event cleared
         // them. Compare every sample with the cut that owns those offsets.
         let cut = dragOrigin ?? recipe
-        let changedCut = cut.motionFit != nil && !value.sameCut(as: cut)
-        if changedCut { value.motionFit = nil }
-        else if let origin = dragOrigin, value.motionFit == nil { value.motionFit = origin.motionFit }
+        let changedCut = cut.hasGarmentFit && !value.sameCut(as: cut)
+        if changedCut { value.clearGarmentFits() }
+        else if let origin = dragOrigin {
+            for kind in [Garment.Kind.shirt, .boots, .gloves] where value[fit: kind] == nil {
+                value[fit: kind] = origin[fit: kind]
+            }
+        }
         guard value != recipe else { return }
         clearFit()
         let now = Date()
@@ -2252,7 +2369,7 @@ private actor CharacterStudioPreview {
         let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
-                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil,
+                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil || focusPoint != nil,
                                                     focus: focusPoint)
         updating = true
         error = ""
@@ -2320,7 +2437,115 @@ private actor CharacterStudioPreview {
         owner = nil
     }
 
+    private var clothingView: (portrait: Bool, zoom: Double, angle: Int)?
+    var checkingPoseClothing: Bool { clothingView != nil }
+    private(set) var clothing: StudioCharacter.PoseClothing?
+    private(set) var selectedPiece: Garment.Kind?
+    private(set) var shiftMM = 6.0
+    private(set) var attemptedFit = false
+    private(set) var fitLocal = false
+    var sourcePiece: StudioCharacter.PoseClothing.Piece? {
+        clothing?.pieces.first { $0.kind == selectedPiece }
+    }
+
+    func checkClothing(adjust: Bool = false) {
+        guard poseTimeline, timelineReady, !playing, !busy, !checkingFit,
+              !editingKey, !showingPoseSource, adjust == checkingPoseClothing else { return }
+        if !adjust {
+            clearFit()
+            clothingView = (portrait, zoom, angle)
+            portrait = false
+            zoom = 1
+            refresh()
+        }
+        let value = recipe, frame = timelineFrame, piece = adjust ? selectedPiece : nil
+        let region = fitLocal ? fitRegion : nil, budget = shiftMM
+        checkingFit = true
+        notice = ""
+        fitting = Task { [weak self, preview] in
+            do {
+                let report = try await preview.clothing(value, frame: frame, adjusting: piece, region: region, budgetMM: budget)
+                try Task.checkCancellation()
+                guard let self, checkingPoseClothing, recipe == value, timelineFrame == frame else { return }
+                checkingFit = false
+                clothing = report
+                attemptedFit = adjust
+                if let kind = piece {
+                    selectedPiece = kind
+                    showingFit = report.replacement != nil
+                    refresh()
+                } else {
+                    let first = report.pieces.max { $0.crossed < $1.crossed }
+                    choosePiece(first?.kind)
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                checkingFit = false
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    func choosePiece(_ kind: Garment.Kind?) {
+        guard !checkingFit else { return }
+        selectedPiece = kind
+        fitLocal = false
+        let region = StudioCharacter.Clearance.Region.allCases.max {
+            (sourcePiece?.regions[$0]?.count ?? 0) < (sourcePiece?.regions[$1]?.count ?? 0)
+        }
+        focusClothing(region)
+        changeShift(shiftMM, local: false)
+    }
+
+    func focusClothing(_ region: StudioCharacter.Clearance.Region?) {
+        if fitLocal { changeShift(shiftMM, local: region != nil) }
+        // Keep the source location locked for both sides of the comparison.
+        focusPoint = region.flatMap { sourcePiece?.regions[$0]?.point }
+        fitRegion = focusPoint == nil ? nil : region
+        portrait = false
+        zoom = 1
+        refresh()
+    }
+
+    func changeShift(_ amount: Double, local: Bool) {
+        guard !checkingFit else { return }
+        shiftMM = amount
+        fitLocal = local && fitRegion != nil
+        attemptedFit = false
+        if showingFit { compareClothing(false) }
+    }
+
+    func compareClothing(_ adjusted: Bool) {
+        guard !checkingFit, !adjusted || (attemptedFit && clothing?.trial != nil) else { return }
+        showingFit = adjusted
+        refresh()
+    }
+
+    func closeClothing(apply: Bool = false) {
+        guard let old = clothingView else { return }
+        var copy = recipe
+        if apply {
+            guard !checkingFit, !updating, error.isEmpty, showingFit, attemptedFit,
+                  let fit = clothing?.replacement, let kind = selectedPiece,
+                  kind == clothing?.trial?.kind, timelineFrame == clothing?.frame else { return }
+            copy[fit: kind] = fit
+        }
+        clearFit()
+        portrait = old.portrait
+        angle = old.angle
+        zoom = old.zoom
+        if apply {
+            edit(copy)
+            notice = "Fit applied across the motion. Undo restores the source garment."
+        } else { refresh() }
+    }
+
     func clearFit() {
+        clothingView = nil
+        clothing = nil
+        selectedPiece = nil
+        attemptedFit = false
+        fitLocal = false
         if checkingFit { notice = "" }
         fitting?.cancel()
         fitting = nil

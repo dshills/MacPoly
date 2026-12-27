@@ -862,7 +862,7 @@ extension StudioCharacter {
             }
         }
 
-        private func packed(_ moves: [SIMD3<Double>], limitMM: Double) -> MotionFit {
+        fileprivate func packed(_ moves: [SIMD3<Double>], limitMM: Double) -> MotionFit {
             var words = [Int16]()
             for v in moves {
                 for x in [v.x, v.y, v.z] {
@@ -874,6 +874,20 @@ extension StudioCharacter {
                 }
             }
             return MotionFit(surface: MotionFit.stamp(mesh), offsets: words.withUnsafeBytes { Data($0) }, limitMM: limitMM)
+        }
+    }
+
+
+    func fitCommands(in scene: DocumentSnapshot, on body: ObjectID) throws -> [DocumentCommand] {
+        guard hasGarmentFit else { return [] }
+        return try garments.compactMap { garment in
+            guard let fit = self[fit: garment.kind] else { return nil }
+            guard let id = scene.garments(on: body).first(where: { scene.objects[$0]?.garment?.kind == garment.kind }),
+                  let meshID = scene.objects[id]?.kind.meshData?.meshID, let mesh = scene.meshes[meshID] else {
+                throw PolyCoreError.invalidOperation("Missing garment for the saved fit.")
+            }
+            let shell = try Shell(mesh, slots: garment.tints.count)
+            return .replaceMesh(meshID: meshID, newMesh: try shell.adjusted(fit), label: "Fit " + garment.kind.title)
         }
     }
 
@@ -1198,5 +1212,417 @@ extension StudioCharacter {
                                               nextRevision: start.revision).get().snapshot
         }
         return scene
+    }
+}
+
+/// Strict intersections of the triangles actually used for display. A
+/// coplanar overlap or a point/edge touch is not a transverse crossing.
+struct StudioTriangle {
+    typealias V = SIMD3<Double>
+    let a, b, c, lo, hi: V
+    let ids: SIMD3<UInt64>
+    let slot: Int
+
+    init(_ a: V, _ b: V, _ c: V, ids: SIMD3<UInt64> = .zero, slot: Int = 0) {
+        self.a = a; self.b = b; self.c = c
+        self.ids = ids; self.slot = slot
+        lo = simd_min(a, simd_min(b, c))
+        hi = simd_max(a, simd_max(b, c))
+    }
+
+    static func triangles(_ mesh: MeshHandle, world: simd_double4x4, slots: Int = .max) throws -> [Self] {
+        let display = try mesh.triangulateDisplay().get().displayMesh
+        defer { withExtendedLifetime((mesh, display)) {} }
+        let vertices = display.vertices, indices = display.indices
+        let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map {
+            ($0.id, world.transformPoint(V(pgVec3d: $0.position)))
+        })
+        var result = [Self]()
+        result.reserveCapacity(indices.count / 3)
+        for i in stride(from: 0, to: indices.count, by: 3) {
+            let a = vertices[Int(indices[i])], slot = Int(a.materialSlot)
+            guard slot < slots else { continue }  // attached skin at the openings
+            let ids = SIMD3(a.vertexID, vertices[Int(indices[i+1])].vertexID, vertices[Int(indices[i+2])].vertexID)
+            guard let p = points[ids.x], let q = points[ids.y], let r = points[ids.z] else {
+                throw PolyCoreError.invalidOperation("Missing vertex in the display surface.")
+            }
+            result.append(Self(p, q, r, ids: ids, slot: slot))
+        }
+        return result
+    }
+
+    func crosses(_ other: Self) -> (point: V, length: Double)? {
+        guard !any(hi .< other.lo), !any(lo .> other.hi) else { return nil }
+        // Intersect each triangle with the other's plane, then overlap
+        // their two intervals along the shared line in meters.
+        let eps = 1e-8
+        func slice(_ t: Self, _ plane: Self) -> (V, V)? {
+            let n = simd_cross(plane.b - plane.a, plane.c - plane.a)
+            let size = simd_length(n)
+            guard size > 1e-14 else { return nil }
+            let s = simd_dot(t.a - plane.a, n), u = simd_dot(t.b - plane.a, n), v = simd_dot(t.c - plane.a, n)
+            guard min(s,u,v) < -eps * size, max(s,u,v) > eps * size else { return nil }
+            // Choose the vertex on the opposite side from both others.
+            func cut(_ x: V, _ y: V, _ z: V, _ dx: Double, _ dy: Double, _ dz: Double) -> (V,V) {
+                (x + (y - x) * (dx / (dx - dy)), x + (z - x) * (dx / (dx - dz)))
+            }
+            if (u < 0) == (v < 0) { return cut(t.a,t.b,t.c,s,u,v) }
+            if (s < 0) == (v < 0) { return cut(t.b,t.a,t.c,u,s,v) }
+            return cut(t.c,t.a,t.b,v,s,u)
+        }
+        guard let (p,q) = slice(self, other), let (r,s) = slice(other, self) else { return nil }
+        let span = simd_distance(p, q)
+        guard span > eps else { return nil }
+        let axis = (q - p) / span
+        let x = simd_dot(r-p,axis), y = simd_dot(s-p,axis)
+        let start = max(0,min(x,y)), end = min(span,max(x,y))
+        guard end - start > eps else { return nil }
+        return (p + axis * ((start + end) / 2), end - start)
+    }
+}
+
+/// Bucket triangles by their full bounds. De-duplicate visits when a
+/// garment/body pair spans several cells. No sampling of edges or frames.
+private struct StudioSkinGrid {
+    typealias V = SIMD3<Double>
+    let skin: [StudioTriangle]
+    let start: V
+    let scale: Double
+    private var bins = [Int: [Int]]()
+    private var seen: [Int]
+    private var serial = 0
+
+    init(_ mesh: MeshHandle, world: simd_double4x4) throws {
+        skin = try StudioTriangle.triangles(mesh, world: world)
+        let low = skin.reduce(V(repeating: .infinity)) { simd_min($0, $1.lo) }
+        let high = skin.reduce(V(repeating: -.infinity)) { simd_max($0, $1.hi) }
+        guard !skin.isEmpty, low.isFinite, high.isFinite else {
+            throw PolyCoreError.invalidOperation("No finite body surface.")
+        }
+        start = low
+        scale = 64 / max(0.001, (high - low).max())
+        seen = Array(repeating: 0, count: skin.count)
+        for (i,t) in skin.enumerated() {
+            if i.isMultiple(of: 2048) { try Task.checkCancellation() }
+            let box = bounds(t)
+            for x in box.x { for y in box.y { for z in box.z {
+                bins[x + 65 * (y + 65 * z), default: []].append(i)
+            } } }
+        }
+    }
+
+    private func bounds(_ t: StudioTriangle) -> (x: ClosedRange<Int>, y: ClosedRange<Int>, z: ClosedRange<Int>) {
+        let a = simd_clamp((t.lo - start) * scale, V.zero, V(repeating: 64))
+        let b = simd_clamp((t.hi - start) * scale, V.zero, V(repeating: 64))
+        return (Int(a.x)...Int(b.x), Int(a.y)...Int(b.y), Int(a.z)...Int(b.z))
+    }
+
+    mutating func crossings(_ t: StudioTriangle, _ visit: (StudioTriangle, V, Double) -> Void) {
+        serial += 1
+        let box = bounds(t)
+        for x in box.x { for y in box.y { for z in box.z {
+            guard let list = bins[x + 65 * (y + 65 * z)] else { continue }
+            for i in list where seen[i] != serial {
+                seen[i] = serial
+                if let hit = t.crosses(skin[i]) { visit(skin[i], hit.point, hit.length) }
+            }
+        } } }
+    }
+}
+
+extension StudioCharacter {
+    public struct PoseClothing: Sendable {
+        /// Crossed counts unique garment faces. Pairs and summed segment length
+        /// include every skin triangle. Inside and near are separate vertex tests.
+        public struct Surface: Equatable, Sendable {
+            public fileprivate(set) var crossed = 0, pairs = 0, inside = 0, near = 0
+            public fileprivate(set) var lengthMM = 0.0, minimumMM = Double.infinity
+        }
+        public struct Area: Sendable {
+            public fileprivate(set) var count = 0
+            public fileprivate(set) var point = SIMD3<Double>.zero
+            fileprivate var longest = 0.0
+        }
+        public struct Piece: Sendable {
+            public let kind: Garment.Kind
+            public let name: String
+            public fileprivate(set) var fabric = Surface(), trim = Surface()
+            public fileprivate(set) var regions = [Clearance.Region: Area]()
+            public var crossed: Int { fabric.crossed + trim.crossed }
+            public var lengthMM: Double { fabric.lengthMM + trim.lengthMM }
+        }
+        public let frame: Int
+        public fileprivate(set) var pieces = [Piece]()
+        public fileprivate(set) var trial: Piece?
+        public fileprivate(set) var replacement: MotionFit?
+        public fileprivate(set) var moved = 0
+        public fileprivate(set) var maximumMM = 0.0
+    }
+
+    private struct Patch {
+        var report: PoseClothing.Piece
+        var affected = Set<UInt64>()
+        var faces = [StudioTriangle]()
+    }
+
+    /// Inputs are the posed figure and the original unshifted garment meshes.
+    /// Measure the saved and trial shells against exactly the same body.
+    fileprivate func inspectClothing(_ scene: DocumentSnapshot, rig id: SkeletonID, wearer: ObjectID,
+                                     clip: ClipID, frame: Int, adjusting kind: Garment.Kind?,
+                                     region: Clearance.Region?, budgetMM: Double) throws -> PoseClothing {
+        guard let rig = scene.skeletons[id], let action = scene.clips[clip],
+              (action.startFrame...action.endFrame).contains(frame), (1...10).contains(budgetMM) else {
+            throw PolyCoreError.invalidOperation("Choose a motion frame and a shift between 1 and 10 mm.")
+        }
+        func sample(_ frame: Int) throws -> (EvaluatedPose, [ObjectID: simd_double4x4], EvaluatedSkeleton,
+                                              MeshHandle, simd_double4x4, MeshSurfaceIndex) {
+            try Task.checkCancellation()
+            let evaluation = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, frame: frame)
+            guard !evaluation.hasErrors else { throw PolyCoreError.invalidOperation("Cannot evaluate this pose.") }
+            let pose = evaluation.pose
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            let solved = try SkinningEvaluator.checkedSkeleton(rig, pose: pose, objectWorldMatrices: worlds, curves: scene.rigCurves)
+            guard let body = SceneEvaluator.posedMesh(wearer, snapshot: scene, pose: pose, quality: .full,
+                                                      matrices: worlds, skeletons: [id: solved]), let world = worlds[wearer] else {
+                throw PolyCoreError.invalidOperation("No posed body surface.")
+            }
+            let surface = try body.makeSurfaceIndex(targetToSource: world, documentID: scene.documentID).get()
+            return (pose, worlds, solved, body, world, surface)
+        }
+        let (pose, worlds, solved, body, world, surface) = try sample(frame)
+        var grid = try StudioSkinGrid(body, world: world)
+        let human = try HumanBones(rig)
+        var report = PoseClothing(frame: frame)
+        let parents = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.parentJointID) })
+        for piece in scene.garments(on: wearer) {
+            try Task.checkCancellation()
+            guard let garment = scene.objects[piece]?.garment, let data = scene.objects[piece]?.kind.meshData,
+                  let binding = data.skinBinding, let original = scene.meshes[data.meshID], let place = worlds[piece] else {
+                throw PolyCoreError.invalidOperation("A fitted piece is missing its skin or mesh.")
+            }
+            let labels = rig.joints.map { node -> Clearance.Region in
+                var current: JointID? = node.id
+                while let bone = current {
+                    if bone == human.left.upperArm || bone == human.left.shoulder || (garment.kind == .boots && bone == human.left.thigh) { return .left }
+                    if bone == human.right.upperArm || bone == human.right.shoulder || (garment.kind == .boots && bone == human.right.thigh) { return .right }
+                    if bone == human.chest || bone == human.spine { return .torso }
+                    if bone == human.hips { return .hem }
+                    current = parents[bone] ?? nil
+                }
+                return .torso
+            }
+            let shell = try Shell(original, slots: garment.tints.count)
+            let saved = self[fit: garment.kind]
+            let active = kind == garment.kind
+            let title = garment.shirtShape == .blouse ? "Blouse" : garment.kind.title
+            var zones = [UInt64: Clearance.Region]()
+            for (key, weight) in binding.vertexWeights {
+                if let i = weight.slots.max(by: { weight.share($0) < weight.share($1) }) {
+                    let joint = Int(weight.joint(i))
+                    guard labels.indices.contains(joint) else { throw PolyCoreError.invalidOperation("Missing clothing joint.") }
+                    zones[key] = labels[joint]
+                }
+            }
+
+            func inspect(_ fit: MotionFit?, collect: Bool) throws -> Patch {
+                let bind = try fit.map { try shell.adjusted($0) } ?? original
+                let cloth = SkinningEvaluator.deformMesh(baseMesh: bind, meshWorldMatrix: place, shapeKeys: data.shownShapeKeys(),
+                                                         skinBinding: binding, evaluatedSkeleton: solved, pose: pose, skeleton: rig)
+                defer { withExtendedLifetime(cloth) {} }
+                let tris = try StudioTriangle.triangles(cloth, world: place, slots: garment.tints.count)
+                var result = Patch(report: .init(kind: garment.kind, name: title))
+                var panels = PoseClothing.Surface(), trim = PoseClothing.Surface()
+                if collect { result.faces = tris }
+                for t in tris {
+                    let zone = zones[t.ids.y] == zones[t.ids.z] ? (zones[t.ids.y] ?? .torso) : (zones[t.ids.x] ?? .torso)
+                    var pairs = 0, length = 0.0
+                    grid.crossings(t) { _, point, extent in
+                        length += extent
+                        pairs += 1
+                        var area = result.report.regions[zone] ?? PoseClothing.Area()
+                        if extent > area.longest { area.longest = extent; area.point = point }
+                        result.report.regions[zone] = area
+                    }
+                    if pairs > 0 {
+                        if collect && (region == nil || region == zone) {
+                            for k in 0..<3 { result.affected.insert(t.ids[k]) }
+                        }
+                        result.report.regions[zone, default: .init()].count += 1
+                        if t.slot == 0 { panels.crossed += 1; panels.pairs += pairs; panels.lengthMM += length * 1000 }
+                        else { trim.crossed += 1; trim.pairs += pairs; trim.lengthMM += length * 1000 }
+                    }
+                }
+                for v in cloth.vertices {
+                    let isPanel = shell.fabric.contains(v.id)
+                    guard isPanel || shell.trim.contains(v.id) else { continue }
+                    let p = place.transformPoint(SIMD3(pgVec3d: v.position))
+                    guard let hit = surface.nearest(to: p) else { throw PolyCoreError.invalidOperation("Missing body sample.") }
+                    let gap = hit.distance * (simd_dot(p - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                    var group = isPanel ? panels : trim
+                    group.minimumMM = min(group.minimumMM, gap)
+                    if gap < -0.01 { group.inside += 1 }
+                    else if gap >= 0 && gap < 5 { group.near += 1 }
+                    if isPanel { panels = group } else { trim = group }
+                }
+                result.report.fabric = panels
+                result.report.trim = trim
+                return result
+            }
+            let start = try inspect(saved, collect: active)
+            report.pieces.append(start.report)
+            guard active, !start.affected.isEmpty else { continue }
+            func skinMotion(_ solved: EvaluatedSkeleton, _ place: simd_double4x4) -> SkinningEvaluator.BoneMotion {
+                let back = place.inverse
+                let matrices = rig.joints.map { bone -> simd_double4x4 in
+                    let bind = solved.place == nil ? bone.inverseBindMatrix : solved.jointInverseBindMatrices[bone.id] ?? bone.inverseBindMatrix
+                    return back * (solved.jointWorldMatrices[bone.id] ?? matrix_identity_double4x4) * bind * place
+                }
+                return SkinningEvaluator.BoneMotion(matrices, dual: binding.useDualQuaternion)
+            }
+            let motion = skinMotion(solved, place)
+            let zero = Array(repeating: SIMD3<Double>.zero, count: shell.positions.count)
+            // Search only incident faces of crossed triangles. Score a bind-space
+            // move with its posed position, guard the local orientation and
+            // preserve the edge, attached-skin and total movement constraints.
+            let initial = try saved?.moves(for: original) ?? zero
+            let limit = saved?.limitMM ?? 14
+            let ids = original.vertices.map(\.id)
+            var points = zero
+            var incident = Array(repeating: [SIMD3<Int>](), count: ids.count)
+            for t in start.faces {
+                guard let a = shell.indices[t.ids.x], let b = shell.indices[t.ids.y], let c = shell.indices[t.ids.z] else {
+                    throw PolyCoreError.invalidOperation("Invalid fitted face.")
+                }
+                points[a] = t.a; points[b] = t.b; points[c] = t.c
+                for i in [a,b,c] { incident[i].append([a,b,c]) }
+            }
+            let baseline = points
+            let affected = ids.indices.filter {
+                start.affected.contains(ids[$0]) && !shell.fixed.contains($0) && (region == nil || zones[ids[$0]] == region)
+            }
+            // Protect close points across the motion too. These additional
+            // samples constrain the search, not the current-frame counts.
+            var guards = Array(repeating: [Shell.Contact](), count: ids.count)
+            let anchors = Set((0...16).map { action.startFrame + (action.endFrame - action.startFrame) * $0 / 16 })
+            for f in anchors.sorted() where f != frame {
+                let (_, transforms, other, _, _, skin) = try sample(f)
+                guard let matrix = transforms[piece] else { throw PolyCoreError.invalidOperation("Missing garment transform.") }
+                let bones = skinMotion(other, matrix)
+                for i in affected {
+                    guard let weights = binding.vertexWeights[ids[i]] else { continue }
+                    let p = matrix.transformPoint(bones.move(shell.positions[i] + initial[i], weights))
+                    guard let hit = skin.nearest(to: p), hit.distance < 0.018 else { continue }
+                    let gap = hit.distance * (simd_dot(p - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                    let origin = bones.move(.zero, weights)
+                    func axis(_ v: SIMD3<Double>) -> SIMD3<Double> {
+                        matrix.transformDirection(bones.move(v, weights) - origin)
+                    }
+                    let j = simd_double3x3(columns: (axis([1,0,0]), axis([0,1,0]), axis([0,0,1])))
+                    guards[i].append(.init(surface: skin, origin: p, jacobian: j,
+                                            fabric: shell.fabric.contains(ids[i]), savedMM: gap))
+                }
+            }
+            var next = initial
+            let axes: [SIMD3<Double>] = [[1,0,0],[0,1,0],[0,0,1]]
+            for step in [0.002, 0.001, 0.001, 0.0005, 0.0005, 0.00025, 0.00025, 0.00012] {
+                try Task.checkCancellation()
+                for (ordinal, i) in affected.enumerated() {
+                    if ordinal.isMultiple(of: 32) { try Task.checkCancellation() }
+                    guard let pull = binding.vertexWeights[ids[i]] else { continue }
+                    let origin = motion.move(.zero, pull)
+                    func position(_ delta: SIMD3<Double>) -> SIMD3<Double> {
+                        baseline[i] + place.transformDirection(motion.move(delta - initial[i], pull) - origin)
+                    }
+                    func gap(_ point: SIMD3<Double>) -> Double {
+                        guard let hit = surface.nearest(to: point) else { return -.infinity }
+                        return hit.distance * (simd_dot(point - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                    }
+                    let oldGap = gap(baseline[i])
+                    func cost(_ move: SIMD3<Double>) -> Double {
+                        let p = position(move)
+                        let newGap = gap(p)
+                        guard newGap >= min(0, oldGap) - 0.01 else { return .infinity }
+                        let drift = simd_distance_squared(move, initial[i]) * 1e6
+                        var score = 0.12 * drift + 2.75 * max(0, min(4,oldGap + 3) - newGap)
+                        // A moving contact may leave one sample and approach another.
+                        // At each point protect both frequency and worst depth
+                        // over the guard frames, within the storage precision.
+                        var extraInside = 0, deepest = 0.0, previousDepth = 0.0
+                        for check in guards[i] {
+                            let q = check.origin + check.jacobian * (move - initial[i])
+                            guard let hit = check.surface.nearest(to: q) else { return .infinity }
+                            let g = hit.distance * (simd_dot(q - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                            extraInside += (g < -0.01 ? 1 : 0) - (check.savedMM < -0.01 ? 1 : 0)
+                            deepest = min(deepest, g)
+                            previousDepth = min(previousDepth, check.savedMM)
+                        }
+                        guard extraInside <= 0, deepest >= previousDepth - 0.01 else { return .infinity }
+                        for f in incident[i] {
+                            let a = f.x == i ? p : points[f.x], b = f.y == i ? p : points[f.y], c = f.z == i ? p : points[f.z]
+                            let normal = simd_cross(baseline[f.y] - baseline[f.x], baseline[f.z] - baseline[f.x])
+                            guard simd_dot(normal, simd_cross(b-a,c-a)) > 0.55 * simd_length_squared(normal) else { return .infinity }
+                            var hit = false
+                            grid.crossings(StudioTriangle(a,b,c)) { _,_,len in
+                                score += len * 1000 + (hit ? 0.5 : 12)
+                                hit = true
+                            }
+                        }
+                        return score
+                    }
+                    let center = next[i]
+                    var best = cost(center)
+                    for axis in axes {
+                        for delta in [-step, step] {
+                            let move = center + axis * min(budgetMM / 1000, abs(delta)) * (delta < 0 ? -1.0 : 1.0)
+                            guard simd_length(move) <= limit / 1000, simd_distance(move, initial[i]) <= budgetMM / 1000 + 1e-10,
+                                  shell.neighbors[i].allSatisfy({ j in
+                                      simd_distance(move, next[j]) <= 0.34 * simd_distance(shell.positions[i], shell.positions[j])
+                                  }) else { continue }
+                            let trial = cost(move)
+                            if trial < best {
+                                best = trial
+                                next[i] = move
+                            }
+                        }
+                    }
+                    points[i] = position(next[i])
+                }
+            }
+            let fit = shell.packed(next, limitMM: limit)
+            let shifts = try zip(fit.moves(for: original), initial).map { simd_distance($0,$1) * 1000 }
+            guard let largest = shifts.max(), largest <= budgetMM + 0.02,
+                  (try? shell.adjusted(fit)) != nil else { continue }
+            // Remeasure the quantized result after full skinning and triangulation.
+            let trial = try inspect(fit, collect: false).report
+            let first = start.report
+            guard trial.crossed < first.crossed, trial.lengthMM <= first.lengthMM,
+                  trial.fabric.crossed <= first.fabric.crossed, trial.trim.crossed <= first.trim.crossed,
+                  Clearance.Region.allCases.allSatisfy({
+                      (trial.regions[$0]?.count ?? 0) <= (first.regions[$0]?.count ?? 0)
+                  }),
+                  trial.fabric.inside <= first.fabric.inside, trial.trim.inside <= first.trim.inside else { continue }
+            if let region, (trial.regions[region]?.count ?? 0) >= (first.regions[region]?.count ?? 0) { continue }
+            report.trial = trial
+            report.replacement = fit
+            report.maximumMM = largest
+            report.moved = shifts.filter { $0 > 0.001 }.count
+        }
+        return report
+    }
+}
+
+extension StudioCharacter.Preview {
+    /// Keep the character and animation cache warm while comparing two cuts.
+    /// Only the garment-local offsets change between the two measurements.
+    public mutating func clothing(_ recipe: StudioCharacter, frame: Int, adjusting: Garment.Kind? = nil,
+                                  region: StudioCharacter.Clearance.Region? = nil,
+                                  budgetMM: Double = 6) throws -> StudioCharacter.PoseClothing {
+        try recipe.validate()
+        var clean = recipe
+        clean.clearGarmentFits()
+        let base = try prepare(clean, animated: true)
+        guard let clip = base.clipID else { throw PolyCoreError.invalidOperation("Choose a motion to check clothing.") }
+        return try recipe.inspectClothing(base.scene, rig: base.skeletonID, wearer: base.bodyID,
+                                          clip: clip, frame: frame, adjusting: adjusting, region: region, budgetMM: budgetMM)
     }
 }
