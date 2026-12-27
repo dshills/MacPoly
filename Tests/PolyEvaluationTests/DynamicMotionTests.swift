@@ -22,6 +22,20 @@ final class DynamicMotionTests: XCTestCase {
         return (scene, rig, clip)
     }
 
+    func testBlockedContactReportsClipFrameAndControl() throws {
+        let (scene, rig, clip) = example()
+        let parent = rig.joints[1].id, tip = rig.joints[2]
+        let blocked = DynamicMotion.Control(tip.id, colliders: [.init(parent, parent, radius: 1)])
+        XCTAssertThrowsError(try DynamicMotion(scene: scene, rigID: rig.id, clipID: clip.id, controls: [blocked])) { error in
+            guard case PolyCoreError.invalidOperation(let message) = error else {
+                return XCTFail("Expected a contact diagnostic, got \(error)")
+            }
+            XCTAssertTrue(message.contains(tip.name))
+            XCTAssertTrue(message.contains("collider 1"))
+            XCTAssertTrue(message.contains("frame 0.000"))
+        }
+    }
+
     func testSourceTimingAndBake() throws {
         var reference = [Double]()
         for fps in [24, 30, 60] {
