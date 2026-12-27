@@ -15,7 +15,7 @@ compile() {
     -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
     "Scripts/Portrait/$source.swift" -o "$work/$source"
 }
-mode=${1:?Expected build, detail, check or measure}
+mode=${1:?Expected build, detail, finish, check or measure}
 shift
 case "$mode" in
   build)
@@ -43,6 +43,9 @@ case "$mode" in
   detail)
     compile Detail -O -parse-as-library Scripts/Portrait/Grooms.swift
     "$work/Detail" "$@" ;;
+  finish)
+    compile Finish -O -parse-as-library Scripts/Portrait/Grooms.swift
+    "$work/Finish" "$@" ;;
   measure)
     compile MeasureGrooms -O
     "$work/MeasureGrooms" "$@" ;;

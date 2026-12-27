@@ -484,3 +484,37 @@ seconds for Mira (original to revised, single runs under concurrent CPU
 load). Inspect the full front images at 100% as well. The short cut
 still has a distinct edge behind the ear and the longer cut can look
 wispy at the ends.
+
+## Crown and ends
+
+This optional pass combs existing guides in the six refined portraits.
+Start from the `detail` output each time. Applying the displacement twice
+would compound it. Use a new output directory for each step.
+
+```sh
+Scripts/Portrait/grooms.sh finish .build/Detail .build/Finish
+python3 Scripts/Portrait/check_finish.py .build/Detail .build/Finish
+python3 Scripts/Portrait/stage_render.py .build/Finish .build/FinishPreview \
+  --cli "$CLI" --revision "$CLI_REVISION" --lights Rim --width 384 --samples 48
+```
+
+To repeat the editing test above, copy the two front packages from
+`.build/Finish` into a fresh check directory and run `grooms.sh check`
+there. The layers are ordinary editable grooms. Select the Scalp object
+and use the Comb brush, the MCP `mesh_groom` stroke action or the Python
+`scene.tools.mesh_groom` call in [comb.py](comb.py).
+
+- Lee uses the upper segments of Scalp, Part, Layered part and Hairline.
+  Points at or below 74 mm in local Y stay put. A turn about an offset
+  crown and staggered crests vary the direction across the top.
+- Mira uses Scalp and Swept fringe below −40 mm in local Y. Neighbouring
+  ends share a curved cut line with some variation from their original
+  lengths. The middle 90% of Scalp guide tip heights spanned about 46 mm
+  before the pass and 24 mm afterwards. This excludes generated children.
+
+The authoring command checks attachment roots, segment counts, matching
+guide geometry across views and package reopen. The package comparison
+requires the same scene outside the selected grooms, including identical
+mesh, image, material and render files. These are static, head-local
+adjustments for Lee and Mira. No new guides, simulation or Studio rig
+changes are involved.
