@@ -42,6 +42,13 @@ private struct DeliveryReceipt: Codable {
 /// the image/movie. An interrupted output with no matching receipt is expendable.
 /// No worker edits a published generation, even on a failed integrity check.
 public enum DeliveryRunner {
+    static func rendererIdentity(_ plan: DeliveryPlan, backend: any FrameRenderBackend, glow: String) -> String {
+        let base = "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow
+        // Source EXRs use the tracer even when the PNG backend is Quick.
+        guard plan.shots.contains(where: { $0.image == .exr && $0.graph == nil }) else { return base }
+        return base + "/exr-" + PathTracedFrameRenderBackend.visibilityRevision(plan.traceSettings())
+    }
+
     public static func run(_ plan: DeliveryPlan, root: URL, resume: Bool = false,
                            backend: any FrameRenderBackend, cancellation: RenderCancellationToken = .init(),
                            progress: (_ task: DeliveryTaskID, _ done: Int, _ total: Int, _ reused: Bool) -> Void = { _,_,_,_ in },
@@ -84,7 +91,7 @@ public enum DeliveryRunner {
             let look = snapshot.environment.postProcess
             let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
             let frozen = FrozenDelivery(plan: plan,
-                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow,
+                renderer: rendererIdentity(plan, backend: backend, glow: glow),
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage

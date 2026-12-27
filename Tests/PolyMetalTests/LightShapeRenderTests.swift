@@ -181,6 +181,90 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testShiftedBallMissStopsAtProjectedSample() throws {
+        let light = EvaluatedLight(objectID: ObjectID(), name: "Ball", kind: .point, worldPosition: [0, 0, 1],
+                                   cameraRelativePosition: [0, 0, 1], worldDirection: [0, 0, -1], linearColor: .one,
+                                   intensity: 40, range: nil, innerCosine: 1, outerCosine: 0, castsShadows: true,
+                                   viewportVisible: true, renderVisible: true, shaping: .init(sourceRadius: 0.02))
+        let sample = try XCTUnwrap(LampSample(light, at: .zero, draw: [0.9999, 0], calibrated: true,
+                                              shape: .init(size: 0.02)))
+        // A 50 µm normal offset moves this grazing ray clear of the sphere.
+        let origin = SIMD3<Float>(0.00003, 0, 0.00004)
+        let center = SIMD3<Float>(light.worldPosition)
+        let ray = sample.direction
+        XCTAssertLessThan(simd_length(simd_cross(center, ray)), 0.02)
+        XCTAssertGreaterThan(simd_length(simd_cross(center - origin, ray)), 0.02)
+        let endpoint = ray * sample.distance
+        let projected = simd_dot(endpoint - origin, ray) / simd_length_squared(ray)
+        let reach = sample.shadowDistance(light, at: .zero, from: origin)
+        XCTAssertEqual(reach, projected, accuracy: 2e-7)
+        XCTAssertLessThan(reach, sample.distance)
+    }
+
+    func testShiftedBallShadowOnCPU() throws { try checkShiftedBallShadow(onChip: false) }
+    func testShiftedBallShadowOnMetal() throws { try checkShiftedBallShadow(onChip: true) }
+
+    /// One grazing draw per sampler. The screen is outside the lamp and precedes the biased entry
+    /// from the shifted origin by 356 µm on CPU and an estimated 142 µm on Metal.
+    private func checkShiftedBallShadow(onChip: Bool) throws {
+        typealias Point = SIMD3<Double>
+        let hit = onChip ? Point(-0.03735048, 0.01435256, -2) : Point(-0.03263670, -0.01458118, -2)
+        let screen = onChip ? Point(0.9944845, -0.0146423, -1.7375089) : Point(0.9935472, 0.0035974, -1.7313869)
+        let along = simd_normalize(screen - (hit + Point(0, 0, 0.00005)))
+        let plan = PathTraceTilePlan(width: 1, height: 1, tileSize: 16, sampleStart: onChip ? 25 : 465, calibrated: true)
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let tracer = onChip ? try MetalPathTracer(device: chip()) : nil
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        let root = scene.rootCollectionID
+        let camera = SceneObject(name: "Camera", collectionID: root,
+                                 kind: .camera(.init(projection: .orthographic(width: 0.0625), nearClip: 0.125, farClip: 100)))
+        let lamp = SceneObject(name: "Lamp", collectionID: root, transform: Transform(translation: [1, 0, -1.75]),
+                               kind: .light(.init(kind: .point, intensity: 40, shaping: .init(sourceRadius: 0.02))))
+        func triangle(_ points: [Point]) throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        }
+        let receiver = try triangle([[-1, -1, -2], [1, -1, -2], [0, 1, -2]])
+        let blocker = try triangle([Point(0, -12, -8), Point(0, 0, 16), Point(0, 12, -8)].map { $0 * 1e-6 })
+        func mesh(_ id: ObjectID, _ name: String, _ mesh: MeshHandle, _ place: Point) -> DocumentCommand {
+            let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [chalk.id])
+            return .addObject(object: SceneObject(id: id, name: name, collectionID: root,
+                              transform: Transform(translation: place), kind: .mesh(data)), mesh: mesh)
+        }
+        func pixel(_ label: String, _ travel: Double?, blocked: Bool) throws -> Float {
+            var commands: [DocumentCommand] = [.createMaterial(material: chalk), mesh(floorID, "Receiver", receiver, .zero),
+                                               .addObject(object: camera), .setActiveCamera(camera.id), .addObject(object: lamp)]
+            if let travel { commands.append(mesh(roofID, "Screen", blocker, screen + along * travel)) }
+            let doc = try DocumentReducer.apply(command: .batch(commands: commands, label: label),
+                                                to: scene, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            XCTAssertEqual(packet.instances.contains { $0.objectID == roofID && $0.renderVisible }, travel != nil, label)
+            var output: PathTraceTile?
+            if let tracer { _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 } }
+            else { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 } }
+            let tile = try XCTUnwrap(output)
+            let pick = try XCTUnwrap(tile.passes["ObjectID"]?.first).x.bitPattern
+            XCTAssertEqual(packet.pickIDToObjectID[pick], floorID, label)
+            let p = try XCTUnwrap(tile.passes["Position"]?.first)
+            XCTAssertLessThan(simd_distance(Point(Double(p.x), Double(p.y), Double(p.z)), hit), 2e-6, label)
+            let direct = try XCTUnwrap(tile.passes["Direct"]?.first).y
+            let shadow = try XCTUnwrap(tile.passes["Shadow"]?.first).y
+            XCTAssertEqual(try XCTUnwrap(tile.beauty.first).y, direct, accuracy: 1e-5, label)
+            if blocked {
+                XCTAssertGreaterThan(shadow, 0.01, label)
+                XCTAssertEqual(direct, 0, accuracy: 1e-6, label)
+            } else {
+                XCTAssertEqual(shadow, 0, accuracy: 1e-6, label)
+            }
+            return direct
+        }
+        let open = try pixel("Open", nil, blocked: false)
+        XCTAssertGreaterThan(open, 0.01)
+        _ = try pixel("Near", -0.06, blocked: true)
+        XCTAssertEqual(try pixel("Behind", 0.06, blocked: false), open, accuracy: 1e-5)
+        _ = try pixel("Grazing", 0, blocked: true)
+    }
+
     /// Making a light softer keeps its brightness.
     func testSizeKeepsTheBrightness() throws {
         for (kind, shaping) in [(LightKind.directional, LightShaping(sunAngleDegrees: 20)), (.point, LightShaping(sourceRadius: 0.4)),
