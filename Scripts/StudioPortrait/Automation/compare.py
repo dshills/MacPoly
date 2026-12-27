@@ -103,6 +103,21 @@ def guides(studio, reopen, draft):
     assert first["guides"][0]["tip"] == offset and first["guides"][0]["combed"]
     edited = first["recipe"]
     assert edited["version"] == 5
+    # Out-of-order protection, an idempotent relock, then release only one.
+    # Keep a single asymmetric stroke and deliberately switch to another cut.
+    layer = options["layer"]
+    protected = studio("groom", recipe=edited, layer=layer, guides=[2, 0], locked=True)
+    assert [x["locked"] for x in protected["guides"]] == [True, False, True]
+    held = protected["recipe"]
+    assert held["version"] == 6
+    assert studio("groom", recipe=held, layer=layer, guides=[0], locked=True)["recipe"] == held
+    released = studio("groom", recipe=held, layer=layer, guides=[2], locked=False)
+    assert [x["locked"] for x in released["guides"]] == [True, False, False]
+    edited = released["recipe"]
+    assert edited["version"] == 6
+    other = studio("recipe", recipe=edited, changes={"layers": None})["recipe"]
+    assert "layers" not in other and other["version"] == 6 and other["grooming"] == edited["grooming"]
+    assert studio("recipe", recipe=other, changes={"layers": "layered"})["recipe"] == edited
     refit = studio("recipe", recipe=edited, changes={"head": 0.146, "posture": {"tilt": 4}})["recipe"]
     restored = reopen(refit, "guides")
     assert restored["head"] == 0.146 and restored["posture"]["tilt"] == 4
@@ -111,6 +126,27 @@ def guides(studio, reopen, draft):
     state = studio("groom", recipe=restored, **options)
     guide = state["guides"][0]
     assert guide["tip"] == offset and guide["combed"] and guide["points"]
+    assert guide["locked"]
+    right = studio("groom", recipe=restored, layer=layer, side="right")["guides"][0]
+    assert right["locked"] and not right["combed"] and right["tip"] != offset
+    for operation, reason in [
+        (lambda: studio("recipe", recipe=restored, changes={"grooming": None}), "locked"),
+        (lambda: studio("groom", recipe=restored, layer=layer, guides=[2, 0], side="right",
+                        sweep=[0.01, 0.03, 0], mirror=True), "protected"),
+    ]:
+        try:
+            operation()
+        except Refusal as error:
+            assert reason in str(error).lower(), error
+        else:
+            raise AssertionError("Protected guide changed")
+    unlocked = studio("groom", recipe=restored, layer=layer, guides=[0], locked=False)
+    assert not any(row["locked"] for row in unlocked["guides"])
+    assert unlocked["recipe"]["version"] == 5
+    assert unlocked["recipe"]["grooming"] == first["recipe"]["grooming"]
+    editable = studio("groom", recipe=unlocked["recipe"], layer=layer, guides=[0],
+                      side="right", sweep=[0.01, 0.03, 0])
+    assert editable["guides"][0]["combed"]
     assert not studio("inspect")["characters"]
 
 
