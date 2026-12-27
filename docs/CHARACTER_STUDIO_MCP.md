@@ -59,6 +59,14 @@ shaped = studio.character_studio_shape(
     reset=["Waist", "Hips"], locked=["Hips"])
 ```
 
+## Standing pose
+
+Set `posture` on a draft to pose it before playback. Joint offsets are in degrees except for `step` and `lift`, which use fractions of leg length. Change just one side while preserving the other. Set `posture.offsets` to null to clear a stored articulation, or `posture` to null to remove the standing pose.
+
+```json
+{"tool":"character_studio_recipe","settings":{"changes":{"posture":{"tilt":6,"offsets":{"headTurn":-13,"left":{"wristRoll":23},"right":{"pitch":11,"step":0.08}}}}}}
+```
+
 ## Motion keys
 
 `character_studio_keys` works on the selected motion in the recipe. Supply `track` and, for eyes and hands only, `side` set to `left` or `right`. The default action lists keys. Inspect `lastFrame` and `limit` before editing. Use `add`, `replace` or `delete` with a playable `frame`. Replace can move an existing key from `fromFrame` and preserves unspecified values. Use `clear` without a frame to clear just that track. Colliding keys, unavailable axes and out-of-range settings fail.

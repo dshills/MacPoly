@@ -651,7 +651,10 @@ extension CharacterToolTests {
             "profileSculpt": .object(["nose": .double(0.21)]),
             "contours": .object(["left": .object(["jaw": .double(-0.15)])]),
             "face": .object(["settings": .object(["eyeWidth": .int(0), "eyeTilt": .double(0.17)])]),
-            "posture": .object(["tilt": .double(6)]),
+            "posture": .object(["tilt": .double(6), "offsets": .object([
+                "headTurn": .int(-13), "left": .object(["wristRoll": .int(23)]),
+                "right": .object(["pitch": .int(11), "step": .double(0.08)])
+            ])]),
             "rightLook": .array([.double(0.2), .double(-0.1)])
         ])
         let result = try await studio("recipe", ["changes": settings])
@@ -662,7 +665,28 @@ extension CharacterToolTests {
         expected.faceDepth.nose = 0.21; expected[contour: true].jaw = -0.15
         expected.face[.eyeWidth] = 0; expected.face[.eyeTilt] = 0.17
         expected.stance.tilt = 6; expected.look([0.2, -0.1], left: false)
+        expected.stance.joints.headTurn = -13
+        expected.stance.joints.left.wristRoll = 23
+        expected.stance.joints.right.pitch = 11
+        expected.stance.joints.right.step = 0.08
         XCTAssertEqual(value, expected)
+        let offset: JSONValue = .object(["posture": .object(["offsets": .object([
+            "left": .object(["wristBend": .int(16)])
+        ])])])
+        let updated = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": offset])
+        let malformed = try await studio("recipe", ["changes": .object([
+            "posture": .object(["offsets": .object(["left": .object(["pitch": .string("wrong")])])])
+        ])], fails: true)
+        XCTAssertEqual(malformed["code"]?.stringValue, "INVALID_SETTING")
+        XCTAssertTrue(malformed["message"]?.stringValue?.contains("posture.offsets.left.pitch") == true)
+        expected.stance.joints.left.wristBend = 16
+        XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(updated["recipe"]))), expected)
+        for bad in ["wristTypo", "pitch"] {
+            let invalid: JSONValue = .object(["posture": .object(["offsets": .object([
+                "right": .object([bad: .int(bad == "pitch" ? 50 : 7)])
+            ])])])
+            try await studio("recipe", ["changes": invalid], fails: true)
+        }
         let cleared = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": .object(["posture": .null])])
         expected.posture = nil
         XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(cleared["recipe"]))), expected)
