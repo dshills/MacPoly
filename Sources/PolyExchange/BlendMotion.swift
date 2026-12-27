@@ -127,6 +127,31 @@ struct BlendMotion {
          "Frames \(clip.startFrame)–\(clip.endFrame) at \(clip.fps) fps. Linear quaternion arcs split at two degrees."]
     }
 
+    private static func stripOwner(_ path: AnimatedPath) -> BlendMotionOwner? {
+        // Face sliders are baked into the mesh's shape weights.
+        if path.channel == .faceControlX || path.channel == .faceControlY {
+            return .shapes(ObjectID(rawValue:path.owner))
+        }
+        return BlendMotionOwner(path)
+    }
+
+    // Scalar driver inputs can also read a component of an ordinary track.
+    private static func inputTrack(_ path: AnimatedPath) -> TrackTarget? {
+        let id = ObjectID(rawValue:path.owner)
+        switch path.channel {
+        case .locationX, .locationY, .locationZ: return .objectTranslation(id)
+        case .scaleX, .scaleY, .scaleZ: return .objectScale(id)
+        case .lightIntensity: return .lightIntensity(id)
+        case .cameraFocalLength: return .cameraFocalLength(id)
+        case .shapeWeight: return path.element.map { .shapeKeyWeight(id,ShapeKeyID(rawValue:$0)) }
+        case .jointX, .jointY, .jointZ, .jointAngle:
+            guard let element = path.element else { return nil }
+            let rig = SkeletonID(rawValue:path.owner), joint = JointID(rawValue:element)
+            return path.channel == .jointAngle ? .jointRotation(rig,joint) : .jointTranslation(rig,joint)
+        default: return nil
+        }
+    }
+
     /// Tracks in referenced actions can move owners with no channels on the
     /// composition itself. Resolve slots before deciding which owners to sample.
     static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
@@ -138,7 +163,7 @@ struct BlendMotion {
         guard !pending.isEmpty else { return [] }
         let direct = try BlendMotion(doc,clip:clip)
         let curves = Dictionary(grouping:doc.propertyAnimation?.curves ?? [],by:\.clipID)
-        var owners = Set<BlendMotionOwner>()
+        var tracks = Set<TrackTarget>(), properties = Set<AnimatedPath>()
         for frame in try BlendSamples.frameRange(clip) {
             if pending.isEmpty { break }
             try Task.checkCancellation()
@@ -146,8 +171,8 @@ struct BlendMotion {
                 guard pending.remove(Source(clip:sample.clipID,slot:sample.slot)) != nil else { continue }
                 for track in doc.clips[sample.clipID]?.tracks ?? [] where !track.keyframes.isEmpty {
                     if let slot = sample.slot {
-                        if let target = slot.remap(track.target) { owners.insert(BlendMotionOwner(target)) }
-                    } else { owners.insert(BlendMotionOwner(track.target)) }
+                        if let target = slot.remap(track.target) { tracks.insert(target) }
+                    } else { tracks.insert(track.target) }
                 }
                 // Scalar curves live outside the clip. Match PropertyDriverEvaluator's slot filtering.
                 for curve in curves[sample.clipID] ?? [] {
@@ -156,17 +181,45 @@ struct BlendMotion {
                         guard path.channel.isObjectProperty, path.owner == slot.source.rawValue else { continue }
                         path = AnimatedPath(slot.target.rawValue,path.channel,element:path.element,key:path.key)
                     }
-                    if let owner = BlendMotionOwner(path) {
-                        owners.insert(owner)
-                    } else if path.channel == .faceControlX || path.channel == .faceControlY {
-                        // Face sliders are baked into the mesh's shape weights.
-                        owners.insert(.shapes(ObjectID(rawValue:path.owner)))
-                    } else {
-                        throw ExchangeError.unsupportedFeature(
-                            "Keep Poses cannot save \(path.channel.rawValue) from a strip in \(clip.name).")
-                    }
+                    properties.insert(path)
                 }
             }
+        }
+        var bakedInputs = Set<AnimatedPath>(), unsupported = Set<AnimatedPath>()
+        if let animation = doc.propertyAnimation, !animation.drivers.isEmpty {
+            let steps = try animation.plan(in:doc)
+            // Follow the contributing channels in evaluation order. One input
+            // may drive several scene properties, each of which must survive.
+            var affected = properties
+            for step in steps {
+                guard step.driver.variables.values.contains(where: {
+                    affected.contains($0) || inputTrack($0).map(tracks.contains) == true
+                }) else { continue }
+                let output = step.driver.target
+                affected.insert(output)
+                if output.channel != .custom && stripOwner(output) == nil { unsupported.insert(output) }
+            }
+            // Work back from sampled outputs to find custom controls whose
+            // effect is baked, even through intermediate drivers.
+            for step in steps.reversed() {
+                let output = step.driver.target
+                if stripOwner(output) != nil || bakedInputs.contains(output) {
+                    bakedInputs.formUnion(step.driver.variables.values)
+                }
+            }
+        }
+        var owners = Set(tracks.map(BlendMotionOwner.init))
+        for path in properties {
+            if let owner = stripOwner(path) {
+                owners.insert(owner)
+            } else if path.channel != .custom || !bakedInputs.contains(path) {
+                unsupported.insert(path)
+            }
+        }
+        if !unsupported.isEmpty {
+            let channels = unsupported.map { "\(doc.curveName(.property($0))) (\($0.channel.rawValue))" }.sorted()
+            throw ExchangeError.unsupportedFeature(
+                "Keep Poses cannot save \(channels.joined(separator:", ")) in layered clip \(clip.name).")
         }
         // Direct tracks, properties and drivers use the ordinary projection
         // rules, including baking animated constraint influences.
@@ -195,7 +248,7 @@ struct BlendMotion {
         let animation = doc.propertyAnimation
         for curve in animation?.curves ?? [] where curve.clipID == c.id {
             guard let owner = BlendMotionOwner(curve.target) else {
-                losses.insert("Clip \(c.name): animated \(curve.target.channel.rawValue) values stay in MacPoly.")
+                losses.insert("Clip \(c.name): animated \(curve.target.channel.rawValue) values for \(doc.curveName(.property(curve.target))) stay in MacPoly.")
                 continue
             }
             properties[owner,default:[]].append(curve)
@@ -204,7 +257,7 @@ struct BlendMotion {
         var driven = Set<BlendMotionOwner>()
         for driver in animation?.drivers ?? [] {
             if let owner = BlendMotionOwner(driver.target) { driven.insert(owner); note(owner) } else {
-                losses.insert("Drivers on \(driver.target.channel.rawValue) values stay in MacPoly.")
+                losses.insert("Drivers on \(doc.curveName(.property(driver.target))) (\(driver.target.channel.rawValue)) stay in MacPoly.")
             }
         }
         // A constraint or solver can move owners that have no keys.
