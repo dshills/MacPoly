@@ -1,0 +1,258 @@
+{
+  "autoBlink" : true,
+  "blink" : 0,
+  "bottom" : [
+    0.065,
+    0.056,
+    0.045
+  ],
+  "breastDynamics" : {
+    "armContact" : true,
+    "enabled" : true,
+    "garmentSupport" : 0.45,
+    "left" : {
+      "damping" : 0.7,
+      "frequency" : 3,
+      "gravityResponse" : 0.45,
+      "inertia" : 0.7,
+      "support" : 0,
+      "tiltDegrees" : 9,
+      "travel" : [
+        0.018,
+        0.028,
+        0.014
+      ]
+    },
+    "shape" : {
+      "fullness" : 0,
+      "placement" : 0,
+      "projection" : 0.6,
+      "spacing" : 0
+    }
+  },
+  "brows" : 0,
+  "curl" : 0.18,
+  "customization" : {
+    "asymmetricSmile" : 0,
+    "boots" : false,
+    "chest" : 0,
+    "ease" : 0.36,
+    "gloves" : false,
+    "hips" : 0,
+    "lookUp" : 0,
+    "outerwear" : "shirt",
+    "shoulders" : 0,
+    "sleeves" : 0.8,
+    "squint" : 0,
+    "tones" : {
+      "darkness" : 0.55,
+      "shineHeight" : 0.25,
+      "shineStrength" : 0.65
+    },
+    "trim" : [
+      0.37,
+      0.17,
+      0.072
+    ],
+    "waist" : 0,
+    "wink" : 0
+  },
+  "cut" : "short",
+  "detail" : "medium",
+  "drape" : 0.64,
+  "eyeTracks" : {
+    "jump.left" : {
+      "keys" : [
+        {
+          "cue" : {
+            "gaze" : [
+              -0.48,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 8
+        },
+        {
+          "cue" : {
+            "gaze" : [
+              0.52,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 30
+        },
+        {
+          "cue" : {
+            "gaze" : [
+              0,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 52
+        }
+      ],
+      "last" : 60
+    },
+    "jump.right" : {
+      "keys" : [
+        {
+          "cue" : {
+            "gaze" : [
+              -0.48,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 8
+        },
+        {
+          "cue" : {
+            "gaze" : [
+              0.52,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 30
+        },
+        {
+          "cue" : {
+            "gaze" : [
+              0,
+              0.15
+            ],
+            "squint" : 0
+          },
+          "frame" : 52
+        }
+      ],
+      "last" : 60
+    }
+  },
+  "eyes" : [
+    0.24,
+    0.118,
+    0.028
+  ],
+  "face" : {
+    "settings" : {
+      "cheeks" : -0.18,
+      "jaw" : 0.35,
+      "noseSize" : 0.22
+    },
+    "style" : "natural"
+  },
+  "faceTracks" : {
+    "jump" : {
+      "keys" : [
+        {
+          "frame" : 18,
+          "pose" : {
+            "browL" : 0,
+            "browR" : 0,
+            "jaw" : 0,
+            "lidL" : 0,
+            "lidR" : 0,
+            "smileL" : 0.18,
+            "smileR" : 0.18
+          }
+        },
+        {
+          "frame" : 30,
+          "pose" : {
+            "browL" : 0,
+            "browR" : 0,
+            "jaw" : 0,
+            "lidL" : 1,
+            "lidR" : 0,
+            "smileL" : 0.18,
+            "smileR" : 0.18
+          }
+        },
+        {
+          "frame" : 42,
+          "pose" : {
+            "browL" : 0,
+            "browR" : 0,
+            "jaw" : 0,
+            "lidL" : 0,
+            "lidR" : 0,
+            "smileL" : 0.18,
+            "smileR" : 0.18
+          }
+        }
+      ],
+      "last" : 60
+    }
+  },
+  "flare" : 0.48,
+  "fringe" : 0.18,
+  "gaze" : 0,
+  "hair" : [
+    0.036,
+    0.017,
+    0.012
+  ],
+  "hand" : {
+    "fingerLength" : 1,
+    "fingerThickness" : 1,
+    "knuckles" : 1,
+    "nails" : 1,
+    "size" : 1
+  },
+  "head" : 0.135,
+  "height" : 1.84,
+  "hem" : 0.52,
+  "jaw" : 0,
+  "legs" : 0.5,
+  "length" : 1,
+  "motion" : "jump",
+  "name" : "Theo",
+  "outfit" : "fitted",
+  "part" : 0,
+  "poseTracks" : {
+    "jump.leftArm" : {
+      "keys" : [
+        {
+          "cue" : {
+            "degrees" : {
+              "lift" : 18
+            }
+          },
+          "frame" : 30
+        }
+      ],
+      "last" : 60
+    }
+  },
+  "roughness" : 0.52,
+  "scatter" : 0.09,
+  "shoes" : [
+    0.105,
+    0.058,
+    0.042
+  ],
+  "skin" : [
+    0.42,
+    0.19,
+    0.108
+  ],
+  "smile" : 0.18,
+  "speed" : 1,
+  "stiffness" : 0.35,
+  "swing" : 0,
+  "teeth" : false,
+  "tone" : 0,
+  "top" : [
+    0.18,
+    0.25,
+    0.4
+  ],
+  "version" : 2,
+  "volume" : 1,
+  "wearsHair" : false,
+  "width" : 1.04
+}
