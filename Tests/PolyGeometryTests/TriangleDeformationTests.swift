@@ -14,6 +14,149 @@ final class TriangleDeformationTests: XCTestCase {
         return try XCTUnwrap(raw)
     }
 
+    private func rotated(_ p: PGVec3d, yaw: Double, pitch: Double) -> PGVec3d {
+        let x = cos(yaw) * p.x - sin(yaw) * p.y, y = sin(yaw) * p.x + cos(yaw) * p.y
+        return PGVec3d(x: x, y: cos(pitch) * y - sin(pitch) * p.z, z: sin(pitch) * y + cos(pitch) * p.z)
+    }
+
+    private func translation(_ delta: PGVec3d) -> PGMat4d {
+        var matrix = PGMat4d()
+        matrix.m.0 = 1
+        matrix.m.5 = 1
+        matrix.m.10 = 1
+        matrix.m.15 = 1
+        matrix.m.12 = delta.x
+        matrix.m.13 = delta.y
+        matrix.m.14 = delta.z
+        return matrix
+    }
+
+    // Return the physical diagonal, independent of loop start and winding.
+    private func cutQuad(_ points: [PGVec3d], order: [UInt32], delta: PGVec3d?,
+                         normal: PGVec3d = .init(x: 0, y: 0, z: 1)) throws -> [UInt64] {
+        let uv = order.map { PGVec2f(x: Float($0) / 4, y: 1 - Float($0) / 8) }
+        let authored = PGVec3f(x: Float(normal.x), y: Float(normal.y), z: Float(normal.z))
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, points, 4, [4], 1, order, 4, uv,
+            Array(repeating: authored, count: 4), [7], false, &raw, nil), PG_OK)
+        let source = try XCTUnwrap(raw)
+        defer { pg_mesh_release(source) }
+        var output: PGMeshRef?
+        if let delta {
+            XCTAssertEqual(pg_mesh_transform_vertices(source, [1], 1, translation(delta), .init(), false, 0, PG_FALLOFF_SMOOTH,
+                                                      &output, nil, nil), PG_OK)
+        } else {
+            XCTAssertEqual(pg_mesh_commit_triangulate(source, &output, nil, nil), PG_OK)
+        }
+        let result = try XCTUnwrap(output)
+        defer { pg_mesh_release(result) }
+        XCTAssertEqual(pg_mesh_validate(result, nil), PG_OK)
+        if pg_mesh_face_count(result) == 1 {
+            XCTAssertFalse(pg_mesh_has_quad_splits(result))
+            return []
+        }
+        XCTAssertEqual(pg_mesh_face_count(result), 2)
+        XCTAssertEqual(pg_mesh_has_quad_splits(result), delta != nil)
+        let faces = UnsafeBufferPointer(start: pg_mesh_faces(result), count: pg_mesh_face_count(result))
+        var seen = [UInt64: PGVec3f](), shared = [UInt64]()
+        for face in faces {
+            XCTAssertEqual(face.materialSlot, 7)
+            XCTAssertEqual(face.cornerCount, 3)
+            var loop = [Int]()
+            for i in 0..<Int(face.cornerCount) {
+                let c = pg_mesh_corners(result)[Int(face.cornerStart) + i]
+                let j = try XCTUnwrap(order.firstIndex(of: UInt32(c.vertexID - 1)))
+                loop.append(j)
+                XCTAssertEqual(c.uv.x, uv[j].x)
+                XCTAssertEqual(c.uv.y, uv[j].y)
+                XCTAssertEqual(c.flags, pg_mesh_corners(source)[j].flags)
+                let n = c.splitNormal
+                XCTAssertEqual(n.x * n.x + n.y * n.y + n.z * n.z, 1, accuracy: 1e-5)
+                if let first = seen.updateValue(n, forKey: c.vertexID) {
+                    shared.append(c.vertexID)
+                    XCTAssertEqual(n.x, first.x)
+                    XCTAssertEqual(n.y, first.y)
+                    XCTAssertEqual(n.z, first.z)
+                }
+            }
+            // Each triangle must visit its three source corners in cyclic order.
+            let turns = loop.indices.map { (loop[($0 + 1) % loop.count] - loop[$0] + 4) % 4 }
+            XCTAssertEqual(turns.reduce(0, +), 4)
+        }
+        return shared.sorted()
+    }
+
+    func testWarpedQuadDiagonalSurvivesRigidRotation() throws {
+        // The right quad of the two-face lift. The two middle angles straddle
+        // the old projected score switch while the projection still drops Z.
+        for skew in [-0.03, 0.0, 0.03] {
+            let points = [PGVec3d(x: 1.2, y: 0.1, z: 0), PGVec3d(x: 2.8, y: -0.14, z: 0),
+                          PGVec3d(x: 2.71 + skew, y: 1.28, z: 0), PGVec3d(x: 1.38, y: 1.42, z: 0)]
+            for t in [0.0, 0.4914899051189422, 0.4914899054914712, 1.0] {
+                func rotate(_ p: PGVec3d) -> PGVec3d { rotated(p, yaw: -0.37 * t, pitch: 0.69 * t) }
+                let delta = rotate(PGVec3d(x: 0.04, y: -0.08, z: 0.29))
+                let normal = rotate(PGVec3d(x: -0.48, y: 0.36, z: 0.8))
+                for order: [UInt32] in [[0, 1, 2, 3], [2, 1, 0, 3]] {
+                    XCTAssertEqual(try cutQuad(points.map(rotate), order: order, delta: delta, normal: normal),
+                                   [1, 3], "skew=\(skew) t=\(t)")
+                }
+            }
+        }
+    }
+
+    func testWarpedQuadTiesUseVertexIDsAndRespectPlanarity() throws {
+        var saddle = square
+        saddle[2].z = 0.2
+        for start in 0..<4 {
+            for step in [1, -1] {
+                let order = (0..<4).map { UInt32((start + step * $0 + 4) % 4) }
+                // Four equal ears. Stable vertex 1 is the tip, opposite diagonal 2–4.
+                XCTAssertEqual(try cutQuad(saddle, order: order, delta: .init(x: 0, y: 0, z: 0.2)), [2, 4])
+                XCTAssertEqual(try cutQuad(square, order: order, delta: .init(x: 0, y: 0, z: 3.9e-7)), [])
+                XCTAssertEqual(try cutQuad(square, order: order, delta: .init(x: 0, y: 0, z: 4.1e-7)), [2, 4])
+            }
+        }
+    }
+
+    func testWarpedQuadKeepsDiagonalWhenOtherEdgeAlreadyExists() throws {
+        let points = [PGVec3d(x: 1.2, y: 0.1, z: 0), PGVec3d(x: 2.8, y: -0.14, z: 0),
+                      PGVec3d(x: 2.71, y: 1.28, z: 0), PGVec3d(x: 1.38, y: 1.42, z: 0)]
+        func turn(_ p: PGVec3d) -> PGVec3d { rotated(p, yaw: -0.37, pitch: 0.69) }
+        // The neighboring triangle closes over 1–3. Cutting there would put
+        // three faces on one edge. The original 2–4 split remains available.
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, points.map(turn), 4, [4, 3], 2,
+            [0, 1, 2, 3, 2, 1, 0], 7, nil, nil, nil, false, &raw, nil), PG_OK)
+        let source = try XCTUnwrap(raw)
+        defer { pg_mesh_release(source) }
+        var output: PGMeshRef?
+        let delta = turn(PGVec3d(x: 0.04, y: -0.08, z: 0.29))
+        XCTAssertEqual(pg_mesh_transform_vertices(source, [1], 1, translation(delta), .init(), false, 0,
+                                                   PG_FALLOFF_SMOOTH, &output, nil, nil), PG_OK)
+        let result = try XCTUnwrap(output)
+        defer { pg_mesh_release(result) }
+        XCTAssertEqual(pg_mesh_validate(result, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_face_count(result), 3)
+        let edges = UnsafeBufferPointer(start: pg_mesh_edges(result), count: pg_mesh_edge_count(result))
+        XCTAssertEqual(edges.count, pg_mesh_edge_count(source) + 1)
+        XCTAssertTrue(edges.contains { [$0.v0, $0.v1].sorted() == [2, 4] })
+    }
+
+    func testWarpedQuadRejectsReversedTriangleAndKeepsExplicitCut() throws {
+        // All four projected ears pass, but 2–3–4 faces away from the parent.
+        let concave = [PGVec3d(), PGVec3d(x: 2, y: 0, z: 0), PGVec3d(x: 0.46, y: 0.37, z: 0),
+                       PGVec3d(x: 0, y: 1, z: 0)]
+        func turn(_ p: PGVec3d) -> PGVec3d { rotated(p, yaw: 0.74, pitch: 0.02) }
+        XCTAssertEqual(try cutQuad(concave.map(turn), order: [0, 1, 2, 3],
+                                   delta: turn(.init(x: 0, y: 0, z: 0.8))), [1, 3])
+
+        // Committing the oblique right quad explicitly retains the projected winner.
+        let warped = [PGVec3d(x: 1.24, y: 0.02, z: 0.29), PGVec3d(x: 2.8, y: -0.14, z: 0),
+                      PGVec3d(x: 2.71, y: 1.28, z: 0), PGVec3d(x: 1.38, y: 1.42, z: 0)]
+        let points = warped.map { rotated($0, yaw: -0.37, pitch: 0.69) }
+        XCTAssertEqual(try cutQuad(points, order: [0, 1, 2, 3], delta: nil), [2, 4])
+    }
+
     func testDeformationChainKeepsTopologyAndUpdatesBounds() throws {
         let original = try mesh()
         defer { pg_mesh_release(original) }
