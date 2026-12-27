@@ -307,6 +307,77 @@ final class RoughReflectionTests: XCTestCase {
         for (dim, bright) in zip(row, row.dropFirst()) { XCTAssertGreaterThan(bright, dim - 3) }
     }
 
+    /// The cap on the sky share alone cannot correct a poor fit. The traced lobe uses
+    /// the reciprocal too, so integrate the light that actually gets through both layers.
+    func testClothBalanceAgainstHemisphere() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        func reference(_ nv: Double, _ roughness: Double) -> Double {
+            // Midpoints in cos(theta) = x² and azimuth = pi*(1-y²) concentrate samples
+            // near the grazing, opposite direction. The second half is symmetric.
+            let n = 128, k = 1 / (roughness * roughness)
+            let view = SIMD3(sqrt(1 - nv * nv), 0, nv)
+            var sum = 0.0
+            for i in 0..<n {
+                let x = (Double(i) + 0.5) / Double(n), nl = x * x
+                let radius = sqrt(1 - nl * nl)
+                let visibility = 0.25 / (nl + nv - nl * nv)
+                for j in 0..<n {
+                    let y = (Double(j) + 0.5) / Double(n), phi = Double.pi * (1 - y * y)
+                    let h = simd_normalize(view + SIMD3(radius * cos(phi), radius * sin(phi), nl))
+                    let charlie = (2 + k) * pow(max(1 - h.z * h.z, 1.0 / 128), k * 0.5)
+                    sum += charlie * visibility * nl * 4 * x * y
+                }
+            }
+            return sum / Double(n * n)
+        }
+        let pairs: [SIMD2<Float>] = [
+            [0.0001, 0.22], [0.0001, 0.2], [0.0085, 0.415], [0.05, 0.225],
+            [0.07735, 0.24], [0.07735, 0.245], [0.1, 0.245], [0.131, 0.668],
+            [0.451, 0.891], [0.722, 0.372], [1, 0.445], [1, 1], [1, 0.2]
+        ]
+        func helpers(_ source: String, _ prefix: String) throws -> Substring {
+            let start = try XCTUnwrap(source.range(of: "inline float \(prefix)Reach(")).lowerBound
+            let balance = try XCTUnwrap(source.range(of: "inline float3 \(prefix)Balance(")).lowerBound
+            let end = try XCTUnwrap(source[balance...].range(of: "\n}")).upperBound
+            return source[start..<end]
+        }
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: """
+        #include <metal_stdlib>
+        using namespace metal;
+        \(try helpers(ShaderSources.macPolyShadersMSL, "sheen"))
+        \(try helpers(PathTracerShaderSources.pathTracerMSL, "ptSheen"))
+        kernel void cloth(uint i [[thread_position_in_grid]], constant float2 *pairs [[buffer(0)]],
+                          device float4 *out [[buffer(1)]]) {
+            float v = pairs[i].x, r = pairs[i].y;
+            out[2*i] = float4(sheenReach(v, r), sheenBalance(v, r, 1.0f));
+            out[2*i+1] = float4(ptSheenReach(v, r), ptSheenBalance(v, r, 1.0f));
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "cloth")))
+        let out = try XCTUnwrap(device.makeBuffer(length: 2 * pairs.count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        pairs.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+        encoder.setBuffer(out, offset: 0, index: 1)
+        encoder.dispatchThreads(MTLSize(width: pairs.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertNil(command.error)
+        let values = out.contents().bindMemory(to: SIMD4<Float>.self, capacity: 2 * pairs.count)
+        for (i, pair) in pairs.enumerated() {
+            let energy = Float(reference(Double(pair.x), Double(pair.y)))
+            let live = values[2*i]
+            XCTAssertEqual(live, values[2*i+1], "Live vs traced at \(pair)")
+            XCTAssertEqual(live.x, energy, accuracy: 0.005, "Raw lobe at \(pair)")
+            XCTAssertEqual(live.w, min(energy, 1), accuracy: 0.005, "Sky share at \(pair)")
+            XCTAssertEqual(energy * live.y + live.z, 1, accuracy: 0.005, "White cloth at \(pair)")
+        }
+    }
+
     /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
     @MainActor
     func testNoSurfaceReturnsMoreLightThanItGets() throws {

@@ -945,13 +945,18 @@ inline float visibilityAshikhmin(float NdotV, float NdotL) {
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
-// How much of an even sky the fibers of cloth send back: the Charlie lobe with Ashikhmin's visibility, integrated and
-// fitted to within 0.016 from roughness 0.2 up. Keep the live view and the ray tracer alike.
+// Charlie × Ashikhmin integrated against a uniform sky. Fit log(reach) with a cubic in
+// centered inverse roughness and a grazing term nv^(3/4). Absolute error below 0.005
+// on the sampled domain nv = 0.0001...1, roughness = 0.2...1. Match both Metal paths.
 inline float sheenReach(float nv, float roughness) {
-    float m = saturate(nv), s = sqrt(m), i = 1.0f / roughness;
-    float3 p = float3(1.0f, i, i * i);
-    return exp(dot(p, float3(-0.878f, 0.473f, -0.030f)) + s * dot(p, float3(-0.496f, -0.160f, 0.015f))
-        + m * dot(p, float3(0.111f, -0.572f, -0.099f)) + m * m * dot(p, float3(0.589f, -1.003f, 0.145f)));
+    float m = saturate(nv), s = sqrt(m), x = 0.5f / roughness - 1.5f;
+    float4 p = float4(1.0f, x, x * x, x * x * x);
+    float a = dot(p, float4( 0.2574653f,  0.5749270f, -0.1242371f,  0.0131030f));
+    float b = dot(p, float4(-2.5978071f, -1.1904826f, -0.1910868f,  0.0945666f));
+    float c = dot(p, float4(-0.6674977f, -0.6663346f,  0.3749082f, -0.0992974f));
+    float d = dot(p, float4( 0.2758105f, -0.9999136f, -1.0904981f,  0.0960646f));
+    float e = dot(p, float4(-2.3086749f, -1.2263239f,  0.9347412f,  0.2080857f));
+    return exp(a + s * sqrt(s) * b + m * (c + m * (d + m * e)));
 }
 
 // x = the brake on the fiber lobe, which alone would return more light than it gets at the very edge,

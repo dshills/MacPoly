@@ -252,6 +252,10 @@ final class PathTraceTileTests: XCTestCase {
         if !cpu {
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
+            let realistic = (temporal ? new : newLit) + "-surfaces"
+            cases.append((true, false, false, realistic, realistic + "-sheen-v1"))
+            cases.append((false, true, false, newLit, newLit + "-sheen-v1"))
+            cases.append((false, false, true, newLit, newLit + "-sheen-v1"))
         }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var scene = DocumentSnapshot.makeDefault()
@@ -268,6 +272,10 @@ final class PathTraceTileTests: XCTestCase {
             if current.hasSuffix("-height-fog-v1") {
                 scene.environment.atmosphere = .goldenMist
             }
+            if current.hasSuffix("-sheen-v1") {
+                let id = try XCTUnwrap(scene.materials.keys.first)
+                scene.materials[id]?.sheenColor = [0.15, 0.5, 0.35]
+            }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
             scene.environment.fullSkyLight = false
@@ -280,7 +288,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-height-fog-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 

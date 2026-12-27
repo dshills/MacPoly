@@ -10,6 +10,11 @@ import simd
 /// deform or change topology during the shutter. The camera is `cameraObjectID`, or the
 /// one of the shot when the shutter opens. Only completed tiles are cached.
 public enum TemporalTransport {
+    static func sheenKey(_ packet: RenderPacket, plan: PathTraceTilePlan) -> String {
+        guard packet.realisticSurfaces || packet.calibratedLighting || plan.calibrated else { return "" }
+        return packet.materials.values.contains { $0.sheenColor.max() > 0 } ? "-sheen-v1" : ""
+    }
+
     static func heightFogKey(_ packet: RenderPacket) -> String {
         let air = packet.environment.atmosphere
         return air.isActive && air.fogHeightFalloff > 0 ? "-height-fog-v1" : ""
@@ -93,23 +98,25 @@ public enum TemporalTransport {
         let revision = calibrated ? "v11" : (backend == "cpu" ? "v6" : "v5")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         let sky = opening.environment.fullSkyLight && backend != "cpu" ? "-sky-v2" : ""
-        // A Hair surface or height fog may enter the picture after the shutter opens.
+        // Hair, cloth or height fog may enter the picture after the shutter opens.
         // Reuse the sample cache and the exact ticks used by the tile loop.
-        var fiber = "", fog = ""
+        var fiber = "", fog = "", sheen = ""
         if backend != "cpu", checkpointDirectory != nil {
             fiber = fiberKey(opening)
             fog = heightFogKey(opening)
-            for i in 0..<steps where fiber.isEmpty || fog.isEmpty {
+            sheen = sheenKey(opening, plan: plan)
+            for i in 0..<steps where fiber.isEmpty || fog.isEmpty || sheen.isEmpty {
                 let first = i * total / steps, last = (i+1) * total / steps
                 let tick = moment(first..<last, of: total, start: start, duration: duration)
                 let sample = try packet(at: tick)
                 if fiber.isEmpty { fiber = fiberKey(sample) }
                 if fog.isEmpty { fog = heightFogKey(sample) }
+                if sheen.isEmpty { sheen = sheenKey(sample, plan: plan) }
             }
         }
         // Cameras can share opening matrices and move apart during the shutter.
         // A new prefix also excludes older checkpoints whose camera is unknown.
-        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
