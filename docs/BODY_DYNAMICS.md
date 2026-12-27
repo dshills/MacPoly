@@ -225,6 +225,17 @@ Read `motion.csv` for source frame, lid weights, largest eye look weight, head p
 
 Compare the motion before judging the materials. The native skin shader, lighting and hair fibers may differ on delivery. Use a viewer with eight-weight skinning. The GLB contains sampled animation. Keep the recipe and project for edits. M9 volume and M10 clothing pressure remain independent offline studies.
 
+### Shared editable portrait check
+
+Use a build with v7 portrait support and the shared Theo or Robin file. The replay requires exactly the Combined or Reach controls with `portraitMaterials` enabled. A changed motion, outfit or face would invalidate this comparison.
+
+```sh
+bash Scripts/render-anatomy-review.sh --performance --styled /path/to/Theo-styled-v7.mpcharacter --movie
+bash Scripts/render-anatomy-review.sh --performance --styled /path/to/Robin-styled-v7.mpcharacter
+```
+
+The normal Studio preview, recipe insertion, package and delivery paths apply the selected materials directly. The replay also checks a separate unstyled control on the same build. `portrait.json` gives the motion difference between these versions and the maximum distance in metres between each native guide root and its moving mesh anchor. Strand guides remain native. GLB carries the fitted skinned haircut. Confirm the eye textures after import and judge highlights separately from motion.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.
