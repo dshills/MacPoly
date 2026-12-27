@@ -296,20 +296,26 @@ public final class SceneEvaluator: Sendable {
         // visible working set across preview packets. The next ordinary solve
         // promotes matching entries (commit) and drops unused ones (cancel).
         mutating func finishPreview(documentID: DocumentID, serial: UInt64, continuing: Bool,
-                                    stacks: Set<String>, displays: Set<String>) {
-            guard previews[documentID]?.newest == serial else { return }
+                                    stacks: Set<String>, displays: Set<String>) -> Bool {
+            guard previews[documentID]?.newest == serial else { return false }
+            var retired = false
             let stackKeys = stackCache.compactMap { $0.value.previewOwner == documentID ? $0.key : nil }
             let displayKeys = displayCache.compactMap { $0.value.previewOwner == documentID ? $0.key : nil }
             for key in stackKeys {
-                if !stacks.contains(key) { stackCache.removeValue(forKey: key) }
-                else if !continuing { stackCache[key]?.previewOwner = nil }
+                if !stacks.contains(key) {
+                    stackCache.removeValue(forKey: key)
+                    retired = true
+                } else if !continuing { stackCache[key]?.previewOwner = nil }
             }
             for key in displayKeys {
-                if !displays.contains(key) { displayCache.removeValue(forKey: key) }
-                else if !continuing { displayCache[key]?.previewOwner = nil }
+                if !displays.contains(key) {
+                    displayCache.removeValue(forKey: key)
+                    retired = true
+                } else if !continuing { displayCache[key]?.previewOwner = nil }
             }
             if continuing { previews[documentID]?.first = serial &+ 1 }
             else { previews[documentID] = nil }
+            return retired
         }
 
         var transforms: (plan: TransformPlan, residency: ResourceLease)?
@@ -528,7 +534,7 @@ public final class SceneEvaluator: Sendable {
         }
         guard let packet = run(reference: mode == .reference) else {
             state.withLock {
-                $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
+                _ = $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
             }
             return nil
         }
@@ -600,7 +606,7 @@ public final class SceneEvaluator: Sendable {
             // World evaluation failed before the normal end-of-packet sweep.
             if !reference {
                 state.withLock {
-                    $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
+                    _ = $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
                 }
             }
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
@@ -712,12 +718,7 @@ public final class SceneEvaluator: Sendable {
         }
         let branches: [ObjectID: Branch]
         let wait: Double
-        struct PreBuiltDisplay {
-            let displayMesh: DisplayMeshHandle
-            let diagnostics: [DiagnosticItem]
-            let triangleCount: Int
-            let bytes: Int
-        }
+        var retries = PreviewRetries()
         var preBuiltDisplays: [String: PreBuiltDisplay] = [:]
         if reference {
             var computed: [ObjectID: Branch] = [:]
@@ -813,6 +814,10 @@ public final class SceneEvaluator: Sendable {
             let evaluatedMeshHash = branch.hash
             let localBounds = branch.bounds
             protectedStackKeys.insert(scope + stackKey)
+            if let bytes = branch.refusedStackBytes {
+                retries.stacks[scope + stackKey] = PendingStack(result: stackResult, hash: evaluatedMeshHash,
+                                                               bounds: localBounds, bytes: bytes)
+            }
             switch branch.deformation {
             case .computed:
                 deformations += 1
@@ -856,26 +861,14 @@ public final class SceneEvaluator: Sendable {
                     if !pre.diagnostics.isEmpty {
                         diagnostics.append(contentsOf: pre.diagnostics)
                     }
-                    state.withLock { s in
-                        guard !reference, s.accepts(epoch, documentID: snapshot.documentID),
-                              s.displayCache[scopedDisplayHash] == nil,
-                              let reservation = retainCache(bytes: pre.bytes, documentID: snapshot.documentID) else { return }
-                        s.accessClock &+= 1
-                        s.displayCache[scopedDisplayHash] = DisplayCacheEntry(
-                            previewOwner: epoch.previewSerial == nil ? nil : snapshot.documentID,
-                            displayMesh: pre.displayMesh,
-                            diagnostics: pre.diagnostics,
-                            triangleCount: pre.triangleCount,
-                            estimatedBytes: pre.bytes, residency: reservation,
-                            lastAccess: s.accessClock
-                        )
-                    }
+                    storeDisplay(pre, key: scopedDisplayHash, documentID: snapshot.documentID,
+                                 epoch: epoch, retries: &retries)
                     displayOutcome = (pre.displayMesh, pre.triangleCount)
                 } else {
                     guard let resolved = resolveDisplayMesh(
                         mesh: stackResult.mesh,
                         meshHash: scopedDisplayHash, documentID: snapshot.documentID,
-                        reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
+                        reference: reference, epoch: epoch, retries: &retries, allocatedBytes: &allocatedDisplayBytes,
                         displayTriangulations: &displayTriangulations,
                         displayCacheHits: &displayCacheHits,
                         diagnostics: &diagnostics
@@ -919,7 +912,7 @@ public final class SceneEvaluator: Sendable {
                     if let cageDisplay = resolveDisplayMesh(
                         mesh: baseMesh,
                         meshHash: scope + rawBaseMeshHash, documentID: snapshot.documentID,
-                        reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
+                        reference: reference, epoch: epoch, retries: &retries, allocatedBytes: &allocatedDisplayBytes,
                         displayTriangulations: &displayTriangulations,
                         displayCacheHits: &displayCacheHits,
                         diagnostics: &diagnostics
@@ -1028,8 +1021,8 @@ public final class SceneEvaluator: Sendable {
                             if !reference {
                                 let result = EvaluatedStackResult(mesh: tube, baseCage: tube, isValid: true,
                                                                   triangleCount: tube.faceCount, contentKey: key)
-                                storeStackCache(key: key, documentID: snapshot.documentID, result: result,
-                                                evaluatedMeshHash: tube.contentHashHex, localBounds: tube.bounds, epoch: epoch)
+                                retries.stacks[key] = storeStackCache(key: key, documentID: snapshot.documentID,
+                                    result: result, evaluatedMeshHash: tube.contentHashHex, localBounds: tube.bounds, epoch: epoch)
                             }
                         }
                     }
@@ -1057,7 +1050,7 @@ public final class SceneEvaluator: Sendable {
                 if packetMeshes[key] == nil {
                     guard let display = resolveDisplayMesh(
                         mesh: set.prototype, meshHash: scope + hash, documentID: snapshot.documentID,
-                        reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
+                        reference: reference, epoch: epoch, retries: &retries, allocatedBytes: &allocatedDisplayBytes,
                         displayTriangulations: &displayTriangulations, displayCacheHits: &displayCacheHits,
                         diagnostics: &diagnostics) else {
                         if relevantForOutput { hasBlockingErrors = true }
@@ -1178,7 +1171,7 @@ public final class SceneEvaluator: Sendable {
                             protectedDisplayKeys.insert(scope + hash)
                             if packetMeshes[key] == nil {
                                 guard let display = resolveDisplayMesh(mesh: mesh, meshHash: scope + hash, documentID: snapshot.documentID,
-                                    reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes, displayTriangulations: &displayTriangulations,
+                                    reference: reference, epoch: epoch, retries: &retries, allocatedBytes: &allocatedDisplayBytes, displayTriangulations: &displayTriangulations,
                                     displayCacheHits: &displayCacheHits, diagnostics: &diagnostics) else { continue }
                                 packetMeshes[key] = EvaluatedRenderMesh(contentKey: key, evaluatedMeshHash: hash, meshHandle: mesh, displayMesh: display.displayMesh,
                                     localBounds: mesh.bounds, triangleCount: display.triangleCount, vertexCount: mesh.vertexCount, isReadOnlyPreview: false)
@@ -1237,10 +1230,22 @@ public final class SceneEvaluator: Sendable {
         let finalProtectedStackKeys = protectedStackKeys
         let finalProtectedDisplayKeys = protectedDisplayKeys
         let finalProtectedDeformationIDs = protectedDeformationIDs
+        let pending = retries
         let (cachedMeshCount, estimatedCacheBytes) = state.withLock { s -> (Int, Int) in
             guard !reference, s.generation == epoch.generation else { return (0, 0) }
-            s.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: epoch.previewSerial != nil,
-                            stacks: finalProtectedStackKeys, displays: finalProtectedDisplayKeys)
+            let retired = s.finishPreview(documentID: snapshot.documentID, serial: serial,
+                                         continuing: epoch.previewSerial != nil,
+                                         stacks: finalProtectedStackKeys, displays: finalProtectedDisplayKeys)
+            // Only the newest packet can retire leases. Retry its visible outputs
+            // once, under the same lock, before another solve can supersede it.
+            if retired, epoch.previewSerial != nil, s.maxCacheBytes > 0 {
+                for (key, stack) in pending.stacks where finalProtectedStackKeys.contains(key) {
+                    _ = admitStack(stack, key: key, documentID: snapshot.documentID, epoch: epoch, state: &s)
+                }
+                for (key, display) in pending.displays where finalProtectedDisplayKeys.contains(key) {
+                    _ = admitDisplay(display, key: key, documentID: snapshot.documentID, epoch: epoch, state: &s)
+                }
+            }
             if serial == s.packetSerial {
                 s.transforms = nil
                 if plan.estimatedBytes > 0, plan.estimatedBytes <= s.maxCacheBytes,
@@ -1385,6 +1390,7 @@ public final class SceneEvaluator: Sendable {
         let result: EvaluatedStackResult
         let bounds: BoundingBox3d
         let hit: Bool
+        let refusedStackBytes: Int?
         let allocatedBytes: Int
         let reusedStages: Int
     }
@@ -1610,6 +1616,7 @@ public final class SceneEvaluator: Sendable {
         let localBounds: BoundingBox3d
 
         var reusedStages = 0
+        var refusedStackBytes: Int?
         if let hit = stackLookup {
             stackResult = hit.result.remapped(for: meshData.modifiers)
             evaluatedMeshHash = hit.evaluatedMeshHash
@@ -1734,8 +1741,8 @@ public final class SceneEvaluator: Sendable {
                 : quality.key(of: evaluated.mesh))
             let bounds = evaluated.mesh.bounds
             if !reference && evaluated.isValid && evaluated.allDiagnostics.isEmpty {
-                storeStackCache(key: slot, documentID: snapshot.documentID, result: evaluated, evaluatedMeshHash: evalHash,
-                                localBounds: bounds, epoch: epoch)
+                refusedStackBytes = storeStackCache(key: slot, documentID: snapshot.documentID, result: evaluated,
+                                                    evaluatedMeshHash: evalHash, localBounds: bounds, epoch: epoch)?.bytes
             }
             stackResult = evaluated
             evaluatedMeshHash = evalHash
@@ -1745,7 +1752,8 @@ public final class SceneEvaluator: Sendable {
         var allocatedBytes = deformation == .computed ? effectiveBaseMesh.estimatedMemoryBytes : 0
         if stackLookup == nil && stackResult.mesh !== effectiveBaseMesh { allocatedBytes += stackResult.mesh.estimatedMemoryBytes }
         return Branch(deformation: deformation, key: stackKey, hash: evaluatedMeshHash, result: stackResult, bounds: localBounds,
-                      hit: stackLookup != nil, allocatedBytes: allocatedBytes, reusedStages: reusedStages)
+                      hit: stackLookup != nil, refusedStackBytes: refusedStackBytes,
+                      allocatedBytes: allocatedBytes, reusedStages: reusedStages)
     }
 
     // MARK: - Other Objects Read by Geometry Nodes
@@ -1867,37 +1875,83 @@ public final class SceneEvaluator: Sendable {
         }
     }
 
-    /// If admission is denied, use the freshly computed result for the current packet
-    /// only. No partial data or transient resource refusal enters a persistent cache.
+    /// Initial admissions and retries both require a lease under the current policy.
+    /// A refusal never invalidates the computed result for the current packet.
     private func retainCache(bytes: Int, documentID: DocumentID) -> ResourceLease? {
         guard resourceBroker.snapshot.pressure != .critical else { return nil }
         return try? resourceBroker.acquire(ResourceRequest(cacheBytes: bytes),
                                            priority: priority, documentID: documentID)
     }
 
+    // Packet-local references to already computed outputs. Never expose a
+    // refused result through a cache lookup or retain it past this solve.
+    private struct PreviewRetries: Sendable {
+        var stacks: [String: PendingStack] = [:]
+        var displays: [String: PreBuiltDisplay] = [:]
+    }
+
+    private struct PendingStack: Sendable {
+        let result: EvaluatedStackResult
+        let hash: String
+        let bounds: BoundingBox3d
+        let bytes: Int
+    }
+
+    private struct PreBuiltDisplay: Sendable {
+        let displayMesh: DisplayMeshHandle
+        let diagnostics: [DiagnosticItem]
+        let triangleCount: Int
+        let bytes: Int
+    }
+
+    @discardableResult
     private func storeStackCache(
         key: String, documentID: DocumentID,
         result: EvaluatedStackResult,
         evaluatedMeshHash: String,
         localBounds: BoundingBox3d, epoch: CacheEpoch
-    ) {
+    ) -> PendingStack? {
         let trace = Self.geometryTrace
         let interval = trace.beginInterval("CacheHandoff", id: trace.makeSignpostID())
         defer { trace.endInterval("CacheHandoff", interval) }
-        let bytes = max(64, result.residentBytes)
-        state.withLock { s in
-            guard s.accepts(epoch, documentID: documentID), s.stackCache[key] == nil,
-                  let reservation = retainCache(bytes: bytes, documentID: documentID) else { return }
-            s.accessClock &+= 1
-            s.stackCache[key] = StackCacheEntry(
-                previewOwner: epoch.previewSerial == nil ? nil : documentID,
-                result: result,
-                evaluatedMeshHash: evaluatedMeshHash,
-                localBounds: localBounds,
-                estimatedBytes: bytes, residency: reservation,
-                lastAccess: s.accessClock
-            )
+        let stack = PendingStack(result: result, hash: evaluatedMeshHash, bounds: localBounds,
+                                 bytes: max(64, result.residentBytes))
+        let refused = state.withLock { s in
+            s.accepts(epoch, documentID: documentID) &&
+                !admitStack(stack, key: key, documentID: documentID, epoch: epoch, state: &s)
         }
+        return refused && epoch.previewSerial != nil ? stack : nil
+    }
+
+    private func admitStack(_ stack: PendingStack, key: String, documentID: DocumentID,
+                            epoch: CacheEpoch, state s: inout CacheState) -> Bool {
+        if s.stackCache[key] != nil { return true }
+        guard let lease = retainCache(bytes: stack.bytes, documentID: documentID) else { return false }
+        s.accessClock &+= 1
+        s.stackCache[key] = StackCacheEntry(previewOwner: epoch.previewSerial == nil ? nil : documentID,
+            result: stack.result, evaluatedMeshHash: stack.hash, localBounds: stack.bounds,
+            estimatedBytes: stack.bytes, residency: lease, lastAccess: s.accessClock)
+        return true
+    }
+
+    private func storeDisplay(_ display: PreBuiltDisplay, key: String, documentID: DocumentID,
+                              epoch: CacheEpoch, retries: inout PreviewRetries) {
+        let refused = state.withLock { s in
+            s.accepts(epoch, documentID: documentID) &&
+                !admitDisplay(display, key: key, documentID: documentID, epoch: epoch, state: &s)
+        }
+        if refused, epoch.previewSerial != nil { retries.displays[key] = display }
+    }
+
+    private func admitDisplay(_ display: PreBuiltDisplay, key: String, documentID: DocumentID,
+                              epoch: CacheEpoch, state s: inout CacheState) -> Bool {
+        if s.displayCache[key] != nil { return true }
+        guard let lease = retainCache(bytes: display.bytes, documentID: documentID) else { return false }
+        s.accessClock &+= 1
+        s.displayCache[key] = DisplayCacheEntry(previewOwner: epoch.previewSerial == nil ? nil : documentID,
+            displayMesh: display.displayMesh, diagnostics: display.diagnostics, triangleCount: display.triangleCount,
+            estimatedBytes: display.bytes, residency: lease, lastAccess: s.accessClock)
+        return true
     }
 
     private func touchDisplayCache(meshHash: String) -> Bool {
@@ -1913,7 +1967,7 @@ public final class SceneEvaluator: Sendable {
     private func resolveDisplayMesh(
         mesh: MeshHandle,
         meshHash: String, documentID: DocumentID,
-        reference: Bool, epoch: CacheEpoch, allocatedBytes: inout Int,
+        reference: Bool, epoch: CacheEpoch, retries: inout PreviewRetries, allocatedBytes: inout Int,
         displayTriangulations: inout Int,
         displayCacheHits: inout Int,
         diagnostics: inout [DiagnosticItem]
@@ -1953,18 +2007,9 @@ public final class SceneEvaluator: Sendable {
             let triCount = dm.indexCount / 3
             let bytes = Self.estimateDisplayBytes(dm)
             allocatedBytes += bytes
-            state.withLock { s in
-                guard !reference, s.accepts(epoch, documentID: documentID), s.displayCache[meshHash] == nil,
-                      let reservation = retainCache(bytes: bytes, documentID: documentID) else { return }
-                s.accessClock &+= 1
-                s.displayCache[meshHash] = DisplayCacheEntry(
-                    previewOwner: epoch.previewSerial == nil ? nil : documentID,
-                    displayMesh: dm,
-                    diagnostics: output.diagnostics,
-                    triangleCount: triCount,
-                    estimatedBytes: bytes, residency: reservation,
-                    lastAccess: s.accessClock
-                )
+            if !reference {
+                storeDisplay(.init(displayMesh: dm, diagnostics: output.diagnostics, triangleCount: triCount, bytes: bytes),
+                             key: meshHash, documentID: documentID, epoch: epoch, retries: &retries)
             }
             return (dm, triCount)
 

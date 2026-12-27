@@ -10,6 +10,10 @@ The evaluator reuses existing entries and keeps the latest preview's visible sta
 
 The general limit remains **512 MiB**. Under a tight budget transient entries are evicted first, so a preview may need rebuilding if both states cannot fit. Broker admission and critical pressure still take precedence. Render packets held by callers can outlive cache eviction. This policy targets stack and display residency and leaves the existing per-object deformation and transform policies in place.
 
+A broker can fit the committed scene and one preview but refuse the next preview while the old one still holds leases. After the newest packet retires superseded entries for its document, it retries refused visible stacks and displays once using the same broker. The initial refusals still count. Concurrent callers can repeat work while a result lacks a lease.
+
+On the 8 × 8 slide with a dedicated 2.5 MiB broker and 5 MiB evaluator limit, the second preview retained 2,309,264 bytes after retry. Committing immediately reused the mesh and both displays, up from zero mesh hits and one display hit. In a separate cancellation run, the restored scene reused the original mesh and both displays at 1,345,440 bytes. The regression is in `MeshPreviewResidencyTests`.
+
 ### Measured before and after
 
 On an 8 × 8 grid with a 5 MiB limit, first evaluate the committed edit cage, then slide the center through 12 distinct positions, repeat the last preview unchanged, cancel once and evaluate the restored document. The committed cache began at 1,345,440 bytes.
