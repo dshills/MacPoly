@@ -200,7 +200,9 @@ A draft starts at version 1. To opt in, send an object under `changes.breastDyna
 {"tool":"character_studio_recipe","settings":{"preset":"Theo","changes":{"name":"Vale","motion":"wave","customization":{"outerwear":"shirt"},"breastDynamics":{"shape":{"projection":0.32},"garmentSupport":0.4,"armContact":true,"left":{"frequency":3.25,"damping":0.8}}}}}
 ```
 
-Pass the returned `recipe` with the next edit. Each side solves independently. When `right` is absent, its settings follow `left`. Send `{"breastDynamics":{"right":{"support":0.7}}}` in `changes` to override only that side. Set `right` to null to relink. Set `enabled` to false to retain the shape without driven joints. Set `breastDynamics` to null to remove the setup and return to version 1. A changed setup clears saved garment fits. Review the fit again.
+Pass the returned `recipe` with the next edit. Each side solves independently. When `right` is absent, its settings follow `left`. Send `{"breastDynamics":{"right":{"support":0.7}}}` in `changes` to override only that side. Set `right` to null to relink. Set `enabled` to false to retain the shape without driven joints. Set `breastDynamics` to null to remove the setup and return to version 1.
+
+A toggle or response adjustment keeps the static outerwear, boots and gloves if the cut is unchanged. Changing the response clears a clip-specific outerwear correction so it can be checked again. Reapplying identical settings preserves that correction. Changing the body shape clears all garment corrections.
 
 | Control | Accepted values |
 | --- | --- |
