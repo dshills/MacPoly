@@ -413,14 +413,19 @@ extension MCPToolRegistry {
             properties["radius"] = field("Brush radius in normalized region units.", 0.08, 2)
             properties["value"] = field("Zero pins and one restores the unpainted response.", 0, 1)
         }
+        let required = properties.keys.sorted().map(JSONValue.string)
+        if !paint {
+            properties["region"] = MCPSchemaBuilder.string("Region to inspect. Defaults to chest.",
+                                                          enumValues: ["chest", "glutes", "thighs"])
+        }
         return .object([
             "type": paint ? .array([.string("array"), .string("null")]) : .string("array"),
-            "minItems": .int(1), "maxItems": .int(256),
+            "minItems": .int(1), "maxItems": .int(Int64(AnatomyMask.capacity)),
             "description": .string(paint
-                ? "Replace the ordered brush stamps on the body and fitted top. Null clears the mask."
-                : "Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights."),
+                ? "Replace this region's ordered brush stamps. Null clears the mask."
+                : "Read the retained motion fraction on chest (default), glutes or thighs after edits. Use rig_get_weights for actual skin weights."),
             "items": .object(["type": .string("object"), "additionalProperties": .bool(false),
-                              "required": .array(properties.keys.sorted().map(JSONValue.string)), "properties": .object(properties)])
+                              "required": .array(required), "properties": .object(properties)])
         ])
     }
 
@@ -431,22 +436,38 @@ extension MCPToolRegistry {
             "projection": S.number("Projection, 0 to 1."), "spacing": S.number("Spacing, -1 to 1."),
             "placement": S.number("Vertical position, -1 to 1."), "fullness": S.number("Fullness, -1 to 1.")
         ])
-        let settings: [String: JSONValue] = [
-            "enabled": S.boolean("Animate the response."), "shape": shape, "mask": maskLocations(paint: true),
-            "armContact": S.boolean("Use the arms as colliders."),
-            "garmentSupport": S.number("Support from clothing, 0 to 1."),
+        let profile: [String: JSONValue] = [
+            "enabled": S.boolean("Animate the response."), "mask": maskLocations(paint: true),
             "left": S.object(properties: boneParameters),
             "right": .object(["type": nullable, "properties": .object(boneParameters),
                               "description": .string("Override settings on the right. Null links the two sides.")])
         ]
+        let support = S.number("Support from clothing, 0 to 1.")
+        var chest = profile
+        chest["shape"] = shape
+        chest["armContact"] = S.boolean("Use the arms as colliders.")
+        chest["garmentSupport"] = support
+        let lower: [String: JSONValue] = [
+            "enabled": S.boolean("Animate enabled lower profiles."), "garmentSupport": support,
+            "seatHeight": .object(["type": .array([.string("number"), .string("null")]),
+                                   "minimum": .double(0.1), "maximum": .double(1.5),
+                                   "description": .string("Seat height in meters above the figure floor. Null removes the seat.")]),
+            "glutes": S.object(properties: profile), "thighs": S.object(properties: profile)
+        ]
         return .object([
             "type": .string("object"),
             "additionalProperties": .bool(true),
-            "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence."),
-            "properties": .object(["breastDynamics": .object([
-                "type": nullable, "properties": .object(settings),
-                "description": .string("Use an object for body dynamics (version 2), add a mask for version 3 or clear all dynamics with null for version 1.")
-            ])])
+            "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics and lowerBodyDynamics separately."),
+            "properties": .object([
+                "breastDynamics": .object([
+                    "type": nullable, "properties": .object(chest),
+                    "description": .string("Chest settings, version 2 or 3 with paint unless lower profiles are present. Null clears the chest setup.")
+                ]),
+                "lowerBodyDynamics": .object([
+                    "type": nullable, "properties": .object(lower), "additionalProperties": .bool(false),
+                    "description": .string("Configure glutes and thighs in a version 4 recipe. Null clears lower profiles and preserves chest settings.")
+                ])
+            ])
         ])
     }()
 
@@ -1068,11 +1089,18 @@ extension MCPToolRegistry {
         guard changes["version"] == nil else { throw refused("Studio chooses the document version.") }
         var changes = changes
         var draft = draft
-        if let patch = changes.removeValue(forKey: "breastDynamics") {
+        // Native patchers own defaults, linked sides and recipe versions.
+        // Clear a removed section first so that swaps fit the document budget.
+        let lowerKey = "lowerBodyDynamics", chestKey = "breastDynamics"
+        let sections = changes[lowerKey]?.isNull == true ? [lowerKey, chestKey] : [chestKey, lowerKey]
+        for key in sections {
+            guard let patch = changes.removeValue(forKey: key) else { continue }
             do {
-                draft = try draft.applyingBreastDynamicsPatch(JSONEncoder().encode(patch))
+                let data = try JSONEncoder().encode(patch)
+                draft = key == chestKey ? try draft.applyingBreastDynamicsPatch(data)
+                                         : try draft.applyingLowerBodyDynamicsPatch(data)
             } catch let error as DecodingError {
-                throw invalidStudioField(error, prefix: ["breastDynamics"])
+                throw invalidStudioField(error, prefix: [key])
             }
         }
         // Optional sections are omitted from an untouched native recipe. Start
@@ -1179,18 +1207,33 @@ extension MCPToolRegistry {
             "rightEye": try Self.studioJSON(draft.baseEye(left: false))
         ]
         if let request = args["maskSamples"] {
-            guard let dynamics = draft.breastDynamics else {
-                throw Self.refused("Mask samples require a body dynamics setup. Set changes.breastDynamics to an object first.")
-            }
-            guard let samples = request.arrayValue, (1...256).contains(samples.count) else {
-                throw Self.refused("Provide 1 to 256 mask sample locations.")
+            guard let samples = request.arrayValue, (1...AnatomyMask.capacity).contains(samples.count) else {
+                throw Self.refused("Provide 1 to \(AnatomyMask.capacity) mask sample locations.")
             }
             fields["maskSamples"] = .array(try samples.enumerated().map { index, sample in
-                guard var point = sample.objectValue, point.count == 3, let side = point["side"]?.stringValue,
-                      side == "left" || side == "right", let x = point["x"]?.doubleValue, let y = point["y"]?.doubleValue else {
-                    throw Self.refused("Give maskSamples[\(index)] only side (left or right), x and y.")
+                guard var point = sample.objectValue, let side = point["side"]?.stringValue,
+                      side == "left" || side == "right", let x = point["x"]?.doubleValue, let y = point["y"]?.doubleValue,
+                      point.keys.allSatisfy({ ["region", "side", "x", "y"].contains($0) }) else {
+                    throw Self.refused("Give maskSamples[\(index)] side (left or right), x, y and optionally region.")
                 }
-                point["influence"] = .double(try dynamics.maskInfluence(left: side == "left", x: x, y: y))
+                let left = side == "left"
+                let influence: Double
+                switch point["region"] ?? .string("chest") {
+                case .string("chest"):
+                    guard let chest = draft.breastDynamics else {
+                        throw Self.refused("Chest samples require a body dynamics setup. Set changes.breastDynamics to an object first.")
+                    }
+                    influence = try chest.maskInfluence(left: left, x: x, y: y)
+                case .string("glutes"), .string("thighs"):
+                    guard let lower = draft.lowerBodyDynamics else {
+                        throw Self.refused("Glute or thigh samples require a body dynamics setup. Set changes.lowerBodyDynamics to an object first.")
+                    }
+                    let profile = point["region"] == .string("glutes") ? lower.glutes : lower.thighs
+                    influence = try profile.maskInfluence(left: left, x: x, y: y)
+                default:
+                    throw Self.refused("Choose chest, glutes or thighs for maskSamples[\(index)].region.")
+                }
+                point["influence"] = .double(influence)
                 return .object(point)
             })
         }
