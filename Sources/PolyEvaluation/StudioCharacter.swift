@@ -21,8 +21,12 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var headRange: ClosedRange<Double> { 0.10...max(0.10, min(0.25, 0.78 - legs)) }
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
+    private var requiredRecipeVersion: Int {
+        guard let dynamics = breastDynamics else { return 1 }
+        return dynamics.mask == nil ? 2 : 3
+    }
     public var breastDynamics: BreastDynamics? {
-        didSet { version = breastDynamics == nil ? 1 : 2 }
+        didSet { version = requiredRecipeVersion }
     }
     public var name = "Mira"
     public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
@@ -1031,7 +1035,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         if breastDynamics != nil && detail == .lowPoly {
             throw PolyCoreError.invalidOperation("Choose medium or higher detail for Body Dynamics.")
         }
-        guard version == (breastDynamics == nil ? 1 : 2) else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
+        guard version == requiredRecipeVersion else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
               name.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")

@@ -1491,10 +1491,12 @@ export interface MotionCheckTool {
 }
 
 export interface CharacterStudioRecipeTool {
-  /** Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
+  /** Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence. */
   readonly changes?: Json;
   /** Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. */
   readonly facePreset?: "natural" | "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier";
+  /** Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights. */
+  readonly maskSamples?: readonly ({ readonly side: "left" | "right"; readonly x: number; readonly y: number; })[];
   /** Starting design. */
   readonly preset?: "Mira" | "Theo" | "Aya" | "Kai";
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */

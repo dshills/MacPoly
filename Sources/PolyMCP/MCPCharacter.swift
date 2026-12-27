@@ -398,6 +398,32 @@ extension MCPToolRegistry {
         "tiltDegrees": MCPSchemaBuilder.number("Rotation limit in degrees, 0 to 60.")
     ]
 
+    private static func maskLocations(paint: Bool) -> JSONValue {
+        func field(_ description: String, _ minimum: Double, _ maximum: Double) -> JSONValue {
+            .object(["type": .string("number"), "description": .string(description),
+                     "minimum": .double(minimum), "maximum": .double(maximum)])
+        }
+        var properties: [String: JSONValue] = [
+            "side": MCPSchemaBuilder.string(paint ? "Character side. Choose both to mirror." : "Character side.",
+                                            enumValues: paint ? ["left", "right", "both"] : ["left", "right"]),
+            "x": field("Horizontal position from the region center. Positive moves outward.", -1, 1),
+            "y": field("Vertical position from the region center. Positive moves up.", -1, 1)
+        ]
+        if paint {
+            properties["radius"] = field("Brush radius in normalized region units.", 0.08, 2)
+            properties["value"] = field("Zero pins and one restores the unpainted response.", 0, 1)
+        }
+        return .object([
+            "type": paint ? .array([.string("array"), .string("null")]) : .string("array"),
+            "minItems": .int(1), "maxItems": .int(256),
+            "description": .string(paint
+                ? "Replace the ordered brush stamps on the body and fitted top. Null clears the mask."
+                : "Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights."),
+            "items": .object(["type": .string("object"), "additionalProperties": .bool(false),
+                              "required": .array(properties.keys.sorted().map(JSONValue.string)), "properties": .object(properties)])
+        ])
+    }
+
     private static let draftChanges: JSONValue = {
         typealias S = MCPSchemaBuilder
         let nullable: JSONValue = .array([.string("object"), .string("null")])
@@ -406,7 +432,7 @@ extension MCPToolRegistry {
             "placement": S.number("Vertical position, -1 to 1."), "fullness": S.number("Fullness, -1 to 1.")
         ])
         let settings: [String: JSONValue] = [
-            "enabled": S.boolean("Animate the response."), "shape": shape,
+            "enabled": S.boolean("Animate the response."), "shape": shape, "mask": maskLocations(paint: true),
             "armContact": S.boolean("Use the arms as colliders."),
             "garmentSupport": S.number("Support from clothing, 0 to 1."),
             "left": S.object(properties: boneParameters),
@@ -416,10 +442,10 @@ extension MCPToolRegistry {
         return .object([
             "type": .string("object"),
             "additionalProperties": .bool(true),
-            "description": .string("Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field."),
+            "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence."),
             "properties": .object(["breastDynamics": .object([
                 "type": nullable, "properties": .object(settings),
-                "description": .string("Opt in to a version 2 recipe with an object, or clear with null for version 1.")
+                "description": .string("Use an object for body dynamics (version 2), add a mask for version 3 or clear all dynamics with null for version 1.")
             ])])
         ])
     }()
@@ -455,7 +481,7 @@ extension MCPToolRegistry {
                     "facePreset": S.string("Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.",
                                            enumValues: ["natural"] + FaceShape.Preset.allCases.map(\.rawValue)),
                     "recipe": studioRecipeField,
-                    "changes": draftChanges
+                    "changes": draftChanges, "maskSamples": maskLocations(paint: false)
                 ])),
             MCPToolSchema(name: "character_studio_open",
                 description: "Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.",
@@ -1146,12 +1172,29 @@ extension MCPToolRegistry {
         let sliders = Dictionary(uniqueKeysWithValues: draft.face.supportedSettings.map { setting in
             (setting.rawValue, JSONValue.double(draft.face[setting]))
         })
-        return .json(.object([
+        var fields: [String: JSONValue] = [
             "recipe": try Self.recipeJSON(draft), "faceSettings": .object(sliders),
             "face": try Self.studioJSON(draft.baseFacePose),
             "leftEye": try Self.studioJSON(draft.baseEye(left: true)),
             "rightEye": try Self.studioJSON(draft.baseEye(left: false))
-        ]))
+        ]
+        if let request = args["maskSamples"] {
+            guard let dynamics = draft.breastDynamics else {
+                throw Self.refused("Mask samples require a body dynamics setup. Set changes.breastDynamics to an object first.")
+            }
+            guard let samples = request.arrayValue, (1...256).contains(samples.count) else {
+                throw Self.refused("Provide 1 to 256 mask sample locations.")
+            }
+            fields["maskSamples"] = .array(try samples.enumerated().map { index, sample in
+                guard var point = sample.objectValue, point.count == 3, let side = point["side"]?.stringValue,
+                      side == "left" || side == "right", let x = point["x"]?.doubleValue, let y = point["y"]?.doubleValue else {
+                    throw Self.refused("Give maskSamples[\(index)] only side (left or right), x and y.")
+                }
+                point["influence"] = .double(try dynamics.maskInfluence(left: side == "left", x: x, y: y))
+                return .object(point)
+            })
+        }
+        return .json(.object(fields))
     }
 
     private func studioLocation(_ key: String, _ args: [String: JSONValue], extension suffix: String) throws -> URL {

@@ -4,7 +4,7 @@ A character made with the same settings should behave the same in the native edi
 
 ## Workflow checks
 
-Drafts use version one by default. Body dynamics opts into version two. Clearing the settings restores version one. See the [MCP and Python examples](CHARACTER_STUDIO_MCP.md). “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
+Drafts use version one by default. Body dynamics uses version two. Painting a mask selects version three. Clearing only the mask returns to version two. Removing dynamics restores version one. See the [MCP and Python examples](CHARACTER_STUDIO_MCP.md). “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
 
 | Artist operation | MCP | Scripting | Completion check |
 | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 | Preview a draft, measure, scrub and capture a frame | `character_studio_preview` | `character_studio_preview` | Match the chosen character, camera, expression and sample time before insertion |
 | Export just the edited character to rigged GLB | `character_studio_export` with a reviewed report | `character_studio_export` with file permission and review | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
 | Configure, preview and bake body dynamics | `character_studio_recipe`, `character_studio_preview`, `character_studio_review_bake` then `character_studio_apply` | Same draft tools, then `character_studio_bake` on the script copy | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
+| Paint, mirror, restore or clear motion influence (native editor verification pending) | `character_studio_recipe` with `changes.breastDynamics.mask` and `maskSamples`, then `rig_get_weights` on the inserted body and top | Same recipe tool with Python `mask_samples`, then `rig_get_weights` | Check both sides, brush order, edge falloff, invalid stamps, version transitions, preview, insertion and undo |
 
 ## Draft and insertion evidence
 
@@ -29,6 +30,7 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 - Seven native fixture files passed an MCP rename, save and reopen comparison. Both invalid fixture files were refused. Direct control of an open Studio window and full garment review remain separate work.
 - In CharacterToolTests, `testStudioPreviewAndScriptCaptureMatchNative` compares draft captures. `testStudioHandViewUsesDegreesLikeBodyView` checks camera angles. Choose a whole clip frame for motion. Measurements describe the body at rest.
 - `testStudioExportRequiresReviewedSourceAndReopensOnlyThatCharacter` checks GLB delivery and review. Changing the source invalidates approval.
+- The four `testStudioMotionMask` methods cover draft validation, native sampling, file exchange, preview, reviewed insertion and actual skin weights. Python, Go, Rust, C, C++ and TypeScript each read 0.15625 at X 0.5 and Y 0 with a centered radius 0.8 pin. In the Python Kai shirt study, a radius 0.9 left pin reduced 22 body and 20 shirt shares, leaving the right side unchanged. Mirroring reduced 22 body and 20 shirt shares on the right too. Restoring both gave the original weights and the same Jump frame 10 preview bytes. These checks used software preview and the native solver. Desktop painting is a separate check.
 - `testStudioDynamicsOptInRelinkClearAndRoundTrip`, `testStudioBakeReviewScriptAndHandAuthoredProtection` and `testStudioDynamicsInspectionAndBoundRigLock` cover the [body dynamics](BODY_DYNAMICS.md) workflow. A Python script previewed Vale at frame 33, reopened both version-two drafts and baked a separate take while keeping the original Wave clip.
 
 ## Draft control checks

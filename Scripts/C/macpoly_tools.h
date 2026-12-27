@@ -1902,8 +1902,9 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
-    const char *changes; /* JSON. Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
+    const char *changes; /* JSON. Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence. */
     const char *face_preset; /* Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier. */
+    const char *mask_samples; /* JSON. Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights. */
     const char *preset; /* Starting design. One of: Mira, Theo, Aya, Kai. */
     const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
 } mp_tool_character_studio_recipe_settings;
@@ -1912,6 +1913,7 @@ static inline mp_tool_reply mp_tool_character_studio_recipe(mp_scene *scene, mp_
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "changes", settings.changes);
     mp_set_text(&w, "facePreset", settings.face_preset);
+    mp_set_json(&w, "maskSamples", settings.mask_samples);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_json(&w, "recipe", settings.recipe);
     return mp_tool(scene, "character_studio_recipe", mp_end(&w));

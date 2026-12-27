@@ -5,6 +5,116 @@ import simd
 import XCTest
 
 final class BreastDynamicsTests: XCTestCase {
+    func testAnatomyMaskSamplingAndCanonicalVersions() throws {
+        let original = StudioCharacter(.kai)
+        let plain = try original.applyingBreastDynamicsPatch(Data("{}".utf8))
+        let patch = Data(#"{"mask":[{"side":"left","x":0,"y":0,"radius":0.8,"value":0}]}"#.utf8)
+        var painted = try plain.applyingBreastDynamicsPatch(patch)
+        XCTAssertEqual([original.version, plain.version, painted.version], [1, 2, 3])
+        let saved = try painted.encoded()
+        XCTAssertEqual(try StudioCharacter.read(saved), painted)
+        let first = try XCTUnwrap(painted.breastDynamics)
+        XCTAssertEqual(try first.maskInfluence(left: true, x: 0, y: 0), 0)
+        XCTAssertEqual(try first.maskInfluence(left: false, x: 0, y: 0), 1)
+        XCTAssertEqual(try first.maskInfluence(left: true, x: 0.6, y: 0), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(try first.maskInfluence(left: false, x: 1, y: 0), 0)
+        XCTAssertThrowsError(try first.maskInfluence(left: true, x: .nan, y: 0))
+        painted.breastDynamics?.mask?.append(.init(side: .both, x: 0.1, y: 0, radius: 0.3, value: 0.4))
+        for side in [true, false] {
+            XCTAssertEqual(try painted.breastDynamics!.maskInfluence(left: side, x: 0, y: 0), 0.4, accuracy: 1e-12)
+        }
+        let off = try painted.applyingBreastDynamicsPatch(Data(#"{"enabled":false}"#.utf8))
+        XCTAssertEqual(off.version, 3)
+        XCTAssertEqual(off.breastDynamics?.mask, painted.breastDynamics?.mask)
+        XCTAssertEqual(try painted.applyingBreastDynamicsPatch(patch).encoded(), saved)
+        let clean = try painted.applyingBreastDynamicsPatch(Data(#"{"mask":null}"#.utf8))
+        XCTAssertEqual(try clean.encoded(), try plain.encoded())
+        XCTAssertEqual(try painted.applyingBreastDynamicsPatch(Data("null".utf8)).encoded(), try original.encoded())
+        painted.breastDynamics?.mask = nil
+        XCTAssertEqual(painted.version, 2)
+    }
+
+    func testAnatomyMaskRejectsInvalidInputBeforeMutation() throws {
+        var draft = StudioCharacter(.theo)
+        draft.breastDynamics = .init()
+        let baseline = try draft.encoded()
+        let valid = #"{"side":"left","x":0,"y":0,"radius":0.8,"value":0}"#
+        for field in ["[]", "42", "[null]", "[{}]", "[" + valid.replacingOccurrences(of: "left", with: "near") + "]",
+                      "[" + valid.replacingOccurrences(of: "0.8", with: "0.01") + "]",
+                      "[" + valid.replacingOccurrences(of: "value", with: "weigth") + "]",
+                      "[" + valid.replacingOccurrences(of: #""x":0"#, with: #""x":2"#) + "]",
+                      "[" + valid.dropLast() + #","unexpected":0}]"#,
+                      "[" + Array(repeating: valid, count: 257).joined(separator: ",") + "]"] {
+            XCTAssertThrowsError(try draft.applyingBreastDynamicsPatch(Data("{\"mask\":\(field)}".utf8)))
+            XCTAssertEqual(try draft.encoded(), baseline)
+        }
+        var bad = try XCTUnwrap(JSONSerialization.jsonObject(with: baseline) as? [String:Any])
+        bad["version"] = 3
+        XCTAssertThrowsError(try StudioCharacter.read(JSONSerialization.data(withJSONObject: bad)))
+        draft.breastDynamics?.mask = [.init(side: .right, x: 0, y: 0, radius: 1, value: 0)]
+        bad = try XCTUnwrap(JSONSerialization.jsonObject(with: draft.encoded()) as? [String:Any])
+        bad["version"] = 2
+        XCTAssertThrowsError(try StudioCharacter.read(JSONSerialization.data(withJSONObject: bad)))
+        draft.breastDynamics?.mask = [.init(side: .right, x: 0, y: 0, radius: 1, value: .infinity)]
+        XCTAssertThrowsError(try draft.validate())
+    }
+
+    func testMaskedBindingProtectsRestShapeRimAndOppositeSide() throws {
+        var recipe = StudioCharacter(.kai)
+        recipe.motion = .jump
+        recipe.fittings.outerwear = .shirt
+        let made = try recipe.make()
+        let source = made.scene, body = made.bodyID
+        let shirt = try XCTUnwrap(source.objects.values.first { $0.garment?.kind == .shirt }?.id)
+        var settings = BreastDynamics()
+        settings.shape.projection = 0.6
+        let normal = try settings.prepare(recipe, in: source, body: body)
+        settings.mask = [.init(side: .left, x: 0, y: 0, radius: 2, value: 0)]
+        let painted = try settings.prepare(recipe, in: source, body: body)
+        settings.mask = [.init(side: .both, x: 0, y: 0, radius: 2, value: 0)]
+        let mirrored = try settings.prepare(recipe, in: source, body: body)
+        settings.enabled = false
+        let disabled = try settings.prepare(recipe, in: source, body: body)
+        let rig = try XCTUnwrap(source.skeletons[made.skeletonID])
+        let left = UInt16(rig.joints.count), right = left + 1
+        for id in [body, shirt] {
+            let meshID = try XCTUnwrap(source.objects[id]?.kind.meshData?.meshID)
+            let original = try XCTUnwrap(source.objects[id]?.kind.meshData?.skinBinding)
+            let expected = try XCTUnwrap(normal.scene.objects[id]?.kind.meshData?.skinBinding)
+            let actual = try XCTUnwrap(painted.scene.objects[id]?.kind.meshData?.skinBinding)
+            XCTAssertEqual(mirrored.scene.objects[id]?.kind.meshData?.skinBinding, original)
+            XCTAssertEqual(disabled.scene.objects[id]?.kind.meshData?.skinBinding, original)
+            let reference = try XCTUnwrap(normal.scene.meshes[meshID])
+            let cut = try XCTUnwrap(painted.scene.meshes[meshID])
+            defer { withExtendedLifetime((reference,cut)) {} }
+            var pinned = 0, retained = 0
+            for (v, w) in zip(reference.vertices, cut.vertices) {
+                XCTAssertEqual(v.id, w.id)
+                XCTAssertEqual(SIMD3<Double>(pgVec3d: v.position), SIMD3<Double>(pgVec3d: w.position))
+                guard let base = expected.vertexWeights[v.id] else { continue }
+                let next = try XCTUnwrap(actual.vertexWeights[v.id])
+                if base.total(of: left) > 0 {
+                    pinned += 1
+                    XCTAssertEqual(next, original.vertexWeights[v.id])
+                } else { XCTAssertEqual(next, base) }
+                if base.total(of: right) > 0 { retained += 1 }
+                XCTAssertEqual(next.shares.reduce(Float(0)) { $0 + $1.share }, 1, accuracy: 1e-5)
+            }
+            XCTAssertGreaterThan(pinned, 0)
+            XCTAssertGreaterThan(retained, 0)
+        }
+        XCTAssertEqual(normal.controls.map(\.settings), painted.controls.map(\.settings))
+        let clip = try XCTUnwrap(made.clipID)
+        let a = try normal.animated([clip]), b = try painted.animated([clip])
+        for f in stride(from: 0, through: source.clips[clip]!.endFrame, by: 3) {
+            let p = AnimationEvaluator.evaluate(snapshot: a, clipID: clip, frame: f)
+            let q = AnimationEvaluator.evaluate(snapshot: b, clipID: clip, frame: f)
+            for (m,n) in zip(normal.controls, painted.controls) {
+                XCTAssertEqual(p.jointTranslations[m.joint], q.jointTranslations[n.joint])
+            }
+        }
+    }
+
     func testMotionPatchPreservesFittedPiecesAcrossReopen() throws {
         var draft = StudioCharacter(.theo)
         draft.motion = .wave
@@ -30,6 +140,10 @@ final class BreastDynamicsTests: XCTestCase {
         draft[fit: .boots] = try fit(.boots, byte: 10)
         draft[fit: .gloves] = try fit(.gloves, byte: 20)
         draft[fit: .jacket] = try fit(.jacket, byte: 30)
+        let masked = try draft.applyingBreastDynamicsPatch(Data(#"{"mask":[{"side":"both","x":0,"y":0,"radius":0.8,"value":0}]}"#.utf8))
+        for kind in [Garment.Kind.jacket, .boots, .gloves] {
+            XCTAssertEqual(masked[fit: kind], draft[fit: kind])
+        }
         let off = try draft.applyingBreastDynamicsPatch(Data(#"{"enabled":false}"#.utf8))
         let reopened = try StudioCharacter.read(off.encoded())
         XCTAssertEqual(reopened.breastDynamics?.enabled, false)
@@ -38,6 +152,9 @@ final class BreastDynamicsTests: XCTestCase {
             XCTAssertEqual(reopened[fit: kind], draft[fit: kind])
         }
         draft.motionFit = try fit(.jacket, byte: 40, animated: true)
+        let repainted = try draft.applyingBreastDynamicsPatch(Data(#"{"mask":[{"side":"right","x":0,"y":0,"radius":0.5,"value":0}]}"#.utf8))
+        XCTAssertNil(repainted.motionFit)
+        XCTAssertEqual(repainted[fit: .boots], draft[fit: .boots])
         let unchanged = try draft.applyingBreastDynamicsPatch(Data(#"{"enabled":true}"#.utf8))
         XCTAssertEqual(unchanged.motionFit, draft.motionFit)
         let changed = try draft.applyingBreastDynamicsPatch(Data(#"{"left":{"frequency":4}}"#.utf8))

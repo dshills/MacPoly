@@ -2592,10 +2592,12 @@ impl Fields for MotionCheckTool<'_> {
 /// The settings of `Tools::character_studio_recipe`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioRecipeTool<'a> {
-    /// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+    /// Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence.
     pub changes: Option<&'a Json>,
     /// Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier.
     pub face_preset: Option<&'a str>,
+    /// Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights.
+    pub mask_samples: Option<&'a Json>,
     /// Starting design. One of: Mira, Theo, Aya, Kai.
     pub preset: Option<&'a str>,
     /// Complete editable draft returned by character_studio_recipe or character_studio_open.
@@ -2605,6 +2607,7 @@ impl Fields for CharacterStudioRecipeTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("changes", &self.changes);
         out.optional("facePreset", &self.face_preset);
+        out.optional("maskSamples", &self.mask_samples);
         out.optional("preset", &self.preset);
         out.optional("recipe", &self.recipe);
     }

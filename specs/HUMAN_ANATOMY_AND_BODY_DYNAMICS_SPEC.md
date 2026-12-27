@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**Proposed feature · First release**
+**M1–M5 published · M6 in development · M7–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -14,7 +14,7 @@ Build **dynamic bones first**. Breast physics is the first application and the f
 | --- | --- |
 | First engine milestone | An opt-in, reusable dynamic control on a rig, deterministic clip evaluation, contact limits, editable bake |
 | First artist release | Paired breast regions, limited rest shaping for detailed generated adults, a manual binding path for compatible imported rigs, fitted tops, Studio and scene controls, native persistence and baked GLB |
-| Later work | More anatomy controls, abdomen, gluteal, arm and thigh profiles, layered garment pressure, local volume cages and higher quality contact |
+| M6–M12 | More anatomy controls, abdomen, gluteal, arm and thigh profiles, layered garment pressure, local volume cages and higher quality contact |
 
 At published baseline `884299e4b`, [pose corrections](../docs/BODY_ANATOMY.md) address elbow and knee bends. [Hair motion](../Sources/PolyEvaluation/HairMotion.swift) shows how to sample a rig, respect hand keys and close loops. It samples in armature space and handles layered clips through their sources. Whole-object [cloth and soft bodies](../docs/CLOTH.md) solve a different problem. [Mesh motion](../Sources/PolyEvaluation/MeshMotionPlayback.swift) enters before skinning. Keep these paths intact.
 
@@ -70,6 +70,42 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 - **IO-02 · Consistency.** Studio preview, Add to Scene, scene viewport, offline render and bake share one evaluation contract. Undo, redo, duplicate, save, reopen and remap preserve ownership and behavior. A missing target disables only its affected region and names the repair. Stale or cancelled jobs cannot publish into another revision or document.
 - **IO-03 · Export.** Bake an evaluated copy for GLB with joint motion and any animated corrective weights. Include source layers and IK exactly once. Verify by reimporting and measuring the moving surface and garment. Report unsupported channels or influence loss before delivery. Keep editable dynamics in the native project and recipe. GLB carries sampled motion, without an expectation of runtime simulation.
 - **IO-04 · Responsiveness.** Keep simulation independent of drawing. Bound cache memory and cancellation latency. Reuse solved samples across views only within the correct document, rig and revision. Recompute from the earliest affected sample, or from the start when dependencies are uncertain. Material color changes must not trigger a solve.
+
+## Regional anatomy and whole-body requirements · M6–M12
+
+M6 extends the existing paired chest implementation. M7–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+
+### M6 · Anatomical regions and weight painting
+
+- **REG-01 · Region space.** Define each region in its neutral attachment frame. Positive X runs outwards from its center and positive Y runs up. Left and right refer to the character. A normalized mask follows the same region through a build or detail change. Do not store transient vertex indices or change the rest shape. Start with the existing paired breast regions on detailed Studio figures.
+- **REG-02 · Paint.** Display a front-facing influence map with a strength legend, protected boundary and visible editing side. Give artists a brush radius, a target influence, identical mirrored strokes or independent edits, and a way to restore and clear. Provide precise point input and show the result on the dressed preview. Keep masking independent of the link between spring settings. One stroke is one undoable edit. Escape cancels a draft. Reusing a mask on another compatible figure must not transfer rig IDs.
+- **REG-03 · Protection.** Paint can attenuate or restore the generated influence. Zero pins the painted core to the original skinning. One restores the M5 envelope. Never recruit the protected rim, back, sternum or shoulder seams. Leave locked and unrelated influences alone. Retain the attachment share released by the mask, unit weight sums and the existing influence limit. Evaluate fitted tops and trim in the same region space as the body.
+- **REG-04 · Storage.** Store a bounded ordered array of brush stamps in `breastDynamics.mask`. Reject incomplete, unknown, nonfinite or out-of-range values before publishing. A replacement array replaces the mask. An omitted mask preserves it and null clears it. Choose Studio v3 only with paint, v2 with unpainted dynamics and v1 without the setup. Turning response off retains paint. Keep static fits across motion edits and invalidate incompatible clip fits. Preserve the generated weights and editable helper keys in the native scene. GLB carries the skinned result and baked motion. Keep the Studio recipe for editable paint.
+- **REG-05 · Evaluation.** At identical settings the original M5 result must be recovered by clearing the mask. Paint changes surface weights independently of the helper trajectory. No new deformation pass or persistent simulation cache is required. Reject over-budget edits as a unit. Provide an equivalent array operation in automation with the same validation, coordinates, ordering and results.
+
+### M7 · Lower-body dynamics
+
+Attach independently adjustable gluteal and upper-thigh profiles to the pelvis and femurs. Partition overlapping influences and protect hip creases, knees and the pelvis. Account for stride and asymmetric contact during sit, stand and landing. Transfer permitted movement to fitted lower garments without moving the waistband or feet. Start with bounded bones. Record contact and volume defects for M9.
+
+### M8 · Torso and upper-body dynamics
+
+Add optional abdominal, waist and upper-arm profiles. Preserve ribs, spine, elbows and shoulder attachments through twists and reaches. Compose posture and breathing with keyed poses before sampling soft motion. Do not add a second breathing cycle over a keyed one. Expose independent side controls and distinguish continuous breathing from inertial movement.
+
+### M9 · Volume preservation
+
+Compare a localized post-skinning cage with the bone-only result under leaning, bending and sustained seat contact. Preserve the boundary, prevent inversion and avoid compensating bulges outside the affected patch. Specify pose dependencies, bounded cache identity, cancellation, fallback and interchange before enabling another deformation stage. If the target cannot represent it, offer a measured bake or explicitly disclose the omitted correction.
+
+### M10 · Clothing interaction
+
+Represent coverage, support and clearance per layer. Calibrate fitted, loose and overlapping garments separately. Compare with the unmasked posed body, distinguishing pre-existing crossings from new ones. Trial bounded two-way pressure against the one-way baseline with iteration limits and a stable fallback. Invalidate affected fits on recut, remove support on removal and preserve independent accessories.
+
+### M11 · Integrated human performance
+
+Combine finalized pose, IK, expression, gaze, lid motion, breathing, body regions, hair and clothing in a documented evaluation order. Preserve head and eye attachments, facial morph IDs and explicit key ownership. An authored face track owns the entire motion. Recheck automatic blinks separately on unkeyed Idle. Include the Studio eye adapter when available and report material or shading differences independently of motion.
+
+### M12 · Production readiness
+
+Freeze versioned response presets, migrations and delivery contracts. Bound memory and seek latency with multiple figures and layered garments. Require cancellation, rollback, repeatable previews, visual review, client parity, backward compatibility and measured interchange results. Document unsupported inputs, repair instructions and the verified hardware and release revisions.
 
 ## Release decision
 
