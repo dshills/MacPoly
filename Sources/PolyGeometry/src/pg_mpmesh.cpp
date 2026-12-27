@@ -535,9 +535,9 @@ PGStatus pg_mesh_decode_mpmesh(
         if (st == PG_OK) {
             for (const auto& section : sections) {
                 if (section.type != kSecSplits) continue;
-                auto splits = std::make_shared<PGQuadSplits>();
-                if (section.count <= candidate->faces.size() / 2) {
-                    splits->reserve(section.count);
+                PGQuadSplits splits;
+                if (section.count <= UINT32_MAX && section.count <= candidate->faces.size() / 2) {
+                    splits.reserve(section.count);
                     const auto* cursor = data + section.offset;
                     for (uint64_t i = 0; i < section.count; ++i) {
                         PGQuadSplit::Words words;
@@ -545,15 +545,15 @@ PGStatus pg_mesh_decode_mpmesh(
                             word = readU64(cursor);
                             cursor += 8;
                         }
-                        splits->push_back(std::bit_cast<PGQuadSplit>(words));
+                        splits.push_back(std::bit_cast<PGQuadSplit>(words));
                     }
                 }
-                if (!candidate->validSplitHistory(*splits)) {
+                if (!candidate->validSplitHistory(splits)) {
                     db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_FACE, 0, "Invalid transform split history");
                     db.flush(outDiagnostics);
                     return PG_ERR_MALFORMED_BINARY;
                 }
-                candidate->quadSplits = std::move(splits);
+                candidate->quadSplits = std::make_shared<const PGQuadHistory>(std::move(splits));
             }
             *outMesh = owned.release();
             return PG_OK;

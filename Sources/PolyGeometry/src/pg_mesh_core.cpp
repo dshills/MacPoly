@@ -1,5 +1,6 @@
 #include "pg_mesh_internal.hpp"
 #include "pg_folds.hpp"
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <array>
@@ -108,6 +109,30 @@ void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t c
     setBounds(box);
 }
 
+// Newly cut diagonals are normally in increasing ID order. Shuffled input
+// needs only a permutation, never a reordered copy of the split records.
+PGQuadHistory::PGQuadHistory(PGQuadSplits&& splits) : records(std::move(splits)) {
+    if (std::is_sorted(begin(), end(), [](const auto& a, const auto& b) { return a.diagonal < b.diagonal; })) return;
+    byDiagonal.resize(size());
+    std::iota(byDiagonal.begin(), byDiagonal.end(), 0u);
+    std::sort(byDiagonal.begin(), byDiagonal.end(), [&](uint32_t a, uint32_t b) {
+        return records[a].diagonal < records[b].diagonal;
+    });
+}
+
+const PGQuadSplit* PGQuadHistory::findDiagonal(uint64_t edgeID) const {
+    if (!edgeID || empty()) return nullptr;
+    if (byDiagonal.empty()) {
+        if (edgeID < records.front().diagonal || edgeID > records.back().diagonal) return nullptr;
+        const auto it = std::lower_bound(begin(), end(), edgeID,
+            [](const PGQuadSplit& q, uint64_t id) { return q.diagonal < id; });
+        return it != end() && it->diagonal == edgeID ? &*it : nullptr;
+    }
+    const auto it = std::lower_bound(byDiagonal.begin(), byDiagonal.end(), edgeID,
+        [&](uint32_t i, uint64_t id) { return records[i].diagonal < id; });
+    return it != byDiagonal.end() && records[*it].diagonal == edgeID ? &records[*it] : nullptr;
+}
+
 // Resolve every directed perimeter edge against the stored loop. A shared
 // edge alone is never evidence that two faces came from the same quad.
 bool PGMeshOpaque::splitBoundary(const PGQuadSplit& q, std::array<uint32_t, 4>& boundary) const {
@@ -140,12 +165,12 @@ bool PGMeshOpaque::splitBoundary(const PGQuadSplit& q, std::array<uint32_t, 4>& 
 }
 
 bool PGMeshOpaque::validSplitHistory(const PGQuadSplits& splits) const {
-    if (splits.empty() || splits.size() > faces.size() / 2) return false;
+    if (splits.empty() || splits.size() > UINT32_MAX || splits.size() > faces.size() / 2) return false;
     std::vector<uint64_t> ids;
     ids.reserve(splits.size() * 8);
     for (const auto& q : splits) {
         std::array<uint32_t, 4> boundary;
-        if (!splitBoundary(q, boundary)) return false;
+        if (!q.diagonal || !splitBoundary(q, boundary)) return false;
         for (auto id : {q.parent, q.corners[0], q.corners[1], q.corners[2], q.corners[3]}) {
             if (!id || id >= nextID || vertIndex.find(id) != vertIndex.end() || edgeIndex.find(id) != edgeIndex.end() ||
                 faceIndex.find(id) != faceIndex.end() || cornerIndex.find(id) != cornerIndex.end()) return false;
@@ -1497,7 +1522,7 @@ size_t pg_mesh_corner_count(PGMeshRef mesh) { return mesh ? mesh->corners.size()
 size_t pg_mesh_estimated_memory_bytes(PGMeshRef mesh) {
     if (!mesh) return 0;
     size_t bytes = sizeof(PGMeshOpaque);
-    if (mesh->quadSplits) bytes += sizeof(PGQuadSplits) + mesh->quadSplits->capacity() * sizeof(PGQuadSplit);
+    if (mesh->quadSplits) bytes += mesh->quadSplits->retainedBytes();
     if (auto plan = std::atomic_load(&mesh->replicaPlan)) bytes += plan->retainedBytes;
     bytes += mesh->vertices.size() * sizeof(PGVertexRecord);
     bytes += mesh->edges.size() * sizeof(PGEdgeRecord);
