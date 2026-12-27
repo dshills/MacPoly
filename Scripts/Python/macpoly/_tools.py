@@ -1117,9 +1117,9 @@ class Tools:
     def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, face_preset: Literal["natural", "classic", "fighter", "gentle", "resolute", "defiant", "atelier"] | None = None, mask_samples: Sequence[Mapping[str, Any]] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
         """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
 
-        changes: Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence.
+        changes: Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics and lowerBodyDynamics separately.
         face_preset: Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.
-        mask_samples: Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights.
+        mask_samples: Read the retained motion fraction on chest (default), glutes or thighs after edits. Use rig_get_weights for actual skin weights.
         preset: Starting design.
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         """
