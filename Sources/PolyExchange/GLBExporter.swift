@@ -1094,7 +1094,9 @@ public enum GLBExporter {
             }
             if bake {
                 do {
-                    var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id, inWorld: true)
+                    let dynamics = seenSkeletonIDs.contains { snapshot.skeletons[$0]?.bodyDynamics != nil }
+                    var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id, inWorld: true,
+                                                                    includeHalfFrames: dynamics)
                     sample.name = original.name
                     clip = sample
                 } catch {

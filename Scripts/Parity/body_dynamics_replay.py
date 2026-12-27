@@ -1,6 +1,7 @@
 """Turn the actual offscreen frames and measured rig data into one offline replay."""
 from pathlib import Path
 import base64
+import html
 import json
 import sys
 
@@ -52,4 +53,6 @@ function step(t){if(running){f=(f+Math.min(100,t-then)*.03*(+get('speed').value)
  then=t;requestAnimationFrame(step)}
 show(0);requestAnimationFrame(step)
 </script></html>"""
+if (folder / "title.txt").exists():
+    page = page.replace("Jump and landing", html.escape((folder / "title.txt").read_text()))
 Path(sys.argv[2]).write_text(page.replace("SAMPLES", json.dumps(samples)).replace("FRAMES", json.dumps(frames)))

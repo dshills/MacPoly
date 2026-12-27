@@ -46,6 +46,26 @@ final class BreastDynamicsTests: XCTestCase {
         XCTAssertEqual(try recipe.encoded(), legacy)
     }
 
+    func testSupportedRunUsesTheFittedArmRadius() throws {
+        var recipe = StudioCharacter(.kai)
+        recipe.height = 1.76
+        recipe.motion = .run
+        recipe.fittings.outerwear = .shirt
+        recipe.breastDynamics = .init()
+        recipe.breastDynamics?.shape.projection = 0.6
+        recipe.breastDynamics?.garmentSupport = 0.65
+        let made = try recipe.make()
+        let rig = try XCTUnwrap(made.scene.skeletons[made.skeletonID])
+        let controls = try XCTUnwrap(rig.bodyDynamics)
+        XCTAssertEqual(controls.count, 2)
+        for control in controls {
+            XCTAssertEqual(control.colliders.count, 4)
+            let radius = try XCTUnwrap(control.colliders.first?.radius)
+            XCTAssertGreaterThan(radius, 0.04)
+            XCTAssertLessThan(radius, 0.065)
+        }
+    }
+
     func testDressedJumpBindsAndSettles() throws {
         var recipe = StudioCharacter(.kai)
         recipe.height = 1.76
