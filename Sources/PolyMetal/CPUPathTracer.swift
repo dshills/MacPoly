@@ -1167,7 +1167,7 @@ public struct CPUPathTracer: Sendable {
                                            liveMaterials: liveMaterials, isCancelled: isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        var engine = integrator.calibrated ? (integrator.units ? "cpu-v9" : "cpu-v8-surfaces") : "cpu-v4"
+        var engine = integrator.calibrated ? (integrator.units ? "cpu-v9" : "cpu-v9-surfaces") : "cpu-v5"
         if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
