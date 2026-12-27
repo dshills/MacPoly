@@ -80,6 +80,37 @@ import PolyEvaluation
             studio.undo()
             precondition(studio.recipe == previous)
         }
+        let lower = studio.field(\.lowerBodyDynamics)
+        lower.wrappedValue = .init()
+        let base = studio.recipe
+        studio.editing(true)
+        for height in [0.44, 0.46, 0.48] { lower.wrappedValue?.seatHeight = height }
+        studio.editing(false)
+        let seated = studio.recipe
+        precondition(seated.lowerBodyDynamics?.seatHeight == 0.48)
+        studio.undo()
+        precondition(studio.recipe == base)
+        studio.redo()
+        try studio.applyAnatomyMask(stroke, to: seated, region: .glutes)
+        let marked = studio.recipe
+        precondition(marked.lowerBodyDynamics?.glutes.mask == stroke && marked.lowerBodyDynamics?.thighs.mask == nil)
+        do {
+            try studio.applyAnatomyMask(stroke, to: seated, region: .thighs)
+            fatalError("Accepted stale lower-body paint")
+        } catch { precondition(studio.recipe == marked) }
+        try studio.applyAnatomyMask(stroke, to: marked, region: .thighs)
+        let both = try StudioCharacter.read(studio.recipe.encoded())
+        precondition(both.version == 4 && both.lowerBodyDynamics?.thighs.mask == stroke)
+        studio.editing(true)
+        lower.wrappedValue?.thighs.left.frequency = 7
+        studio.cancelDynamicsGesture()
+        studio.editing(false)
+        precondition(studio.recipe == both)
+        for previous in [marked, seated, base, legacy] {
+            studio.undo()
+            precondition(studio.recipe == previous)
+        }
+        print("Passed seat slider, independent lower maps, stale paint rejection, cancel, undo and v4 reopening.")
         print("Passed add, unlink, right drag, undo, cancel, redo, numeric commit and recipe round trip.")
     }
 }
