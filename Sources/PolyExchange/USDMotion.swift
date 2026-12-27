@@ -194,6 +194,7 @@ extension USDSceneBuilder {
         var rest = [simd_double4x4]()
         var bind = [simd_double4x4]()
         var animation: Node?
+        var animationJointCount = 0
         /// Place in the animation of each joint.
         var channels = [Int?]()
         var motionProperties = [USDPrim.Property]()
@@ -285,39 +286,59 @@ extension USDSceneBuilder {
 
     /// Only joints in this skeleton can activate a sampled array. A constant sample
     /// can replace an explicit default even when there is just one time code.
-    private func jointMotion(_ motion: Node, count: Int, mapped: [Int]) -> [USDPrim.Property] {
-        guard !mapped.isEmpty else { return [] }
+    private func jointMotion(_ rig: Rig) -> [USDPrim.Property] {
+        let mapped = rig.channels.compactMap { $0 }
+        guard !mapped.isEmpty, let motion = rig.animation else { return [] }
         let inputs = [("translations", 3), ("rotations", 4), ("scales", 3)]
-        // Leave incomplete joint data on the existing varying-samples path.
-        let complete = inputs.allSatisfy { key, width in
-            guard let property = motion.property(key) else { return false }
-            return samples.numbers(property, at: nil)?.count == count * width
-        }
-        return inputs.compactMap { key, width in
-            guard let property = motion.property(key), property.samples != nil else { return nil }
-            guard complete, let rest = samples.numbers(property, at: nil) else {
-                return samples.varies(property) ? property : nil
+        // A component missing at every time leaves the skeleton at rest.
+        // Morph weights are independent of the joint arrays.
+        guard inputs.allSatisfy({ key, _ in motion.property(key).flatMap(current) != nil }) else { return [] }
+        let sampleOnly = inputs.compactMap { key, _ in motion.property(key) }.filter { $0.value == nil }
+
+        // With incomplete defaults, compare sampled components to the mapped
+        // skeleton rest pose. An unrelated held array must not extend the clip.
+        var restByChannel = [Int: Transform]()
+        if !sampleOnly.isEmpty {
+            for (joint, channel) in rig.channels.enumerated() {
+                if let channel { restByChannel[channel] = try? Transform.decompose(matrix: rig.rest[joint]) }
             }
-            guard let reference = current(property) else { return nil }
-            for sample in samples.list(property) where !layer.same(sample.value, reference) {
+        }
+        let active: [USDPrim.Property] = inputs.compactMap { key, width in
+            guard let property = motion.property(key), property.samples != nil,
+                  let reference = current(property), let rest = samples.numbers(property, at: nil) else { return nil }
+            guard rest.count == rig.animationJointCount * width else { return samples.varies(property) ? property : nil }
+            for sample in samples.list(property) {
+                if sampleOnly.isEmpty && layer.same(sample.value, reference) { continue }
                 let values = layer.numbers(sample.value, limit: rest.count + 1)
                 guard values.count == rest.count else { return samples.varies(property) ? property : nil }
                 for index in mapped {
                     let i = index * width
+                    let local = restByChannel[index]
                     if width == 4 {
-                        // As in jointWorlds, normalize rotations. Both signs describe the same turn.
+                        // Both signs describe the same turn.
                         func turn(_ a: [Double]) -> SIMD4<Double> {
                             (Quatd(x: a[i + 1], y: a[i + 2], z: a[i + 3], w: a[i]).normalized() ?? .identity).xyzw
                         }
-                        let a = turn(rest), b = turn(values)
+                        let a = local?.rotation.xyzw ?? turn(rest), b = turn(values)
                         if a != b && a != -b { return property }
-                    } else if values[i] != rest[i] || values[i + 1] != rest[i + 1] || values[i + 2] != rest[i + 2] {
-                        return property
+                    } else {
+                        let value = SIMD3(values[i], values[i + 1], values[i + 2])
+                        if let local {
+                            let differs = key == "translations" ? value * unit != local.translation : value != local.scale
+                            if differs { return property }
+                        } else if value != SIMD3(rest[i], rest[i + 1], rest[i + 2]) { return property }
                     }
                 }
             }
             return nil
         }
+
+        // Even an unchanged sample-only component can complete the numeric
+        // pose and expose a different constant in one of the other components.
+        guard !sampleOnly.isEmpty, !active.contains(where: samples.varies) else { return active }
+        let held = jointWorlds(rig, at: 0, space: rig.space)
+        guard held.indices.contains(where: { held[$0].distance(to: rig.restJoints[$0]) > 1e-9 }) else { return [] }
+        return active.isEmpty ? sampleOnly : active
     }
 
     mutating func addRigs() throws {
@@ -354,10 +375,11 @@ extension USDSceneBuilder {
                 rig.animation = motion
                 let paths = words(motion, "joints")
                 for (channel, path) in paths.enumerated() { if let joint = slots[path] { rig.channels[joint] = channel } }
-                rig.motionProperties = jointMotion(motion, count: paths.count, mapped: rig.channels.compactMap { $0 })
+                rig.animationJointCount = paths.count
             }
             rig.space = world(rig.place, at: nil, worlds: &restWorlds)
             rig.restJoints = jointWorlds(rig, at: nil, space: rig.space)
+            rig.motionProperties = jointMotion(rig)
             rig.isStandIn = rig.joints.count == 1 && !rig.moves
             guard !rig.isStandIn else { kept.append(rig); continue }
 
@@ -390,18 +412,23 @@ extension USDSceneBuilder {
     private func jointWorlds(_ rig: Rig, at time: Double?, space: simd_double4x4) -> [simd_double4x4] {
         var moves = [Double](), turns = [Double](), sizes = [Double]()
         if let motion = rig.animation {
-            func read(_ key: String, turns: Bool = false) -> [Double] { motion.property(key).flatMap { samples.numbers($0, at: time, turns: turns) } ?? [] }
+            func read(_ key: String, turns: Bool = false) -> [Double] {
+                // UsdSkel requires all three defaults for an untimed pose.
+                guard let property = motion.property(key), time != nil || property.value != nil else { return [] }
+                return samples.numbers(property, at: time, turns: turns) ?? []
+            }
             (moves, turns, sizes) = (read("translations"), read("rotations", turns: true), read("scales"))
         }
         // The format wants all three or none.
-        let count = moves.count / 3, valid = count > 0 && turns.count == count * 4 && (sizes.count == count * 3 || sizes.isEmpty)
+        let count = rig.animationJointCount
+        let valid = count > 0 && moves.count == count * 3 && turns.count == count * 4 && sizes.count == count * 3
         var result = [simd_double4x4]()
         for (joint, parent) in rig.parents.enumerated() {
             var local = rig.rest[joint]
             if valid, let i = rig.channels[joint], i < count {
                 let turn = Quatd(x: turns[i * 4 + 1], y: turns[i * 4 + 2], z: turns[i * 4 + 3], w: turns[i * 4]).normalized() ?? .identity
                 let animated = Transform(translation: SIMD3(moves[i * 3], moves[i * 3 + 1], moves[i * 3 + 2]) * unit, rotation: turn,
-                                         scale: sizes.isEmpty ? .one : FBXImporter.usable([sizes[i * 3], sizes[i * 3 + 1], sizes[i * 3 + 2]])).matrix
+                                         scale: FBXImporter.usable([sizes[i * 3], sizes[i * 3 + 1], sizes[i * 3 + 2]])).matrix
                 if animated.isFinite { local = animated }
             }
             result.append((parent.map { result[$0] } ?? space) * local)

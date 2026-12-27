@@ -120,6 +120,68 @@ final class USDMotionTests: XCTestCase {
         }
     }
 
+    func testSparseJointNeedsCompleteUntimedPose() throws {
+        for (channel, value) in [("quatf[] rotations", "(1,0,0,0)"), ("half3[] scales", "(1,1,1)")] {
+            let animation = rootPose.replacingOccurrences(of: "Root", with: "Root/Child")
+                .replacingOccurrences(of: "\(channel) = [\(value)]", with: "\(channel).timeSamples = { 11: [\(value)] }")
+                + "\nfloat3[] translations.timeSamples = { 11: [(7,0,0)] }"
+            let text = jointScene(animation, child: true)
+            var doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            // UsdSkel uses the complete numeric pose at every numeric time, including zero.
+            XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [7, 7, 8], channel)
+            doc.renderSettings.activeClipID = nil
+            XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [4, 4, 5], channel)
+        }
+    }
+
+    func testSampleOnlyJointUsesRestWithoutExtendingTheClipForIdentitySamples() throws {
+        let text = jointScene("""
+        uniform token[] joints = ["Root"]
+        float3[] translations.timeSamples = { 11: [(7,0,0)] }
+        quatf[] rotations.timeSamples = { -200000: [(1,0,0,0)] }
+        half3[] scales.timeSamples = { 200000: [(1,1,1)] }
+        """)
+        var doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [11, 11])
+        XCTAssertEqual(clip.tracks.count, 1)
+        let root = try XCTUnwrap(doc.skeletons.values.first?.joints.first)
+        XCTAssertEqual(root.restLocalTransform.translation.x, 3)
+        XCTAssertEqual(root.inverseBindMatrix.columns.3.x, -1)
+        XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [6, 6, 7])
+        doc.renderSettings.activeClipID = nil
+        XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [2, 2, 3])
+    }
+
+    func testSampleOnlyScaleCompletesConstantTranslationAtNumericTimes() throws {
+        let animation = rootPose.replacingOccurrences(of: "scales = [(1,1,1)]", with: "scales.timeSamples = { 11: [(1,1,1)] }")
+        var doc = try USDImporter.importUSD(data: Data(jointScene(animation).utf8)).snapshot
+        XCTAssertEqual(doc.skeletons.count, 1)
+        XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [4, 4, 5])
+        doc.renderSettings.activeClipID = nil
+        XCTAssertEqual(try points(doc, seconds: 0).first?.points.map(\.x).sorted(), [2, 2, 3])
+    }
+
+    func testAbsentScaleKeepsRestAndAllowsIndependentMorphMotion() throws {
+        let motion = """
+        uniform token[] joints = ["root", "Unused"]
+        float3[] translations = [(5,0,0), (0,0,0)]
+        float3[] translations.timeSamples = { 11: [(7,0,0), (0,0,0)] }
+        quatf[] rotations.timeSamples = { 0: [(1,0,0,0), (1,0,0,0)], 200000: [(1,0,0,0), (0,0,0,1)] }
+        """
+        let text = morphScene(rest: "[0, 0, 0]", samples: "10: [0, 0, 0], 12: [1, 0, 0]")
+            .replacingOccurrences(of: "def SkelAnimation \"Talk\" {", with: "def SkelAnimation \"Talk\" {\n\(motion)")
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        XCTAssertTrue(doc.skeletons.isEmpty)
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+        XCTAssertEqual(clip.tracks.count, 1)
+        let mesh = try XCTUnwrap(doc.objects.values.compactMap { $0.kind.meshData }.first)
+        let smile = try XCTUnwrap(mesh.shapeKeys.first { $0.name == "Smile" })
+        let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: clip.tick(atFrame: 11))
+        XCTAssertEqual(pose.shapeKeyWeights[smile.id], 0.5)
+    }
+
     func testMappedJointChannelsAloneSetTheClipRange() throws {
         let text = jointScene("""
         uniform token[] joints = ["Root/Child", "Unused", "Root"]
@@ -167,7 +229,7 @@ final class USDMotionTests: XCTestCase {
             (rootPose + "\nfloat3[] translations.timeSamples = { 11: [(5.0,0,0)] }", 4),
             (rootPose.replacingOccurrences(of: "Root", with: "Unused") + sample, 2),
             (rootPose.replacingOccurrences(of: "quatf[] rotations = [(1,0,0,0)]", with: "") + sample, 2),
-            (rootPose.replacingOccurrences(of: "half3[] scales = [(1,1,1)]", with: "") + sample, 4)
+            (rootPose.replacingOccurrences(of: "half3[] scales = [(1,1,1)]", with: "") + sample, 2)
         ] {
             let doc = try USDImporter.importUSD(data: Data(jointScene(animation).utf8)).snapshot
             XCTAssertTrue(doc.clips.isEmpty)
