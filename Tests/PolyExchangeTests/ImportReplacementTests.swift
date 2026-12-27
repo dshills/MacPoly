@@ -373,6 +373,98 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertThrowsError(try scene.replacingImport(with: changed))
     }
 
+    // Keep object declaration order fixed. Only the root connections dictate
+    // which Bolt gets the first display name. Every revision can renumber models.
+    private func boltFBX(_ roots: [Int], names: [String], change: Double = 0, deleting: Set<Int> = [],
+                         nested: Bool = false, sameParent: Bool = false) throws -> Data {
+        var fbx = FBXFixture()
+        let base: Int64 = change == 0 ? 0 : 1000
+        for i in 0..<2 {
+            let parent = base + Int64(i + 1)
+            fbx.add("Model", parent, ["A", "B"][i], "Null")
+            if nested {
+                fbx.add("Model", parent + 2, "Set", "Null")
+                fbx.link(parent + 2, parent)
+            }
+        }
+        for i in names.indices where !deleting.contains(i) {
+            let model = base + Int64(i + 10), geometry = model + 20
+            fbx.add("Model", model, names[i], "Mesh")
+            var points = FBXFixture.corner
+            points[1].x = 100 * (Double(i + 1) + change)
+            fbx.addMesh(geometry, points: points)
+            fbx.link(geometry, model)
+            if i < 2 {
+                let parent = (sameParent ? 0 : i) + (nested ? 3 : 1)
+                fbx.link(model, base + Int64(parent))
+            }
+        }
+        for i in roots { fbx.link(base + Int64(i + 1), 0) }
+        for i in names.indices where i >= 2 && !deleting.contains(i) { fbx.link(base + Int64(i + 10), 0) }
+        return try fbx.encoded()
+    }
+
+    func testFBXReplacementFollowsModelsAcrossReorderedConnections() throws {
+        let url = folder.appendingPathComponent("Bolts.fbx")
+        let cases = [(["Bolt", "Bolt", "Rod"], false), (["Bolt", "Bolt", "Rod", "Bolt.001"], true),
+                     (["Nut", "Bolt", "Rod"], false), (["\u{e9}", "e\u{301}", "Rod"], false)]
+        for (names, nested) in cases {
+            for roots in [[0, 1], [1, 0]] {
+                let reverse = Array(roots.reversed())
+                try boltFBX(roots, names: names, nested: nested).write(to: url)
+                let scene = try reopen(SceneImportPlan.add([read(url)], to: .makeEmpty(name: "Stage")).snapshot)
+                let meshes = scene.objects.values.filter { $0.kind.meshData != nil }
+                XCTAssertEqual(Set(meshes.map(\.name)).count, names.count)
+                try boltFBX(reverse, names: names, nested: nested).write(to: url)
+                let reordered = try XCTUnwrap(read(url).replacement(in: scene))
+                XCTAssertFalse(reordered.changesAnything)
+                XCTAssertTrue(reordered.missing.isEmpty)
+
+                try boltFBX(reverse, names: names, change: 0.5, nested: nested).write(to: url)
+                let incoming = try read(url)
+                let preview = try XCTUnwrap(incoming.replacement(in: scene))
+                let plan = try SceneImportPlan.add([incoming], to: scene, replacing: [.init()])
+                try checkReplacement(preview, command: plan.command, in: scene)
+
+                for deleted in [0, 1] {
+                    try boltFBX(reverse, names: names, change: 0.5, deleting: [deleted], nested: nested).write(to: url)
+                    let fewer = try XCTUnwrap(read(url).replacement(in: scene))
+                    let missing = try XCTUnwrap(meshes.first { try width($0.name, scene) == Double(deleted + 1) })
+                    XCTAssertEqual(fewer.missing, [missing.id])
+                    XCTAssertTrue(fewer.added.isEmpty)
+                    let applied = try run(fewer.command(), scene)
+                    for mesh in meshes {
+                        let original = try width(mesh.name, scene)
+                        XCTAssertEqual(try width(mesh.name, applied), original + (mesh.id == missing.id ? 0 : 0.5))
+                    }
+                }
+            }
+        }
+    }
+
+    func testFBXRefusesAllocatedLegacyNamesAndIndistinguishableSiblings() throws {
+        let url = folder.appendingPathComponent("Bolts.fbx"), names = ["Bolt", "Bolt", "Rod"]
+        try boltFBX([0, 1], names: names).write(to: url)
+        var legacy = try read(url).snapshot
+        let renamed = try object("Bolt.001", legacy)
+        let source = try XCTUnwrap(renamed.importSource)
+        XCTAssertEqual(source.part, "B/Bolt")
+        legacy.objects[renamed.id]?.importSource = ImportSource(file: source.file, place: source.place, part: "B/Bolt.001", mesh: source.mesh)
+        let saved = try reopen(legacy)
+        try boltFBX([1, 0], names: names, change: 0.5, deleting: [0]).write(to: url)
+        let incoming = try read(url)
+        XCTAssertThrowsError(try incoming.replacement(in: saved)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("ambiguous"), "\(error)")
+        }
+        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: saved, replacing: [.init(edited: .replace)]))
+
+        try boltFBX([0, 1], names: names, sameParent: true).write(to: url)
+        let siblings = try read(url)
+        let old = try reopen(siblings.snapshot)
+        XCTAssertThrowsError(try siblings.replacement(in: old))
+        XCTAssertThrowsError(try incoming.replacement(in: old))
+    }
+
     func testTheSameFileChangesNothing() throws {
         let scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
         let source = try XCTUnwrap(object("Wheel A", scene).importSource)

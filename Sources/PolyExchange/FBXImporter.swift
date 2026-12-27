@@ -78,6 +78,10 @@ public struct FBXImporter {
     private var relief = ReliefTurner()
     private var imageBytes: UInt64 = 0
     private var names = UniqueNameAllocator()
+    // Model numbers are local to one FBX file. Keep the authored name and
+    // parent on the scene object when display allocation or skinning changes them.
+    private var authoredNames = [ObjectID: String]()
+    private var authoredParents = [ObjectID: ObjectID]()
     var clipNames = UniqueNameAllocator()
     private var materialNames = UniqueNameAllocator()
     /// Values built so far. Small files can place one large mesh many times over.
@@ -176,10 +180,13 @@ public struct FBXImporter {
             bounds = bounds.union(mesh.bounds.transformed(by: snapshot.worldMatrix(objectID: id)))
         }
         let shown = notes.prefix(200) + (notes.count > 200 ? ["\(notes.count - 200) more notes are not shown."] : [])
-        return .init(snapshot: snapshot, bounds: bounds, report: .init(
+        var result = ExchangeImportResult(snapshot: snapshot, bounds: bounds, report: .init(
             informationalNotes: [options.staticOnly ? "Static import. Skeletons, shape keys and clips were not read." :
                 "\(snapshot.objects.count) objects, \(snapshot.skeletons.count) skeletons and \(snapshot.clips.count) clips from FBX \(Double(file.version) / 1000)."],
             warnings: shown.map { .init(code: "exchange.fbx.import", severity: .warning, message: $0) }))
+        result.authoredNames = authoredNames
+        result.authoredParents = authoredParents
+        return result
     }
 
     /// Lower detail levels and collision meshes, with everything below them.
@@ -399,7 +406,8 @@ public struct FBXImporter {
                                      childOrder: order[parent, default: 0], transform: place.transform, kind: .empty)
             worlds[index] = (parent.flatMap { worlds[$0] } ?? matrix_identity_double4x4) * place.transform.matrix
             var mesh = object
-            var title = names.allocate(node.model.name, fallback: "Object")
+            var authoredTitle = node.model.name
+            var title = names.allocate(authoredTitle, fallback: "Object")
             if let shape = nodes[carrier].geometry {
                 let geometry = try geometry(shape)
                 // The skeleton alone places a skinned mesh, so it must not also follow a moving parent.
@@ -411,9 +419,12 @@ public struct FBXImporter {
                     mesh.parentID = nil
                     if node.children.contains(where: { wanted.contains($0) && !folded.contains($0) }) {
                         mesh = SceneObject(name: title, collectionID: mesh.collectionID, childOrder: order[nil, default: 0], transform: still.transform, kind: .empty)
+                        authoredNames[mesh.id] = authoredTitle
+                        authoredTitle += "_Parent"
                         title = names.allocate("\(title)_Parent", fallback: "Parent")
                         order[nil, default: 0] += 1
                     } else { mesh.name = title }
+                    if let parentID = object.parentID { authoredParents[mesh.id] = parentID }
                     try fill(&mesh, geometry, node: carrier, world: mesh.transform.matrix)
                     if mesh.id == id { object = mesh } else { insert(mesh, node) }
                 } else {
@@ -433,6 +444,7 @@ public struct FBXImporter {
                                             childOrder: order[index, default: 0], transform: place, kind: kind)
                     order[index, default: 0] += 1
                     aims[index] = Aim(object: child.id, turn: turn, direct: false, attribute: attribute.id)
+                    authoredNames[child.id] = "\(authoredTitle)_\(attribute.type)"
                     lamp = child
                 } else {
                     object.kind = kind
@@ -440,6 +452,7 @@ public struct FBXImporter {
                     aims[index] = Aim(object: id, turn: turn, direct: true, attribute: attribute.id)
                 }
             }
+            if !title.utf8.elementsEqual(authoredTitle.utf8) { authoredNames[id] = authoredTitle }
             object.name = title
             objectIDs[index] = id
             order[parent, default: 0] += 1
