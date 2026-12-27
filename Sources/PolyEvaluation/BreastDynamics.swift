@@ -150,19 +150,20 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
         public let rigID: SkeletonID
         public let influenced: [ObjectID: Int]
         public let protected: [ObjectID: Int]
+        fileprivate var seatPlanes: [JointID: Double] = [:]
 
         /// Only for newly generated Studio clips. Existing user clips use DynamicMotion.baked.
         public func animated(_ clips: [ClipID]) throws -> DocumentSnapshot {
             guard !controls.isEmpty else { return scene }
             var result = scene
             if clips.isEmpty {
-                let still = try DynamicMotion(scene: scene, rigID: rigID, clipID: nil, controls: controls)
+                let still = try DynamicMotion(scene: scene, rigID: rigID, clipID: nil, controls: controls, seatPlanes: seatPlanes)
                 for (joint, transform) in still.transforms(at: 0) {
                     result.skeletons[rigID]?.poseOverrides[joint] = transform
                 }
             }
             for id in clips {
-                let motion = try DynamicMotion(scene: scene, rigID: rigID, clipID: id, controls: controls)
+                let motion = try DynamicMotion(scene: scene, rigID: rigID, clipID: id, controls: controls, seatPlanes: seatPlanes)
                 result.clips[id]?.tracks += motion.tracks()
             }
             return result
@@ -290,6 +291,16 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
     }
 }
 
+private let boneFields = ["frequency", "damping", "inertia", "gravityResponse", "travel", "support", "tiltDegrees"]
+
+private func checkDynamicsKeys(_ scope: any Decoder, _ allowed: [String]) throws {
+    let fields = try scope.container(keyedBy: BreastDynamics.Field.self)
+    for key in fields.allKeys where !allowed.contains(key.stringValue) {
+        throw DecodingError.dataCorruptedError(forKey: key, in: fields,
+            debugDescription: "Unknown body dynamics field ‘\(key.stringValue)’.")
+    }
+}
+
 /// Decode against the exact keys in the native schema. Swift's default Codable
 /// decoder ignores unknown keys, which would drop misspelled edits on save.
 extension BreastDynamics {
@@ -301,20 +312,12 @@ extension BreastDynamics {
     }
 
     public init(from decoder: any Decoder) throws {
-        func check(_ scope: any Decoder, _ allowed: [String]) throws {
-            let fields = try scope.container(keyedBy: Field.self)
-            for key in fields.allKeys where !allowed.contains(key.stringValue) {
-                throw DecodingError.dataCorruptedError(forKey: key, in: fields,
-                    debugDescription: "Unknown body dynamics field ‘\(key.stringValue)’.")
-            }
-        }
-        try check(decoder, ["shape", "enabled", "armContact", "garmentSupport", "left", "right", "mask"])
+        try checkDynamicsKeys(decoder, ["shape", "enabled", "armContact", "garmentSupport", "left", "right", "mask"])
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try check(c.superDecoder(forKey: .shape), ["projection", "spacing", "placement", "fullness"])
+        try checkDynamicsKeys(c.superDecoder(forKey: .shape), ["projection", "spacing", "placement", "fullness"])
         for side: CodingKeys in [.left, .right] where c.contains(side) {
             if try c.decodeNil(forKey: side) { continue }
-            try check(c.superDecoder(forKey: side),
-                      ["frequency", "damping", "inertia", "gravityResponse", "travel", "support", "tiltDegrees"])
+            try checkDynamicsKeys(c.superDecoder(forKey: side), boneFields)
         }
         mask = try c.decodeIfPresent([AnatomyMask.Stamp].self, forKey: .mask)
         shape = try c.decode(Shape.self, forKey: .shape)
@@ -367,5 +370,267 @@ extension StudioCharacter {
         }
         _ = try result.encoded()
         return result
+    }
+}
+
+
+/// Two independent pairs on the generated detailed Studio rig. All distances
+/// are metres. An absent right response follows edits to the left response.
+public struct LowerBodyDynamics: Hashable, Codable, Sendable {
+    public struct Profile: Hashable, Codable, Sendable {
+        public var enabled = true
+        public var left: DynamicBone
+        public var right: DynamicBone?
+        public var mask: [AnatomyMask.Stamp]?
+
+        fileprivate init(frequency: Double, travel: SIMD3<Double>) {
+            left = DynamicBone()
+            left.frequency = frequency
+            left.damping = 0.82
+            left.gravityResponse = 0.28
+            left.travel = travel
+            left.tiltDegrees = 3
+        }
+
+        public func maskInfluence(left: Bool, x: Double, y: Double) throws -> Double {
+            guard (-1...1).contains(x), (-1...1).contains(y) else {
+                throw PolyCoreError.invalidOperation("Mask coordinates must be between −1 and 1.")
+            }
+            return try AnatomyMask.Field(mask).influence(left: left, x: x, y: y)
+        }
+
+        fileprivate func validate() throws {
+            _ = try AnatomyMask.Field(mask)
+            guard left.valid, right?.valid != false else {
+                throw PolyCoreError.invalidOperation("Check the lower-body response ranges.")
+            }
+        }
+
+        public init(from decoder: any Decoder) throws {
+            try checkDynamicsKeys(decoder, ["enabled", "left", "right", "mask"])
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            for side: CodingKeys in [.left, .right] where c.contains(side) {
+                if try c.decodeNil(forKey: side) { continue }
+                try checkDynamicsKeys(c.superDecoder(forKey: side), boneFields)
+            }
+            enabled = try c.decode(Bool.self, forKey: .enabled)
+            left = try c.decode(DynamicBone.self, forKey: .left)
+            right = try c.decodeIfPresent(DynamicBone.self, forKey: .right)
+            mask = try c.decodeIfPresent([AnatomyMask.Stamp].self, forKey: .mask)
+            try validate()
+        }
+    }
+
+    public var enabled = true
+    public var glutes = Profile(frequency: 4.2, travel: [0.010, 0.014, 0.012])
+    public var thighs = Profile(frequency: 5, travel: [0.008, 0.010, 0.009])
+    public var garmentSupport = 0.0
+    /// Optional horizontal seat relative to the figure's floor, baked into Studio keys.
+    public var seatHeight: Double?
+    public init() {}
+
+    public func validate() throws {
+        try glutes.validate()
+        try thighs.validate()
+        guard (0...1).contains(garmentSupport), seatHeight.map({ (0.1...1.5).contains($0) }) ?? true else {
+            throw PolyCoreError.invalidOperation("Use support from 0 to 1 and a seat height from 0.1 to 1.5 m.")
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        try checkDynamicsKeys(decoder, ["enabled", "glutes", "thighs", "garmentSupport", "seatHeight"])
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        glutes = try c.decode(Profile.self, forKey: .glutes)
+        thighs = try c.decode(Profile.self, forKey: .thighs)
+        garmentSupport = try c.decode(Double.self, forKey: .garmentSupport)
+        seatHeight = try c.decodeIfPresent(Double.self, forKey: .seatHeight)
+        try validate()
+    }
+}
+
+extension StudioCharacter {
+    /// Merge just the lowerBodyDynamics member. Whole arrays replace, null
+    /// removes optional values, and the updated left seeds a new right.
+    public func applyingLowerBodyDynamicsPatch(_ data: Data) throws -> StudioCharacter {
+        typealias Object = [String: Any]
+        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("Lower body patch exceeds 256 KB.") }
+        let patch = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        var result = self
+        if patch is NSNull {
+            result.lowerBodyDynamics = nil
+        } else {
+            guard let changes = patch as? Object else {
+                throw PolyCoreError.invalidOperation("Supply an object or null for Lower Body Dynamics.")
+            }
+            func merge(_ changes: Object, into base: Object) -> Object {
+                var next = base
+                // Right is intentionally last. No other key depends on edit order.
+                for key in changes.keys.sorted() {
+                    if let edit = changes[key] as? Object,
+                       let old = (next[key] ?? (key == "right" ? next["left"] : nil)) as? Object {
+                        next[key] = merge(edit, into: old)
+                    } else {
+                        next[key] = changes[key]
+                    }
+                }
+                return next
+            }
+            let initial = try JSONEncoder().encode(lowerBodyDynamics ?? .init())
+            guard let base = try JSONSerialization.jsonObject(with: initial) as? Object else {
+                throw PolyCoreError.invalidOperation("Cannot read lower body settings.")
+            }
+            let merged = try JSONSerialization.data(withJSONObject: merge(changes, into: base))
+            result.lowerBodyDynamics = try JSONDecoder().decode(LowerBodyDynamics.self, from: merged)
+        }
+        if motionFit?.clip != nil, !result.sameFitMotion(as: self) { result.motionFit = nil }
+        _ = try result.encoded()
+        return result
+    }
+}
+
+extension StudioCharacter {
+    /// Build all regions before evaluating any clip. Both preview and insertion
+    /// use the same bind order and one completed IK pose per solver sample.
+    func dynamicsSetup(in source: DocumentSnapshot, body: ObjectID) throws -> BreastDynamics.Setup? {
+        let upper = try breastDynamics?.prepare(self, in: source, body: body)
+        guard let lower = lowerBodyDynamics, lower.enabled,
+              lower.glutes.enabled || lower.thighs.enabled else { return upper }
+        return try lower.bind(self, in: upper?.scene ?? source, body: body, upper: upper)
+    }
+}
+
+extension LowerBodyDynamics {
+    private typealias V = SIMD3<Double>
+    private struct Patch {
+        let left, rear: Bool
+        let parent, helper: UInt16
+        let center: V
+        let radius, extent, height: Double
+        let mask: AnatomyMask.Field
+
+        func fraction(_ p: V) -> (available: Double, painted: Double) {
+            guard (p.x > 0) == left else { return (0, 0) }
+            let x = (abs(p.x) - abs(center.x)) / radius
+            let y = (p.y - center.y) / extent
+            let r2 = x*x + y*y
+            guard r2 < 1 else { return (0, 0) }
+            func fade(_ value: Double) -> Double {
+                let t = min(1, max(0, value))
+                return t*t*(3 - 2*t)
+            }
+            // Protect the central seam, belt, anterior hip fold and knee.
+            let seam = fade((abs(p.x) / height - 0.009) / 0.021)
+            let surface = rear ? fade((-p.z / height - 0.012) / 0.034)
+                               : fade((0.88 - y) / 0.48)
+            let available = 0.80 * fade(1 - r2) * seam * surface
+            return (available, available * mask.influence(left: left, x: x, y: y))
+        }
+    }
+
+    fileprivate func bind(_ recipe: StudioCharacter, in source: DocumentSnapshot, body: ObjectID,
+                          upper: BreastDynamics.Setup?) throws -> BreastDynamics.Setup {
+        try validate()
+        guard recipe.detail != .lowPoly, let rigID = source.objects[body]?.kind.meshData?.skinBinding?.skeletonID,
+              var rig = source.skeletons[rigID], rig.joints.count <= 65532 else {
+            throw PolyCoreError.invalidOperation("Choose a detailed Studio body with an editable skeleton.")
+        }
+        let human = try HumanBones(rig)
+        let rest = rig.restWorldMatrices()
+        let frame = source.matrix(of: body, asSeenBy: rig)
+        let local = frame.inverse
+        let h = recipe.height, w = recipe.width, bulk = w.squareRoot()
+        var scene = source, patches = [Patch]()
+        var controls = upper?.controls ?? [], planes = [JointID: Double]()
+        // Studio's fitted trousers and shorts are material panels of the
+        // body cage. Separate fitted trousers use the same field. Free skirt
+        // panels and their waistband belong to the existing cloth rig.
+        let pants = source.objectOrder.filter {
+            source.objects[$0]?.parentID == body && source.objects[$0]?.garment?.kind == .trousers
+        }
+        let fitted = !pants.isEmpty || recipe.outfit == .fitted || recipe.outfit == .shorts
+        for (rear, profile) in [(true, glutes), (false, thighs)] where profile.enabled {
+            let field = try AnatomyMask.Field(profile.mask)
+            for left in [true, false] {
+                let leg = left ? human.left : human.right
+                let parent = rear ? human.hips : leg.thigh
+                let name = (rear ? "Glute" : "UpperThigh") + (left ? ".L" : ".R")
+                guard let world = rest[parent], let hip = rest[leg.thigh], let knee = rest[leg.shin],
+                      let index = rig.joints.firstIndex(where: { $0.id == parent }),
+                      !rig.joints.contains(where: { $0.name == name }) else {
+                    throw PolyCoreError.invalidOperation("Choose the original Studio cut before binding \(name).")
+                }
+                let a = local.transformPoint(hip.transformPoint(.zero))
+                let b = local.transformPoint(knee.transformPoint(.zero))
+                let length = a.y - b.y
+                guard length > 0 else { throw PolyCoreError.invalidOperation("Check the Studio leg proportions.") }
+                // Match DetailedBody's seat and the actual resized femur.
+                let center = rear ? V((left ? 1 : -1) * h * 0.042 * w, h * (recipe.legs - 0.018), -h * 0.034 * bulk)
+                                  : a + (b - a) * 0.40
+                let radius = h * (rear ? 0.053 * w : 0.078 * bulk)
+                let extent = rear ? min(h * 0.041, length * 0.28) : length * 0.35
+                let t = Transform(translation: world.inverse.transformPoint(frame.transformPoint(center)))
+                let helper = JointNode(name: name, parentJointID: parent, restLocalTransform: t,
+                                       inverseBindMatrix: (world * t.matrix).inverse, boneLength: h * 0.020)
+                patches.append(Patch(left: left, rear: rear, parent: UInt16(index), helper: UInt16(rig.joints.count),
+                                     center: center, radius: radius, extent: extent, height: h, mask: field))
+                rig.joints.append(helper)
+                var response = left ? profile.left : profile.right ?? profile.left
+                if fitted { response.support = max(response.support, garmentSupport) }
+                let limit = min(extent * 0.25, radius * 0.22)
+                response.travel = simd_min(response.travel, V(repeating: limit))
+                controls.append(.init(helper.id, settings: response))
+                if let seatHeight {
+                    let depth = h * (rear ? 0.042 : 0.050) * bulk
+                    planes[helper.id] = frame.transformPoint([0, seatHeight + depth, 0]).y
+                }
+            }
+        }
+        rig.bodyDynamics = controls
+        scene.skeletons[rigID] = rig
+        var influenced = upper?.influenced ?? [:], protected = upper?.protected ?? [:]
+        var eligible = Set<UInt16>()
+        for id in [body] + pants {
+            guard var data = scene.objects[id]?.kind.meshData, var skin = data.skinBinding,
+                  skin.skeletonID == rigID, let mesh = scene.meshes[data.meshID] else {
+                throw PolyCoreError.invalidOperation("Refit the trousers before enabling lower body motion.")
+            }
+            let into = local * source.matrix(of: id, asSeenBy: rig)
+            defer { withExtendedLifetime(mesh) {} }
+            for (i, v) in mesh.vertices.enumerated() {
+                if i.isMultiple(of: 512) { try Task.checkCancellation() }
+                let p = into.transformPoint(V(pgVec3d: v.position))
+                guard p.y < h * (recipe.legs + 0.023), let old = skin.vertexWeights[v.id] else { continue }
+                // Each side can draw only from its own two distinct donors.
+                // Split each original share once. Overlap therefore stays
+                // within 80% of the original pelvis + same-side thigh budget.
+                var pairs = old.shares
+                let originalCount = pairs.count
+                for patch in patches {
+                    let weights = patch.fraction(p)
+                    guard weights.available > 0, let slot = pairs.firstIndex(where: { $0.bone == patch.parent }) else { continue }
+                    if id == body { eligible.insert(patch.helper) }
+                    let take = pairs[slot].share * Float(weights.painted)
+                    guard take > 1e-6 else { continue }
+                    pairs[slot].share -= take
+                    pairs.append((patch.helper, take))
+                }
+                guard pairs.count > originalCount else { continue }
+                guard pairs.count <= VertexSkinInfluence.most,
+                      let next = VertexSkinInfluence(shares: pairs, limit: VertexSkinInfluence.most) else {
+                    protected[id, default: 0] += 1
+                    continue
+                }
+                skin.vertexWeights[v.id] = next
+                influenced[id, default: 0] += 1
+            }
+            data.skinBinding = skin
+            scene.objects[id]?.kind = .mesh(data)
+        }
+        guard eligible.count == patches.count else {
+            throw PolyCoreError.invalidOperation("A lower body control has no eligible Studio weights.")
+        }
+        return .init(scene: scene, controls: controls, rigID: rigID, influenced: influenced,
+                     protected: protected, seatPlanes: planes)
     }
 }
