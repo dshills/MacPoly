@@ -278,6 +278,81 @@ final class GeometryFieldValidationTests: XCTestCase {
         XCTAssertEqual(try nested.nodeTypes()["call"], .float)
     }
 
+    private static func nested(_ count: Int, root: GeometryFieldOperation, inner: GeometryFieldOperation) -> GeometryFieldProgram {
+        func call(_ op: GeometryFieldOperation, _ target: Int) -> [GeometryFieldNode] {
+            if op == .group { return [.init("out", .group, key: "g\(target)")] }
+            return [.init("start", .constant, value: .float(0)),
+                    .init("out", op, inputs: ["initial": "start"], key: "g\(target)", iterations: op == .repeatZone ? 1 : nil)]
+        }
+        let state = GeometryFieldSocket(id: "state", name: "State", value: .float(1))
+        let groups = (1...count).map { i in
+            GeometryFieldGroup(id: "g\(i)", name: "Group", sockets: [state],
+                               nodes: i == count ? [.init("out", .input, key: "state")] : call(inner, i + 1),
+                               output: "out")
+        }
+        return .init(nodes: call(root, 1), groups: groups, outputs: ["density": "out"])
+    }
+
+    func testGroupDepthIncludesCachedBodiesInEveryDeclarationOrder() throws {
+        let path = (1...13).map { "g\($0)" }.joined(separator: " → ")
+        let error = "Recursive or deeply nested group path: \(path)."
+        let operations: [(GeometryFieldOperation, GeometryFieldOperation)] = [
+            (.group, .group), (.repeatZone, .group), (.repeatZone, .repeatZone),
+            (.simulationZone, .group), (.simulationZone, .repeatZone)
+        ]
+        for (root, inner) in operations {
+            for count in [12, 13] {
+                var program = Self.nested(count, root: root, inner: inner)
+                let groups = program.groups
+                for order in [groups, Array(groups.reversed()), [groups[count - 1]] + groups.dropLast()] {
+                    program.groups = order
+                    let context = "\(root) / \(inner), \(order.map(\.id))"
+                    if count == 12 {
+                        XCTAssertEqual(try program.nodeTypes()["out"], .float, context)
+                    } else {
+                        XCTAssertEqual(Self.failure(program), error, context)
+                        XCTAssertThrowsError(try program.nodeTypes(in: "g13"), context)
+                    }
+                }
+            }
+        }
+    }
+
+    func testGroupDepthCountsTheLongestBranchAndBreaksTiesInNodeOrder() throws {
+        var program = Self.nested(12, root: .group, inner: .group)
+        let alternate = program.groups[1]
+        let sibling = GeometryFieldGroup(id: "other", name: "Other", sockets: alternate.sockets,
+                                         nodes: alternate.nodes, output: alternate.output)
+        program.groups.append(sibling)
+        program.groups[0].nodes.insert(.init("short", .group, key: "g12"), at: 0)
+        program.groups[0].nodes.append(.init("second", .group, key: sibling.id))
+        program.groups.reverse()
+        // Thirteen declarations, two equally long branches sharing the same tail.
+        XCTAssertEqual(try program.nodeTypes()["out"], .float)
+        program.groups.insert(.init(id: "leaf", name: "Leaf", sockets: [], nodes: [.init("out", .mask)], output: "out"), at: 0)
+        let index = try XCTUnwrap(program.groups.firstIndex { $0.id == "g12" })
+        program.groups[index].nodes = [.init("out", .group, key: "leaf")]
+        let path = ((1...12).map { "g\($0)" } + ["leaf"]).joined(separator: " → ")
+        XCTAssertEqual(Self.failure(program), "Recursive or deeply nested group path: \(path).")
+    }
+
+    func testCachedGroupDepthPreservesEarlierDiagnostics() {
+        var program = Self.nested(13, root: .repeatZone, inner: .group)
+        program.groups.reverse()
+        program.nodes[1].iterations = 4097
+        XCTAssertEqual(Self.failure(program), "Invalid field 'root.out' (repeatZone). Expected 0–4096 iterations.")
+        program.nodes[1].iterations = 1
+        program.outputs = ["selection": "out"]
+        XCTAssertEqual(Self.failure(program), "Wrong output type float for 'selection'.")
+        program.outputs = ["density": "out"]
+        XCTAssertThrowsError(try program.nodeTypes(in: "unknown")) { error in
+            guard case PolyCoreError.invalidOperation(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(message, "Unknown field group.")
+        }
+        let nestedSimulation = Self.nested(2, root: .group, inner: .simulationZone)
+        XCTAssertEqual(Self.failure(nestedSimulation), "Invalid field 'g1.out' (simulationZone). Expected a top-level simulation zone.")
+    }
+
     func testFieldDependencyDiagnosticsFollowSocketOrder() throws {
         let cycle = GeometryFieldProgram(nodes: [
             .init("read", .attribute, key: "saved"),
