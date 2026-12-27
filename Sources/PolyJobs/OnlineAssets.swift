@@ -208,7 +208,7 @@ public actor OnlineAssetStore {
                 throw LibraryError("The provider did not return a supported local scene.")
             }
             let imported = try ExchangeRegistry.read(format, from: url, authorizedRoot: files)
-            scene = imported.snapshot.rememberingImport(of: url)
+            scene = imported.remembering(url).snapshot
             guard scene.objectOrder.contains(where: { id in
                 guard scene.effectiveRenderVisible(objectID: id), let mesh = scene.objects[id]?.kind.meshData?.meshID else { return false }
                 return (scene.meshes[mesh]?.faceCount ?? 0) > 0

@@ -12,6 +12,7 @@ final class OnlineAssetTests: XCTestCase {
         var name = "Test catalog"
         var revision = "1"
         var fail = false
+        var gltf: Data?
         var catalog: [OnlineAsset] {
             let site = URL(string: "https://example.org")!
             return [OnlineAsset(id: "sample", name: "Wooden blocks", category: "Toys", dimensions: [1, 2, 1],
@@ -20,6 +21,11 @@ final class OnlineAssetTests: XCTestCase {
         }
 
         func download(_ asset: OnlineAsset, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+            if let gltf {
+                let url = folder.appendingPathComponent("Model.gltf")
+                try gltf.write(to: url)
+                return url
+            }
             let url = folder.appendingPathComponent("Blocks.usda")
             try Data("""
                 #usda 1.0
@@ -73,6 +79,81 @@ final class OnlineAssetTests: XCTestCase {
             XCTFail("Expected cancellation")
         } catch is CancellationError {}
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path).count, 3)
+    }
+
+    func testCachedModelReplacesTheAuthoredPartEvenWhenDisplayNamesAreTrimmed() async throws {
+        // Write node names directly so the exporter cannot trim or uniquify them.
+        func triangles(_ parts: [(String, Float)]) throws -> Data {
+            var bytes = Data(), nodes = [[String: Any]](), meshes = [[String: Any]]()
+            var views = [[String: Int]](), accessors = [[String: Any]]()
+            for (index, part) in parts.enumerated() {
+                let (name, width) = part
+                nodes.append(["name": name, "mesh": index])
+                meshes.append(["primitives": [["attributes": ["POSITION": index]]]])
+                views.append(["buffer": 0, "byteOffset": bytes.count, "byteLength": 36])
+                accessors.append(["bufferView": index, "componentType": 5126, "count": 3, "type": "VEC3",
+                                  "min": [0, 0, 0], "max": [width, 1, 0]])
+                for value: Float in [0, 0, 0, width, 0, 0, 0, 1, 0] {
+                    withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+                }
+            }
+            let root: [String: Any] = [
+                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": Array(nodes.indices)]],
+                "nodes": nodes, "meshes": meshes, "accessors": accessors, "bufferViews": views,
+                "buffers": [["byteLength": bytes.count, "uri": "data:application/octet-stream;base64," + bytes.base64EncodedString()]]
+            ]
+            return try JSONSerialization.data(withJSONObject: root)
+        }
+        func width(_ id: ObjectID, in scene: DocumentSnapshot) throws -> Double {
+            let mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData?.meshID)
+            return try XCTUnwrap(scene.meshes[mesh]).bounds.extents.x
+        }
+
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let store = OnlineAssetStore(root: cache)
+        var provider = Sample(gltf: try triangles([(" Bolt ", 1)]))
+        let first = provider.catalog[0]
+        let prepared = try await store.prepare(first, from: provider)
+        let package = try XCTUnwrap(prepared.entry.url)
+        let source = try PackageReader().read(at: package).snapshot
+        let part = try XCTUnwrap(source.objects.values.first)
+        XCTAssertEqual(part.name, first.name)
+        XCTAssertEqual(part.importSource?.part, " Bolt ")
+        XCTAssertEqual(part.importSource?.credit, first.credit)
+
+        let blank = DocumentSnapshot.makeEmpty()
+        let use = try AssetImport(prepared.entry.target, from: source, path: package.path, method: .reuse, into: blank)
+        let placed = try DocumentReducer.apply(command: use.command, to: blank, selection: .init()).get().snapshot
+        let original = try XCTUnwrap(placed.objectOrder.first { placed.objects[$0]?.kind.meshData != nil })
+        XCTAssertEqual(placed.objects[original]?.importSource?.part, " Bolt ")
+        XCTAssertEqual(placed.objects[original]?.importSource?.credit, first.credit)
+        XCTAssertEqual(try width(original, in: placed), 1)
+
+        let changed = try triangles([("Bolt", 2.5), (" Bolt ", 1.5)])
+        let file = cache.appendingPathComponent("Model.gltf")
+        try changed.write(to: file)
+        let incoming = try SceneImportSettings().read(file)
+        let preview = try XCTUnwrap(incoming.replacement(in: placed))
+        XCTAssertEqual(preview.replaced, [original])
+        XCTAssertEqual(try width(original, in: preview.snapshot), 1.5)
+        let plan = try SceneImportPlan.add([incoming], to: placed, replacing: [.init()])
+        let after = try DocumentReducer.apply(command: plan.command, to: placed, selection: .init()).get().snapshot
+        XCTAssertEqual(try width(original, in: after), 1.5)
+        XCTAssertEqual(after.objects[original]?.importSource?.part, " Bolt ")
+        let added = try XCTUnwrap(after.objectOrder.first { $0 != original && after.objects[$0]?.kind.meshData != nil })
+        XCTAssertEqual(after.objects[added]?.importSource?.part, "Bolt")
+        XCTAssertEqual(try width(added, in: after), 2.5)
+
+        // An updated catalog revision supplies its own attribution.
+        provider.revision = "2"
+        provider.gltf = changed
+        let second = provider.catalog[0]
+        let update = try await store.prepare(second, from: provider)
+        let revised = try PackageReader().read(at: XCTUnwrap(update.entry.url)).snapshot
+        let replacement = try XCTUnwrap(placed.replacingImport(with: revised, addsNew: false))
+        XCTAssertEqual(try width(original, in: replacement.snapshot), 1.5)
+        XCTAssertEqual(replacement.snapshot.objects[original]?.importSource?.credit, second.credit)
     }
 
     func testDetailLevelsKeepOriginalAndExportReducedMeshes() throws {

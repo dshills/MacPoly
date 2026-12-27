@@ -547,10 +547,18 @@ final class ImportReplacementTests: XCTestCase {
     }
 
     func testGLBSkinKeepsItsSpaceAcrossNormalAndStaticOnlyReads() throws {
+        try checkSkinSpace(.glb)
+    }
+
+    func testGLTFSkinKeepsItsSpaceAcrossNormalAndStaticOnlyReads() throws {
+        try checkSkinSpace(.gltf)
+    }
+
+    private func checkSkinSpace(_ format: ExchangeFormat) throws {
         // The joint holds the triangle at scale two. Both motion and a scale
         // that disagrees with the bind pose detach Body before stripping skins.
         enum Variant: CaseIterable { case parented, moving, rescaled }
-        let url = folder.appendingPathComponent("Bind.glb")
+        let url = folder.appendingPathComponent("Bind").appendingPathExtension(format.rawValue)
         func readSkin(_ variant: Variant, staticOnly: Bool) throws -> ExchangeImportResult {
             var bytes = Data()
             for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0] {
@@ -585,21 +593,34 @@ final class ImportReplacementTests: XCTestCase {
                 root["animations"] = [["name": "Drive", "samplers": [["input": 3, "output": 4]],
                                        "channels": [["sampler": 0, "target": ["node": 0, "path": "translation"]]]]]
             }
-            try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            if format == .glb {
+                try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            } else {
+                root["buffers"] = [["byteLength": bytes.count, "uri": "data:application/octet-stream;base64," + bytes.base64EncodedString()]]
+                try JSONSerialization.data(withJSONObject: root).write(to: url)
+            }
+            let raw = try ExchangeRegistry.read(format, from: url, options: .init(staticOnly: staticOnly))
+            XCTAssertNil(try object("Body", raw.snapshot).importSource)
             var settings = SceneImportSettings()
             settings.staticOnly = staticOnly
-            return try settings.read(url)
+            let result = try settings.read(url)
+            for read in [raw.remembering(url), result] {
+                let scene = read.snapshot
+                let body = try object("Body", scene)
+                XCTAssertEqual(body.importSource?.part, "Rig/Body")
+                XCTAssertEqual(body.parentID == nil, variant != .parented)
+                XCTAssertEqual(body.kind.meshData?.skinBinding == nil, staticOnly)
+                XCTAssertEqual(scene.skeletons.isEmpty, staticOnly)
+                XCTAssertEqual(scene.clips.isEmpty, staticOnly || variant != .moving)
+                XCTAssertEqual(scene.renderSettings.activeClipID == nil, scene.clips.isEmpty)
+                XCTAssertEqual(simd_length(scene.worldMatrix(objectID: body.id).columns.0), 2, accuracy: 1e-6)
+            }
+            return result
         }
         var reads = [ExchangeImportResult]()
         for still in [false, true] {
             for variant in Variant.allCases {
-                let result = try readSkin(variant, staticOnly: still)
-                let body = try object("Body", result.snapshot)
-                XCTAssertEqual(body.importSource?.part, "Rig/Body")
-                XCTAssertEqual(body.parentID == nil, variant != .parented)
-                XCTAssertEqual(body.kind.meshData?.skinBinding == nil, still)
-                XCTAssertEqual(simd_length(result.snapshot.worldMatrix(objectID: body.id).columns.0), 2, accuracy: 1e-6)
-                reads.append(result)
+                reads.append(try readSkin(variant, staticOnly: still))
             }
         }
         for first in reads {
