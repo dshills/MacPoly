@@ -273,6 +273,26 @@ final class MaterialNodeBakeTests: XCTestCase {
         try check([0.431713581, 0.43566829], [0.125, 0.25, 0.375, 1], [0.125, 0.3125, 0.625, 1])
     }
 
+    func testBlenderNoiseGraphNarrowRampOnTwoMeshes() throws {
+        // Blender 5.3 CPU corner readings on two different UV maps. Across this 1/256
+        // interval, the red slope of 216 makes even one ULP of Fac rounding significant.
+        var graph = grainGraph()
+        graph.nodes[2].parameters["at0"] = .float(0.498046875)
+        graph.nodes[2].parameters["at1"] = .float(0.501953125)
+        let program = try BlenderNoiseProgram(graph)
+        let readings: [(uv: SIMD2<Float>, fac: Float, rampRed: Float, mixRed: Float)] = [
+            ([0.169385567, 0.817186654], 0.500144899, 0.484423161, 0.550817370),
+            ([0.862873912, 0.191439033], 0.499112636, 0.261454344, 0.383590758)
+        ]
+        let samples = try program.samples(at: readings.map(\.uv))
+        XCTAssertEqual(samples.count, readings.count)
+        for (sample, expected) in zip(samples, readings) {
+            XCTAssertEqual(sample.roughness, expected.fac, accuracy: 1e-6)
+            XCTAssertEqual(sample.palette.x, expected.rampRed, accuracy: 1e-6)
+            XCTAssertEqual(sample.baseColor.x, expected.mixRed, accuracy: 1e-6)
+        }
+    }
+
     func testBlenderNoiseGraphChecksSourceUVsBeforeEvaluation() throws {
         var graph = grainGraph()
         graph.nodes[1].parameters["scale"] = .float(1000)
