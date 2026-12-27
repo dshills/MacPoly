@@ -133,7 +133,13 @@ if check["proposal"]:
 
 Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
 
-For Clip playback or scrubbing, send `frame: 0` to read `lastFrame` and `fps`. Then choose any whole frame from zero through that last playable frame. The reply includes sampled face and eye cues. `measurements` and `dimensions` use the rest body regardless of the sampled motion. Dimensions describe torso widths and depths, segment lengths and knee height in metres. For measurements alone, use `capture: false`.
+With capture on, each projected point uses the PNG's coordinates from the upper left, divided by image size. Multiply both coordinates by the returned `size` for pixels.
+
+- A standing front body image includes `widthPins`, a screen-left and screen-right pair for each visible width in the body diagram.
+- A standing front portrait includes visible `facePins` for `leftCheek`, `leftJaw`, `rightCheek` and `rightJaw` on the character's anatomical sides. Set `azimuth` to −90 for `nose` and `chin`. Each pin has a `point`, world `position` in metres, string `vertexID` on the generated mesh and an `occluded` flag. A profile pin can remain behind the silhouette. Cropped pins may be absent.
+- Hand images include `fingerPins` even during playback, in order from thumb through little finger. Each digit has three points from its base outward. A projected joint may be hidden or outside the image.
+
+For clip playback or scrubbing, send `frame: 0` to read `lastFrame` and `fps`. Then choose any whole frame from zero through that last playable frame. The reply includes sampled face and eye cues. `measurements` and `dimensions` use the rest body regardless of the sampled motion. Dimensions describe torso widths and depths, segment lengths and knee height in metres. For measurements alone, use `capture: false`.
 
 ```python
 shot = studio.character_studio_preview(recipe=draft["recipe"], frame=11, size=384, azimuth=-15)
