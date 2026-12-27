@@ -69,23 +69,29 @@ public extension DocumentSnapshot {
 
         // Follow every reference, whichever field holds it, until nothing new turns up.
         var open = Array(copied), seen = copied
-        func follow(_ data: Data) {
-            for id in Self.identities(in: data) {
+        func follow<T: Codable>(_ value: T) throws {
+            var typed: LibraryReferences?
+            for id in Self.identities(in: try LibraryCoding.data(value)) {
                 let object = ObjectID(id), material = MaterialID(id), image = ImageID(id), rig = SkeletonID(id)
-                if objects[object] != nil { if seen.insert(object).inserted { open.append(object) } }
-                else if let value = materials[material] {
-                    guard clip.materials[material] == nil else { continue }
+                // UUID text also finds links embedded in node settings. If several resources
+                // match one UUID, use their decoded types instead of taking the first match.
+                let matches = [objects[object] != nil, materials[material] != nil, images[image] != nil, skeletons[rig] != nil].count { $0 }
+                if matches > 1, typed == nil { typed = try LibraryReferences.of(value) }
+                func names<ID: EntityID>(_ id: ID) -> Bool { matches == 1 || typed?.ids.contains(id) == true }
+                if objects[object] != nil, names(object), seen.insert(object).inserted { open.append(object) }
+                if let value = materials[material], names(material), clip.materials[material] == nil {
                     clip.materials[material] = value
                     clip.paintStacks[material] = paintStacks[material]
                     let used = value.referencedImageIDs + (value.shaderGraph?.maps?.images ?? []) + (paintStacks[material]?.imageIDs ?? [])
                     for id in used { clip.images[id] = images[id] }
-                } else if let value = images[image] { clip.images[image] = value }
-                else if let value = skeletons[rig], clip.skeletons[rig] == nil {
+                }
+                if let value = images[image], names(image) { clip.images[image] = value }
+                if let value = skeletons[rig], names(rig), clip.skeletons[rig] == nil {
                     clip.skeletons[rig] = value
                     // A figure that is not copied stays behind, also when its clothes are.
                     var probe = value
                     if let figure = probe.carrier?.objectID, left.characters.contains(figure) { probe.carrier = nil }
-                    if let data = try? LibraryCoding.data(probe) { follow(data) }
+                    try follow(probe)
                 }
             }
         }
@@ -95,7 +101,7 @@ public extension DocumentSnapshot {
             probe.parentID = nil
             probe.gameAsset = nil
             if let lost = left.lost[id] { probe.constraints.removeAll { lost.contains($0.id) } }
-            follow(try LibraryCoding.data(probe))
+            try follow(probe)
             // Particles can look like the objects of a collection. Another document gets the objects.
             if case .collection(let collection)? = object.particles?.look {
                 let sources = particleSources(in: collection, of: id)
@@ -124,13 +130,13 @@ public extension DocumentSnapshot {
             default: clip.objects[target.objectID] != nil
             }
         }
-        let owners = Set(clip.objects.keys.map(\.rawValue)).union(clip.skeletons.keys.map(\.rawValue)).union(clip.materials.keys.map(\.rawValue))
+        let owners = clip.animationOwners
         var loose = 0
         if let all = propertyAnimation {
-            let mine = all.drivers.filter { owners.contains($0.target.owner) }
-            loose = mine.filter { !$0.variables.values.allSatisfy { owners.contains($0.owner) } }.count
-            let kept = PropertyAnimation(curves: all.curves.filter { owners.contains($0.target.owner) }, drivers: mine,
-                                         custom: all.custom.filter { owners.contains($0.path.owner) })
+            let mine = all.drivers.filter { owners.contains($0.target.typedOwner) }
+            loose = mine.filter { !$0.variables.values.allSatisfy { owners.contains($0.typedOwner) } }.count
+            let kept = PropertyAnimation(curves: all.curves.filter { owners.contains($0.target.typedOwner) }, drivers: mine,
+                                         custom: all.custom.filter { owners.contains($0.path.typedOwner) })
             clip.propertyAnimation = kept.isEmpty ? nil : kept
         }
         let animated = Set(clip.propertyAnimation?.curves.map(\.clipID) ?? [])
@@ -186,7 +192,8 @@ public extension DocumentSnapshot {
 
         var ns = LibraryNamespace(UUID())
         if home {
-            ns.kept.formUnion(objects.keys.filter { !copied.contains($0) }.map(\.rawValue))
+            ns.keptOwners.formUnion(objects.keys.filter { !copied.contains($0) }.map(AnimatedPath.Owner.object))
+            ns.keptOwners.formUnion(materials.keys.map(AnimatedPath.Owner.material))
             ns.kept.formUnion(collections.keys.map(\.rawValue))
             ns.kept.formUnion(clips.keys.map(\.rawValue))
             ns.kept.formUnion(source.clips.keys.map(\.rawValue))
@@ -207,8 +214,8 @@ public extension DocumentSnapshot {
         for (id, material) in source.materials {
             if let here = materials[id] {
                 let sameImages = material.referencedImageIDs.union(source.paintStacks[id]?.imageIDs ?? []).allSatisfy { ns.kept.contains($0.rawValue) }
-                if home || (here == material && paintStacks[id] == source.paintStacks[id] && sameImages) { ns.kept.insert(id.rawValue); continue }
-            } else { ns.kept.insert(id.rawValue) }
+                if home || (here == material && paintStacks[id] == source.paintStacks[id] && sameImages) { ns.keptOwners.insert(.material(id)); continue }
+            } else { ns.keptOwners.insert(.material(id)) }
             newMaterials.append(id)
         }
         for id in newMaterials {
@@ -227,7 +234,7 @@ public extension DocumentSnapshot {
         // A rig that stays keeps its bones: those of a character that is not copied go on holding the copy.
         if home {
             for (id, rig) in skeletons where !newRigs.contains(id) {
-                ns.kept.insert(id.rawValue)
+                ns.keptOwners.insert(.skeleton(id))
                 ns.kept.formUnion(rig.joints.map(\.id.rawValue))
                 ns.kept.formUnion((rig.rigAuthoring?.correctives ?? []).map(\.shapeKeyID.rawValue))
             }
@@ -416,19 +423,19 @@ public extension DocumentSnapshot {
             next.skeletons[new]?.carrier?.clipID = playing.map(ns.map).flatMap { next.clips[$0] == nil ? nil : $0 }
         }
         if let motion = source.propertyAnimation {
-            let owners = Set(added.map(\.rawValue)).union(newRigs.map(\.rawValue)).union(newMaterials.map(\.rawValue))
-            let known = home ? nil : Set(source.objects.keys.map(\.rawValue)).union(source.skeletons.keys.map(\.rawValue)).union(source.materials.keys.map(\.rawValue))
+            let owners = Set(added.map(AnimatedPath.Owner.object)).union(newRigs.map(AnimatedPath.Owner.skeleton)).union(newMaterials.map(AnimatedPath.Owner.material))
+            let known = home ? nil : source.animationOwners
             var moved = ns.remap(PropertyAnimation(
                 curves: motion.curves.filter { curve in
-                    guard owners.contains(curve.target.owner) else { return false }
+                    guard owners.contains(curve.target.typedOwner) else { return false }
                     let id = ObjectID(rawValue: curve.target.owner)
                     if curve.target.channel == .constraintInfluence, curve.target.element.map({ rules[id]?.contains($0) == true }) == true { return false }
                     return !(curve.target.channel.isPlace && ways.contains(id))
                 },
                 drivers: motion.drivers.filter { driver in
-                    owners.contains(driver.target.owner) && driver.variables.values.allSatisfy { known?.contains($0.owner) ?? true }
+                    owners.contains(driver.target.typedOwner) && driver.variables.values.allSatisfy { known?.contains($0.typedOwner) ?? true }
                 },
-                custom: motion.custom.filter { owners.contains($0.path.owner) }))
+                custom: motion.custom.filter { owners.contains($0.path.typedOwner) }))
             if !twins.isEmpty { moved = moved.following(second) }
             if !moved.isEmpty {
                 var all = next.propertyAnimation ?? PropertyAnimation()
@@ -466,6 +473,10 @@ public extension DocumentSnapshot {
     private func standsOnBlock(_ heel: BlockHeel) -> Bool {
         guard !standing([heel]).isEmpty, let wearer = wearer(following: heel.rig), wardrobe(on: wearer).contains(where: \.isHeeled) else { return false }
         return ((try? heelHeight(of: wearer).height) ?? 0) > 0
+    }
+
+    private var animationOwners: Set<AnimatedPath.Owner> {
+        Set(objects.keys.map(AnimatedPath.Owner.object)).union(skeletons.keys.map(AnimatedPath.Owner.skeleton)).union(materials.keys.map(AnimatedPath.Owner.material))
     }
 
     /// Every identity that a coded value mentions, also inside the text of node settings.

@@ -122,6 +122,8 @@ struct LibraryNamespace: Sendable {
     let keepsBones: Bool
     /// Identities that stay as they are, for a paste that shares them with the document.
     var kept: Set<UUID> = []
+    /// Pasting may share a material or a rig whose UUID also belongs to a copied object.
+    var keptOwners = Set<AnimatedPath.Owner>()
     /// New identities that were chosen before, as for the objects of a duplicate.
     var chosen: [UUID: UUID] = [:]
     init(_ id: UUID, reuseSource: DocumentID? = nil, keepsBones: Bool = false) {
@@ -135,6 +137,14 @@ struct LibraryNamespace: Sendable {
     /// their remapped owner. Text is untouched.
     func map<T: EntityID>(_ source: T) -> T {
         if kept.contains(source.rawValue) { return source }
+        if !keptOwners.isEmpty {
+            switch source {
+            case let id as ObjectID where keptOwners.contains(.object(id)): return source
+            case let id as SkeletonID where keptOwners.contains(.skeleton(id)): return source
+            case let id as MaterialID where keptOwners.contains(.material(id)): return source
+            default: break
+            }
+        }
         if let new = chosen[source.rawValue] { return T(new) }
         let tag: String
         switch T.self {
