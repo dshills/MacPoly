@@ -1,12 +1,13 @@
 import XCTest
 import simd
+import PolyStorage
 @testable import PolyCore
 @testable import PolyEvaluation
 
 final class HeelHeightTests: XCTestCase {
     private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
 
-    /// The lowest point of the feet in each pose, and where the wrists are from the hips, as the app shows the clip.
+    /// The lowest point of the feet, or of what is worn on them, in each pose, and where the wrists are from the hips, as the app shows the clip.
     private func look(_ scene: DocumentSnapshot, _ id: ObjectID, _ clip: ClipID) throws -> (soles: [Double], wrists: [SIMD3<Double>]) {
         let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), skin = try XCTUnwrap(data.skinBinding), rig = try XCTUnwrap(scene.skeletons[skin.skeletonID]), mesh = try XCTUnwrap(scene.meshes[data.meshID])
         let motion = try SkeletonMotion(XCTUnwrap(scene.clips[clip]), of: rig.id, in: scene, loops: false), seen = scene.matrix(of: id, asSeenBy: rig)
@@ -30,7 +31,8 @@ final class HeelHeightTests: XCTestCase {
         let flat = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk])).command, empty)
         let high = try run(flat.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, flat), walk = try XCTUnwrap(flat.clips.keys.first), limit = body.height * 0.003
         XCTAssertGreaterThan(try high.heelHeight(of: id).height, body.height * 0.01)
-        let before = try look(flat, id, walk), after = try look(high, id, walk)
+        let boots = try XCTUnwrap(high.garments(on: id).first)
+        let before = try look(flat, id, walk), after = try look(high, boots, walk)
         for (a, b) in zip(before.soles, after.soles) { XCTAssertEqual(a, b, accuracy: limit) }
         for (a, b) in zip(before.wrists, after.wrists) { XCTAssertLessThan(simd_distance(a, b), limit) }
 
@@ -44,12 +46,13 @@ final class HeelHeightTests: XCTestCase {
     }
 
     /// While a foot is on the ground, a heeled boot neither sinks in nor drags: not while it rolls over the heel, not flat, and not over the ball.
-    /// Measured in every frame of a walk that is made on heels.
+    /// Measured in every frame of a walk from before the boots, and of one that is made on heels.
     func testHeeledBootsRollOverTheGround() throws {
         let bodies = [CharacterBody(.hero), CharacterBody(.hero, detail: .medium), CharacterBody(.tall, detail: .medium), CharacterBody(.small, detail: .medium), CharacterBody(.stocky), CharacterBody(.realistic, detail: .medium)]
         for body in bodies {
             let id = ObjectID(), empty = DocumentSnapshot.makeEmpty(), limit = body.height * 0.001
-            let bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+            let bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk])).command, empty), early = try XCTUnwrap(bare.clips.keys.first)
+            let flat = try HumanBones(XCTUnwrap(bare.skeletons.values.first)), pace = try flat.motion(.walk, size: BodyMeasure(flat, in: bare)).speed
             let made = try bare.dressCommand([Garment(.boots, boot: .heeled)], on: id)
             var scene = try run(made.command, bare)
             let rig = try XCTUnwrap(scene.skeletons.values.first), human = try HumanBones(rig), size = BodyMeasure(human, in: scene), walk = try human.motion(.walk, size: size)
@@ -57,8 +60,8 @@ final class HeelHeightTests: XCTestCase {
             scene = try run(scene.poseKeysCommand(PoseKeys(poses: walk.poses, isSmooth: true, loopFrame: walk.frames), skeletonID: rig.id, clip: clip, label: "Walk"), scene)
             let boots = made.pieces[0].id, data = try XCTUnwrap(scene.objects[boots]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), pulls = try XCTUnwrap(data.skinBinding).vertexWeights
             let world = scene.matrix(of: boots, asSeenBy: rig)
-            for (side, start) in [(1.0, 0.0), (-1.0, 0.5)] {
-                let motion = try SkeletonMotion(XCTUnwrap(scene.clips[clip.id]), of: rig.id, in: scene, loops: false), frames = walk.frames, step = walk.speed / Double(walk.fps)
+            for (move, speed, side, start) in [(early, pace, 1.0, 0.0), (early, pace, -1.0, 0.5), (clip.id, walk.speed, 1.0, 0.0), (clip.id, walk.speed, -1.0, 0.5)] {
+                let motion = try SkeletonMotion(XCTUnwrap(scene.clips[move]), of: rig.id, in: scene, loops: false), frames = walk.frames, step = speed / Double(walk.fps)
                 XCTAssertGreaterThanOrEqual(motion.poses.count, frames)
                 let sole = try mesh.vertices.map { (place: world.transformPoint(SIMD3(pgVec3d: $0.position)), pull: try XCTUnwrap(pulls[$0.id])) }.filter { $0.place.x * side > 0 && $0.place.y < size.floor + body.height * 0.02 }
                 func places(_ frame: Int) -> [SIMD3<Double>] {
@@ -68,7 +71,7 @@ final class HeelHeightTests: XCTestCase {
                 // From where the heel lands to where the toes leave, at 0.6 of the loop.
                 let seen = (0...Int(0.6 * Double(frames))).map(places)
                 for (phase, from, to) in [("heel", 0.0, 0.10), ("flat", 0.10, 0.34), ("ball", 0.34, 0.60)] {
-                    let name = "\(body.height) m \(body.detail) \(side) \(phase)", span = seen.indices.filter { (from...to).contains(Double($0) / Double(frames)) }
+                    let name = "\(body.height) m \(body.detail) \(move == early ? "early" : "late") \(side) \(phase)", span = seen.indices.filter { (from...to).contains(Double($0) / Double(frames)) }
                     for frame in span {
                         let low = try XCTUnwrap(seen[frame].map(\.y).min()) - size.floor
                         XCTAssertGreaterThan(low, -limit, "\(name) \(frame) sinks")
@@ -89,6 +92,72 @@ final class HeelHeightTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Moves from before the boots stay on the ground in every way of rolling, hands and hips stay, and all bones come back when the boots come off,
+    /// also for boots from before the block of the heel counted. Saving and undoing lose nothing.
+    func testMovesComeBackWhenTheBootsComeOff() throws {
+        for body in [CharacterBody(.stocky), CharacterBody(.realistic, detail: .medium)] {
+            let id = ObjectID(), empty = DocumentSnapshot.makeEmpty(), u = body.height
+            let bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk, .run, .jump, .idle])).command, empty), rigID = try XCTUnwrap(bare.skeletons.keys.first)
+            func poses(_ scene: DocumentSnapshot, _ clip: ClipID) throws -> [SkeletonMotion.Pose] { try SkeletonMotion(XCTUnwrap(scene.clips[clip]), of: rigID, in: scene, loops: false).poses }
+            func expectSame(_ a: DocumentSnapshot, _ b: DocumentSnapshot, _ limit: Double, _ name: String) throws {
+                for clip in a.clips.values {
+                    let first = try poses(a, clip.id), second = try poses(b, clip.id)
+                    XCTAssertEqual(first.count, second.count)
+                    var far = 0.0, turned = 0.0
+                    for (one, other) in zip(first, second) {
+                        for i in one.places.indices {
+                            far = max(far, simd_distance(one.places[i], other.places[i]))
+                            turned = max(turned, one.turns[i].angularDistanceRadians(to: other.turns[i]))
+                        }
+                    }
+                    XCTAssertLessThan(far, u * limit, "\(body.height) \(clip.name) \(name)")
+                    XCTAssertLessThan(turned, limit * 10, "\(body.height) \(clip.name) \(name)")
+                }
+            }
+            let history = TransactionHistory(initialSnapshot: bare)
+            XCTAssertTrue(try history.commit(command: bare.dressCommand([Garment(.boots, boot: .heeled)], on: id).command).isCommitted)
+            let high = history.currentSnapshot, boots = try XCTUnwrap(high.garments(on: id).first)
+            for clip in bare.clips.values {
+                let before = try look(bare, id, clip.id), after = try look(high, boots, clip.id)
+                // In the air the cap of a boot, longer than the toes in it, comes this close to the ground, also in a walk that is made on heels.
+                XCTAssertGreaterThan(try XCTUnwrap(after.soles.min()), -u * 0.002, "\(body.height) \(clip.name)")
+                for (a, b) in zip(before.wrists, after.wrists) { XCTAssertLessThan(simd_distance(a, b), u * 1e-5, clip.name) }
+            }
+            try expectSame(bare, run(high.dressCommand([Garment(.boots)], on: id).command, high), 2e-4, "off")
+
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            _ = try PackageWriter().write(snapshot: high, to: url)
+            let opened = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(opened.semanticHash(), high.semanticHash())
+            try expectSame(bare, run(opened.dressCommand([Garment(.boots)], on: id).command, opened), 2e-4, "opened and off")
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), bare.semanticHash())
+
+            // Earlier boots only kept the skin on the ground, as raising a bare heel still does.
+            let raised = try run(bare.heelHeightCommand(high.heelHeight(of: id).height, on: id), bare), older = try run(raised.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, raised)
+            XCTAssertLessThan(try XCTUnwrap(bare.clips.keys.map { try look(older, XCTUnwrap(older.garments(on: id).first), $0).soles.min()! }.min()), -u * 0.01)
+            let off = try run(older.dressCommand([Garment(.boots)], on: id).command, older)
+            try expectSame(bare, off, 0.003, "older boots off")
+            let again = try run(off.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, off)
+            for clip in bare.clips.keys { XCTAssertGreaterThan(try XCTUnwrap(look(again, XCTUnwrap(again.garments(on: id).first), clip).soles.min()), -u * 0.002) }
+        }
+    }
+
+    /// Feet that cannot bend are not raised, and nothing about their walk changes.
+    func testFeetWithoutToesKeepTheirWalk() throws {
+        let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+        var bare = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: id, moves: .init(moves: [.walk])).command, empty)
+        let rigID = try XCTUnwrap(bare.skeletons.keys.first), clip = try XCTUnwrap(bare.clips.keys.first)
+        var rig = try XCTUnwrap(bare.skeletons[rigID])
+        for i in rig.joints.indices where rig.joints[i].name.hasPrefix("Toes") { rig.joints[i].name = rig.joints[i].name.replacingOccurrences(of: "Toes", with: "Extra") }
+        bare = try run(.updateSkeleton(skeleton: rig), bare)
+        XCTAssertNil(try HumanBones(XCTUnwrap(bare.skeletons[rigID])).left.toes)
+        let high = try run(bare.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, bare)
+        XCTAssertEqual(high.skeletons[rigID], bare.skeletons[rigID])
+        XCTAssertEqual(high.clips[clip], bare.clips[clip])
     }
 
     /// A pose that was saved on flat feet turns the feet the same way on heels.

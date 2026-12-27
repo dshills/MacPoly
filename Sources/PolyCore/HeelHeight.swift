@@ -105,11 +105,14 @@ public extension DocumentSnapshot {
         let wants = pieces.contains(where: \.isHeeled), had = wardrobe(on: wearer).contains(where: \.isHeeled)
         guard wants != had, let (stand, rig, meter) = try? heelStand(of: wearer), wants == (stand.height == 0) else { return nil }
         let heights = rig.restWorldMatrices().values.map { simd_dot($0.transformPoint(.zero), stand.up) }, tall = (heights.max() ?? 0) - (heights.min() ?? 0)
-        return try? heelHeightCommand(wants ? min(tall * 0.022, stand.highest) * meter : 0, on: wearer)
+        return try? heelHeightCommand(wants ? min(tall * 0.022, stand.highest) * meter : 0, on: wearer, withBoots: true)
     }
 
     /// Lets a figure stand on heels of this height, in one undo step. Everything that follows its bones goes along, and so do its poses and moves: a foot that stood flat stands on its ball and its heel.
-    func heelHeightCommand(_ meters: Double, on wearer: ObjectID) throws -> DocumentCommand {
+    func heelHeightCommand(_ meters: Double, on wearer: ObjectID) throws -> DocumentCommand { try heelHeightCommand(meters, on: wearer, withBoots: false) }
+
+    /// `withBoots` says that boots with a block heel go on or come off with it. Then the block below the raised heel stands on the ground, not the skin.
+    private func heelHeightCommand(_ meters: Double, on wearer: ObjectID, withBoots: Bool) throws -> DocumentCommand {
         let (stand, rig, meter) = try heelStand(of: wearer)
         guard meters.isFinite, meters >= 0, meters <= stand.highest * meter else {
             throw PolyCoreError.invalidOperation("The heels of this figure go from 0 to \(String(format: "%.3f", stand.highest * meter)) meters.")
@@ -201,12 +204,30 @@ public extension DocumentSnapshot {
         if let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let skin = data.skinBinding {
             for goal in rig.ikConstraints {
                 guard let target = goal.targetObjectID, rises[target] != nil, let side = [stand.body.left, stand.body.right].first(where: { $0.foot == goal.endEffectorJointID }), let toes = side.toes else { continue }
-                soles[target] = SoleReach(foot: side.foot, toes: toes, from: rig, to: next, up: stand.up, skin: mesh.vertices.compactMap { vertex in
+                soles[target] = SoleReach(foot: side.foot, toes: toes, from: rig, to: next, up: stand.up, forward: stand.body.forward, skin: mesh.vertices.compactMap { vertex in
                     skin.vertexWeights[vertex.id].map { (matrix(of: wearer, asSeenBy: rig).transformPoint(SIMD3(pgVec3d: vertex.position)), $0) }
                 })
             }
         }
-        for clip in clips.values.sorted(by: { $0.id < $1.id }) {
+        let moves = clips.values.sorted { $0.id < $1.id }
+        // The feet that stand on a block in each clip, by the goal that leads them.
+        var blocks = [ClipID: [ObjectID: LegReach]]()
+        for (id, sole) in soles where withBoots && abs(lift) > 1e-12 {
+            guard let goal = rig.ikConstraints.first(where: { $0.targetObjectID == id }) else { continue }
+            func seat(_ id: ObjectID) -> simd_double4x4 { place.inverse * (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4) }
+            let pole = goal.poleObjectID.flatMap { pole in objects[pole].map { (id: pole, seat: seat(pole), rest: $0.transform.translation) } }
+            let leg = LegReach(sole: sole, side: stand.body.left.foot == sole.ends.foot ? stand.body.left : stand.body.right, body: stand.body, goal: goal, target: id, seat: seat(id), pole: pole, rise: rise)
+            for clip in moves where clip.tracks.contains(where: { $0.target == .objectTranslation(id) }) { blocks[clip.id, default: [:]][id] = leg }
+        }
+        if lowering {
+            // Boots from before the block counted sink in where a heel lands. What was added for those comes off again the same way.
+            // A clip in which no heel lands goes by the others of this figure.
+            let landings = Dictionary(uniqueKeysWithValues: moves.compactMap { clip in blocks[clip.id].map { (clip.id, Set($0.values.compactMap { $0.landing(in: clip) })) } })
+            let isOld = landings.values.contains { $0.contains(.sinks) } && !landings.values.contains { $0 == [.stands] }
+            for (id, found) in landings where found.contains(.sinks) || (found.isEmpty && isOld) { blocks[id] = nil }
+        }
+        for clip in moves {
+            let legs = blocks[clip.id] ?? [:]
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
                     for var key in track.keyframes {
@@ -222,17 +243,33 @@ public extension DocumentSnapshot {
                     guard let way = rises[id] else { break }
                     guard let sole = soles[id], abs(lift) > 1e-12 else { higher(way); break }
                     // A foot that rolls needs less or more than one that stands flat, so that its lowest point stays where it was.
-                    let ticks = track.keyframes.map(\.tick), shares = ticks.map { sole.lift(in: clip, at: $0) / lift }
+                    let ticks = track.keyframes.map(\.tick), inside = (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
+                    let ways = ticks.map { tick in legs[id].map { inside.transformDirection(place.transformDirection($0.way(in: clip, at: tick))) } ?? way * (sole.lift(in: clip, at: tick) / lift) }
                     for (i, old) in track.keyframes.enumerated() {
                         var key = old
-                        if case .vec3(let v) = key.value { key.value = .vec3(v + way * shares[i]) }
+                        if case .vec3(let v) = key.value { key.value = .vec3(v + ways[i]) }
                         let a = max(0, i - 1), b = min(ticks.count - 1, i + 1), seconds = TimeClock.ticksToSeconds(ticks[b] - ticks[a])
-                        let slope = seconds > 0 ? way * ((shares[b] - shares[a]) / seconds) : .zero
+                        let slope = seconds > 0 ? (ways[b] - ways[a]) / seconds : .zero
                         func more(_ t: [Double]) -> [Double] { t.count == 3 ? [t[0] + slope.x, t[1] + slope.y, t[2] + slope.z] : t }
                         (key.inTangent, key.outTangent) = (key.inTangent.map(more), key.outTangent.map(more))
                         commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key))
                     }
                 case .jointRotation(rig.id, let joint) where turns[joint] != nil:
+                    if let leg = legs.values.first(where: { $0.sole.ends.foot == joint }) {
+                        for var key in track.keyframes {
+                            // The knee bends a little differently below the new ankle. The foot keeps its own turn.
+                            let still = leg.still(in: clip, at: key.tick)
+                            func held(_ t: [Double]) -> [Double] {
+                                guard t.count == 4 else { return t }
+                                let q = still * turned(Quatd(x: t[0], y: t[1], z: t[2], w: t[3]), joint)
+                                return [q.x, q.y, q.z, q.w]
+                            }
+                            if case .quat(let q) = key.value { key.value = .quat(still * turned(q, joint)) }
+                            (key.inTangent, key.outTangent) = (key.inTangent.map(held), key.outTangent.map(held))
+                            commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key))
+                        }
+                        break
+                    }
                     change({ if case .quat(let q) = $0 { .quat(turned(q, joint)) } else { $0 } }, slope: {
                         guard $0.count == 4 else { return $0 }
                         let q = turned(Quatd(x: $0[0], y: $0[1], z: $0[2], w: $0[3]), joint)
@@ -252,64 +289,194 @@ public extension DocumentSnapshot {
     }
 }
 
+private enum HeelLanding { case sinks, stands }
+
 /// How low the sole of one foot reaches as it turns, before and after a change of its rest shape.
 private struct SoleReach {
     typealias V = SIMD3<Double>
-    private let rig: SkeletonResource, up: V, chain: [Int], ends: (foot: JointID, toes: JointID), rest: [JointID: Quatd]
+    let rig: SkeletonResource, up: V, forward: V, chain: [Int], ends: (foot: JointID, toes: JointID)
+    private let rest: [JointID: Quatd]
     /// Points of the foot from its ankle and of the toes from their joint, and the way from the ankle to that joint, before and after.
     private var foot = [[V]](), toes = [[V]](), ball = [V]()
+    /// The same foot in a shoe: the corners of a heel that reaches down to the ground, the last one, and nothing in front of the toe joint, where the sole follows the toes.
+    private var shod = [[V]](), corner = [V]()
+    /// How high the ankle stands above the sole, and what counts as sinking in.
+    private var high = 0.0, slack = 0.0
 
-    init(foot: JointID, toes: JointID, from old: SkeletonResource, to new: SkeletonResource, up: V, skin: [(V, VertexSkinInfluence)]) {
-        (rig, self.up, ends) = (old, up, (foot, toes))
+    init(foot: JointID, toes: JointID, from old: SkeletonResource, to new: SkeletonResource, up: V, forward: V, skin: [(V, VertexSkinInfluence)]) {
+        (rig, self.up, self.forward, ends) = (old, up, forward, (foot, toes))
         let index = Dictionary(uniqueKeysWithValues: old.joints.enumerated().map { ($1.id, $0) }), before = old.restWorldMatrices(), after = new.restWorldMatrices()
         rest = before.compactMapValues { try? Transform.decompose(matrix: $0).rotation }
         var path = [Int](), at: JointID? = toes
         while let id = at, let i = index[id], !path.contains(i) { path.append(i); at = old.joints[i].parentJointID }
         chain = path.reversed()
+        let ankle = simd_dot(before[foot]?.transformPoint(.zero) ?? .zero, up), tall = before.values.map { simd_dot($0.transformPoint(.zero), up) - ankle }.max() ?? 0
+        slack = tall * 0.002
         for worlds in [before, after] {
             func points(_ bone: JointID) -> [V] {
                 guard let i = index[bone], let was = before[bone], let now = worlds[bone] else { return [] }
                 let move = now * was.inverse, joint = now.transformPoint(.zero)
-                let all = skin.filter { pull in (0..<4).contains { pull.1.weights[$0] >= 0.5 && Int(pull.1.jointIndices[$0]) == i } }.map { move.transformPoint($0.0) - joint }
-                // Only the outermost points can ever touch the ground.
+                return skin.filter { pull in (0..<4).contains { pull.1.weights[$0] >= 0.5 && Int(pull.1.jointIndices[$0]) == i } }.map { move.transformPoint($0.0) - joint }
+            }
+            // Only the outermost points can ever touch the ground.
+            func outer(_ all: [V]) -> [V] {
                 let side = (0..<3).map { k -> V in var v = V.zero; v[k] = 1; return v }.min { abs(simd_dot($0, up)) < abs(simd_dot($1, up)) }!, a = simd_normalize(simd_cross(up, side)), b = simd_cross(up, a)
                 return (0..<16).flatMap { k -> [V] in
                     let t = Double(k) * .pi / 8, level = a * cos(t) + b * sin(t)
                     return [0.0, 0.5, 1.2].compactMap { steep in all.max { simd_dot($0, level * steep - up) < simd_dot($1, level * steep - up) } }
                 }
             }
-            self.foot.append(points(foot))
-            self.toes.append(points(toes))
-            ball.append((worlds[toes]?.transformPoint(.zero) ?? .zero) - (worlds[foot]?.transformPoint(.zero) ?? .zero))
+            let sole = points(foot), front = points(toes), joint = (worlds[toes]?.transformPoint(.zero) ?? .zero) - (worlds[foot]?.transformPoint(.zero) ?? .zero)
+            self.foot.append(outer(sole))
+            self.toes.append(outer(front))
+            ball.append(joint)
+            // Like `BodyMeasure`, whose corner of the heel a walk rolls over.
+            let ground = (sole.map { simd_dot($0, up) } + front.map { simd_dot($0 + joint, up) }).min() ?? 0, ways = sole.map { simd_dot($0, forward) }
+            let edge = (ways.min() ?? 0) * 0.7 + (ways.max() ?? 0) * 0.3
+            let heel = sole.filter { simd_dot($0, forward) <= edge && simd_dot($0, up) < ground + tall * 0.035 }.map { $0 + up * (ground - simd_dot($0, up)) }
+            shod.append(outer(heel) + outer(sole.filter { simd_dot($0 - joint, forward) <= 0 }))
+            corner.append(heel.min { simd_dot($0, forward) < simd_dot($1, forward) } ?? joint)
+            if shod.count == 1 { high = -ground }
         }
     }
 
-    /// How much higher the ankle has to be at this moment.
+    /// How much higher the ankle has to be at this moment, so that the skin stays on the ground.
     func lift(in clip: AnimationClip, at tick: Int64) -> Double {
         var turn = Quatd.identity, turns = [JointID: Quatd]()
         for i in chain {
-            let bone = rig.joints[i]
-            turn = turn * (clip.rotation(of: bone.id, in: rig.id, at: tick) ?? bone.restLocalTransform.rotation)
-            turns[bone.id] = turn
+            turn = turn * own(i, in: clip, at: tick)
+            turns[rig.joints[i].id] = turn
         }
-        // Turned from rest, which is the same for both shapes.
-        guard let f = turns[ends.foot], let t = turns[ends.toes], let f0 = rest[ends.foot], let t0 = rest[ends.toes] else { return 0 }
-        let own = f * f0.inverse, tip = t * t0.inverse
-        func low(_ k: Int) -> Double? {
-            let joint = simd_dot(own.rotate(ball[k]), up)
-            return (foot[k].map { simd_dot(own.rotate($0), up) } + toes[k].map { joint + simd_dot(tip.rotate($0), up) }).min()
-        }
-        guard let a = low(0), let b = low(1) else { return 0 }
+        guard let f = turns[ends.foot], let t = turns[ends.toes], let (own, tip) = fromRest(f, t), let a = low(foot[0], 0, own, tip), let b = low(foot[1], 1, own, tip) else { return 0 }
         return a - b
+    }
+
+    /// Where the ankle has to go when the foot turns on the heel or the ball of a shoe, and that place stays where it was. `f` and `t` are the turns of foot and toes.
+    func way(_ f: Quatd, _ t: Quatd) -> V {
+        guard let (own, tip) = fromRest(f, t), let a = low(shod[0], 0, own, tip), let b = low(shod[1], 1, own, tip) else { return .zero }
+        // With its toes up a foot turns on the heel, with its heel up on the ball. A flat foot stays where it is.
+        let ahead = own.rotate(forward), part = min(1, max(0, simd_dot(ahead, up) / 0.3 + 0.5)), onHeel = part * part * (3 - 2 * part)
+        var change = (corner[0] - corner[1]) * onHeel + (ball[0] - ball[1]) * (1 - onHeel)
+        change = up * simd_dot(change, up) + forward * simd_dot(change, forward)
+        func level(_ v: V) -> V { v - up * simd_dot(v, up) }
+        let still = level(ahead) * (simd_dot(change, forward) / max(simd_length(level(ahead)), 0.3))
+        return up * (a - b) + level(own.rotate(change)) - still
+    }
+
+    /// Whether the block of a heel that lands with its toes up goes into the ground or stands on it. `above` is how far the ankle is from where it rests.
+    func landing(_ f: Quatd, _ t: Quatd, above: Double) -> HeelLanding? {
+        guard let (own, tip) = fromRest(f, t), let block = low(shod[0], 0, own, tip), let skin = low(foot[0], 0, own, tip) else { return nil }
+        let height = above + high + block
+        if height < -slack { return .sinks }
+        return height < slack && skin - block > slack * 2 && simd_dot(own.rotate(forward), up) > 0.05 ? .stands : nil
+    }
+
+    func own(_ i: Int, in clip: AnimationClip, at tick: Int64) -> Quatd { clip.rotation(of: rig.joints[i].id, in: rig.id, at: tick) ?? rig.joints[i].restLocalTransform.rotation }
+
+    /// Turned from rest, which is the same for both shapes.
+    private func fromRest(_ f: Quatd, _ t: Quatd) -> (foot: Quatd, toes: Quatd)? {
+        guard let f0 = rest[ends.foot], let t0 = rest[ends.toes] else { return nil }
+        return (f * f0.inverse, t * t0.inverse)
+    }
+
+    /// The lowest place of the sole, seen from the ankle, before or after the change.
+    private func low(_ sole: [V], _ k: Int, _ own: Quatd, _ tip: Quatd) -> Double? {
+        let joint = simd_dot(own.rotate(ball[k]), up)
+        return (sole.map { simd_dot(own.rotate($0), up) } + toes[k].map { joint + simd_dot(tip.rotate($0), up) }).min()
+    }
+}
+
+/// One leg in a clip where its foot follows a goal, before and after the heel changes. The knee bends the way the armature bends it.
+private struct LegReach {
+    typealias V = SIMD3<Double>
+    let sole: SoleReach
+    private let rest: [JointID: simd_double4x4], thigh: JointID, shin: JointID, solver: LimbSolver, solves: Bool
+    private let target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, aim: V?, rise: V
+
+    init(sole: SoleReach, side: HumanBones.Side, body: HumanBones, goal: IKConstraint, target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, rise: V) {
+        (self.sole, self.target, self.seat, self.pole, self.rise) = (sole, target, seat, pole, rise)
+        (rest, thigh, shin, aim) = (sole.rig.restWorldMatrices(), side.thigh, side.shin, goal.poleTargetPosition)
+        let places = [side.thigh, side.shin, side.foot].map { [rest] in rest[$0]?.transformPoint(.zero) ?? .zero }
+        solver = LimbSolver(root: places[0], middle: places[1], end: places[2], side: body.side, up: body.up, forward: body.forward)
+        func parent(_ id: JointID) -> JointID? { sole.rig.joints.first { $0.id == id }?.parentJointID }
+        solves = goal.chainLength == 2 && goal.weight == 1 && goal.flatTurn == nil && (aim != nil || pole != nil) && parent(side.foot) == side.shin && parent(side.shin) == side.thigh
+    }
+
+    private func ankle(in clip: AnimationClip, at tick: Int64) -> V { seat.transformPoint(clip.place(of: target, at: tick) ?? .zero) }
+
+    /// How the shin stands in the armature when the ankle and the whole body move by these ways, or by nothing at all.
+    private func shin(in clip: AnimationClip, at tick: Int64, ankle more: V = .zero, body all: V = .zero) -> Quatd? {
+        guard solves, let home = rest[shin].flatMap({ try? Transform.decompose(matrix: $0).rotation }) else { return nil }
+        var hip = matrix_identity_double4x4
+        for i in sole.chain {
+            let bone = sole.rig.joints[i]
+            var local = bone.restLocalTransform
+            local.rotation = sole.own(i, in: clip, at: tick)
+            local.translation = clip.place(at: .jointTranslation(sole.rig.id, bone.id), tick) ?? local.translation
+            hip = hip * local.matrix
+            if bone.id == thigh { break }
+        }
+        let now = pole.map { $0.seat.transformPoint(clip.place(of: $0.id, at: tick) ?? $0.rest) } ?? aim ?? .zero
+        return solver.solve(from: hip.transformPoint(.zero) + all, to: ankle(in: clip, at: tick) + more, pole: (aim ?? now, now + all)).lower * home
+    }
+
+    private func turns(in clip: AnimationClip, at tick: Int64) -> (foot: Quatd, toes: Quatd) {
+        var turn = Quatd.identity, foot = Quatd.identity
+        for i in sole.chain {
+            turn = turn * sole.own(i, in: clip, at: tick)
+            // The goal decides how the shin stands, whatever its own keys say.
+            if sole.rig.joints[i].id == shin, let bent = shin(in: clip, at: tick) { turn = bent }
+            if sole.rig.joints[i].id == sole.ends.foot { foot = turn }
+        }
+        return (foot, turn)
+    }
+
+    func way(in clip: AnimationClip, at tick: Int64) -> V { let t = turns(in: clip, at: tick); return sole.way(t.foot, t.toes) }
+
+    /// What the heel does where it lands in a clip.
+    func landing(in clip: AnimationClip) -> HeelLanding? {
+        let home = rest[sole.ends.foot]?.transformPoint(.zero) ?? .zero, ticks = clip.tracks.first { $0.target == .objectTranslation(target) }?.keyframes.map(\.tick) ?? []
+        let found = Set(ticks.compactMap { tick -> HeelLanding? in
+            let t = turns(in: clip, at: tick)
+            return sole.landing(t.foot, t.toes, above: simd_dot(ankle(in: clip, at: tick) - home, sole.up))
+        })
+        return found.contains(.sinks) ? .sinks : found.first
+    }
+
+    /// What the foot turns back below its shin, so that it stands in the armature as it did.
+    func still(in clip: AnimationClip, at tick: Int64) -> Quatd {
+        guard let a = shin(in: clip, at: tick), let b = shin(in: clip, at: tick, ankle: way(in: clip, at: tick), body: rise) else { return .identity }
+        return (b.inverse * a).normalized() ?? .identity
     }
 }
 
 private extension AnimationClip {
+    /// The keys around a moment, and how far it lies between them.
+    func keys(_ target: TrackTarget, at tick: Int64) -> (a: Keyframe, b: Keyframe, t: Double)? {
+        guard let keys = tracks.first(where: { $0.target == target })?.keyframes, let after = keys.firstIndex(where: { $0.tick >= tick }) ?? keys.indices.last else { return nil }
+        guard after > 0, keys[after].tick > tick else { return (keys[after], keys[after], 0) }
+        return (keys[after - 1], keys[after], Double(tick - keys[after - 1].tick) / Double(keys[after].tick - keys[after - 1].tick))
+    }
+
     /// The turn of a bone at a moment, from its own keys.
     func rotation(of bone: JointID, in rig: SkeletonID, at tick: Int64) -> Quatd? {
-        guard let keys = tracks.first(where: { $0.target == .jointRotation(rig, bone) })?.keyframes, let after = keys.firstIndex(where: { $0.tick >= tick }) ?? keys.indices.last else { return nil }
-        func turn(_ i: Int) -> Quatd? { if case .quat(let q) = keys[i].value { q } else { nil } }
-        guard after > 0, keys[after].tick > tick, let a = turn(after - 1), let b = turn(after) else { return turn(after) }
-        return Quatd.slerp(a, b, t: Double(tick - keys[after - 1].tick) / Double(keys[after].tick - keys[after - 1].tick))
+        guard let near = keys(.jointRotation(rig, bone), at: tick), case .quat(let a) = near.a.value, case .quat(let b) = near.b.value else { return nil }
+        return near.t > 0 ? Quatd.slerp(a, b, t: near.t) : a
+    }
+
+    func place(of object: ObjectID, at tick: Int64) -> SIMD3<Double>? { place(at: .objectTranslation(object), tick) }
+
+    func place(at target: TrackTarget, _ tick: Int64) -> SIMD3<Double>? {
+        guard let near = keys(target, at: tick), case .vec3(let a) = near.a.value, case .vec3(let b) = near.b.value else { return nil }
+        switch near.a.interpolation {
+        case .step: return a
+        case .linear: return a + (b - a) * near.t
+        case .cubicHermite:
+            // As the clip is shown, except for weighted handles.
+            func slope(_ t: [Double]?) -> SIMD3<Double> { if let t, t.count == 3 { [t[0], t[1], t[2]] } else { .zero } }
+            let t = near.t, t2 = t * t, t3 = t2 * t, seconds = TimeClock.ticksToSeconds(near.b.tick - near.a.tick)
+            let ends = a * (2 * t3 - 3 * t2 + 1) + b * (3 * t2 - 2 * t3)
+            return ends + (slope(near.a.outTangent) * (t3 - 2 * t2 + t) + slope(near.b.inTangent) * (t3 - t2)) * seconds
+        }
     }
 }
