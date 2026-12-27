@@ -1540,3 +1540,104 @@ extension CharacterToolTests {
         XCTAssertFalse(history.canUndo)
     }
 }
+
+extension CharacterToolTests {
+    func testStudioShirtMotionKeepsTheLowerAuthoredLimit() async throws {
+        try await checkStudioMotionLimits("Kai", detail: "medium", outerwear: "shirt", leftDepth: 0.0044064384)
+    }
+
+    func testStudioBlouseMotionKeepsTheLowerAuthoredLimit() async throws {
+        try await checkStudioMotionLimits("Theo", detail: "high", outerwear: "blouse", leftDepth: 0.0050448384)
+    }
+
+    private func checkStudioMotionLimits(_ preset: String, detail: String, outerwear: String, leftDepth: Double) async throws {
+        let changes: JSONValue = .object([
+            "detail": .string(detail), "motion": .string("jump"), "customization": .object(["outerwear": .string(outerwear)]),
+            "breastDynamics": .object([
+                "shape": .object(["projection": .double(0.6)]), "garmentSupport": .int(0),
+                "left": .object(["travel": .array([.double(0.018), .double(0.028), .double(0.014)])]),
+                "right": .object(["travel": .array([.double(0.018), .double(0.028), .double(0.001)])])
+            ])
+        ])
+        let response = try await studio("recipe", ["preset": .string(preset), "changes": changes])
+        let recipe = try XCTUnwrap(response["recipe"])
+        let draft = try StudioCharacter.read(JSONEncoder().encode(recipe))
+        let authored = try XCTUnwrap(draft.breastDynamics)
+        XCTAssertEqual(authored.left.travel, [0.018, 0.028, 0.014])
+        XCTAssertEqual(authored.right?.travel, [0.018, 0.028, 0.001])
+        let preview = try await studio("preview", ["recipe": recipe, "frame": .int(10), "size": .int(96)])
+        XCTAssertEqual(preview["size"]?.intValue, 96)
+        let review = try await studio("review_add", ["recipe": recipe])
+        let pending = await host.readSnapshot()
+        XCTAssertTrue(pending.skeletons.isEmpty)
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)])
+        let inserted = await host.readSnapshot()
+        let rig = try XCTUnwrap(inserted.skeletons.values.first)
+        let controls = try XCTUnwrap(rig.bodyDynamics)
+        let actor = try XCTUnwrap(review["characterID"])
+        let inspection = try await studio("inspect", ["character": actor])
+        XCTAssertEqual(inspection["bodyDynamics"], try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(controls)))
+        XCTAssertEqual(controls.count, 2)
+        let jump = try XCTUnwrap(inserted.clips.values.first { $0.name.hasSuffix("Jump") })
+        for (name, depth) in [("Breast.L", leftDepth), ("Breast.R", 0.001)] {
+            let joint = try XCTUnwrap(rig.joints.first { $0.name == name })
+            let control = try XCTUnwrap(controls.first { $0.joint == joint.id })
+            XCTAssertEqual(control.settings.travel.x, 0.018)
+            XCTAssertEqual(control.settings.travel.y, 0.028)
+            XCTAssertEqual(control.settings.travel.z, depth, accuracy: 1e-12)
+            XCTAssertEqual(control.settings.support, 0)
+        }
+        let bake = try await studio("review_bake", [
+            "skeleton": .string(rig.id.uuidString), "clip": .string(jump.id.uuidString),
+            "joint": .string("Breast.R"), "controls": .object(["damping": .double(0.82)])
+        ])
+        XCTAssertEqual(bake["before"]?["controls"]?["travel"], bake["after"]?["controls"]?["travel"])
+        let token = try XCTUnwrap(bake["checkpoint"])
+        try await studio("apply", ["checkpoint": token, "accept": .bool(false)], fails: true)
+        let unapproved = await host.readSnapshot()
+        XCTAssertEqual(unapproved.semanticHash(), inserted.semanticHash())
+        try await studio("apply", ["checkpoint": token, "accept": .bool(true)])
+        let baked = await host.readSnapshot()
+        XCTAssertEqual(baked.clips[jump.id], jump)
+        let updated = try XCTUnwrap(baked.skeletons[rig.id]?.bodyDynamics)
+        XCTAssertEqual(updated.map(\.settings.travel), controls.map(\.settings.travel))
+        let take = try XCTUnwrap(baked.renderSettings.activeClipID.flatMap { baked.clips[$0] })
+        XCTAssertNotEqual(take.id, jump.id)
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: preset + ".glb")
+        try await studio("export", ["character": actor, "outputPath": .string(url.path)], fails: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let report = try await studio("export", ["character": actor])
+        XCTAssertTrue(try XCTUnwrap(report["report"]?.stringValue).contains("half frame"))
+        let written = try await studio("export", ["character": actor, "outputPath": .string(url.path),
+                                                  "acceptReview": try XCTUnwrap(report["reviewID"])])
+        XCTAssertEqual(written["written"], .bool(true))
+        let reopened = try GLBImporter.importGLB(data: Data(contentsOf: url)).snapshot
+        let other = try XCTUnwrap(reopened.skeletons.values.first)
+        XCTAssertNil(other.bodyDynamics)
+        for clip in [jump, take] {
+            let imported = try XCTUnwrap(reopened.clips.values.first { $0.name == clip.name })
+            for control in controls {
+                let joint = try XCTUnwrap(rig.joints.first { $0.id == control.joint })
+                let twin = try XCTUnwrap(other.joints.first { $0.name == joint.name })
+                let keys = try XCTUnwrap(clip.tracks.first { $0.target == .jointTranslation(rig.id, joint.id) }).keyframes
+                let copy = try XCTUnwrap(imported.tracks.first { $0.target == .jointTranslation(other.id, twin.id) }).keyframes
+                XCTAssertGreaterThanOrEqual(keys.count, 2 * (clip.endFrame - clip.startFrame) + 1)
+                XCTAssertEqual(copy.count, keys.count)
+                for (source, delivered) in zip(keys, copy) {
+                    guard case .vec3(let local) = source.value, case .vec3(let output) = delivered.value else {
+                        return XCTFail("Expected local helper translations")
+                    }
+                    XCTAssertLessThanOrEqual(abs(local.z - joint.restLocalTransform.translation.z), control.settings.travel.z + 1e-12)
+                    XCTAssertLessThan(simd_distance(local, output), 1e-6)
+                }
+            }
+        }
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), inserted.semanticHash())
+    }
+}
