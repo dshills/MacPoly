@@ -284,7 +284,7 @@ extension AdditionalExchangeTests {
 
     func testPublicPLYExportOfLargePolygonsStaysTriangulated() throws {
         try withFolder { root in
-            for count in [255, 256, 512] {
+            for count in [255, 256, 512, 4096] {
                 let input = root.appendingPathComponent("\(count).ply"), output = root.appendingPathComponent("\(count)-out.ply")
                 try plySource(polygons([count]), ascii: false).write(to: input)
                 let snapshot = try AdditionalExchange.read(.ply, from: input, authorizedRoot: nil).snapshot
