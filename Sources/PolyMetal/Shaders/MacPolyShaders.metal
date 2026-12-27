@@ -4772,7 +4772,9 @@ fragment float4 pbr_fragment_instanced(
     }
     float3 N = geomN;
     if (sized) {
-        N = realNormal(real, geomN, mat.pbrParams.z);
+        float nScale = mat.pbrParams.z;
+        if (!kPlainSurface && maps.skin.x > 0.0f) nScale *= abs(maps.skin.w) - 1.0f;
+        N = realNormal(real, geomN, nScale);
         T = safeNormalize(real.across - N * dot(real.across, N), T);
         B = cross(N, T);
     } else if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {

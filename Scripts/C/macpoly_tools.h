@@ -5137,6 +5137,9 @@ typedef struct {
     mp_number pattern_scale; /* Pattern frequency, 0.05 to 100 (default 2.5). */
     const char *preset; /* Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
     mp_number roughness; /* Roughness, 0 to 1. */
+    mp_number skin_detail; /* Normal detail multiplier from 0 to 2. Enables skin. */
+    mp_flag skin_mask; /* Use packed roughness texture red as a strength mask. Enables skin. */
+    mp_vector skin_radius_mm; /* Opt in to skin with RGB distances in mm, each 0.05 to 10. Use subsurface for strength. Edit via automation_run material.set, [0,0,0] resets. */
     mp_number soft_edges; /* How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0). */
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Linear [r,g,b] (default [1, 0.42, 0.22]). */
@@ -5161,6 +5164,9 @@ static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_mat
     mp_set_number(&w, "patternScale", settings.pattern_scale);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_number(&w, "roughness", settings.roughness);
+    mp_set_number(&w, "skinDetail", settings.skin_detail);
+    mp_set_flag(&w, "skinMask", settings.skin_mask);
+    mp_set_vector(&w, "skinRadiusMM", settings.skin_radius_mm);
     mp_set_number(&w, "softEdges", settings.soft_edges);
     mp_set_number(&w, "subsurface", settings.subsurface);
     mp_set_vector(&w, "subsurfaceColor", settings.subsurface_color);

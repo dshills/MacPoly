@@ -642,8 +642,9 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var surfacePattern: ProceduralSurfacePattern
     /// V3.8 Spatial frequency multiplier for `surfacePattern` (default 2.5).
     public var patternScale: Double
-    /// V4.1 Physically-based Subsurface Scattering (SSS) strength in [0, 1] (jade, wax, alabaster, porcelain, foliage).
+    /// Optional measured skin response. Nil keeps the original glow.
     public var skinProfile: SkinProfile?
+    /// V4.1 Physically-based Subsurface Scattering (SSS) strength in [0, 1] (jade, wax, alabaster, porcelain, foliage).
     public var subsurfaceFactor: Double
     /// V4.1 Linear RGB subsurface scatter tint color (default warm beeswax/jade scatter).
     public var subsurfaceColor: SIMD3<Double>

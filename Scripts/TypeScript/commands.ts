@@ -1630,6 +1630,9 @@ export interface MaterialSettings {
   patternScale?: number;
   subsurface?: number;
   subsurfaceColor?: Vector;
+  skinRadiusMM?: Vector;
+  skinMask?: boolean;
+  skinDetail?: number;
   alphaMode?: "opaque" | "mask" | "blend";
   alphaCutoff?: number;
 }

@@ -1516,6 +1516,14 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("tint depth")
                 feedDouble(mat.tintDepth)
             }
+            if let skin = mat.skinProfile {
+                feedTag("skin-profile.v1")
+                for axis in 0..<3 { feedDouble(skin.radiusMM[axis]) }
+                feedDouble(skin.detail)
+                feedTag(skin.mask ? "masked" : "uniform")
+                feedDouble(mat.subsurfaceFactor)
+                for axis in 0..<3 { feedDouble(mat.subsurfaceColor[axis]) }
+            }
             if mat.softEdges != 0 {
                 feedTag("soft edges")
                 feedDouble(mat.softEdges)

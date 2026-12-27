@@ -573,6 +573,9 @@ typedef struct {
     mp_number pattern_scale; /* optional */
     mp_number subsurface; /* optional */
     mp_vector subsurface_color; /* optional */
+    mp_vector skin_radius_mm; /* optional */
+    mp_flag skin_mask; /* optional */
+    mp_number skin_detail; /* optional */
     const char *alpha_mode; /* opaque, mask, blend, optional */
     mp_number alpha_cutoff; /* optional */
 } mp_material_settings;

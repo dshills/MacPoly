@@ -3623,6 +3623,18 @@
                   "sheenRoughness" : {
                     "type" : "number"
                   },
+                  "skinDetail" : {
+                    "type" : "number"
+                  },
+                  "skinMask" : {
+                    "type" : "boolean"
+                  },
+                  "skinRadiusMM" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
                   "softEdges" : {
                     "type" : "number"
                   },
@@ -15127,6 +15139,23 @@
           "roughness" : {
             "description" : "Roughness, 0 to 1.",
             "type" : "number"
+          },
+          "skinDetail" : {
+            "description" : "Normal detail multiplier from 0 to 2. Enables skin.",
+            "type" : "number"
+          },
+          "skinMask" : {
+            "description" : "Use packed roughness texture red as a strength mask. Enables skin.",
+            "type" : "boolean"
+          },
+          "skinRadiusMM" : {
+            "description" : "Opt in to skin with RGB distances in mm, each 0.05 to 10. Use subsurface for strength. Edit via automation_run material.set, [0,0,0] resets.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           },
           "softEdges" : {
             "description" : "How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0).",

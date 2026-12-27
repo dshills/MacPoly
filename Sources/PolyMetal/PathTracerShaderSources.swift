@@ -1312,7 +1312,7 @@ inline SkinLight ptSkinLight(instance_acceleration_structure scene,
     // First exit in the direction of a backlight. A neck opening, another
     // object or a second surface beyond the allowed thickness cannot glow.
     float3 transmitted = float3(0);
-    if (nl < -0.01f) {
+    if (nl < -0.01f && farLight > eps) {
         ray through;
         through.origin = P;
         through.direction = L;
@@ -1371,7 +1371,8 @@ inline SkinLight ptSkinLight(instance_acceleration_structure scene,
                 float3 site = r.origin + h.distance * r.direction;
                 r.origin = site + n * (3.0f * eps);
                 r.direction = L;
-                r.max_distance = max(2.0f * eps, farLight - dot(site - P, L));
+                r.max_distance = farLight - dot(site - P, L);
+                if (r.max_distance <= eps) { result.replace[ch] = 0.0f; continue; }
                 if (!shadows || probe.intersect(r, scene, 0xffu).type == intersection_type::none)
                     result.incident[ch] = cosine;
             }
@@ -5151,7 +5152,9 @@ kernel void pathtrace_rows_kernel(
                     ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.occlusion, tiles).rgb;
                 realCoverRelief(real, cover);
             }
-            float3 mappedN = realNormal(real, N, max(mat.pbrParams.w, 0.0f));
+            float nScale = max(mat.pbrParams.w, 0.0f);
+            if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) nScale *= abs(mat.maps.skin.w) - 1.0f;
+            float3 mappedN = realNormal(real, N, nScale);
             if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) {
                 N = mappedN;
             }

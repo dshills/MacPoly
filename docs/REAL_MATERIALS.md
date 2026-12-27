@@ -2,6 +2,50 @@
 
 MacPoly comes with 103 materials: woods, stones, bricks, walls, metals, fabrics, leather, ceramic, soil, bark, leaves, paint, plastic, glass, skin, water, honey, syrup and caramel. They are in the [asset library](ASSET_LIBRARY.md). MacPoly draws every one of them itself, so there are no outside pictures or licenses to think about.
 
+## Skin at portrait scale
+
+In **UV & Materials → Coat, Glass and Pattern**, enable **Skin profile** on an
+opaque, nontransmitting material. Start with **Scattering** at 0.45. The red,
+green and blue sliders set distances in millimeters. The defaults are 2.4,
+0.95 and 0.5 mm. Work at real size, with one world unit per meter. A scale
+error changes the apparent thickness of an ear. **Skin tint** colors light
+coming through the surface. **Normal detail** multiplies the existing normal
+map strength, from 0 to 2. It leaves the roughness map alone.
+
+**Mask with packed red** uses the red channel of the metallic and roughness
+texture to vary scattering. Black blocks scattering and white keeps its full
+strength. Green and blue still control roughness and metal. Without a map the
+strength is uniform. Avoid using a red occlusion channel as a skin mask unless
+you want that pattern. A texture set needs red for occlusion, so its derived
+surface disables the mask and reports that change.
+
+Set strength to zero to turn off the effect while keeping the settings.
+Turn off **Skin profile** to return to the earlier glow with the existing
+strength and tint. Old files and library presets keep their earlier behavior.
+A saved profile requires a reader that supports `skin-profile.v1`.
+
+MCP `material_create` accepts `subsurface`, `subsurfaceColor`, `skinRadiusMM`,
+`skinMask` and `skinDetail`. To edit, send `automation_run` a version 1 request
+with a `material.set` command, the `materialID` and the same fields in
+`settings`. Use `materials.list` to read the settings. Scripts use the same
+`material.add` or `material.set` commands. Any of the three skin fields opts
+in. Set `skinRadiusMM` to `[0, 0, 0]` without other skin fields to reset.
+
+```python
+import macpoly
+with macpoly.script("Portrait", needs=["material.read", "material.edit"]) as scene:
+    face, = scene.materials()  # Single-material study
+    face.set(subsurface=0.45, subsurface_color=[1, 0.38, 0.22],
+             skin_radius_mm=[2.4, 0.95, 0.5], skin_mask=False, skin_detail=1)
+```
+
+The Metal tracer samples nearby diffuse lighting from explicit lights at
+the first visible surface. Indirect lighting stays local. The viewport uses
+a directional wrap approximation. CPU renders omit the profile and the CLI
+reports reduced fidelity on CPU fallback. The profile is native to MacPoly.
+See the [portrait study](../Scripts/Portrait/README.md#skin-comparison) for
+the limits and matched renders.
+
 ## Color that depends on depth
 
 Honey is almost clear in a thin thread and amber in a full jar. Any see-through material can do that. In **UV & Materials**, raise **Color depth**: it's the distance after which light has the material's color. Thin places are paler, and deep ones are darker. At 0 the surface is tinted once, however thick the object is.

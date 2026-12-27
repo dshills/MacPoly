@@ -13,6 +13,55 @@ final class TransportPassTests: XCTestCase {
         return try MetalPathTracer(device: device)
     }
 
+    func testSkinSpreadsDiffuseButPreservesGlossy() throws {
+        let renderer = try tracer()
+        let card = MeshHandle.cube(size: [0.06, 0.06, 0.02])
+        let flag = MeshHandle.cube(size: [0.03, 0.06, 0.0002])
+        var scene = DocumentSnapshot.makeEmpty()
+        var skin = MaterialResource(name: "Skin", baseColorFactor: [0.6, 0.3, 0.2, 1],
+                                    metallicFactor: 0, roughnessFactor: 0.45, subsurfaceFactor: 0.8)
+        let black = MaterialResource(name: "Flag", baseColorFactor: [0,0,0,1])
+        scene.meshes = [card.meshID: card, flag.meshID: flag]
+        scene.materials[black.id] = black
+        func add(_ kind: ObjectKind, _ t: Transform) -> ObjectID {
+            let item = SceneObject(name: "Item", collectionID: scene.rootCollectionID, transform: t, kind: kind)
+            scene.objects[item.id] = item
+            scene.objectOrder.append(item.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(item.id)
+            return item.id
+        }
+        // A hard edge at x=0 on a flat card, with the flag out of the center of the camera.
+        _ = add(.mesh(.init(meshID: card.meshID, materialSlots: [skin.id])), Transform(translation: [0,0,-0.01]))
+        _ = add(.mesh(.init(meshID: flag.meshID, materialSlots: [black.id])), Transform(translation: [0.023,0,0.02]))
+        _ = add(.light(.init(kind: .directional, intensity: 3, castsShadows: true, shaping: .init(sunAngleDegrees: 0))),
+                CameraMath.cameraWorldTransform(eye: [0.4,0,1], target: .zero))
+        scene.renderSettings.activeCameraID = add(.camera(.init(projection: .orthographic(width: 0.032))),
+            CameraMath.cameraWorldTransform(eye: [0,0,1], target: .zero))
+        scene.environment.ambientIntensity = 0
+        func read(_ radius: Double) throws -> (Float, Float, Float) {
+            try skin.setSkin(radiusMM: [radius, 0.5, 0.3], mask: false, detail: 1)
+            scene.materials[skin.id] = skin
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+            let plan = PathTraceTilePlan(width: 32, height: 32, tileSize: 32, calibrated: true)
+            let settings = PathTracerSettings(samplesPerPixel: 64, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
+            var image: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { image = $0 }
+            func column(_ name: String, _ x: Int) throws -> Float {
+                let data = try XCTUnwrap(image?.passes[name])
+                var level: Float = 0
+                for y in 4..<28 { level += data[32*y + x].x }
+                return level / 24
+            }
+            return try (column("Diffuse", 14), column("Diffuse", 17), column("Glossy", 14))
+        }
+        let small = try read(0.05), large = try read(4)
+        print("Skin diffusion, lit / shadow / glossy", small, large)
+        XCTAssertLessThan(large.0, small.0)
+        XCTAssertGreaterThan(large.1, small.1 + 0.005)
+        XCTAssertGreaterThan(small.2, 0.001)
+        XCTAssertEqual(small.2, large.2, accuracy: 0.0001)
+    }
+
     private func sample(_ tracer: MetalPathTracer, light: LightKind = .directional, intensity: Double = 1,
                         distance: Double = 1, emission: Double = 0, ambient: Double = 0,
                         transmission: Double = 0, linked: Bool? = nil, panoramic: Bool = false) throws -> PathTraceTile {

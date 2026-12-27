@@ -20,8 +20,8 @@ func save(_ name: String, _ material: MaterialResource, rim: Bool = false,
         for id in doc.objectOrder {
             guard var object = doc.objects[id], case .light(var lamp) = object.kind else { continue }
             if object.name == "Rim" {
-                object.transform = CameraMath.cameraWorldTransform(eye: [0.32, 0.02, -0.22], target: [-0.08, -0.04, -0.07])
-                lamp.intensity = 18
+                object.transform = CameraMath.cameraWorldTransform(eye: [-0.17, 0.01, -0.48], target: [-0.08, -0.04, -0.07])
+                lamp.intensity = 9
             } else { lamp.intensity *= 0.08 }
             object.kind = .light(lamp)
             doc.objects[id] = object

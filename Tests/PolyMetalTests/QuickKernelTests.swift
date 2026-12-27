@@ -78,6 +78,13 @@ final class QuickKernelTests: XCTestCase {
 
     private var three: [(LightData, Transform)] { [bulb([1.5, 2, 1.5]), bulb([-1, 1.5, 1.5], 3), sun(-50)] }
 
+    func testSkinDirectLighting() throws {
+        var skin = MaterialResource(name: "Skin", baseColorFactor: [0.7, 0.3, 0.24, 1], roughnessFactor: 0.4,
+                                    subsurfaceFactor: 0.45)
+        skin.skinProfile = .standard
+        try check("skin", room(skin, lamps: three), samples: 128)
+    }
+
     func testPlainSurfaces() throws {
         try check("matte", room(MaterialResource(name: "Matte", baseColorFactor: [0.2, 0.5, 0.8, 1], roughnessFactor: 0.8), lamps: three))
         try check("metal", room(MaterialResource(name: "Metal", baseColorFactor: [0.9, 0.7, 0.3, 1], metallicFactor: 1, roughnessFactor: 0.25), lamps: three))
