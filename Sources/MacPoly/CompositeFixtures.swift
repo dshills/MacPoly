@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || canImport(XCTest)
 import Foundation
 import PolyCore
 import PolyMetal

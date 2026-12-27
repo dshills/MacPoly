@@ -78,6 +78,50 @@ final class LightBakeTests: XCTestCase {
         return (made, try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot)
     }
 
+    func testCutoutsKeepCoincidentBakedShadowsAndEmission() throws {
+        let hole = MaterialResource(name: "Hole", baseColorFactor: [1, 1, 1, 0.25], alphaMode: .mask(cutoff: 0.5))
+        let roof = MaterialResource(name: "Roof", emissiveFactor: [0.75, 0.5, 0.25])
+        let panel = MeshHandle.plane(width: 16, depth: 16)
+        let down = Transform(translation: [0, 1, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 180))
+        var base = try Scene()
+        let floor = base.add("Floor", MeshHandle.plane(width: 2, depth: 2), gray)
+        func readings(_ sheets: [MaterialResource]) throws -> [Double] {
+            var scene = base
+            for sheet in sheets { _ = scene.add(sheet.name, panel, sheet, at: down) }
+            scene.addSun(.pi)
+            let settings = LightBakeSettings(size: 64, samples: 4, bounces: 0)
+            let made = try LightBaker.bake([floor], settings: settings, in: scene.doc)
+            let after = try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot
+            return try light(after, floor, where: { _, _ in true })
+        }
+        let open = try readings([]), covered = try readings([roof])
+        XCTAssertTrue(open.allSatisfy { abs($0 - 1) < 0.01 })
+        XCTAssertTrue(covered.allSatisfy { $0 > 0.3 && $0 < 0.51 })
+        XCTAssertEqual(try readings([hole]), open)
+        XCTAssertEqual(try readings([hole, roof]), covered)
+        XCTAssertEqual(try readings([roof, hole]), covered)
+    }
+
+    func testMaskedGapsDoNotConsumeBakedShadowSteps() throws {
+        var scene = try Scene()
+        scene.addSun(.pi)
+        let point = LightBakePoint(position: .zero, normal: [0, 1, 0], face: [0, 1, 0], spacing: 0.01)
+        func direct() throws -> Float {
+            let packet = SceneEvaluator().evaluate(snapshot: scene.doc, frame: 0, quality: .full)
+            return try LightTracer(packet).light(on: [point], samples: 1, bounces: 0)[0].x
+        }
+        let sheet = MeshHandle.plane(width: 4, depth: 4)
+        let mask = MaterialResource(name: "Mask", baseColorFactor: [1, 1, 1, 0.5], alphaMode: .mask(cutoff: 0.5))
+        let tinted = try sheet.addingColorLayer(name: "Alpha", colors: .init(repeating: [1, 1, 1, 0.5], count: sheet.cornerCount))
+        for i in 1...17 {
+            _ = scene.add("Gap", tinted, mask, at: Transform(translation: [0, Double(i), 0]))
+        }
+        XCTAssertEqual(try direct(), 1, accuracy: 0.001)
+        // The same material without vertex paint is exactly at cutoff and blocks the lamp.
+        _ = scene.add("Stop", MeshHandle.plane(width: 4, depth: 4), mask, at: Transform(translation: [0, 18, 0]))
+        XCTAssertEqual(try direct(), 0)
+    }
+
     func testSunAndShadowHaveTheStrengthTheyShould() throws {
         var scene = try Scene()
         scene.addSun(Double.pi)

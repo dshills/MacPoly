@@ -683,35 +683,63 @@ extension MeshLayerTests {
     }
 
     @MainActor func testSplitNeighborKeepsItsOwnVisibilityAndSeamSelection() throws {
+        // Just past the split threshold the 3D ear scores tie and the diagonal
+        // includes the picked seam vertex. A larger lift makes it an ear tip.
         for hidden in [false, true] {
-            let (doc, source, before) = try bentStrip(lifted: 1, hideNeighbor: hidden)
-            let history = TransactionHistory(initialSnapshot: doc, initialSelection: before)
-            try history.beginPreview(label: "Shared lift").get()
-            let output = try MeshEditOperation.transform(.init(.scale([1, 10, 1]), pivot: .zero)).preview(in: history)
-            let split = try XCTUnwrap(output.remaps.values.first).faceDescendants
-            let left = try XCTUnwrap(split[source.faces[0].id]), right = try XCTUnwrap(split[source.faces[1].id])
-            let mesh = try XCTUnwrap(history.effectiveSnapshot.meshes[source.meshID])
-            XCTAssertEqual(mesh.hiddenComponents(in: .face), hidden ? Set(right) : [])
-            XCTAssertEqual(history.effectiveSelection.selectedFaceIDs, Set(left))
-            XCTAssertEqual(history.effectiveSelection.activeElementID, left.first)
-            let seamVertex = source.corners[3].vertexID
-            let ids = try left.map { id in
-                let face = try XCTUnwrap(mesh.findFace(id: id))
-                let start = Int(face.cornerStart)
-                let ring = mesh.corners[start..<(start + Int(face.cornerCount))]
-                return try XCTUnwrap(ring.first { $0.vertexID == seamVertex }).id
-            }
-            XCTAssertEqual(ids.count, 2)
-            XCTAssertEqual(history.effectiveSelection.selectedCornerIDs, Set(ids))
-            XCTAssertEqual(output.selection, history.effectiveSelection)
-            XCTAssertTrue(history.commitPreview().isCommitted)
-            _ = try history.undo().get()
-            XCTAssertEqual(history.currentSelection, before)
-            XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], source)
-            _ = try history.redo().get()
-            XCTAssertEqual(history.currentSelection, output.selection)
-            XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], mesh)
+            try checkSplitNeighbor(hidden: hidden, scale: 2.005, expectedCorners: 2)
+            try checkSplitNeighbor(hidden: hidden, scale: 10, expectedCorners: 1)
         }
+    }
+
+    @MainActor private func checkSplitNeighbor(hidden: Bool, scale: Double, expectedCorners: Int) throws {
+        let (doc, source, before) = try bentStrip(lifted: 1, hideNeighbor: hidden)
+        let history = TransactionHistory(initialSnapshot: doc, initialSelection: before)
+        try history.beginPreview(label: "Shared lift").get()
+        let output = try MeshEditOperation.transform(.init(.scale([1, scale, 1]), pivot: .zero)).preview(in: history)
+        let split = try XCTUnwrap(output.remaps.values.first).faceDescendants
+        let left = try XCTUnwrap(split[source.faces[0].id]), right = try XCTUnwrap(split[source.faces[1].id])
+        let mesh = try XCTUnwrap(history.effectiveSnapshot.meshes[source.meshID])
+        XCTAssertEqual(mesh.hiddenComponents(in: .face), hidden ? Set(right) : [])
+        XCTAssertEqual(history.effectiveSelection.selectedFaceIDs, Set(left))
+        XCTAssertEqual(history.effectiveSelection.activeElementID, left.first)
+        XCTAssertEqual(left.count, 2)
+        XCTAssertEqual(right.count, 2)
+        XCTAssertEqual(Set(left + right), Set(mesh.faces.map(\.id)))
+        XCTAssertEqual(mesh.faceCount, 4)
+
+        // The same vertex has different UVs on the two sides of the seam.
+        let seamVertex = source.corners[3].vertexID
+        XCTAssertEqual(source.corners[4].vertexID, seamVertex)
+        let uv = try XCTUnwrap(mesh.uvCoordinates())
+        let original = try XCTUnwrap(source.uvCoordinates())
+        XCTAssertNotEqual(original[3], original[4])
+        func seamCorners(_ children: [UInt64], sourceIndex: Int) throws -> Set<UInt64> {
+            var ids = Set<UInt64>()
+            for id in children {
+                let face = try XCTUnwrap(mesh.findFace(id: id))
+                XCTAssertEqual(face.cornerCount, 3)
+                let start = Int(face.cornerStart)
+                for i in start..<(start + Int(face.cornerCount)) where mesh.corners[i].vertexID == seamVertex {
+                    XCTAssertEqual(uv[i], original[sourceIndex])
+                    ids.insert(mesh.corners[i].id)
+                }
+            }
+            return ids
+        }
+        let picked = try seamCorners(left, sourceIndex: 3)
+        let neighbor = try seamCorners(right, sourceIndex: 4)
+        XCTAssertEqual(picked.count, expectedCorners)
+        XCTAssertFalse(neighbor.isEmpty)
+        XCTAssertTrue(picked.isDisjoint(with: neighbor))
+        XCTAssertEqual(history.effectiveSelection.selectedCornerIDs, picked)
+        XCTAssertEqual(output.selection, history.effectiveSelection)
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSelection, before)
+        XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], source)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSelection, output.selection)
+        XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], mesh)
     }
 
     func testTransformPreservesSurvivingActiveFaceAndVertexSelection() throws {

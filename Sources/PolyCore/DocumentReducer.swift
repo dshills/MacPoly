@@ -995,12 +995,13 @@ public enum DocumentReducer {
                         dependents.append(id)
                     }
                     next.clearMarkerCameras(toDelete)
-                    // Remove animation tracks targeting deleted objects
+                    // A joint track reports its skeleton UUID as objectID. Only object tracks belong to this deletion.
                     for cid in next.clips.keys {
-                        next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
+                        next.clips[cid]?.tracks.removeAll { $0.target.joint == nil && toDelete.contains($0.target.objectID) }
                     }
-                    try snapshot.checkDriversStillRead(deleting: toDelete, with: links)
-                    next.propertyAnimation = next.propertyAnimation?.removingOwners(toDelete, with: links)
+                    let owners = Set(toDelete.map(AnimatedPath.Owner.object))
+                    try snapshot.checkDriversStillRead(deleting: owners, with: links)
+                    next.propertyAnimation = next.propertyAnimation?.removingOwners(owners, with: links)
                     nextSelection.prune(validObjectIDs: Set(next.objects.keys))
                     affectedObjectIDs = Array(toDelete) + Set(dependents).sorted()
 
@@ -2232,9 +2233,10 @@ public enum DocumentReducer {
                     }
                     next.skeletons.removeValue(forKey: skeletonID)
                     // A clip that also moves something else stays, without the keys of these bones.
-                    let owner = ObjectID(rawValue: skeletonID.rawValue)
+                    let owner = AnimatedPath.Owner.skeleton(skeletonID)
+                    try snapshot.checkDriversStillRead(deleting: [owner])
                     for cid in next.clips.keys {
-                        next.clips[cid]?.tracks.removeAll { $0.target.objectID == owner }
+                        next.clips[cid]?.tracks.removeAll { $0.target.joint?.rig == skeletonID }
                         if let heels = next.clips[cid]?.blockHeels { next.clips[cid]?.setBlockHeels(heels.filter { $0.rig != skeletonID }) }
                     }
                     next.propertyAnimation = next.propertyAnimation?.removingOwners([owner])

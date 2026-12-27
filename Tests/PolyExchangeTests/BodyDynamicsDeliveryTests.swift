@@ -84,4 +84,92 @@ final class BodyDynamicsDeliveryTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(track.keyframes.count, 2 * (clip.endFrame - clip.startFrame) + 1)
         }
     }
+
+    func testCroppedAsymmetricMotionAndUnrelatedActiveClip() throws {
+        var initial = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(initial.objects.values.first { $0.name == "Cube" })
+        let prop = AnimationClip(name: "Prop", fps: 24, endFrame: 6, tracks: [
+            AnimationTrack(target: .objectTranslation(cube.id), keyframes: [
+                Keyframe(tick: 0, value: .vec3(.zero)),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 6, fps: 24), value: .vec3([0, 2, 0]))
+            ])
+        ])
+        initial.clips[prop.id] = prop
+        initial.renderSettings.activeClipID = prop.id
+        var draft = StudioCharacter(.kai)
+        draft.motion = .run
+        draft.fittings.outerwear = .shirt
+        var dynamics = BreastDynamics()
+        dynamics.shape.projection = 0.48
+        dynamics.left.frequency = 2.2
+        dynamics.right = DynamicBone()
+        dynamics.right?.frequency = 6.3
+        dynamics.right?.support = 0.65
+        draft.breastDynamics = dynamics
+        let made = try draft.make(in: initial)
+        var source = made.scene
+        let rig = try XCTUnwrap(source.skeletons[made.skeletonID])
+        let controls = try XCTUnwrap(rig.bodyDynamics)
+        XCTAssertEqual(controls.map(\.settings.frequency), [2.2, 6.3])
+        let id = try XCTUnwrap(made.clipID)
+        let original = try XCTUnwrap(source.clips[id])
+        // Keep keys on both sides of the crop. The first exported key must
+        // come from frame 3, while the untouched idle keeps its loop boundary.
+        source.clips[id]?.startFrame = 3
+        source.clips[id]?.endFrame = original.endFrame - 2
+        source.clips[id]?.terminalKeyFrame = nil
+        let clips = source.clips.values.filter { $0.id != prop.id }
+        XCTAssertEqual(clips.count, 2)
+        XCTAssertEqual(source.renderSettings.activeClipID, prop.id)
+        let studio = try StudioDelivery.export(source, bodyID: made.bodyID)
+        var options = GLBExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        options.eightBones = true
+        let full = try GLBExporter.exportGLB(snapshot: source, options: options)
+        for (data, whole) in [(studio.data, false), (full.data, true)] {
+            let copy = try GLBImporter.importGLB(data: data).snapshot
+            let expected = clips.map(\.name) + (whole ? [prop.name] : [])
+            XCTAssertEqual(copy.clips.values.map(\.name).sorted(), expected.sorted())
+            XCTAssertEqual(copy.skeletons.count, 1)
+            let other = try XCTUnwrap(copy.skeletons.values.first)
+            XCTAssertEqual(other.joints.map(\.name), rig.joints.map(\.name))
+            try other.validateRig()
+            if whole {
+                let moved = try XCTUnwrap(copy.objects.values.first { $0.name == cube.name })
+                let clip = try XCTUnwrap(copy.clips.values.first { $0.name == prop.name })
+                let track = try XCTUnwrap(clip.tracks.first { $0.target == .objectTranslation(moved.id) })
+                XCTAssertEqual(track.keyframes.last?.value, .vec3([0, 2, 0]))
+            }
+            for clip in clips {
+                let out = try XCTUnwrap(copy.clips.values.first { $0.name == clip.name })
+                let last = (clip.terminalKeyFrame ?? clip.endFrame) - clip.startFrame
+                XCTAssertEqual(out.fps, clip.fps)
+                XCTAssertEqual(out.terminalKeyFrame ?? out.endFrame, last)
+                // Only Studio marks inclusive one-shot playback in the GLB extras.
+                if !whole { XCTAssertEqual(out.endFrame, clip.endFrame - clip.startFrame) }
+                for control in controls {
+                    let index = try XCTUnwrap(rig.joints.firstIndex { $0.id == control.joint })
+                    let twin = other.joints[index].id
+                    let track = try XCTUnwrap(out.tracks.first { $0.target == .jointTranslation(other.id, twin) })
+                    let turn = try XCTUnwrap(out.tracks.first { $0.target == .jointRotation(other.id, twin) })
+                    XCTAssertEqual(track.keyframes.count, 2 * last + 1)
+                    for (sample, key) in track.keyframes.enumerated() {
+                        // Rotation can have extra samples between the half frames.
+                        let rotation = try XCTUnwrap(turn.keyframes.first { $0.tick == key.tick })
+                        let tick = TimeClock.frameToTicks(frame: 2 * clip.startFrame + sample, fps: 2 * clip.fps)
+                        // Half frames pass through Float32 seconds in glTF.
+                        XCTAssertLessThanOrEqual(abs(key.tick - (tick - clip.startTick)), 5)
+                        let pose = AnimationEvaluator.evaluate(snapshot: source, clipID: clip.id, tick: tick)
+                        let point = try XCTUnwrap(pose.jointTranslations[control.joint])
+                        let angle = try XCTUnwrap(pose.jointRotations[control.joint])
+                        guard case .vec3(let value) = key.value, case .quat(let q) = rotation.value else {
+                            return XCTFail("Missing helper transform")
+                        }
+                        XCTAssertLessThan(q.angularDistanceRadians(to: angle), 1e-5)
+                        XCTAssertLessThan(simd_distance(value, point), 1e-5)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(source.clips[prop.id], prop)
+    }
 }
