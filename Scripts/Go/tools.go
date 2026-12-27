@@ -2210,6 +2210,8 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 type CharacterStudioRecipeTool struct {
 	// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
 	Changes map[string]any `json:"changes,omitempty"`
+	// Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier.
+	FacePreset *string `json:"facePreset,omitempty"`
 	// Starting design. One of: Mira, Theo, Aya, Kai.
 	Preset *string `json:"preset,omitempty"`
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.
@@ -2253,7 +2255,7 @@ type CharacterStudioKeysTool struct {
 	Track string `json:"track"`
 	// Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear.
 	Action *string `json:"action,omitempty"`
-	// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+	// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries.
 	Cue map[string]any `json:"cue,omitempty"`
 	// Destination or sampled frame. Required for add, replace and delete.
 	Frame *int `json:"frame,omitempty"`

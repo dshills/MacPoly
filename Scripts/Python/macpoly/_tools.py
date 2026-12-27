@@ -1114,14 +1114,15 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
+    def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, face_preset: Literal["natural", "classic", "fighter", "gentle", "resolute", "defiant", "atelier"] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
         """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
 
         changes: Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+        face_preset: Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.
         preset: Starting design.
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         """
-        return self._run('character_studio_recipe', {"changes": changes, "preset": preset, "recipe": recipe})
+        return self._run('character_studio_recipe', {"changes": changes, "facePreset": face_preset, "preset": preset, "recipe": recipe})
 
     def character_studio_open(self, *, input_path: str) -> Any:
         """Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
@@ -1144,7 +1145,7 @@ class Tools:
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         track: Face, eye, hand or joint region.
         action: Default list. Replace moves a key when given fromFrame.
-        cue: Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+        cue: Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries.
         frame: Destination or sampled frame. Required for add, replace and delete.
         from_frame: Original frame to move from, only with replace.
         side: Wearer's side, required only for eye and hand.

@@ -452,6 +452,8 @@ extension MCPToolRegistry {
                 description: "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Returns the full validated recipe without changing the scene.",
                 inputSchema: S.object(properties: [
                     "preset": S.string("Starting design.", enumValues: StudioCharacter.Preset.allCases.map(\.rawValue)),
+                    "facePreset": S.string("Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.",
+                                           enumValues: ["natural"] + FaceShape.Preset.allCases.map(\.rawValue)),
                     "recipe": studioRecipeField,
                     "changes": draftChanges
                 ])),
@@ -473,7 +475,7 @@ extension MCPToolRegistry {
                     "action": S.string("Default list. Replace moves a key when given fromFrame.", enumValues: ["list", "add", "replace", "delete", "clear"]),
                     "frame": S.integer("Destination or sampled frame. Required for add, replace and delete."),
                     "fromFrame": S.integer("Original frame to move from, only with replace."),
-                    "cue": .object(["type": .string("object"), "description": .string("Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.")])
+                    "cue": .object(["type": .string("object"), "description": .string("Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries.")])
                 ], required: ["recipe", "track"])),
             MCPToolSchema(name: "character_studio_shape",
                 description: "Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.",
@@ -1036,7 +1038,7 @@ extension MCPToolRegistry {
         return .object(fields)
     }
 
-    private static func editing(_ draft: StudioCharacter, changes: [String: JSONValue]) throws -> StudioCharacter {
+    private static func editing(_ draft: StudioCharacter, facePreset: String?, changes: [String: JSONValue]) throws -> StudioCharacter {
         guard changes["version"] == nil else { throw refused("Studio chooses the document version.") }
         var changes = changes
         var draft = draft
@@ -1050,6 +1052,18 @@ extension MCPToolRegistry {
         // Optional sections are omitted from an untouched native recipe. Start
         // from Studio's own defaults when editing one of them for the first time.
         var fields = try recipeJSON(draft).objectValue ?? [:]
+        if let facePreset {
+            // Replace just FaceShape, as the Studio menu does. Keeping draft
+            // intact also lets the cut comparison below see a changed collar.
+            let face: FaceShape
+            if facePreset == "natural" { face = FaceShape() }
+            else if let preset = FaceShape.Preset(rawValue: facePreset) { face = preset.face }
+            else { throw refused("Choose a supported Studio face preset.") }
+            if let style = changes["face"]?["style"], style.stringValue != face.style.rawValue {
+                throw refused("The requested face style conflicts with the selected preset.")
+            }
+            fields["face"] = try studioJSON(face)
+        }
         func seed<T: Encodable>(_ key: String, _ value: T) throws {
             guard fields[key] == nil, changes[key]?.objectValue != nil else { return }
             fields[key] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
@@ -1122,8 +1136,9 @@ extension MCPToolRegistry {
             let base: StudioCharacter
             if let recipe = args["recipe"] { base = try Self.readRecipe(recipe) }
             else { base = try StudioCharacter(Self.choice(StudioCharacter.Preset.self, args["preset"], "preset") ?? .mira) }
-            if let changes = args["changes"]?.objectValue { draft = try Self.editing(base, changes: changes) }
-            else { draft = base }
+            if args["changes"] != nil || args["facePreset"] != nil {
+                draft = try Self.editing(base, facePreset: args["facePreset"]?.stringValue, changes: args["changes"]?.objectValue ?? [:])
+            } else { draft = base }
         default: throw MCPToolGuide.unknownTool(tool)
         }
         // Sparse recipes omit neutral sliders. Report supported controls for
@@ -1382,7 +1397,7 @@ extension MCPToolRegistry {
               (0...last).contains(frame), (0...last).contains(from) else {
             throw Self.refused("Choose a playable frame.")
         }
-        let patch = args["cue"]?.objectValue ?? [:]
+        var patch = args["cue"]?.objectValue ?? [:]
         var reply: [String: JSONValue] = ["lastFrame": .int(Int64(last)), "track": .string(track),
                                           "motion": .string(draft.motion.rawValue), "frame": .int(Int64(frame))]
         if let side { reply["side"] = .string(side) }
@@ -1416,13 +1431,27 @@ extension MCPToolRegistry {
             reply["sample"] = try Self.studioJSON(draft.eyeSample(left: left, frame: frame, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxEyeKeys))
         case "hand":
-            let previous = draft.handKeys(left: left, last: last).first { $0.frame == from }?.cue
-            if let change = try edit(previous ?? StudioCharacter.HandCue(nil)) {
+            var hand = draft.handKeys(left: left, last: last).first { $0.frame == from }?.cue ?? .init(nil)
+            if let requested = patch.removeValue(forKey: "gesture") {
+                // Match chooseKeyGesture, including selecting the same preset
+                // again. Apply only the finger overrides supplied on this call.
+                let gesture: HandPose.Ready?
+                if requested.isNull || requested.stringValue == "source" {
+                    gesture = nil
+                } else {
+                    guard let name = requested.stringValue, let preset = HandPose.Ready(rawValue: name), preset != .hip else {
+                        throw Self.refused("Choose source or a supported hand gesture.")
+                    }
+                    gesture = preset
+                }
+                hand = .init(gesture, only: hand.only)
+            }
+            if let change = try edit(hand) {
                 try draft.editHand(change, left: left, frame: frame, last: last)
             }
             reply["keys"] = try Self.studioJSON(draft.handKeys(left: left, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxHandKeys))
-            reply["gestures"] = .array(HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
+            reply["gestures"] = .array([.string("source")] + HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
             reply["digits"] = .array(HandModel.Finger.allCases.map { digit in
                 let axes: [JSONValue] = (0..<4).map { axis in
                     let range = StudioCharacter.Fingers.limits(digit, axis: axis)

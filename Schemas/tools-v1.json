@@ -5778,6 +5778,19 @@
             },
             "type" : "object"
           },
+          "facePreset" : {
+            "description" : "Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.",
+            "enum" : [
+              "natural",
+              "classic",
+              "fighter",
+              "gentle",
+              "resolute",
+              "defiant",
+              "atelier"
+            ],
+            "type" : "string"
+          },
           "preset" : {
             "description" : "Starting design.",
             "enum" : [
@@ -5853,7 +5866,7 @@
             "type" : "string"
           },
           "cue" : {
-            "description" : "Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.",
+            "description" : "Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries.",
             "type" : "object"
           },
           "frame" : {

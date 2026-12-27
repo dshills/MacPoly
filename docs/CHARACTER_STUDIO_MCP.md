@@ -61,6 +61,13 @@ shaped = studio.character_studio_shape(
 
 ## Face and gaze
 
+Use `facePreset` for the **Face → Face preset** menu. Choose `natural`, `classic`, `fighter`, `gentle`, `resolute`, `defiant` or `atelier`. The preset replaces the face style and all sliders first. Then `changes.face.settings` applies individual overrides. Omit `facePreset` for a sparse edit of the existing face. Contours, profile offsets, keys and wardrobe selections stay in place. As in Studio, changing the cut can invalidate saved garment corrections.
+
+```python
+classic = studio.character_studio_recipe(
+    recipe=draft["recipe"], face_preset="classic", changes={"face":{"settings":{"eyeTilt":0.2}}})
+```
+
 Recipe and open results include `faceSettings` with every supported slider for the current face style, including neutral values. Edit the corresponding `face.settings` from −1 to 1. Read `face`, `leftEye` and `rightEye` for the unkeyed expression. Preview returns the same fields for the requested pose or animation frame.
 
 In front view, positive horizontal gaze looks toward screen right. Use `gaze` and `customization.lookUp` for the shared direction, each from −1 to 1. To aim just the left eye, also set `rightLook` to the right eye's current gaze. Clear a stored `rightLook` with null to link both again. For independent smiles use the smaller value for `smile` and left minus right for `customization.asymmetricSmile`. The same rule applies to `blink` and `customization.wink`.
@@ -103,6 +110,14 @@ wrist = studio.character_studio_keys(
 ```
 
 Copy a face or eye pose by listing at the source frame and passing the returned `sample` as the `cue` at the destination. For a hand, copy the stored `cue` of the chosen key. Read the hand track’s `gestures` and `digits` for supported gestures, digit names, `only` indices and per-axis degree limits in index order. Gesture values include `open`, `fist`, `point`, `hold` and `pinch`. Set `only` to a digit number from 0 for thumb through 4 for little finger. The `fingers` object accepts `curl`, `spread` and `thumb` from −1 to 1. A sparse `angles` map such as `{"Index":{"1":37}}` sets an individual joint in degrees.
+
+Choosing a keyed gesture starts from its preset, as in **Motion → Hands**. Setting `cue.gesture`, even to the current gesture, resets earlier finger angles, curl, spread and thumb adjustments. The digit restriction (`only`), frame and other hand stay unchanged unless explicitly edited. Include `fingers` in the same call to override the new preset, or omit `gesture` to patch existing finger settings. Select `source` or JSON null to follow the original motion. A stored Source key has no `gesture` field, so pass `gesture="source"` explicitly to replace a different gesture.
+
+```python
+opened = studio.character_studio_keys(
+    recipe=draft["recipe"], track="hand", side="left",
+    frame=7, action="replace", cue={"gesture":"open"})
+```
 
 ## Layered hair
 
