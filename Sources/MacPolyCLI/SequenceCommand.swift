@@ -71,7 +71,7 @@ enum SequenceCommand {
                 manifestPath:nil,elapsedSeconds:result.elapsed)
             let movie = CLIOutputRecord(path:result.movie.path,kind:options.format == .proRes422 ? .mov : .mp4)
             CLIIO.emitEnvelope(.init(command:.render,status:.ok,exitCode:.ok,outputs:[movie],
-                result:.render(summary)),jsonMode:options.json) {
+                warnings:CLIDiagnostic.skinWarnings(result.skinNotice),result:.render(summary)),jsonMode:options.json) {
                 "Delivered \(result.frames) frames and \(result.samples) stereo samples to \(options.directory.path)"
             }
             return .ok

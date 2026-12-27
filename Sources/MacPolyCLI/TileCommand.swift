@@ -240,8 +240,9 @@ enum TileCommand {
                 encodingMilliseconds: metrics.outputMilliseconds + (ProcessInfo.processInfo.systemUptime - start) * 1000)
             let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
             let output = CLIOutputRecord(path: destination.path, kind: exr ? .exr : .png, bytes: size, frame: options.frame)
+            let notice = CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: options.engine == "metal")
             CLIIO.emitEnvelope(.init(command: .render, status: .ok, exitCode: .ok, documentHash: digest,
-                outputs: [output], result: .tiles(result)), jsonMode: options.json) {
+                outputs: [output], warnings: CLIDiagnostic.skinWarnings(notice), result: .tiles(result)), jsonMode: options.json) {
                 "Rendered \(result.width)×\(result.height) with \(metrics.totalTiles) tiles to \(destination.path)"
             }
             return .ok

@@ -114,6 +114,11 @@ internal struct CLIOutputRecord: Sendable, Codable, Equatable {
 }
 
 internal struct CLIDiagnostic: Sendable, Codable, Equatable {
+    static func skinWarnings(_ notice: String?) -> [Self] {
+        guard let notice else { return [] }
+        return [.init(code: "RENDER_CPU_SKIN_APPROXIMATION", severity: .warning, message: notice)]
+    }
+
     let code: String
     let severity: DiagnosticSeverity
     let message: String

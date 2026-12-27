@@ -41,8 +41,11 @@ with macpoly.script("Portrait", needs=["material.read", "material.edit"]) as sce
 
 The Metal tracer samples nearby diffuse lighting from explicit lights at
 the first visible surface. Indirect lighting stays local. The viewport uses
-a directional wrap approximation. CPU renders omit the profile and the CLI
-reports reduced fidelity on CPU fallback. The profile is native to MacPoly.
+a directional wrap approximation. CPU renders omit the native skin profile.
+For active profiles, `render-tiles --engine cpu` (with or without shutter)
+and `sequence` exports that render scene strips issue one
+`RENDER_CPU_SKIN_APPROXIMATION` warning on stderr or in JSON `warnings`.
+The `render --engine pathtracer` command requires Metal ray tracing.
 See the [portrait study](../Scripts/Portrait/README.md#skin-comparison) for
 the limits and matched renders.
 

@@ -67,3 +67,79 @@ final class RenderFileEndingCLITests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: frames.path).filter { $0.hasSuffix(".png") }.count, 2)
     }
 }
+
+final class CPUSkinNoticeCLITests: XCTestCase {
+    private func check(_ arguments: [String], json: Bool, expectNotice: Bool) throws {
+        let process = Process(), output = Pipe(), errors = Pipe()
+        process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("macpoly")
+        process.arguments = arguments + (json ? ["--json"] : [])
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let stderr = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        let stdout = String(decoding: data, as: UTF8.self)
+        XCTAssertEqual(process.terminationStatus, 0, stdout + stderr)
+        let code = "RENDER_CPU_SKIN_APPROXIMATION"
+        let expected = expectNotice ? 1 : 0
+        if json {
+            let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let warnings = try XCTUnwrap(reply["warnings"] as? [[String: Any]])
+            XCTAssertEqual(warnings.filter { $0["code"] as? String == code }.count, expected, stdout)
+            XCTAssertFalse(stderr.contains(code))
+        } else {
+            XCTAssertEqual(stderr.components(separatedBy: "warning [\(code)]").count - 1, expected, stderr)
+            XCTAssertFalse(stdout.contains(code))
+        }
+    }
+
+    private func scene(_ root: URL, profile: Bool, strength: Double) throws -> URL {
+        var doc = DocumentSnapshot.makeDefault()
+        let material = try XCTUnwrap(doc.materials.keys.first)
+        doc.materials[material]?.skinProfile = profile ? .standard : nil
+        doc.materials[material]?.subsurfaceFactor = strength
+        let package = root.appendingPathComponent("\(UUID()).macpoly")
+        _ = try PackageWriter().write(snapshot: doc, to: package)
+        return package
+    }
+
+    func testCPUTilesReportOnceAcrossTilesAndShutterSamples() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (profile, strength) in [(true, 0.45), (false, 0.45), (true, 0.0), (false, 0.0)] {
+            let package = try scene(root, profile: profile, strength: strength)
+            for shutter in ["0", "0.5"] {
+                for json in [false, true] {
+                    let url = root.appendingPathComponent("\(UUID()).png")
+                    try check(["render-tiles", package.path, "--output", url.path, "--engine", "cpu",
+                               "--width", "32", "--height", "32", "--tile-size", "16", "--spp", "2",
+                               "--bounces", "1", "--no-denoise", "--shutter", shutter, "--strata", "2"],
+                              json: json, expectNotice: profile && strength > 0)
+                    XCTAssertEqual(try Data(contentsOf: url).prefix(4), Data([0x89, 0x50, 0x4e, 0x47]))
+                }
+            }
+        }
+    }
+
+    func testSequenceReportsOnceForDecodedSceneStripsOnly() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = try scene(root, profile: true, strength: 0.45)
+        let asset = SequenceAsset(package.lastPathComponent, kind: .scene)
+        for muted in [false, true] {
+            var strip = SequenceStrip("Portrait", source: .asset(asset.id), start: 0, duration: 2)
+            strip.muted = muted
+            let edit = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(24),
+                root: .init(name: "Scene", duration: 2, strips: [strip]), assets: [asset])
+            let file = root.appendingPathComponent("Edit.mpsequence")
+            try edit.encoded().write(to: file)
+            for json in [false, true] {
+                let output = root.appendingPathComponent(UUID().uuidString)
+                try check(["sequence", file.path, "--output", output.path], json: json, expectNotice: !muted)
+            }
+        }
+    }
+}
