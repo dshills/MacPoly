@@ -36,7 +36,8 @@ let reopened = try StudioCharacter.read(Data(contentsOf: url))
 precondition(reopened == draft)
 var model = StudioCharacter.Preview()
 let source = try model.prepare(reopened, animated: true)
-let scene = CommandLine.arguments.contains("--portrait") ? try source.portraitScene() : source.scene
+let paired = CommandLine.arguments.contains("--paired")
+let scene = paired || CommandLine.arguments.contains("--portrait") ? try source.portraitScene() : source.scene
 guard let id = source.clipID, let clip = scene.clips[id],
       let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == (draft.lowerBodyDynamics == nil ? 2 : 4),
       scene.objects.values.contains(where: { $0.garment?.kind == .shirt }),
@@ -60,9 +61,15 @@ try capture(portrait, to: out.appending(path: "Face.png"))
 fflush(nil)
 for f in frames {
     let p = try headPoint(scene, rig: rig, clip: clip, frame: f, recipe: draft)
-    let aim = V(p.x, p.y * 0.70 + 0.22, p.z)
-    let radius = V(0.43, 0.555, 0.24)
+    let aim = paired ? V(0, draft.height * 0.702, 0) : V(p.x, p.y * 0.70 + 0.22, p.z)
+    let radius = paired ? draft.height * V(0.48, 0.60, 0.65) : V(0.43, 0.555, 0.24)
     let image = try StudioSoftwarePreview.draw(scene, frame: f, azimuth: -6,
         region: BoundingBox3d(min: aim - radius, max: aim + radius), width: 448, height: 560)
     try capture(image, to: out.appending(path: String(format: "frame-%03d.png", f - frames.lowerBound)))
+    if paired {
+        let close = V(0.135, 0.16875, 0.17)
+        let detail = try StudioSoftwarePreview.draw(scene, frame: f, azimuth: -6,
+            region: BoundingBox3d(min: p - close, max: p + close), width: 448, height: 560)
+        try capture(detail, to: out.appending(path: String(format: "head-%03d.png", f - frames.lowerBound)))
+    }
 }
