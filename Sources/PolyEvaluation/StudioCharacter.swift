@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PolyAutomation
 import PolyCore
@@ -745,6 +746,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let last = clip.endFrame, end = clip.terminalKeyFrame ?? last
             var active = self
             active.motion = move
+            let automatic = automaticLids(move, clip: clip)
             let authored = active.faceKeys(last: last)
             let faces = active.anchors(authored, last: last, loops: move.loops)
             func curve(_ channel: AnimatedChannel, _ id: UUID, _ values: [Double]) {
@@ -769,10 +771,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                     let sample = Self.sampleEye(points, frame: frame)
                     weights.append(rotation.weights(sample.gaze))
                     let face = Self.sample(faces, frame)
-                    let automatic = authored.isEmpty && autoBlink
-                        ? Blinking.amount(at: Double(frame) / clip.preciseFPS, length: clip.blinkLength,
-                                          fps: clip.preciseFPS, owner: body.rawValue) : 0
-                    let lid = min(1, (left ? face.lidL : face.lidR) + automatic)
+                    let lid = min(1, (left ? face.lidL : face.lidR) + (automatic?[frame] ?? 0))
                     // The blink target already subtracts the base squint.
                     // Give the current squint only the remaining open space.
                     tight[frame][left ? 0 : 1] = sample.squint + (base.squint - sample.squint) * lid
@@ -794,15 +793,33 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         scene = try DocumentReducer.apply(command: edit, to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
     }
 
+    /// A new preview, insertion and delivery each allocate different object IDs.
+    /// Use the draft name before scene disambiguation so editing clothing, gaze
+    /// or materials never changes the blink phase. Never use this seed as an ID.
+    private var blinkSeed: UUID {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let bytes = SHA256.hash(data: Data(label.utf8))
+        return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+    }
+
+    private func automaticLids(_ move: HumanMove, clip: AnimationClip) -> [Double]? {
+        guard autoBlink, faceTracks?[move.rawValue] == nil else { return nil }
+        let seed = blinkSeed
+        return (0...(clip.terminalKeyFrame ?? clip.endFrame)).map { frame in
+            Blinking.amount(at: Double(frame) / clip.preciseFPS, length: clip.blinkLength,
+                            fps: clip.preciseFPS, owner: seed)
+        }
+    }
+
     /// Apply only to this figure's newly created clips. Rebuild native
     /// property curves from the recipe, never from the previous preview.
     private func animateFace(_ scene: inout DocumentSnapshot, on body: ObjectID,
                              clips: [(HumanMove, ClipID)]) throws {
-        guard let faceTracks, clips.contains(where: { faceTracks[$0.0.rawValue] != nil }) else { return }
+        guard autoBlink || clips.contains(where: { faceTracks?[$0.0.rawValue] != nil }) else { return }
         guard let data = scene.objects[body]?.kind.meshData else { throw PolyCoreError.invalidOperation("The face mesh is missing.") }
         var animation = scene.propertyAnimation ?? .init()
-        // Automatic blinks are additive and object-wide. Give authored lids
-        // exclusive control, preserving ordinary blinks on the other motion.
+        // Studio samples blinks on each unkeyed motion. Do not add a second,
+        // object-timed blink over those curves or over authored facial poses.
         if data.blinking != nil {
             scene = try DocumentReducer.apply(command: .setBlinking(objectID: body, blinking: nil), to: scene,
                                               selection: .init(), nextRevision: scene.revision).get().snapshot
@@ -816,12 +833,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 animation.curves.append(.init(clipID: clipID, target: path, keys: keys))
             }
             let end = clip.endFrame, final = clip.terminalKeyFrame ?? end
-            guard let track = faceTracks[move.rawValue] else {
-                if let blink = data.blinking {
-                    let keys = (0...final).map { frame in
-                        let closed = Blinking.amount(at: Double(frame) / clip.preciseFPS, length: clip.blinkLength,
-                                                     fps: clip.preciseFPS, owner: body.rawValue)
-                        return Keyframe(tick: clip.tick(atFrame: frame), value: .scalar(closed))
+            guard let track = faceTracks?[move.rawValue] else {
+                if let blink = data.blinking, let amounts = automaticLids(move, clip: clip) {
+                    let keys = amounts.enumerated().map { frame, closed in
+                        Keyframe(tick: clip.tick(atFrame: frame), value: .scalar(closed), interpolation: .linear)
                     }
                     for id in blink.keys { curve(.shapeWeight, id.rawValue, keys) }
                 }

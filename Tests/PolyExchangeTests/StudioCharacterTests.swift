@@ -987,8 +987,7 @@ final class StudioContourTests: XCTestCase {
             let skin = try XCTUnwrap(copy.objects.values.compactMap { $0.kind.meshData }.first {
                 $0.shapeKeys.contains { $0.name == "eyeBlinkLeft" }
             })
-            // Automatic blinking is seeded by object ID. Compare with this
-            // export's actual source, never a separately generated preview.
+            // Verify that delivery preserves the native companion motion too.
             let idle = try XCTUnwrap(scene.clips.values.first { $0.name.hasSuffix(" Idle") })
             let baked = try XCTUnwrap(copy.clips.values.first { $0.name == idle.name })
             XCTAssertEqual(idle.endFrame, baked.endFrame)
@@ -1178,7 +1177,55 @@ final class StudioCombTests: XCTestCase {
     }
 }
 
+private func studioLids(_ scene: DocumentSnapshot, clipID: ClipID?) throws -> [SIMD2<Double>] {
+    let clip = try XCTUnwrap(clipID.flatMap { scene.clips[$0] })
+    let keys = try XCTUnwrap(scene.objects.values.compactMap { $0.kind.meshData?.shapeKeys }
+        .first { $0.contains { $0.name == "eyeBlinkLeft" } })
+    let left = try XCTUnwrap(keys.first { $0.name == "eyeBlinkLeft" })
+    let right = try XCTUnwrap(keys.first { $0.name == "eyeBlinkRight" })
+    return (clip.startFrame...clip.endFrame).map { frame in
+        let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: clip.id, frame: frame)
+        return [pose.shapeKeyWeights[left.id] ?? left.weight, pose.shapeKeyWeights[right.id] ?? right.weight]
+    }
+}
+
 final class StudioEyeAnimationTests: XCTestCase {
+    func testAutomaticBlinkMatchesReopenedDraftAndDeliveredWave() throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        draft.wearsHair = false
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.fittings.leftHand = .fist
+        var preview = StudioCharacter.Preview(), fresh = StudioCharacter.Preview()
+        let approved = try preview.prepare(draft, animated: true)
+        let expected = try studioLids(approved.scene, clipID: approved.clipID)
+        XCTAssertEqual(expected.count, 81)
+        XCTAssertTrue(expected.contains([1, 1]))
+        XCTAssertEqual(expected.first, .zero)
+        XCTAssertEqual(expected.last, .zero)
+
+        let bytes = try draft.encoded()
+        let reopened = try StudioCharacter.read(bytes)
+        let other = try fresh.prepare(reopened, animated: true)
+        XCTAssertNotEqual(approved.bodyID, other.bodyID)
+        XCTAssertEqual(try studioLids(other.scene, clipID: other.clipID), expected)
+        let made = try reopened.make()
+        XCTAssertNotEqual(approved.bodyID, made.bodyID)
+        XCTAssertEqual(try studioLids(made.scene, clipID: made.clipID), expected)
+        let output = try StudioDelivery.export(made.scene, bodyID: made.bodyID)
+        let copy = try GLBImporter.importGLB(data: output.data).snapshot
+        let wave = try XCTUnwrap(copy.clips.values.first { $0.name.hasSuffix(" Wave") })
+        let delivered = try studioLids(copy, clipID: wave.id)
+        XCTAssertEqual(delivered.count, expected.count)
+        for (a, b) in zip(delivered, expected) {
+            XCTAssertEqual(a.x, b.x, accuracy: 1e-6)
+            XCTAssertEqual(a.y, b.y, accuracy: 1e-6)
+        }
+        XCTAssertEqual(try reopened.encoded(), bytes)
+    }
+
     func testIndependentKeysUseBaseAndProjectOntoEachMotion() throws {
         var d = StudioCharacter(.theo)
         d.gaze = 0.2
@@ -1237,7 +1284,7 @@ final class StudioEyeAnimationTests: XCTestCase {
         XCTAssertEqual(after.bodyID, before.bodyID)
         let data = try XCTUnwrap(after.scene.objects[after.bodyID]?.kind.meshData)
         let a = try XCTUnwrap(before.scene.objects[before.bodyID]?.kind.meshData)
-        XCTAssertEqual(data.blinking, a.blinking)
+        let lid = try XCTUnwrap(a.shapeKeys.first { $0.name == "eyeBlinkLeft" })
         XCTAssertEqual(data.shapeKeys.count, a.shapeKeys.count + 4)
         let squint = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeSquintLeft" })
         var peak = 0.0
@@ -1248,7 +1295,7 @@ final class StudioEyeAnimationTests: XCTestCase {
             for key in a.shapeKeys where key.name.hasSuffix("Right") || key.name == "eyeBlinkLeft" {
                 XCTAssertEqual(p.shapeKeyWeights[key.id] ?? key.weight, q.shapeKeyWeights[key.id] ?? key.weight, accuracy: 1e-6)
             }
-            let closed = q.blinkAmount(of: after.bodyID, in: after.scene)
+            let closed = p.shapeKeyWeights[lid.id] ?? lid.weight
             peak = max(peak, closed)
             let amount = recipe.eyeSample(left: true, frame: frame, last: idle.endFrame).squint
             XCTAssertEqual(q.shapeKeyWeights[squint.id] ?? 0, amount * (1 - closed) + 0.3 * closed, accuracy: 1e-5)
@@ -1660,7 +1707,7 @@ final class StudioPerformanceTests: XCTestCase {
         try draft.editFace(.delete, frame: 0, last: 71)
         try draft.editFace(.delete, frame: 36, last: 71)
         let cleared = try preview.prepare(draft, animated: true)
-        XCTAssertNotNil(cleared.scene.objects[cleared.bodyID]?.kind.meshData?.blinking)
+        XCTAssertTrue((0...end).contains { amount(cleared, $0) == 1 })
         XCTAssertEqual(amount(cleared, 0), 0)
     }
 
@@ -1686,6 +1733,10 @@ final class StudioPerformanceTests: XCTestCase {
         let prior = ClipID()
         scene.clips[prior] = AnimationClip(id: prior, name: "Existing", fps: 30, startFrame: 0, endFrame: 72)
         scene.renderSettings.activeClipID = prior
+        var idleDraft = reopened, idlePreview = StudioCharacter.Preview()
+        idleDraft.motion = .idle
+        let reference = try idlePreview.prepare(idleDraft, animated: true)
+        let idleLids = try studioLids(reference.scene, clipID: reference.clipID)
         let built = try reopened.make(in: scene)
         let native = try DocumentReducer.apply(command: built.command, to: scene, selection: .init()).get().snapshot
         XCTAssertEqual(native.renderSettings.activeClipID, prior)
@@ -1732,7 +1783,7 @@ final class StudioPerformanceTests: XCTestCase {
                 var peak = 0.0
                 for frame in clip.startFrame...clip.endFrame {
                     let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, frame: frame)
-                    let closed = suffix == " Idle" ? pose.blinkAmount(of: built.bodyID, in: snapshot) : 0
+                    let closed = suffix == " Idle" ? try XCTUnwrap(idleLids.indices.contains(frame) ? idleLids[frame].x : nil) : 0
                     XCTAssertEqual(pose.shapeKeyWeights[lid.id] ?? lid.weight, closed, accuracy: 1e-4)
                     XCTAssertEqual(pose.shapeKeyWeights[smile.id] ?? smile.weight, draft.baseFacePose.smileL, accuracy: 1e-4)
                     XCTAssertEqual(pose.shapeKeyWeights[jaw.id] ?? jaw.weight, draft.baseFacePose.jaw, accuracy: 1e-4)
