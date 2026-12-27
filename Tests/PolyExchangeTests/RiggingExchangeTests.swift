@@ -521,6 +521,190 @@ final class RiggingExchangeTests: XCTestCase {
         XCTAssertEqual(poseMid.shapeKeyWeights[reKeys[1].id] ?? -1, 0.4, accuracy: 1e-4)
     }
 
+    // MARK: - Editable shape keys on subdivided meshes
+
+    private func panel(_ modifiers: [ModifierSpec], lift: Double = 0, corner: Double? = nil) -> DocumentSnapshot {
+        let mesh = MeshHandle.plane()
+        var keys = [ShapeKey(name: "Lift", weight: lift,
+                             vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, [0, 1, 0]) }))]
+        if let corner {
+            keys.append(ShapeKey(name: "Corner", weight: corner, vertexDeltas: [mesh.vertices[0].id: [0, 0.5, 0]]))
+        }
+        var doc = DocumentSnapshot.makeEmpty(name: "Panel")
+        doc.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0)
+        let object = SceneObject(name: "Panel", collectionID: doc.rootCollectionID, kind: .mesh(.init(
+            meshID: mesh.meshID, materialSlots: [], modifiers: modifiers, shapeKeys: keys)))
+        doc.meshes[mesh.meshID] = mesh
+        doc.objects[object.id] = object
+        doc.objectOrder = [object.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [object.id]
+        return doc
+    }
+
+    private var subdivision: ModifierSpec {
+        .init(kind: .subdivide(levels: 1, viewportLevels: 0, preserveBoundaries: true))
+    }
+
+    private func positions(_ doc: DocumentSnapshot, frame: Int = 0) throws -> [SIMD3<Float>] {
+        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: doc.clips.keys.first, frame: frame, quality: .full)
+        XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+        let instance = try XCTUnwrap(packet.instances.first)
+        XCTAssertFalse(instance.hasInvalidModifier)
+        let display = try XCTUnwrap(packet.meshes[instance.contentKey]?.displayMesh)
+        return withExtendedLifetime(display) {
+            display.indices.map { i in
+                let p = display.vertices[Int(i)].position
+                return SIMD3(p.x, p.y, p.z)
+            }
+        }
+    }
+
+    private func rawPanel(_ bytes: Data) throws -> (base: [SIMD3<Float>], deltas: [[SIMD3<Float>]], weights: [Double]) {
+        let file = try RawGLBInspector.parse(bytes)
+        let mesh = try XCTUnwrap((file.json["meshes"] as? [[String: Any]])?.first)
+        let primitive = try XCTUnwrap((mesh["primitives"] as? [[String: Any]])?.first)
+        let attributes = try XCTUnwrap(primitive["attributes"] as? [String: Int])
+        let base = try file.readVec3Float(accessorIndex: XCTUnwrap(attributes["POSITION"]))
+        let targets = primitive["targets"] as? [[String: Int]] ?? []
+        let deltas = try targets.map { try file.readVec3Float(accessorIndex: XCTUnwrap($0["POSITION"])) }
+        return (base, deltas, mesh["weights"] as? [Double] ?? [])
+    }
+
+    func testGLBUniformLiftIncludesEverySubdividedCorner() throws {
+        for modifiers in [[], [subdivision]] {
+            for weight in [0.0, 0.5, 1.0] {
+                let doc = panel(modifiers, lift: weight)
+                let expected = try positions(doc)
+                XCTAssertTrue(expected.allSatisfy { $0.y == Float(weight) })
+                for frame: Int? in [nil, 0] {
+                    let (bytes, report) = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: frame))
+                    XCTAssertTrue(report.losses.isEmpty)
+                    let raw = try rawPanel(bytes)
+                    XCTAssertEqual(raw.base.count, modifiers.isEmpty ? 4 : 16)
+                    XCTAssertEqual(Set(raw.base).count, modifiers.isEmpty ? 4 : 9)
+                    if frame == nil {
+                        XCTAssertEqual(raw.weights, [weight])
+                        XCTAssertTrue(raw.base.allSatisfy { $0.y == 0 })
+                        let delta = try XCTUnwrap(raw.deltas.first)
+                        XCTAssertEqual(delta, Array(repeating: [0, 1, 0], count: raw.base.count))
+                    } else {
+                        XCTAssertTrue(raw.deltas.isEmpty && raw.weights.isEmpty)
+                        XCTAssertTrue(raw.base.allSatisfy { $0.y == Float(weight) })
+                    }
+                    let copy = try importGLB(data: bytes).snapshot
+                    XCTAssertEqual(try positions(copy), expected)
+                }
+            }
+        }
+    }
+
+    func testGLBSubdivisionUsesIndependentTargetsAndAnimatedWeights() throws {
+        var doc = panel([subdivision], lift: 0.25, corner: 0.5)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        let data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let track = AnimationTrack(target: .shapeKeyWeight(id, data.shapeKeys[0].id), keyframes: [
+            .init(tick: 0, value: .scalar(0), interpolation: .linear),
+            .init(tick: TimeClock.frameToTicks(frame: 12, fps: 24), value: .scalar(1), interpolation: .linear)
+        ])
+        let clip = AnimationClip(name: "Lift", fps: 24, startFrame: 0, endFrame: 12, tracks: [track])
+        doc.clips[clip.id] = clip
+        let original = doc
+        let bytes = try exportGLB(snapshot: doc).data
+        XCTAssertEqual(doc, original)
+        let raw = try rawPanel(bytes)
+        XCTAssertEqual(raw.weights, [0.25, 0.5])
+        guard raw.base.count == 16, raw.deltas.map(\.count) == [16, 16] else {
+            return XCTFail("Expected the base and two targets with all 16 corners")
+        }
+        let copy = try importGLB(data: bytes).snapshot
+        XCTAssertEqual(copy.objects.values.first?.kind.meshData?.shapeKeys.map(\.name), ["Lift", "Corner"])
+        XCTAssertEqual(copy.clips.count, 1)
+        for frame in [0, 6, 12] {
+            let expected = try positions(doc, frame: frame)
+            XCTAssertEqual(try positions(copy, frame: frame), expected)
+            // Only Y changes. Each XZ address identifies one native point even at a duplicated corner.
+            for (i, p) in raw.base.enumerated() {
+                let q = try XCTUnwrap(expected.first { $0.x == p.x && $0.z == p.z })
+                XCTAssertEqual(p + raw.deltas[0][i] * (Float(frame) / 12) + raw.deltas[1][i] * 0.5, q)
+            }
+        }
+    }
+
+    func testGLBSubdivisionMorphStacksAndVisibility() throws {
+        let copies = ModifierSpec(kind: .array(count: 2, offset: [4, 0, 0], rotationDegrees: .zero, scale: .one))
+        let mirror = ModifierSpec(kind: .mirror(axis: .y, weldCenter: false, weldTolerance: 0, bisect: false))
+        let pinned = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))
+        var hidden = subdivision, disabled = subdivision
+        hidden.hiddenIn = .finalRender
+        disabled.enabled = false
+        for stack in [[copies, subdivision], [subdivision, mirror], [subdivision, pinned], [hidden], [disabled]] {
+            let doc = panel(stack, lift: 0.5, corner: 0.25)
+            let bytes = try exportGLB(snapshot: doc).data
+            let copy = try importGLB(data: bytes).snapshot
+            XCTAssertEqual(try positions(copy), try positions(doc))
+            XCTAssertEqual(try rawPanel(bytes).weights, [0.5, 0.25])
+        }
+    }
+
+    func testGLBSubdivisionDoesNotSubtractACachedPoseFromEditableKeys() throws {
+        var doc = panel([subdivision], lift: 0.5)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        let mesh = try XCTUnwrap(doc.meshes.values.first)
+        let raised = mesh.vertices.map { SIMD3($0.position.x, 3.0, $0.position.z) }
+        let motion = try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: [raised, raised])
+        doc.meshCaches[id] = MeshCache(motion: motion, name: "Raised")
+        let report = preflightGLBExport(snapshot: doc)
+        XCTAssertTrue(report.errors.contains { $0.code == "GLB_SUBDIVIDED_SHAPE" })
+        let frozen = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: 0, approvedLosses: [.animation])).data
+        let raw = try rawPanel(frozen)
+        XCTAssertTrue(raw.deltas.isEmpty)
+        XCTAssertTrue(raw.base.allSatisfy { $0.y == 3 })
+        XCTAssertEqual(try positions(importGLB(data: frozen).snapshot), try positions(doc))
+
+        doc.meshCaches[id]?.isPlaying = false
+        let editable = try exportGLB(snapshot: doc).data
+        XCTAssertEqual(try positions(importGLB(data: editable).snapshot), try positions(doc))
+    }
+
+    func testGLBSubdivisionRefusesUnsafeMorphsWithoutChangingPoseMode() throws {
+        let relative = ModifierSpec(kind: .array(count: 2, offset: [4, 0, 0], rotationDegrees: .zero, scale: .one,
+                                                 relativeOffset: [0, 2, 0]))
+        let mixed = panel([relative, subdivision], lift: 0.5, corner: 0.5)
+        let refusal = preflightGLBExport(snapshot: mixed)
+        XCTAssertTrue(refusal.isBlocked)
+        let reason = try XCTUnwrap(refusal.errors.first { $0.code == "GLB_SUBDIVIDED_SHAPE" })
+        XCTAssertTrue(reason.suggestedAction?.contains("Current Pose") == true)
+        XCTAssertThrowsError(try exportGLB(snapshot: mixed, options: .init(approvedLosses: refusal.requiredLossCodes)))
+        let frozen = try exportGLB(snapshot: mixed, options: .init(currentPoseFrame: 0)).data
+        XCTAssertTrue(try rawPanel(frozen).deltas.isEmpty)
+        XCTAssertEqual(try positions(importGLB(data: frozen).snapshot), try positions(mixed))
+
+        var doc = panel([subdivision])
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        let original = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let mesh = try XCTUnwrap(doc.meshes[original.meshID])
+        var data = original
+        // A stale cage ID can accidentally match a point generated by subdivision.
+        let smooth = try mesh.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        data.shapeKeys[0].vertexDeltas[smooth.vertices[mesh.vertexCount].id] = [0, 1, 0]
+        doc.objects[id]?.kind = .mesh(data)
+        XCTAssertTrue(preflightGLBExport(snapshot: doc).errors.contains { $0.code == "GLB_INVALID_SHAPE" })
+
+        // The key collapses the entire panel at full strength. The rest mesh alone is valid.
+        data.shapeKeys[0].vertexDeltas = Dictionary(uniqueKeysWithValues: mesh.vertices.map {
+            ($0.id, SIMD3(-$0.position.x, -$0.position.y, -$0.position.z))
+        })
+        doc.objects[id]?.kind = .mesh(data)
+        XCTAssertTrue(preflightGLBExport(snapshot: doc).errors.contains { $0.code == "GLB_SUBDIVIDED_SHAPE" })
+
+        data = original
+        let rig = SkeletonResource.makeTwoBoneRig()
+        doc.skeletons[rig.id] = rig
+        data.skinBinding = .computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig)
+        doc.objects[id]?.kind = .mesh(data)
+        XCTAssertTrue(preflightGLBExport(snapshot: doc).errors.contains { $0.code == "GLB_INVALID_SKIN" })
+    }
+
     // MARK: - Helpers: Multi-Ring Arm Cylinder Builder
 
     private func makeMultiRingArmCylinder(
