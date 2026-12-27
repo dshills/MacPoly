@@ -146,6 +146,74 @@ final class HeelHeightTests: XCTestCase {
         }
     }
 
+    /// Each move comes back by itself, whichever others are left in the project: for boots from before the block of the heel counted and for those from now,
+    /// from memory and from disk, on the frames and between them. A move without keys for the legs has nothing to tell by, and comes back too.
+    func testEachMoveComesBackWhateverElseIsThere() throws {
+        for body in [CharacterBody(.hero), CharacterBody(.tall)] {
+            let id = ObjectID(), empty = DocumentSnapshot.makeEmpty(), u = body.height
+            var bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, expressions: false, blinks: false, moves: .init(moves: [.walk, .jump, .idle, .frontFlip])).command, empty)
+            let rigID = try XCTUnwrap(bare.skeletons.keys.first), human = try HumanBones(XCTUnwrap(bare.skeletons[rigID]))
+            func named(_ name: String) throws -> AnimationClip { try XCTUnwrap(bare.clips.values.first { $0.name.hasSuffix(name) }) }
+            let walk = try named("Walk").id, jump = try named("Jump").id, idle = try named("Idle").id, flip = try named("Front Flip").id
+            // A jump that only its goals lead.
+            var led = AnimationClip(name: "Led", fps: 30, startFrame: 0, endFrame: try named("Jump").endFrame)
+            let bones = Set([human.left, human.right].flatMap { [TrackTarget.jointRotation(rigID, $0.thigh), .jointRotation(rigID, $0.shin)] })
+            led.tracks = try named("Jump").tracks.filter { !bones.contains($0.target) }.map { AnimationTrack(target: $0.target, keyframes: $0.keyframes) }
+            bare = try run(.createClip(clip: led), bare)
+
+            /// Twice the frames, so also between the keys.
+            func poses(_ scene: DocumentSnapshot, _ id: ClipID) throws -> [SkeletonMotion.Pose] {
+                var clip = try XCTUnwrap(scene.clips[id])
+                clip.fps *= 2
+                clip.startFrame *= 2
+                clip.endFrame *= 2
+                clip.terminalKeyFrame = nil
+                return try SkeletonMotion(clip, of: rigID, in: scene, loops: false).poses
+            }
+            func undressed(_ scene: DocumentSnapshot) throws -> DocumentSnapshot { try run(scene.dressCommand([Garment(.boots)], on: id).command, scene) }
+            func reopened(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+                defer { try? FileManager.default.removeItem(at: url) }
+                _ = try PackageWriter().write(snapshot: scene, to: url)
+                return try PackageReader().read(at: url).snapshot
+            }
+            let now = try run(bare.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, bare)
+            // Earlier boots only kept the skin on the ground, as raising a bare heel still does. Lowering it is their way back.
+            let raised = try run(bare.heelHeightCommand(now.heelHeight(of: id).height, on: id), bare), older = try run(raised.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, raised)
+            let olderBare = try run(older.heelHeightCommand(0, on: id), older)
+            for (age, dressed, right, limit) in [("now", now, bare, 6e-4), ("older", older, olderBare, 1e-5)] {
+                let wanted = try Dictionary(uniqueKeysWithValues: right.clips.keys.map { ($0, try poses(right, $0)) })
+                for kept in [[jump], [idle], [walk], [flip], [led.id], [jump, idle], [walk, jump, idle, flip, led.id]] {
+                    for late in kept == [jump] || kept.count > 2 ? [false, true] : [false] {
+                        var scene = dressed
+                        for clip in bare.clips.keys where !kept.contains(clip) { scene = try run(.deleteClip(clipID: clip), scene) }
+                        if late {
+                            // A walk that is made on the heels says nothing about the others.
+                            let high = try HumanBones(XCTUnwrap(scene.skeletons[rigID])), motion = try high.motion(.walk, size: BodyMeasure(high, in: scene))
+                            scene = try run(scene.poseKeysCommand(PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: motion.frames), skeletonID: rigID, clip: AnimationClip(name: "Late", fps: motion.fps, startFrame: 0, endFrame: 0), label: "Late"), scene)
+                        }
+                        for (place, off) in [("memory", try undressed(scene))] + (kept == [jump] || late ? [("disk", try undressed(reopened(scene)))] : []) {
+                            for clip in kept {
+                                var far = 0.0, turned = 0.0
+                                let all = try poses(off, clip)
+                                XCTAssertEqual(all.count, wanted[clip]?.count)
+                                for (one, other) in zip(all, wanted[clip] ?? []) {
+                                    for i in one.places.indices {
+                                        far = max(far, simd_distance(one.places[i], other.places[i]))
+                                        turned = max(turned, one.turns[i].angularDistanceRadians(to: other.turns[i]))
+                                    }
+                                }
+                                let name = "\(u) m, \(age), \(bare.clips[clip]?.name ?? "") of \(kept.count)\(late ? " and a late walk" : ""), \(place)"
+                                XCTAssertLessThan(far, u * (clip == led.id ? max(limit, 1e-3) : limit), name)
+                                XCTAssertLessThan(turned, limit * 10, name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
