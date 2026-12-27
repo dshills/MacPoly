@@ -253,16 +253,13 @@ final class MotionTransferTests: XCTestCase {
         }
     }
 
-    /// The two bones reaching each ankle have only IK to guide them. Foot and toe keys still roll the sole.
-    func testKeyedIKWalkTransfersAcrossRolledLegAxesWithoutTargetIK() throws {
-        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk]))
-        let both = try add(CharacterBody(.small), "Friend", moves: .init(moves: []), to: hero.scene)
-        var scene = both.scene
-        let source = try HumanBones(XCTUnwrap(scene.skeletons[hero.rig]))
-        var walk = try XCTUnwrap(scene.clips[hero.moves[0].clipID])
+    /// Takes the thigh and shin keys out of a walk, and checks that IK alone then moves those bones.
+    private func guidedByIK(_ clip: ClipID, of rig: SkeletonID, in scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, motion: SkeletonMotion) {
+        var scene = scene, walk = try XCTUnwrap(scene.clips[clip])
+        let source = try HumanBones(XCTUnwrap(scene.skeletons[rig])), joints = source.skeleton.joints
         for side in [source.left, source.right] {
             for bone in [side.thigh, side.shin] {
-                let track = try XCTUnwrap(walk.tracks.firstIndex { $0.target == .jointRotation(hero.rig, bone) })
+                let track = try XCTUnwrap(walk.tracks.firstIndex { $0.target == .jointRotation(rig, bone) })
                 walk.tracks.remove(at: track)
             }
             let ik = try XCTUnwrap(source.skeleton.ikConstraints.first { $0.endEffectorJointID == side.foot && $0.weight > 0 })
@@ -271,15 +268,32 @@ final class MotionTransferTests: XCTestCase {
             XCTAssertGreaterThan(Set(keys.map(\.value)).count, 2)
         }
         scene.clips[walk.id] = walk
-        let sampled = try SkeletonMotion(walk, of: hero.rig, in: scene)
         var disabled = scene
-        disabled.skeletons[hero.rig]?.ikConstraints = []
-        let withoutIK = try SkeletonMotion(walk, of: hero.rig, in: disabled)
+        disabled.skeletons[rig]?.ikConstraints = []
+        let motion = try SkeletonMotion(walk, of: rig, in: scene), withoutIK = try SkeletonMotion(walk, of: rig, in: disabled)
         for side in [source.left, source.right] {
-            let ankle = try XCTUnwrap(source.skeleton.joints.firstIndex { $0.id == side.foot })
-            let shifts = zip(sampled.poses, withoutIK.poses).map { simd_distance($0.places[ankle], $1.places[ankle]) }
+            let ankle = try XCTUnwrap(joints.firstIndex { $0.id == side.foot })
+            let shifts = zip(motion.poses, withoutIK.poses).map { simd_distance($0.places[ankle], $1.places[ankle]) }
             XCTAssertGreaterThan(try XCTUnwrap(shifts.max()), 0.2)
+            for bone in [side.thigh, side.shin] {
+                let i = try XCTUnwrap(joints.firstIndex { $0.id == bone }), above = try XCTUnwrap(joints.firstIndex { $0.id == joints[i].parentJointID })
+                /// How far the bone turns against its parent over the clip, in radians.
+                func swing(_ motion: SkeletonMotion) throws -> Double {
+                    let turns = motion.poses.map { $0.turns[above].inverse * $0.turns[i] }
+                    return try XCTUnwrap(turns.map { $0.angularDistanceRadians(to: turns[0]) }.max())
+                }
+                XCTAssertGreaterThan(try swing(motion), 0.3, joints[i].name)
+                XCTAssertLessThan(try swing(withoutIK), 1e-6, joints[i].name)
+            }
         }
+        return (scene, motion)
+    }
+
+    /// The two bones reaching each ankle have only IK to guide them. Foot and toe keys still roll the sole.
+    func testKeyedIKWalkTransfersAcrossRolledLegAxesWithoutTargetIK() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk]))
+        let both = try add(CharacterBody(.small), "Friend", moves: .init(moves: []), to: hero.scene)
+        let (scene, sampled) = try guidedByIK(hero.moves[0].clipID, of: hero.rig, in: both.scene)
 
         var target = try XCTUnwrap(scene.skeletons[both.rig])
         target.ikConstraints = []
@@ -357,6 +371,55 @@ final class MotionTransferTests: XCTestCase {
                 XCTAssertLessThan(try XCTUnwrap(errors.max()), 1e-5, target.joints[i].name)
             }
         }
+    }
+
+    /// The ground below a walk on the spot goes by as fast whichever way the target was made to face.
+    func testKeyedIKWalkKeepsItsSpeedWhicheverWayTheTargetFaces() throws {
+        for tempo in MotionTransferSettings.Tempo.allCases {
+            var straight: (motion: TransferredMotion, film: SkeletonMotion, slide: Double)?
+            for turn in [0.0, 75] {
+                let note = "\(tempo) \(turn)"
+                let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk]))
+                let both = try add(CharacterBody(.small), "Friend", turn: turn, moves: .init(moves: []), to: hero.scene)
+                var scene = try guidedByIK(hero.moves[0].clipID, of: hero.rig, in: both.scene).scene
+                scene.skeletons[both.rig]?.ikConstraints = []
+                let made = try bring(hero.moves[0].clipID, from: hero.rig, to: both.rig, in: scene, .init(tempo: tempo))
+                let report = try MotionCheck(made.clip, of: both.rig, in: made.scene, speed: made.motion.speed)
+                XCTAssertEqual(report.findings.map(\.message), [], note)
+                XCTAssertTrue(made.motion.plantsFeet, note)
+                let film = try SkeletonMotion(made.clip, of: both.rig, in: made.scene), slide = try XCTUnwrap(report.slide)
+                guard let first = straight else { straight = (made.motion, film, slide); continue }
+                XCTAssertGreaterThan(first.motion.speed, 0.5, note)
+                XCTAssertEqual(made.motion.speed, first.motion.speed, accuracy: 1e-9, note)
+                XCTAssertEqual(made.motion.duration, first.motion.duration, note)
+                XCTAssertEqual(slide, first.slide, accuracy: 1e-6, note)
+                // Turned back, every bone takes the same way, up and down as well.
+                XCTAssertEqual(film.poses.count, first.film.poses.count, note)
+                let back = Quatd(axis: [0, 1, 0], angleDegrees: -turn)
+                let errors = zip(film.poses, first.film.poses).flatMap { zip($0.places, $1.places).map { simd_distance(back.rotate($0), $1) } }
+                XCTAssertLessThan(try XCTUnwrap(errors.max()), 1e-6, note)
+            }
+        }
+    }
+
+    /// A target that rests on its belly has no front to tell its heading. The motion keeps its own one, and its speed.
+    func testKeyedIKWalkKeepsItsSpeedOnATargetThatRestsLying() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk]))
+        let both = try add(CharacterBody(.small), "Friend", moves: .init(moves: []), to: hero.scene)
+        let (scene, walk) = try guidedByIK(hero.moves[0].clipID, of: hero.rig, in: both.scene)
+        let source = try XCTUnwrap(scene.skeletons[hero.rig])
+        let speeds = try [0.0, 45, 75].map { turn in
+            var target = try XCTUnwrap(scene.skeletons[both.rig])
+            let lie = Quatd(axis: [0, 1, 0], angleDegrees: turn) * Quatd(axis: [1, 0, 0], angleDegrees: 90)
+            for i in target.joints.indices where target.joints[i].parentJointID == nil {
+                target.joints[i].restLocalTransform.translation = lie.rotate(target.joints[i].restLocalTransform.translation)
+                target.joints[i].restLocalTransform.rotation = lie * target.joints[i].restLocalTransform.rotation
+            }
+            target.recomputeInverseBindMatrices()
+            return try MotionTransfer.transfer(walk, to: target, match: BoneMatch(from: source, to: target)).speed
+        }
+        XCTAssertGreaterThan(speeds[0], 0.5)
+        for speed in speeds { XCTAssertEqual(speed, speeds[0], accuracy: 1e-9) }
     }
 
     func testItIsOneUndoStepAndLeavesTheRestAlone() throws {

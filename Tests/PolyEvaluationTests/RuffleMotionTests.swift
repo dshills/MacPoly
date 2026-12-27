@@ -144,7 +144,11 @@ final class RuffleMotionTests: XCTestCase {
 
     /// In a lunge the visible tiers lie over the leg that comes far forward, down to a strap in the middle of the thigh, from four sides. The hidden lining does not count here.
     func testTiersFollowALegThatComesFarForward() throws { try lunge(.tall, .medium, [(40, -15), (72, -32), (90, -35)]) }
-    func testTiersFollowALegOnARealisticBody() throws { try lunge(.realistic, .medium, [(65, -30), (75, -30)]) }
+    func testTiersFollowALegOnARealisticBody() throws {
+        // The layered skirt can lose coverage mid-stride while both ends still pass.
+        let frontLifts: [Double] = [60, 63, 64, 65, 66, 67, 70, 75]
+        try lunge(.realistic, .medium, frontLifts.map { ($0, -30) })
+    }
     func testTiersFollowALegOnALowPolyBody() throws { try lunge(.hero, .lowPoly, [(40, -15), (65, -30), (75, -30), (90, -35)]) }
     /// The same with the feet moved by their goals, as in the app and by agents: a step, a lunge and a deep one.
     /// Light skirts for games cover as well as full ones.
