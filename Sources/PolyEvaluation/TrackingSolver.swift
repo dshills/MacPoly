@@ -232,6 +232,8 @@ public struct UnsurveyedTrackingSolution: Sendable, Equatable {
     public let poses: [TrackingPose]
     /// Estimated fitting landmarks only. Never write these back as a survey.
     public let points: [UUID: SIMD3<Double>]
+    /// Consensus and parallax below describe the original endpoints even
+    /// when an interior pair was needed to reconstruct additional points.
     public let commonTracks: Int
     public let epipolarInliers: Int
     public let medianParallaxDegrees: Double
@@ -544,6 +546,39 @@ private enum TrackingSeed {
         let medianAngle: Double
     }
 
+    // Only after a valid outer seed runs out of observations. Keep every
+    // original pair. Prefer more tracks, then a wider span, then earlier start.
+    // At most 256 tracks, 120 frames and 15 x 15 candidate pairs.
+    static func widerSupport(_ tracks: [TrackingMarker], frames: ClosedRange<Int>) throws -> ClosedRange<Int>? {
+        typealias Mask = SIMD4<UInt64>
+        func count(_ bits: Mask) -> Int {
+            bits.x.nonzeroBitCount + bits.y.nonzeroBitCount + bits.z.nonzeroBitCount + bits.w.nonzeroBitCount
+        }
+        let end = frames.count-1, margin = end/8
+        guard margin > 0 else { return nil }
+        var visible = [Mask](repeating:.zero,count:frames.count)
+        for (i,track) in tracks.enumerated() {
+            try Task.checkCancellation()
+            for sample in track.samples {
+                visible[sample.frame-frames.lowerBound][i/64] |= UInt64(1) << (i%64)
+            }
+        }
+        let original = visible[0] & visible[end]
+        var best = (count(original),end), pair: ClosedRange<Int>?
+        for a in 0...margin {
+            try Task.checkCancellation()
+            for b in (end-margin)...end {
+                let shared = visible[a] & visible[b]
+                let rank = (count(shared),b-a)
+                guard rank > best, shared & original == original,
+                      visible.allSatisfy({ count(shared & $0) >= 12 }) else { continue }
+                best = rank
+                pair = (frames.lowerBound+a)...(frames.lowerBound+b)
+            }
+        }
+        return pair
+    }
+
     static func reconstruct(_ pairs: [Pair], focal: Double) throws -> Reconstruction {
         guard pairs.count >= 16 else {
             throw TrackingError("Use at least 16 unsurveyed markers visible in both endpoint frames.")
@@ -598,9 +633,10 @@ public extension TrackingSolver {
     /// The endpoints must see the same nonplanar landmarks with enough parallax.
     /// Select 2…120 frames, up to 256 active tracks and 30,000 samples.
     /// At least 16 common fitting tracks must seed the solution and at least
-    /// 12 reconstructed markers must support each frame. The first camera
-    /// equals project.initialCamera. Held-out errors measure interior frames
-    /// only, after endpoint triangulation.
+    /// 12 reconstructed markers must support each frame. If a valid endpoint
+    /// seed lacks coverage, try one wider set of tracks near the ends.
+    /// The first camera equals project.initialCamera. Score held-out tracks
+    /// only on interior frames after triangulation at the original endpoints.
     static func solveUnsurveyed(_ project: TrackingProject, frames: ClosedRange<Int>) throws -> UnsurveyedTrackingSolution {
         try Task.checkCancellation()
         try project.validate()
@@ -635,29 +671,78 @@ public extension TrackingSolver {
             }
         }
         let seed = try TrackingSeed.reconstruct(pairs,focal:lens.focal)
-        // Keep estimated coordinates local to this fit. The original project
-        // remains the source of the authored tracks for TrackingSolver.command.
-        let landmarks = training.compactMap { marker -> TrackingMarker? in
-            guard let point = seed.points[marker.id] else { return nil }
-            var local = marker
-            local.position = point
-            return local
-        }
-        // Check coverage before calling the surveyed fitter so a gap never
-        // prompts the artist to enter a survey. Check surviving inliers too.
         func requireSupport(_ count: Int, frame: Int) throws {
             guard count >= 12 else {
                 throw TrackingError("Frame \(frame) has \(count) reliable reconstructed markers. Repair tracks to provide at least 12.")
             }
         }
-        var coverage = [Int](repeating:0,count:frames.count)
-        for marker in landmarks {
-            for sample in marker.samples { coverage[sample.frame-first] += 1 }
+        // Only a coverage gap after an intact original reconstruction can
+        // use one alternative. Never retry weak geometry or a failed fit.
+        var positions = seed.points
+        func coverage() -> [Int] {
+            var counts = [Int](repeating:0,count:frames.count)
+            for marker in training where positions[marker.id] != nil {
+                for sample in marker.samples { counts[sample.frame-first] += 1 }
+            }
+            return counts
         }
-        for frame in frames { try requireSupport(coverage[frame-first],frame:frame) }
+        var counts = coverage()
+        if counts.contains(where:{ $0 < 12 }), seed.points.count == pairs.count, training.count > pairs.count,
+           let span = try TrackingSeed.widerSupport(training,frames:frames) {
+            var extra = [TrackingSeed.Pair]()
+            for track in training {
+                try Task.checkCancellation()
+                guard let a = track.sample(at:span.lowerBound), let b = track.sample(at:span.upperBound) else { continue }
+                extra.append(try .init(id:track.id,a:TrackingSeed.ray(lens,a),b:TrackingSeed.ray(lens,b)))
+            }
+            let inner = try TrackingSeed.reconstruct(extra,focal:lens.focal)
+            if pairs.allSatisfy({ inner.points[$0.id] != nil }) {
+                positions = inner.points
+                counts = coverage()
+            }
+        }
+        for frame in frames { try requireSupport(counts[frame-first],frame:frame) }
+        // Keep estimated coordinates local to this fit. The original project
+        // remains the source of the authored tracks for TrackingSolver.command.
+        let landmarks = training.compactMap { marker -> TrackingMarker? in
+            guard let point = positions[marker.id] else { return nil }
+            var local = marker
+            local.position = point
+            return local
+        }
         let local = TrackingProject(camera:lens,rate:project.rate,markers:landmarks)
         let fit = try solve(local,frames:frames)
         for pose in fit { try requireSupport(pose.inliers,frame:pose.frame) }
+        if positions.count > pairs.count {
+            // Partial tracks must not outvote the original camera evidence.
+            // Keep all original matches at both ends, plus a majority and at
+            // least six of the spanning tracks on every interior pose.
+            for pose in fit {
+                try Task.checkCancellation()
+                var original = 0, trusted = 0
+                var inliers = [SIMD2<Double>]()
+                for track in landmarks {
+                    guard let sample = track.sample(at:pose.frame) else { continue }
+                    let spans = seed.points[track.id] != nil
+                    if spans { original += 1 }
+                    guard let point = track.position, let p = try? lens.project(point,pose:pose.transform),
+                          simd_distance(SIMD2(p.x,p.y),sample.pixel) <= 3 else { continue }
+                    if spans { trusted += 1 }
+                    inliers.append(sample.pixel)
+                }
+                // A repeated or subpixel-shifted copy cannot supply the twelfth point.
+                var distinct = [SIMD2<Double>]()
+                for p in inliers.sorted(by:{ ($0.x,$0.y) < ($1.x,$1.y) }) {
+                    if distinct.allSatisfy({ simd_distance_squared(p,$0) > 9 }) { distinct.append(p) }
+                    if distinct.count == 12 { break }
+                }
+                let endpoint = pose.frame == first || pose.frame == last
+                guard distinct.count >= 12, trusted >= 6, 2*trusted > original,
+                      !endpoint || trusted == original, pose.rmsPixels < 1 else {
+                    throw TrackingError("The additional tracks do not reliably support frame \(pose.frame). Check the original markers.")
+                }
+            }
+        }
         // Pose fitting can move both seed cameras. Fix the similarity gauge
         // once, transforming the points and camera centers together.
         let origin = fit[0].transform, anchor = project.initialCamera
@@ -697,7 +782,7 @@ public extension TrackingSolver {
                          rmsPixels:pose.rmsPixels,heldOutErrors:errors[i])
         }
         let samples = landmarks.reduce(0) { $0 + $1.samples.count }
-        return UnsurveyedTrackingSolution(poses:poses,points:seed.points.mapValues(world),
+        return UnsurveyedTrackingSolution(poses:poses,points:positions.mapValues(world),
             commonTracks:pairs.count,epipolarInliers:seed.inliers,medianParallaxDegrees:seed.medianAngle,
             rejectedSamples:samples-fit.reduce(0) { $0+$1.inliers },skippedTracks:training.count-landmarks.count,
             unscoredHeldOutTracks:unscored,trainingCamera:lens,
@@ -778,13 +863,14 @@ public extension TrackingSolver {
             // Check even tracks with a missing endpoint or no reconstructed point.
             guard marker.position == nil, active <= 256, total <= 30_000,
                   let original = solution.trainingSamples[marker.id], original == samples else { throw mismatch }
-            guard samples.first?.frame == first.frame, samples.last?.frame == last.frame else { continue }
-            common += 1
             let point = solution.points[marker.id]
             if point != nil {
                 reconstructed += 1
                 fittedSamples += samples.count
             }
+            // Count every fitted sample, but only audit actual endpoint pairs.
+            guard samples.first?.frame == first.frame, samples.last?.frame == last.frame else { continue }
+            common += 1
             if let review = audit.inspect(marker.id,samples,point:point) { diagnostics.append(review) }
         }
         guard common == solution.commonTracks, reconstructed == solution.points.count,

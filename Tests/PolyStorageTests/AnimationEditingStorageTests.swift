@@ -79,6 +79,66 @@ final class AnimationEditingStorageTests: XCTestCase {
         XCTAssertFalse(json.contains("eases") || json.contains("camera"), json)
     }
 
+    // Change a valid member and its inventory entry so the reader reaches the clip decoder.
+    private func checkClipFields(_ doc: DocumentSnapshot, _ id: ClipID, readOnly: Bool,
+                                 edit: (inout [String: CanonicalJSONValue]) throws -> Void) throws {
+        let (saved, url) = try write(doc)
+        var manifest = saved.manifest
+        let path = "clips/\(id.uuidString).json"
+        let index = try XCTUnwrap(manifest.inventory.firstIndex { $0.path == path })
+        let member = url.appendingPathComponent(path)
+        var fields = try CanonicalJSONParser.parseObject(data: Data(contentsOf: member))
+        fields["futureClipField"] = .string("keep")
+        try edit(&fields)
+        let bytes = try CanonicalJSONEncoder.encode(.object(fields))
+        try bytes.write(to: member)
+        manifest.inventory[index] = InventoryEntry(path: path, bytes: UInt64(bytes.count), sha256: PackageCodec.sha256Hex(bytes))
+        try PackageCodec.encodeManifest(manifest).write(to: url.appendingPathComponent("manifest.json"))
+
+        let opened = try PackageReader().read(at: url)
+        XCTAssertEqual(opened.snapshot.clips[id], doc.clips[id])
+        XCTAssertEqual(opened.snapshot.isReadOnly, readOnly)
+        XCTAssertEqual(opened.diagnostics.contains { $0.code == "STORAGE_READ_ONLY_UNKNOWN_FIELDS" }, readOnly)
+        let copy = folder.appendingPathComponent(UUID().uuidString + ".macpoly")
+        let options = PackageWriteOptions(isSaveCopy: true)
+        if readOnly {
+            XCTAssertThrowsError(try PackageWriter().write(snapshot: opened.snapshot, to: copy, options: options))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        } else {
+            _ = try PackageWriter().write(snapshot: opened.snapshot, to: copy, options: options)
+            let again = try PackageReader().read(at: copy)
+            XCTAssertFalse(again.snapshot.isReadOnly)
+            XCTAssertEqual(again.snapshot.clips[id], doc.clips[id])
+            let written = try CanonicalJSONParser.parseObject(data: Data(contentsOf: copy.appendingPathComponent(path)))
+            XCTAssertEqual(written["futureClipField"], .string("keep"))
+        }
+        XCTAssertEqual(try Data(contentsOf: member), bytes)
+    }
+
+    func testUnknownChannelAndKeyFieldsPreventLossySave() throws {
+        let (start, id, _, _) = try scene()
+        for action in [false, true] {
+            var doc = start
+            if action { doc.clips[id]?.action = ActionSettings() }
+            for level in ["known", "channel", "key"] {
+                try checkClipFields(doc, id, readOnly: level != "known") { fields in
+                    var channels = try XCTUnwrap(fields["channels"]?.arrayValue)
+                    var channel = try XCTUnwrap(channels.first?.objectValue)
+                    var keys = try XCTUnwrap(channel["keys"]?.arrayValue)
+                    var key = try XCTUnwrap(keys.last?.objectValue)
+                    channel["extrapolation"] = .string("constant")
+                    key["inTangent"] = .null
+                    if level == "channel" { channel["futureChannel"] = .object(["v": .bool(true)]) }
+                    if level == "key" { key["futureKey"] = .null }
+                    keys[keys.count - 1] = .object(key)
+                    channel["keys"] = .array(keys)
+                    channels[0] = .object(channel)
+                    fields["channels"] = .array(channels)
+                }
+            }
+        }
+    }
+
     func testUnknownExtrapolationIsRefused() throws {
         let (start, clip, _, _) = try scene()
         let data = try PackageCodec.encodeClip(try XCTUnwrap(start.clips[clip]))
