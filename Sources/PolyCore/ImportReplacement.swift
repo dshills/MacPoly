@@ -315,6 +315,22 @@ public extension DocumentSnapshot {
         }
         // Without a single shape in common it is a different file.
         guard result.pairs.keys.contains(where: { objects[$0]?.kind.meshData != nil }) else { return ImportMatches() }
+        // FBX and glTF can detach a skin from a moving parent while retaining
+        // its authored path. Replacement keeps the scene hierarchy, so only
+        // take a skin's transform and motion in the same coordinate space.
+        for id in objectOrder {
+            guard let incoming = result.pairs[id], let object = objects[id], let part = file.objects[incoming],
+                  object.kind.meshData?.skinBinding != nil || part.kind.meshData?.skinBinding != nil else { continue }
+            switch (object.parentID, part.parentID) {
+            case (nil, nil): continue
+            case let (here?, there?) where result.pairs[here] == there: continue
+            default:
+                let reason = object.parentID == nil || part.parentID == nil
+                    ? "One version places the mesh in world space and the other relative to its parent."
+                    : "The mesh is positioned relative to different parents."
+                throw PolyCoreError.invalidOperation("Cannot replace the skinned mesh “\(object.name)” from “\(origin.file)”. \(reason) Import the file as a new copy instead.")
+            }
+        }
         let found = Set(result.pairs.values)
         // Collision and detail levels of a known object are its own matter, and that object keeps those it has.
         let helpers = Set(found.flatMap { file.objects[$0]?.gameAsset?.sourceObjectIDs ?? [] })

@@ -465,6 +465,129 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertThrowsError(try incoming.replacement(in: old))
     }
 
+    private func riggedFBX(drive: Bool) throws -> Data {
+        var file = FBXFixture()
+        file.add("Model", 1, "Rig", "Null", [FBXFixture.property("Lcl Scaling", [2, 2, 2])])
+        file.link(1, 0)
+        file.add("Model", 10, "Skin", "Mesh", [FBXFixture.property("Lcl Translation", [5, 6, 7])])
+        file.link(10, 1)
+        file.addMesh(20)
+        file.link(20, 10)
+        file.add("Deformer", 30, "Skin", "Skin")
+        file.link(30, 20)
+        let bind = simd_double4x4(translation: [10, 0, 0])
+        for bone in 0..<2 {
+            let id = Int64(100 + bone)
+            file.add("Model", id, "Bone\(bone)", "LimbNode", [
+                FBXFixture.property("Lcl Translation", [0, 25, 0]), FBXFixture.property("Lcl Rotation", [0, 0, 15]),
+                FBXFixture.property("PreRotation", [10, 0, 0])])
+            file.link(id, bone == 0 ? 1 : 100)
+            let link = simd_double4x4(translation: [0, 40 * Double(bone), 0]) * simd_double4x4(diagonal: [2, 2, 2, 1])
+            file.add("Deformer", id + 100, "Bone\(bone)", "Cluster", [], [
+                .init("Indexes", [.ints(bone == 0 ? [0, 1, 2, 3] : [2])]),
+                .init("Weights", [.reals(bone == 0 ? [1, 1, 0.5, 1] : [0.5])]),
+                .init("Transform", [FBXFixture.matrix(link.inverse * bind)]), .init("TransformLink", [FBXFixture.matrix(link)])])
+            file.link(id + 100, 30)
+            file.link(id, id + 100)
+        }
+        if drive {
+            file.addTake(50, "Drive", stop: FBXFixture.second)
+            file.animate(60, layer: 51, 1, "Lcl Translation", ["X": [0, 300]])
+        }
+        return try file.encoded()
+    }
+
+    func testFBXSkinCannotSwitchBetweenParentAndWorldSpaceOnReplacement() throws {
+        let url = folder.appendingPathComponent("Drive.fbx")
+        for drive in [false, true] {
+            try riggedFBX(drive: drive).write(to: url)
+            let scene = try reopen(SceneImportPlan.add([read(url)], to: .makeEmpty()).snapshot)
+            let skin = try object("Skin", scene)
+            XCTAssertEqual(skin.importSource?.part, "Rig/Skin")
+            XCTAssertEqual(skin.parentID == nil, drive)
+            XCTAssertEqual(simd_length(scene.worldMatrix(objectID: skin.id).columns.0), 2, accuracy: 1e-6)
+
+            // Re-reading in the same space preserves placement and evaluated motion.
+            let same = try read(url)
+            let after = try SceneImportPlan.add([same], to: scene, replacing: [.init()]).snapshot
+            XCTAssertEqual(after.worldMatrix(objectID: skin.id), scene.worldMatrix(objectID: skin.id))
+            let clip = scene.clips.values.first { $0.name == "Drive" }?.id
+            XCTAssertEqual(clip != nil, drive)
+            for frame in [0, 15, 30] {
+                let before = try XCTUnwrap(FBXFixture.points(scene, clip: clip, frame: frame)["Skin"])
+                let now = try XCTUnwrap(FBXFixture.points(after, clip: clip, frame: frame)["Skin"])
+                XCTAssertLessThan(FBXFixture.distance(before, now), 1e-5)
+            }
+
+            var place = skin.transform
+            place.translation.x += 3
+            let moved = try run(.setTransform(objectID: skin.id, transform: place), scene)
+            let copies = try run(.duplicateObjects(objectIDs: [skin.id], linked: false, offset: [2, 0, 0]), moved)
+            let copy = try XCTUnwrap(copies.objectOrder.first { scene.objects[$0] == nil && copies.objects[$0]?.kind.meshData != nil })
+            let preview = try XCTUnwrap(same.replacement(in: copies))
+            XCTAssertTrue(preview.matched.contains(copy))
+            let kept = try run(preview.command(), copies)
+            XCTAssertEqual(kept.objects[skin.id]?.transform, place)
+            XCTAssertEqual(kept.objects[copy]?.transform, copies.objects[copy]?.transform)
+
+            try riggedFBX(drive: !drive).write(to: url)
+            let changed = try read(url)
+            XCTAssertEqual(try object("Skin", changed.snapshot).importSource?.part, skin.importSource?.part)
+            for original in [scene, copies] {
+                let hash = original.semanticHash()
+                XCTAssertThrowsError(try changed.replacement(in: original)) { error in
+                    for detail in ["Drive.fbx", "Skin", "world space", "parent", "new copy"] {
+                        XCTAssertTrue(error.localizedDescription.contains(detail), "\(error)")
+                    }
+                }
+                XCTAssertThrowsError(try SceneImportPlan.add([changed], to: original, replacing: [.init(edited: .replace)]))
+                XCTAssertEqual(original.semanticHash(), hash)
+            }
+        }
+    }
+
+    func testGLBSkinDetachedByBindSpaceCannotReplaceParentedSkin() throws {
+        // The joint holds the triangle at scale two. A different parent scale
+        // makes glTF import detach the skin even without an animation.
+        let url = folder.appendingPathComponent("Bind.glb")
+        func readSkin(_ scale: Int) throws -> ExchangeImportResult {
+            var bytes = Data()
+            for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            bytes.append(Data(count: 12))
+            for _ in 0..<3 { bytes.append(contentsOf: [255, 0, 0, 0]) }
+            let root: [String: Any] = [
+                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0, 2]]],
+                "nodes": [["name": "Rig", "scale": [scale, scale, scale], "children": [1]],
+                          ["name": "Skin", "mesh": 0, "skin": 0], ["name": "Bone", "scale": [2, 2, 2]]],
+                "skins": [["joints": [2]]],
+                "meshes": [["primitives": [["attributes": ["POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2]]]]],
+                "accessors": [
+                    ["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]],
+                    ["bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4"],
+                    ["bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4", "normalized": true]
+                ],
+                "bufferViews": [["buffer": 0, "byteLength": 36], ["buffer": 0, "byteOffset": 36, "byteLength": 12],
+                                ["buffer": 0, "byteOffset": 48, "byteLength": 12]],
+                "buffers": [["byteLength": bytes.count]]
+            ]
+            try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            return try read(url)
+        }
+        let local = try readSkin(2), detached = try readSkin(3)
+        XCTAssertNotNil(try object("Skin", local.snapshot).parentID)
+        XCTAssertNil(try object("Skin", detached.snapshot).parentID)
+        for (first, second) in [(local, detached), (detached, local)] {
+            let saved = try reopen(first.snapshot)
+            XCTAssertNotNil(try first.replacement(in: saved))
+            XCTAssertThrowsError(try second.replacement(in: saved)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+            }
+            XCTAssertThrowsError(try SceneImportPlan.add([second], to: saved, replacing: [.init()]))
+        }
+    }
+
     func testTheSameFileChangesNothing() throws {
         let scene = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
         let source = try XCTUnwrap(object("Wheel A", scene).importSource)
