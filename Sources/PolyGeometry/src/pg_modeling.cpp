@@ -332,19 +332,32 @@ struct FanFrame {
 
 using NormalEdits = std::unordered_map<uint32_t, PGVec3f>;
 
+// Without a resolved plane, only exclude translations. Once the control
+// face is known, in-plane motion on a planar face also leaves normals alone.
+bool relativeMotion(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& moved,
+                    std::span<const uint32_t> vertices, double lenTol, std::optional<PGVec3d> normal = {}) {
+    auto delta = [&](uint32_t i) { return sub(moved[i].position, m.vertices[i].position); };
+    const auto first = delta(vertices.front());
+    for (auto i : vertices.subspan(1)) {
+        const auto d = sub(delta(i), first);
+        if (normal ? std::abs(dot(*normal, d)) > lenTol : lengthSq(d) > lenTol * lenTol) return true;
+    }
+    return false;
+}
+
 // Work in the control surface before cutting any warped faces. Include
 // stationary neighbors: their smooth fans also contain the turned faces.
 NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& moved,
-                                 const std::vector<uint32_t>& turned) {
+                                 const std::vector<uint32_t>& candidates, double lenTol, double planarityTol) {
     NormalEdits edits;
-    if (turned.empty()) return edits;
+    if (candidates.empty()) return edits;
 
     // On later edits only join triangles that subdivision itself would
     // restore. A true authored triangle or a broken split stays independent.
     struct Links { uint32_t prev, next; };
     std::unordered_map<uint32_t, Links> perimeter;
     if (m.quadSplits) {
-        // Only cache links in the edited neighborhood. A turned triangle
+        // Only cache links in the edited neighborhood. An edited triangle
         // may also bring in the fourth vertex across its former diagonal.
         std::unordered_set<uint64_t> nearby;
         bool touchesTriangles = false;
@@ -354,7 +367,7 @@ NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVert
                 if (m.faces[m.cornerFace[i]].cornerCount == 3) { touchesTriangles = true; break; }
             }
         };
-        for (auto fi : turned) {
+        for (auto fi : candidates) {
             const auto& f = m.faces[fi];
             for (uint32_t i = f.cornerStart; i < f.cornerStart + f.cornerCount; ++i) {
                 include(i);
@@ -463,11 +476,27 @@ NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVert
             if (links(i).prev != m.cornerPrev[i]) edits[m.cornerTwin[m.cornerPrev[i]]] = value;
         }
     };
-    for (auto fi : turned) {
+    for (auto fi : candidates) {
         const auto& f = m.faces[fi];
         auto start = f.cornerStart;
         // A stored triangle may start on the internal diagonal.
         if (!perimeter.count(start) && perimeter.count(m.cornerNext[start])) start = m.cornerNext[start];
+        if (m.quadSplits && f.cornerCount == 3) {
+            // A slide in one triangle's plane can still turn the original
+            // quad. Use the same perimeter here as in the normal frames.
+            points.clear();
+            std::array<uint32_t, 4> vertices;
+            auto i = start;
+            const size_t count = perimeter.count(start) ? 4 : 3;
+            for (size_t k = 0; k < count; ++k) {
+                vertices[k] = m.cornerVert[i];
+                points.push_back(moved[vertices[k]].position);
+                i = links(i).next;
+            }
+            const auto normal = computeNewellNormal(points);
+            if (isFacePlanar(points, normal, planarityTol) &&
+                !relativeMotion(m, moved, {vertices.data(), count}, lenTol, normal)) continue;
+        }
         auto c = start;
         do {
             visit(c);
@@ -634,7 +663,7 @@ PGStatus pg_mesh_transform_vertices(
         }
 
         std::unordered_set<uint32_t> warpedFaces;
-        std::vector<uint32_t> turned;
+        std::vector<uint32_t> normalCandidates;
         std::vector<PGVec3d> fPts;
         fPts.reserve(8);
         for (uint32_t fi : affectedFaces) {
@@ -646,17 +675,18 @@ PGStatus pg_mesh_transform_vertices(
             }
             PGVec3d fn = computeNewellNormal(fPts);
             const bool warped = f.cornerCount > 3 && (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol));
-            // Keep translations and in-plane slides on the shared-record path.
-            auto delta = [&](uint32_t k) {
-                return sub(fPts[k], mesh->vertices[mesh->cornerVert[f.cornerStart + k]].position);
-            };
-            bool turns = warped;
-            for (uint32_t k = 1; !turns && k < f.cornerCount; ++k)
-                turns = std::abs(dot(fn, sub(delta(k), delta(0)))) > lenTol;
-            if (turns) {
+            const std::span<const uint32_t> vertices(mesh->cornerVert.data() + f.cornerStart, f.cornerCount);
+            // A child triangle can slide within its own plane, yet change
+            // the parent. Its fourth corner may hold the only normal.
+            const bool deferPlane = mesh->quadSplits && f.cornerCount == 3;
+            if (warped || relativeMotion(*mesh, newVerts, vertices, lenTol, deferPlane ? std::nullopt : std::optional{fn})) {
                 for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    if (mesh->corners[f.cornerStart + k].flags & PG_CORNER_HAS_SPLIT_NORMAL) {
-                        turned.push_back(fi);
+                    const auto ci = f.cornerStart + k;
+                    const auto twin = mesh->cornerTwin[ci];
+                    if ((mesh->corners[ci].flags & PG_CORNER_HAS_SPLIT_NORMAL) ||
+                        (deferPlane && twin != kInvalidIdx &&
+                         (mesh->corners[mesh->cornerPrev[twin]].flags & PG_CORNER_HAS_SPLIT_NORMAL))) {
+                        normalCandidates.push_back(fi);
                         break;
                     }
                 }
@@ -677,7 +707,7 @@ PGStatus pg_mesh_transform_vertices(
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
         }
-        const auto edits = transportCageNormals(*mesh, newVerts, turned);
+        const auto edits = transportCageNormals(*mesh, newVerts, normalCandidates, lenTol, planarityTol);
         auto normalAt = [&](uint32_t ci) {
             const auto it = edits.find(ci);
             return it == edits.end() ? mesh->corners[ci].splitNormal : it->second;
