@@ -193,4 +193,165 @@ final class GeometryStoredValueTests: XCTestCase {
         let rows = try GeometrySpreadsheet.inspect(graph: graph, input: .cube(size: SIMD3(repeating: 1.0)), nodeID: copies.id, domain: .instance, limit: 256).rows
         XCTAssertEqual(Set(rows.compactMap { $0.values["stored.Number"]?.intValue }), Set(stored))
     }
+
+    /// Read the increment inside the zone body so even the initial (zero-step)
+    /// checkpoint has to identify the upstream layer.
+    private func growth(_ domain: GeometryFieldDomain) -> GeometryFieldProgram {
+        let step = GeometryFieldGroup(id: "grow", name: "Grow", sockets: [
+            .init(id: "state", name: "Last", value: .float(0))
+        ], nodes: [.init("last", .input, key: "state"), .stored("rate", "Rate", .float),
+                   .init("next", .add, inputs: ["a": "last", "b": "rate"])], output: "next")
+        var program = GeometryFieldProgram(nodes: [.init("zero", .constant, value: .float(0)),
+            .init("sum", .simulationZone, inputs: ["initial": "zero"], key: "grow")],
+            groups: [step], outputs: ["scale": "sum"])
+        if domain == .vertex {
+            program.nodes.append(.init("move", .combine, inputs: ["x": "zero", "y": "sum", "z": "zero"]))
+            program.outputs = ["offset": "move"]
+        }
+        return program
+    }
+
+    func testStoredRatesInvalidateManualAndDiskCheckpoints() throws {
+        for domain in [GeometryFieldDomain.vertex, .face, .point] {
+            try checkRate(domain)
+        }
+    }
+
+    private func checkRate(_ domain: GeometryFieldDomain) throws {
+        var chain = Chain()
+        let input = chain.add(.groupInput)
+        let settings: [String: NodeValue] = ["count": .int(4), "minScale": .float(1), "maxScale": .float(1)]
+        if domain == .point { chain.add(.distributePointsOnFaces, settings, from: [(input, "Geometry", "Geometry")]) }
+        let store = chain.nodes.count
+        var params: [String: NodeValue] = ["name": .string("Rate"), "value": .float(0.25)]
+        if domain != .point { params["on"] = .string(domain.rawValue) }
+        let source = chain.add(domain == .point ? .storeOnPoints : .storeValue, params)
+        let reader: NodeID
+        if domain == .vertex {
+            reader = chain.add(.setPosition, [:], growth(domain))
+        } else {
+            let points = domain == .point ? source : chain.add(.distributePointsOnFaces, settings, growth(domain))
+            let box = chain.add(.primitiveCube, from: [])
+            let copies = chain.add(.instanceOnPoints, [:], domain == .point ? growth(domain) : nil,
+                                   from: [(points, "Points", "Points"), (box, "Geometry", "Instance")])
+            reader = domain == .point ? copies : points
+        }
+        chain.add(.groupOutput)
+        var graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links)
+        try graph.validateForEvaluation()
+        let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 1, segZ: 1)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func page(_ frame: Int, resume: GeometryFieldCheckpoint? = nil, disk: Bool = false) throws -> GeometrySpreadsheet {
+            try .inspect(graph: graph, input: mesh, nodeID: reader, domain: domain, frame: frame, resume: resume,
+                         simulationCache: disk ? SimulationCache(directory: directory) : nil)
+        }
+        func check(_ page: GeometrySpreadsheet, _ value: Double, rate: Double) {
+            XCTAssertFalse(page.rows.isEmpty)
+            XCTAssertTrue(page.columns.contains("stored.Rate"))
+            for row in page.rows {
+                let scale = row.values[domain == .point ? "field.scale" : "scale"]?.floatValue
+                XCTAssertEqual(scale ?? row.values["offset"]?.vec3Value?.y, value, domain.rawValue)
+                XCTAssertEqual(row.values["stored.Rate"], .float(rate))
+            }
+        }
+        let first = try page(4)
+        check(first, 1, rate: 0.25)
+        let saved = try XCTUnwrap(first.checkpoint)
+        check(try page(6, resume: saved), 1.5, rate: 0.25)
+        XCTAssertEqual(try page(4, disk: true).checkpoint, saved)
+        XCTAssertEqual(try page(4, disk: true).rows, first.rows)
+
+        graph.nodes[store].parameters["value"] = .float(0.5)
+        let fresh = try page(6)
+        check(fresh, 3, rate: 0.5)
+        XCTAssertThrowsError(try page(6, resume: saved)) {
+            XCTAssertTrue($0.localizedDescription.contains("checkpoint does not match"), "\($0)")
+        }
+        let rebaked = try page(6, disk: true)
+        XCTAssertEqual(rebaked.rows, fresh.rows)
+        XCTAssertEqual(rebaked.checkpoint, fresh.checkpoint)
+        check(try page(4, disk: true), 2, rate: 0.5)
+    }
+
+    func testStoredInstanceScaleIsVisibleButItsOutputIsNotABakeDomain() throws {
+        var chain = Chain()
+        let plane = chain.add(.groupInput)
+        let points = chain.add(.distributePointsOnFaces, ["count": .int(3), "minScale": .float(1), "maxScale": .float(1)],
+                               from: [(plane, "Geometry", "Geometry")])
+        let box = chain.add(.primitiveCube, from: [])
+        chain.add(.instanceOnPoints, from: [(points, "Points", "Points"), (box, "Geometry", "Instance")])
+        let store = chain.nodes.count
+        chain.add(.storeValue, ["on": .string("instance"), "name": .string("Rate")])
+        let scale = chain.add(.scaleInstances, [:], growth(.instance))
+        chain.add(.groupOutput)
+        let mesh = MeshHandle.plane()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for (frame, rate) in [(4, 0.25), (6, 0.5)] {
+            chain.nodes[store].parameters["value"] = .float(rate)
+            let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links)
+            let page = try GeometrySpreadsheet.inspect(graph: graph, input: mesh, nodeID: scale, domain: .instance, frame: frame)
+            XCTAssertNil(page.checkpoint)
+            XCTAssertEqual(page.total, 3)
+            for row in page.rows {
+                XCTAssertEqual(row.values["stored.Rate"], .float(rate))
+                XCTAssertEqual(try XCTUnwrap(row.values["scale"]?.vec3Value?.x), Double(frame) * rate, accuracy: 1e-6)
+            }
+            XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: graph, input: mesh, nodeID: scale, domain: .instance,
+                                                                  frame: frame, simulationCache: SimulationCache(directory: directory))) {
+                XCTAssertTrue($0.localizedDescription.contains("field domain"))
+            }
+        }
+    }
+
+    func testSimulationTracksRateRowIDsButIgnoresUnrelatedColumns() throws {
+        let program = growth(.instance)
+        let plain = GeometryFieldProgram(nodes: [.stored("r", "Rate", .float)], outputs: ["scale": "r"])
+        func evaluate(_ program: GeometryFieldProgram, _ rows: [UInt64], extra: Double,
+                      resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+            let context = GeometryFieldContext(positions: [.zero, .one], ids: [1, 2])
+            let lookups = GeometrySurfaceLookups(nil, maxTriangles: 10)
+            let order = StoredRowValues.Rows(rows)
+            lookups.stored = {
+                .init(rows: .init(layers: [
+                    "Rate": .init(rows: order, column: .floats([0.25, 0.5])),
+                    "Other": .init(rows: order, column: .uniform(.float(extra)))
+                ]))
+            }
+            context.lookups = lookups
+            return try GeometryFieldInterpreter.evaluate(program, context: context, domain: .instance, frame: 4, resume: resume)
+        }
+        let first = try evaluate(program, [1, 2], extra: 1)
+        XCTAssertEqual(first.scale, [1, 2])
+        XCTAssertEqual(try evaluate(program, [1, 2], extra: 2, resume: first.checkpoint).checkpoint, first.checkpoint)
+        XCTAssertEqual(try evaluate(program, [2, 1], extra: 1).scale, [2, 1])
+        XCTAssertThrowsError(try evaluate(program, [2, 1], extra: 1, resume: first.checkpoint))
+        let stateless = try evaluate(plain, [1, 2], extra: 1)
+        let reordered = try evaluate(plain, [2, 1], extra: 1)
+        XCTAssertEqual(reordered.scale, [0.5, 0.25])
+        XCTAssertEqual(stateless.checkpoint, reordered.checkpoint)
+    }
+
+    func testStoredVectorCheckpointIncludesTheLastPartialBatch() throws {
+        var program = growth(.instance)
+        program.groups[0].nodes[1] = .stored("direction", "Direction", .vec3)
+        program.groups[0].nodes.append(.init("rate", .y, inputs: ["vector": "direction"]))
+        let ids = (0..<2049).map(UInt64.init)
+        func run(_ last: Double, resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+            let context = GeometryFieldContext(positions: Array(repeating: .zero, count: ids.count), ids: ids)
+            let lookups = GeometrySurfaceLookups(nil, maxTriangles: 10)
+            let values = Array(repeating: SIMD3<Double>.zero, count: ids.count - 1) + [SIMD3(0, last, 0)]
+            lookups.stored = {
+                .init(rows: .init(layers: ["Direction": .init(rows: .init(ids), column: .vectors(values))]))
+            }
+            context.lookups = lookups
+            return try GeometryFieldInterpreter.evaluate(program, context: context, domain: .instance, frame: 4, resume: resume)
+        }
+        let first = try run(0.25)
+        XCTAssertEqual(first.scale?.last, 1)
+        XCTAssertEqual(try run(0.25, resume: first.checkpoint).checkpoint, first.checkpoint)
+        XCTAssertEqual(try run(0.5).scale?.last, 2)
+        XCTAssertThrowsError(try run(0.5, resume: first.checkpoint))
+    }
 }
