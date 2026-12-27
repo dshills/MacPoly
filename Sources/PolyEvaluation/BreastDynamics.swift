@@ -548,6 +548,18 @@ extension LowerBodyDynamics {
         let pants = source.objectOrder.filter {
             source.objects[$0]?.parentID == body && source.objects[$0]?.garment?.kind == .trousers
         }
+        // Studio shirts and jackets end near the hip. Protect their lower
+        // edge through flexion, then ease back to full transfer over the
+        // exposed thigh. A short blouse leaves the region free. Skirt panels
+        // have independent secondary motion, so reserve room under the yoke.
+        let skirt = recipe.outfit == .layered || recipe.outfit == .pleated
+        let longTop = recipe.fittings.outerwear == .shirt || recipe.fittings.outerwear == .jacket
+        func clearance(at p: V) -> Double {
+            if skirt { return 0.20 }
+            guard longTop else { return 1 }
+            let t = min(1, max(0, (recipe.legs - p.y / h - 0.042) / 0.055))
+            return 0.20 + 0.80 * t*t*(3 - 2*t)
+        }
         let fitted = !pants.isEmpty || recipe.outfit == .fitted || recipe.outfit == .shorts
         for (rear, profile) in [(true, glutes), (false, thighs)] where profile.enabled {
             let field = try AnatomyMask.Field(profile.mask)
@@ -610,7 +622,7 @@ extension LowerBodyDynamics {
                     let weights = patch.fraction(p)
                     guard weights.available > 0, let slot = pairs.firstIndex(where: { $0.bone == patch.parent }) else { continue }
                     if id == body { eligible.insert(patch.helper) }
-                    let take = pairs[slot].share * Float(weights.painted)
+                    let take = pairs[slot].share * Float(weights.painted * clearance(at: p))
                     guard take > 1e-6 else { continue }
                     pairs[slot].share -= take
                     pairs.append((patch.helper, take))

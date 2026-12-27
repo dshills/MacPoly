@@ -108,6 +108,42 @@ final class BreastDynamicsTests: XCTestCase {
         XCTAssertNil(try recipe.dynamicsSetup(in: source, body: body))
     }
 
+    func testLowerCoverageDoesNotChangeTheOtherRegionsOrAuthoredSettings() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.outfit = .fitted
+        recipe.motion = .run
+        let made = try recipe.make()
+        recipe.lowerBodyDynamics = .init()
+        let left = try XCTUnwrap(recipe.lowerBodyDynamics?.thighs.left)
+        recipe.lowerBodyDynamics?.thighs.right = left
+        recipe.lowerBodyDynamics?.thighs.right?.travel.z = 0.001
+        func setup(_ r: StudioCharacter) throws -> BreastDynamics.Setup {
+            try XCTUnwrap(r.dynamicsSetup(in: made.scene, body: made.bodyID))
+        }
+        let free = try setup(recipe)
+        let first = UInt16(try XCTUnwrap(made.scene.skeletons[made.skeletonID]).joints.count)
+        let unmasked = try XCTUnwrap(free.scene.objects[made.bodyID]?.kind.meshData?.skinBinding)
+        let upperLimit = try XCTUnwrap(free.controls.last?.settings.travel.z)
+        XCTAssertEqual(upperLimit, 0.001)
+        for support in [0.0, 0.5, 1.0] {
+            recipe.lowerBodyDynamics?.garmentSupport = support
+            let supported = try setup(recipe)
+            XCTAssertTrue(supported.controls.allSatisfy { $0.settings.support == support })
+            XCTAssertEqual(supported.scene.objects[made.bodyID]?.kind.meshData?.skinBinding?.vertexWeights, unmasked.vertexWeights)
+        }
+        recipe.outfit = .layered
+        let skirt = try setup(recipe)
+        XCTAssertTrue(skirt.controls.allSatisfy { $0.settings.support == 0 })
+        XCTAssertEqual(recipe.lowerBodyDynamics?.garmentSupport, 1)
+        let covered = try XCTUnwrap(skirt.scene.objects[made.bodyID]?.kind.meshData?.skinBinding)
+        for (id, old) in unmasked.vertexWeights {
+            let value = try XCTUnwrap(covered.vertexWeights[id])
+            for helper in first..<(first+4) where old.total(of: helper) > 0 {
+                XCTAssertEqual(value.total(of: helper), old.total(of: helper) * 0.2, accuracy: 1e-6)
+            }
+        }
+    }
+
     func testLowerPreviewReuseSeatAndCombinedControls() throws {
         var recipe = StudioCharacter(.theo)
         recipe.outfit = .fitted
