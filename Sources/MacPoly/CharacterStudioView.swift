@@ -327,6 +327,15 @@ struct CharacterStudioView: View {
                                 .onChange(of: session.portrait) { session.refresh() }
                             Spacer()
                             Menu("View") {
+                                if session.allowsPortraitMaterials {
+                                    Toggle("Portrait materials", isOn: Binding(
+                                        get: { session.portraitMaterials },
+                                        set: { session.portraitMaterials = $0; session.refresh() }
+                                    ))
+                                    .help("Preview detailed irises and skin lighting. Saved characters, scene insertion and exports stay unchanged.")
+                                    .accessibilityIdentifier("studio.portraitMaterials")
+                                    Divider()
+                                }
                                 ForEach([0, 45, 90, 180, -90, -45], id: \.self) { value in
                                     Button("\(value)°") { session.angle = value; session.refresh() }
                                 }

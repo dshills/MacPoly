@@ -1,0 +1,68 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import PolyStorage
+import simd
+
+// Compare genuine Studio preview frames before/after the material pass.
+// A material change must not change any helper tracks, weights or geometry.
+let out = URL(fileURLWithPath: CommandLine.arguments[1])
+let recipe = try StudioCharacter.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+var preview = StudioCharacter.Preview()
+let source = try preview.prepare(recipe, animated: true)
+let original = source.scene
+let oldHash = original.semanticHash()
+let portrait = try source.portraitScene()
+precondition(oldHash == original.semanticHash())
+precondition(original.clips == portrait.clips && original.skeletons == portrait.skeletons)
+precondition(original.objects == portrait.objects)
+let clip = original.clips[source.clipID!]!
+precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == 2)
+let shirt = original.objects.values.first { $0.garment?.kind == .shirt }!
+let pair = [source.bodyID, shirt.id]
+for id in pair {
+    let data = original.objects[id]!.kind.meshData!
+    let old = original.meshes[data.meshID]!, new = portrait.meshes[data.meshID]!
+    defer { withExtendedLifetime((old, new)) {} }
+    precondition(old.vertices.map(\.id) == new.vertices.map(\.id))
+    precondition(old.corners.map(\.vertexID) == new.corners.map(\.vertexID))
+    if id == shirt.id { precondition(old === new) }
+}
+for half in [0, 15, 16, 17, 42, 2 * clip.endFrame] {
+    let frame = half / 2
+    let tick = clip.tick(atFrame: frame) + (half % 2 == 0 ? 0 : (clip.tick(atFrame: frame + 1) - clip.tick(atFrame: frame)) / 2)
+    let a = SceneEvaluator().evaluate(snapshot: original, clipID: clip.id, tick: tick, quality: .full)
+    let b = SceneEvaluator().evaluate(snapshot: portrait, clipID: clip.id, tick: tick, quality: .full)
+    var count = 0
+    for id in pair {
+        func mesh(_ p: RenderPacket) -> MeshHandle {
+            p.meshes[p.instances.first { $0.objectID == id }!.contentKey]!.meshHandle
+        }
+        let x = mesh(a), y = mesh(b)
+        defer { withExtendedLifetime((x,y)) {} }
+        precondition(x.vertices.elementsEqual(y.vertices) { l, r in
+            l.id == r.id && l.position.x == r.position.x && l.position.y == r.position.y && l.position.z == r.position.z
+        })
+        count += x.vertexCount
+    }
+    print("Exact body and fitted shirt positions", Double(half) / 2, count)
+}
+// Exercise interchange only on an explicit scratch snapshot. Ordinary delivery uses the recipe.
+let package = out.appendingPathComponent("Portrait.macpoly")
+_ = try PackageWriter().write(snapshot: portrait, to: package)
+let saved = try PackageReader().read(at: package).snapshot
+precondition(portrait.semanticHash() == saved.semanticHash())
+let file = try StudioDelivery.export(saved, bodyID: source.bodyID)
+try file.data.write(to: out.appendingPathComponent("Portrait.glb"))
+let copy = try GLBImporter.importGLB(data: file.data).snapshot
+let eyes = copy.materials.values.first { $0.name.hasSuffix(" Eyes") }!
+precondition(eyes.baseColorTexture.flatMap { copy.images[$0.imageID] } != nil)
+print(file.report)
+let drawn = try preview.prepare(StudioCharacter(.aya), animated: false)
+do {
+    _ = try drawn.portraitScene()
+    preconditionFailure("Illustrated eyes must remain independent.")
+} catch let error as PolyCoreError {
+    print("Illustrated face unchanged", error)
+}

@@ -3228,6 +3228,8 @@ private actor CharacterStudioPreview {
     }
 
     private var cached: StudioCharacter.Preview.FrameSource?
+    // Prepared once per performance. Scrubbing and orbiting share the same copy.
+    private var portraitCopy: DocumentSnapshot?
     private let useSoftware = ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
         || MTLCreateSystemDefaultDevice() == nil
     private var previous: StudioCharacter?
@@ -3236,6 +3238,7 @@ private actor CharacterStudioPreview {
     struct Viewpoint: Equatable, Sendable {
         var azimuth: Int
         var portrait: Bool
+        var portraitMaterials: Bool
         var leftHand: Bool?
         var fingerAngle: Double?
         var upperBody: Bool
@@ -3278,6 +3281,7 @@ private actor CharacterStudioPreview {
             let result = try model.prepare(recipe, animated: view.animated, inspectLegs: view.lowerBody)
             try Task.checkCancellation()
             cached = result
+            portraitCopy = nil
             previous = recipe
             images.removeAll()
             if let rig = result.scene.skeletons[result.skeletonID] {
@@ -3292,7 +3296,17 @@ private actor CharacterStudioPreview {
         guard let result = draft ?? cached, let rig = result.scene.skeletons[result.skeletonID] else {
             throw PolyCoreError.invalidOperation("No Studio skeleton.")
         }
-        let scene = result.scene
+        let scene: DocumentSnapshot
+        if view.portraitMaterials {
+            if let portraitCopy {
+                scene = portraitCopy
+            } else {
+                scene = try result.portraitScene()
+                portraitCopy = scene
+            }
+        } else {
+            scene = result.scene
+        }
         let end = result.clipID.flatMap { scene.clips[$0]?.endFrame } ?? 0
         let sample = min(end, exactFrame ?? step * end / 24)
         var wrist: SIMD3<Double>?
@@ -3421,6 +3435,10 @@ private actor CharacterStudioPreview {
     var recipe = StudioCharacter()
     var section = Section.face
     var portrait = true
+    var portraitMaterials = false
+    var allowsPortraitMaterials: Bool {
+        recipe.face.style == .natural && recipe.detail != .lowPoly && !cameraLocked && hemTrial == nil
+    }
     var leftHand = true
     var playing = false
     var animated = false
@@ -4638,6 +4656,7 @@ private actor CharacterStudioPreview {
         let focus = activeRange == nil ? focusPoint : activeRange?.point
         let reviewingArm = armTrial != nil
         let view = CharacterStudioPreview.Viewpoint(azimuth: hemTrial?.angle ?? angle, portrait: portrait && !reviewingArm,
+                                                    portraitMaterials: portraitMaterials && allowsPortraitMaterials,
                                                     leftHand: section == .hands && (portrait || editingFingers) ? leftHand : nil,
                                                     fingerAngle: editingFingers ? fingerAngle : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
