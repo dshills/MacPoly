@@ -34,6 +34,52 @@ final class RiggingToolTests: XCTestCase {
 
     private func v(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([.double(x), .double(y), .double(z)]) }
 
+    func testMeshPointsWarnsWhenModifiersReplaceIDsAtTheSameCount() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.plane(width: 3, depth: 1, segX: 3)
+        doc.meshes[mesh.meshID] = mesh
+        // Hide two quads, then duplicate the remaining quad to restore the original point count.
+        let group = VertexGroup(name: "Left", weights: VertexWeights([1: 1, 2: 1, 5: 1, 6: 1]))
+        let hide = ModifierSpec(kind: .shape(.hide), reach: .init(.group(group.id)))
+        let copies = ModifierSpec(kind: .array(count: 2, offset: [2, 0, 0], rotationDegrees: .zero, scale: .one))
+        let stacks: [(String, [ModifierSpec])] = [("Plain", []), ("Hidden", [hide]), ("Copies", [hide, copies])]
+        for (name, stack) in stacks {
+            let data = MeshObjectData(meshID: mesh.meshID, modifiers: stack, vertexGroups: [group])
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, kind: .mesh(data))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+        }
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func ids(_ reply: JSONValue) -> [Int] {
+            reply["points"]?.arrayValue?.compactMap { $0["vertexID"]?.intValue } ?? []
+        }
+        let authored = try await call(registry, "mesh_points", ["object": .string("Copies")])
+        XCTAssertEqual(ids(authored), Array(1...8))
+        XCTAssertNil(authored["note"])
+        let plain = try await call(registry, "mesh_points", ["object": .string("Plain"), "frame": .int(0)])
+        XCTAssertEqual(plain["points"], authored["points"])
+        XCTAssertNil(plain["note"])
+        let hidden = try await call(registry, "mesh_points", ["object": .string("Hidden"), "frame": .int(0)])
+        XCTAssertEqual(ids(hidden), [3, 4, 7, 8])
+        XCTAssertNotNil(hidden["note"])
+
+        var query: [String: JSONValue] = ["object": .string("Copies"), "frame": .int(0)]
+        let shown = try await call(registry, "mesh_points", query)
+        XCTAssertEqual(ids(shown).count, 8)
+        XCTAssertEqual(Set(ids(shown)).intersection(ids(authored)), Set(ids(hidden)))
+        XCTAssertNotNil(shown["note"])
+        // The first page contains only surviving IDs. The warning still applies to the whole mesh.
+        query["limit"] = .int(2)
+        let page = try await call(registry, "mesh_points", query)
+        XCTAssertEqual(ids(page), [3, 4])
+        XCTAssertEqual(page["continueAfter"]?.intValue, 4)
+        XCTAssertEqual(page["note"], shown["note"])
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, doc.revision)
+    }
+
     func testExactWeights() async throws {
         let (registry, host, rig) = try setup(), first = rig.joints[0].name, second = rig.joints[1].name
         func group(_ ids: [Int64]?, _ bones: [String: Double]) -> JSONValue {
