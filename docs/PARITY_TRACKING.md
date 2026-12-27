@@ -32,3 +32,37 @@ xcrun swiftc -O -module-cache-path .build/parity/swift-cache -target arm64-apple
 ```
 
 The probe independently projects 20 landmarks through a moving camera, synthesizes 240 varying-exposure plates and withholds four landmarks. It checks all 960 held-out projections against the analytic plate coordinates. One fitting marker disappears for four frames. The check requires its rejection and recovery, median error at most 0.5 px and 95th-percentile error at most 1.5 px. The synthetic plate tests numerical correctness under controlled motion. It does not establish reliability on arbitrary footage. Run TrackingSolverTests, TrackingFilmTests and TrackingStorageTests for scene evaluation, degenerate surveys, occlusion, mask animation, lens resampling, storage and undo.
+
+## Check for motion without a survey
+
+`Scripts/Parity/unsurveyed_tracking.py` and its Swift probe check `TrackingSolver.solveUnsurveyed(_:frames:)`, the camera solve for a fixed, calibrated lens and markers without positions. The solver is developed separately. This section describes the check and its limits. It is not evidence that the native solver passes.
+
+Five seeds each give six matched shots of 48 frames: clean, noise with gaps, handheld with gross outliers, pure rotation, a baseline of 0.5% and a single plane. The first three must solve. The last three must be refused with a `TrackingError` and no partial poses. Noise, gaps and outliers are the same in the handheld, rotation, low-baseline and planar shots, so only the geometry explains a refusal.
+
+- **Blind input.** The scored solve gets a project without its 16 held-out tracks, under a neutral file name. Truth and held-out answers stay in the Python process and are never written for the probe. Further solves with the held-out tracks present, corrupted or cut short, with disabled tracks and with samples of zero confidence must give exactly the same poses and points.
+- **Gauge.** The first pose is `initialCamera` and the last camera is one unit away from it. There is no alignment over all frames. A moved and turned initial camera must carry the same motion along.
+- **Held-out errors.** The first and last frame place each held-out point halfway between its two rays. Only the 46 frames between them are scored, 736 errors per shot. The solver's `heldOutErrors` must equal these, be empty at both ends and leave out tracks without both end samples, counted in `unscoredHeldOutTracks`.
+- **Limits.** Median at most 0.5 px and 95th percentile at most 1.2 px, or 0.00001 px for the clean shot. Camera centers within 1% RMS of the baseline, rotations within 0.2° and points within 5% of their range at the 95th percentile. At least 36 points, 20 inliers per frame, 60% epipolar support of the common tracks and 1.5° median parallax. Fit RMS below 1 px in each frame.
+- **Apply.** `command` with the original draft must give one undoable edit with exact ticks, keys equal to the poses and no invented survey positions.
+
+The scripts need NumPy 2.3, which Blender 5.3 brings along. A digest stops the check if the generated data differs from the calibrated fixtures. First check the harness itself, which needs no build:
+
+```sh
+python=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$python" -IB Scripts/Parity/unsurveyed_tracking.py selftest --verbose
+```
+
+This passes perfect answers and must catch 35 wrong ones, such as errors counted at the end frames, points fitted to every frame, a camera on a straight line and motion made up for a pure rotation. After building the Debug targets with the solver, run the native check. The work folder must be new.
+
+```sh
+products=.build/DerivedData/Build/Products/Debug
+mkdir -p .build/parity
+xcrun swiftc -O -module-cache-path .build/parity/swift-cache -target arm64-apple-macos15.0 -I "$products" -L "$products" \
+  -I Sources/PolyGeometry/include -lPolyCore -lPolyGeometry -lPolyEvaluation -lc++ \
+  Scripts/Parity/unsurveyed_tracking.swift -o .build/parity/unsurveyed_tracking
+"$python" -IB Scripts/Parity/unsurveyed_tracking.py run --probe .build/parity/unsurveyed_tracking --work .build/parity/unsurveyed-1
+```
+
+`report.json` in the work folder keeps the verdict, measurements, faults and digests of the probe and its answers. Only `NATIVE PASS` counts. A probe built with `-D PARITY_STANDIN` tests the harness and never reports a pass.
+
+These are synthetic correspondences of a static scene. They say nothing about marker detection, real footage, zoom, rolling shutter, moving subjects or true scale.
