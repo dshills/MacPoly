@@ -45,6 +45,40 @@ PGStatus selectedBevel(PGMeshRef mesh, PGDomain domain, PGBevelFilter filter, do
     return PG_OK;
 }
 
+// Count the extra triangles in bevelAttempt's point path. Replacing a
+// corner by an arc of steps + 1 vertices adds steps triangles to that face.
+uint64_t pointBevelTriangles(PGMeshRef mesh, uint32_t v, uint64_t steps) {
+    const uint64_t fan = mesh->vertexCorners[v].size();
+    const uint64_t rim = fan * steps;
+    if (mesh->vertexEdges[v].size() > fan) {
+        if (fan <= 1) return rim;
+        // A turn curves only the border, leaving straight cuts across the
+        // incident faces. The width cancels from the builder's cross product.
+        if (steps > 1) {
+            const auto center = mesh->vertices[v].position;
+            auto toward = [&](uint32_t c) {
+                return normalize(sub(mesh->vertices[mesh->cornerVert[c]].position, center));
+            };
+            PGVec3d first{}, last{};
+            for (auto c : mesh->vertexCorners[v]) {
+                const auto prev = mesh->cornerPrev[c];
+                if (mesh->cornerTwin[prev] == kInvalidIdx) first = toward(prev);
+                if (mesh->cornerTwin[c] == kInvalidIdx) last = toward(mesh->cornerNext[c]);
+            }
+            if (length(cross(last, first)) > 1e-6) return fan + (fan + steps - 2);
+        }
+        // The gap along a straight border is a polygon with rim + 1 corners.
+        return rim + (rim - 1);
+    }
+    if (fan <= 2) return rim; // Two faces share the arc without a cap.
+    if (steps == 1) return rim + (fan - 2);
+    // The default round patch has a central fan, then one quad per rim
+    // segment per additional ring. The evaluator checks the emitted count
+    // for other profiles and fallback patches after building.
+    const uint64_t rings = (steps + 1) / 2;
+    return rim + rim * (1 + 2 * (rings - 1));
+}
+
 PGPreflightResult preflightResult(PGStatus status, const char* message) {
     PGPreflightResult result{};
     result.status = status;
@@ -78,12 +112,14 @@ PGPreflightResult pg_modifier_preflight_bevel_within(PGMeshRef mesh, PGDomain do
         return preflightResult(PG_ERR_INVALID_ARGUMENT, "Invalid bevel area or settings");
     try {
         const uint64_t steps = segments;
-        uint64_t extra = 0, alternateTriangles = 0;
+        uint64_t extra = 0, alternateTriangles = 0, pointCapacity = 0;
         std::unordered_map<uint32_t, uint32_t> degree;
         const auto status = selectedBevel(mesh, domain, filter, angleRadians, weights, [&](uint64_t id, float) {
             if (domain == PG_DOMAIN_VERTEX) {
-                const uint64_t fan = mesh->vertexCorners[mesh->vertIndex.at(id)].size();
-                extra += 2 * fan * steps * steps; // face arcs plus point grids
+                const auto v = mesh->vertIndex.at(id);
+                extra += pointBevelTriangles(mesh, v, steps);
+                // Keep the full arc and grid allowance for storage and index checks.
+                pointCapacity += 2 * steps * steps * mesh->vertexCorners[v].size();
             } else {
                 const auto& edge = mesh->edges[mesh->edgeIndex.at(id)];
                 ++degree[mesh->vertIndex.at(edge.v0)];
@@ -107,7 +143,7 @@ PGPreflightResult pg_modifier_preflight_bevel_within(PGMeshRef mesh, PGDomain do
             }
         }
         const uint64_t tris = mesh->corners.size() - 2 * mesh->faces.size() + extra;
-        const uint64_t growth = extra + alternateTriangles;
+        const uint64_t growth = domain == PG_DOMAIN_VERTEX ? pointCapacity : extra + alternateTriangles;
         return budget(mesh, tris, count + growth, mesh->faces.size() + growth, mesh->corners.size() + 3 * growth,
                       maxTriangles, "Selected bevel exceeds triangle limit");
     } catch (...) {

@@ -393,3 +393,84 @@ extension ModifierLimitTests {
         XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
     }
 }
+
+extension ModifierLimitTests {
+    func testSelectedPointBevelBudgetsCuboidPatches() throws {
+        let mesh = MeshHandle.cube(size: [1.37, 0.89, 2.04])
+        let weights: [Float] = [0.875, 0.75, 0.25, 0.625, 0.125, 0.5, 0, 0.375]
+        let shape = BevelShape(points: true)
+        // Half weight is active in either direction, giving four points or five.
+        for inverted in [false, true] {
+            let selected = inverted ? 5 : 4
+            let effective = inverted ? weights.map { 1 - $0 } : weights
+            for (segments, perPoint) in [(1, 4), (2, 12), (3, 36), (4, 48), (5, 90)] {
+                let cap = 12 + selected * perPoint
+                let bevel = ModifierKind.bevel(width: 0.075, segments: segments, filter: .all, angleDegrees: 30, shape: shape)
+                let native = try mesh.applyBevel(width: 0.075, segments: UInt32(segments), filter: .all,
+                                                 angleDegrees: 30, shape: shape, within: effective).get().mesh
+                XCTAssertEqual(native.triangleCount, cap)
+                let plan = mesh.preflightBevel(segments: UInt32(segments), filter: .all, angleDegrees: 30, shape: shape,
+                                               within: effective, maxTriangles: UInt64(cap))
+                XCTAssertEqual(plan.estimatedTriangles, UInt64(cap), "segments=\(segments), inverted=\(inverted)")
+                XCTAssertTrue(plan.isAcceptable)
+                // Preserve the previous capacity for two triangular grids per incident face.
+                let growth = UInt64(selected * 6 * segments * segments)
+                XCTAssertEqual(plan.estimatedVertices, 8 + growth)
+                XCTAssertEqual(plan.estimatedFaces, 6 + growth)
+                let peak = mesh.estimatedMemoryBytes + Int(plan.estimatedBytes)
+                let broker = ResourceBroker(limits: .init(cpuScratchBytes: peak))
+                let denied = limited(mesh, bevel, weights, cap: cap - 1, broker: broker, inverted: inverted)
+                XCTAssertEqual(denied.allDiagnostics.first?.code, "MOD_PREFLIGHT_6")
+                XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, mesh.estimatedMemoryBytes)
+                let exact = limited(mesh, bevel, weights, cap: cap, broker: broker, inverted: inverted)
+                XCTAssertTrue(exact.isValid, "\(exact.allDiagnostics)")
+                XCTAssertEqual(exact.triangleCount, cap)
+                XCTAssertEqual(exact.mesh.contentHashHex, native.contentHashHex)
+                XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, peak)
+
+                let short = ResourceBroker(limits: .init(cpuScratchBytes: peak - 1))
+                let refused = limited(mesh, bevel, weights, cap: cap, broker: short, inverted: inverted)
+                XCTAssertEqual(refused.allDiagnostics.first?.code, "MODIFIER_RESOURCE_LIMIT")
+                XCTAssertEqual(short.snapshot.highWater.cpuScratchBytes, mesh.estimatedMemoryBytes)
+            }
+        }
+    }
+
+    func testSelectedPointBevelCountsTheBorderGapAndClosedPatch() throws {
+        let bevel = ModifierKind.bevel(width: 0.075, segments: 3, filter: .all, angleDegrees: 30, shape: .init(points: true))
+        // The selected origin lies on a straight border, on a turning border, or inside a four-face fan.
+        let cases: [([SIMD3<Double>], [UInt32], Int)] = [
+            ([[1,0,0], [0,0,-1], [-1,0,0]], [0,1,2, 0,2,3], 13),
+            ([[1,0,0], [1,0,-1], [0,0,-1]], [0,1,2, 0,2,3], 7),
+            ([[1,0,0], [0,0,-1], [-1,0,0], [0,0,1]], [0,1,2, 0,2,3, 0,3,4, 0,4,1], 52)
+        ]
+        for (rim, indices, cap) in cases {
+            let mesh = try MeshHandle.buildFromRaw(positions: [.zero] + rim,
+                faceCornerCounts: Array(repeating: 3, count: indices.count / 3), faceVertexIndices: indices).get().mesh
+            let weights: [Float] = [0.5] + Array(repeating: 0, count: rim.count)
+            let native = try mesh.applyBevel(width: 0.075, segments: 3, filter: .all, angleDegrees: 30,
+                                             shape: .init(points: true), within: weights).get().mesh
+            XCTAssertEqual(native.triangleCount, cap)
+            checkLimited(mesh, bevel, weights, expected: native)
+        }
+    }
+
+    func testSelectedPointBevelStillRejectsALargerAlternatePatch() throws {
+        // The preflight has no profile parameter. A hollow profile can build
+        // triangular grids instead of rings, so publication must check the result.
+        let mesh = MeshHandle.cube(size: [1.37, 0.89, 2.04])
+        let weights: [Float] = [0.875, 0.75, 0.25, 0.625, 0.125, 0.5, 0, 0.375]
+        let shape = BevelShape(points: true, profile: 0.2)
+        let bevel = ModifierKind.bevel(width: 0.075, segments: 2, filter: .all, angleDegrees: 30, shape: shape)
+        let native = try mesh.applyBevel(width: 0.075, segments: 2, filter: .all, angleDegrees: 30,
+                                         shape: shape, within: weights).get().mesh
+        XCTAssertEqual(native.triangleCount, 84)
+        let broker = ResourceBroker()
+        let denied = limited(mesh, bevel, weights, cap: 83, broker: broker)
+        XCTAssertEqual(denied.allDiagnostics.first?.code, "MOD_PREFLIGHT_6")
+        XCTAssertGreaterThan(broker.snapshot.highWater.cpuScratchBytes, mesh.estimatedMemoryBytes)
+        let exact = limited(mesh, bevel, weights, cap: 84, broker: broker)
+        XCTAssertTrue(exact.isValid, "\(exact.allDiagnostics)")
+        XCTAssertEqual(exact.mesh.contentHashHex, native.contentHashHex)
+    }
+}
