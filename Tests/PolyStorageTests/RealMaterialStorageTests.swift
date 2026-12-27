@@ -36,6 +36,46 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testDormantSubsurfaceTintSurvivesSaveAndProfileReset() throws {
+        let root = try temp()
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.materials.keys.first)
+        let original = try XCTUnwrap(doc.materials[id])
+        let plain = root.appending(path: "Plain.macpoly")
+        let baseline = try PackageWriter().write(snapshot: doc, to: plain).manifest
+        let bytes = try Data(contentsOf: plain.appending(path: "materials/\(id.uuidString).json"))
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("subsurface"))
+
+        let plainHash = doc.semanticHash()
+        let tint = SIMD3<Double>(0.123, 0.456, 0.789)
+        doc.materials[id]?.subsurfaceColor = tint
+        let tintedHash = doc.semanticHash()
+        XCTAssertNotEqual(plainHash, tintedHash)
+        doc.materials[id]?.subsurfaceColor.z = tint.z.nextDown
+        XCTAssertNotEqual(doc.semanticHash(), tintedHash)
+
+        func checkRoundTrip(_ name: String) throws {
+            XCTAssertEqual(doc.semanticHash(), tintedHash)
+            let url = root.appending(path: name + ".macpoly")
+            let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
+            XCTAssertEqual(manifest.requiredFeatures, baseline.requiredFeatures)
+            XCTAssertEqual(manifest.minimumReaderVersion, baseline.minimumReaderVersion)
+            var back = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(back.materials[id], doc.materials[id])
+            XCTAssertEqual(back.semanticHash(), tintedHash)
+            back.materials[id]?.subsurfaceFactor = 0.55
+            XCTAssertEqual(back.materials[id]?.subsurfaceColor, tint)
+        }
+
+        doc.materials[id]?.subsurfaceColor = tint
+        try checkRoundTrip("NeverProfiled")
+        try doc.materials[id]?.setSkin(radiusMM: [2.8, 1, 0.5], mask: true, detail: 0.75)
+        try doc.materials[id]?.setSkin(radiusMM: .zero, mask: nil, detail: nil)
+        try checkRoundTrip("Reset")
+        doc.materials[id]?.subsurfaceColor = original.subsurfaceColor
+        XCTAssertEqual(doc.semanticHash(), plainHash)
+    }
+
     func testSkinProfileOnlyWhenPresent() throws {
         let root = try temp()
         var doc = DocumentSnapshot.makeDefault()

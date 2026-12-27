@@ -569,6 +569,8 @@ public enum PackageCodec {
         }
     }
 
+    private static let defaultSubsurfaceColor: SIMD3<Double> = [1, 0.42, 0.22]
+
     private static let materialKnownKeys: Set<String> = [
         "id", "name", "baseColorFactor", "metallicFactor", "roughnessFactor",
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
@@ -683,7 +685,9 @@ public enum PackageCodec {
             try skin.validate()
             obj["skinProfile"] = .object(["radiusMM": .vec3(skin.radiusMM), "mask": .bool(skin.mask), "detail": .double(skin.detail)])
         }
-        if material.skinProfile != nil || abs(material.subsurfaceFactor - 0.0) > 1e-12 {
+        // Disabling scattering or clearing its profile leaves the artist's tint editable.
+        if material.skinProfile != nil || abs(material.subsurfaceFactor) > 1e-12 ||
+            material.subsurfaceColor != defaultSubsurfaceColor {
             obj["subsurfaceFactor"] = .double(material.subsurfaceFactor)
             obj["subsurfaceColor"] = .vec3(material.subsurfaceColor)
         }
@@ -1005,7 +1009,7 @@ public enum PackageCodec {
         if let val = dict["subsurfaceColor"], !val.isNull {
             subsurfaceColor = try val.asVec3(member: member, path: "$.subsurfaceColor")
         } else {
-            subsurfaceColor = SIMD3<Double>(1.0, 0.42, 0.22)
+            subsurfaceColor = defaultSubsurfaceColor
         }
 
         let shaderGraph: ShaderNodeGraph?

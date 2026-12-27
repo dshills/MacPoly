@@ -1522,7 +1522,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(skin.detail)
                 feedTag(skin.mask ? "masked" : "uniform")
                 feedDouble(mat.subsurfaceFactor)
-                for axis in 0..<3 { feedDouble(mat.subsurfaceColor[axis]) }
+                feedVec3(mat.subsurfaceColor)
+            } else if abs(mat.subsurfaceFactor) <= 1e-12 && mat.subsurfaceColor != [1, 0.42, 0.22] {
+                // Only the previously omitted dormant tint needs a new hash contribution.
+                // Preserve existing fingerprints for active legacy materials.
+                feedTag("dormant subsurface tint")
+                feedDouble(mat.subsurfaceFactor)
+                feedVec3(mat.subsurfaceColor)
             }
             if mat.softEdges != 0 {
                 feedTag("soft edges")
