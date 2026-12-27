@@ -275,10 +275,23 @@ public struct PropertyAnimation: Codable, Hashable, Sendable {
     }
 }
 
+extension AnimatedPath {
+    /// A UUID identifies an owner only within the kind of resource named by its channel.
+    enum Owner: Hashable {
+        case object(ObjectID), skeleton(SkeletonID), material(MaterialID)
+    }
+
+    var typedOwner: Owner {
+        if channel.isObjectProperty { return .object(ObjectID(rawValue: owner)) }
+        if let joint = CurveTarget.property(self).joint { return .skeleton(joint.skeleton) }
+        return .material(MaterialID(rawValue: owner))
+    }
+}
+
 extension PropertyAnimation {
-    /// Keys, drivers and settings of deleted objects, and of modifiers that go with them, are removed. What others read from them stays, so validation still refuses that.
-    func removingOwners(_ ids: Set<ObjectID>, with links: [LostObjectLink] = []) -> PropertyAnimation? {
-        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(ObjectID(rawValue: path.owner)) || links.removing(path) != nil }
+    /// Remove only settings owned by the deleted resources or by links that go with them.
+    func removingOwners(_ ids: Set<AnimatedPath.Owner>, with links: [LostObjectLink] = []) -> PropertyAnimation? {
+        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(path.typedOwner) || links.removing(path) != nil }
         let result = PropertyAnimation(curves: curves.filter { !isGone($0.target) }, drivers: drivers.filter { !isGone($0.target) }, custom: custom.filter { !isGone($0.path) })
         return result.isEmpty ? nil : result
     }
