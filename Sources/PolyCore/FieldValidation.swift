@@ -30,6 +30,29 @@ public extension NodeValue {
 
 private func fieldFailure(_ text: String) -> PolyCoreError { .invalidOperation(text) }
 
+private let fieldGroupDepthLimit = 12
+
+// Cached types can hide nesting from the active call stack. Each body
+// completed before its callers, so one forward pass finds the longest path
+// per group. Equal paths keep the first node in source order.
+private func validateFieldGroupDepth(_ completed: [GeometryFieldGroup]) throws {
+    guard completed.count > fieldGroupDepthLimit else { return }
+    var paths: [String: [String]] = [:]
+    for group in completed {
+        var longest: [String] = []
+        for node in group.nodes where node.op == .group || node.op == .repeatZone || node.op == .simulationZone {
+            if let key = node.key, let path = paths[key], path.count > longest.count {
+                longest = path
+            }
+        }
+        let path = [group.id] + longest
+        guard path.count <= fieldGroupDepthLimit else {
+            throw fieldFailure("Recursive or deeply nested group path: \(path.joined(separator: " → ")).")
+        }
+        paths[group.id] = path
+    }
+}
+
 public extension GeometryFieldProgram {
     func validate() throws { _ = try nodeTypes() }
 
@@ -46,12 +69,13 @@ public extension GeometryFieldProgram {
             }
         }
         var groupTypes: [String: GeometryFieldType] = [:]
+        var completed: [GeometryFieldGroup] = []
         var building: [String] = []
         var depth = 0
 
         func groupType(_ group: GeometryFieldGroup) throws -> GeometryFieldType {
             if let cached = groupTypes[group.id] { return cached }
-            guard building.count < 12, !building.contains(group.id) else {
+            guard building.count < fieldGroupDepthLimit, !building.contains(group.id) else {
                 throw fieldFailure("Recursive or deeply nested group path: \((building + [group.id]).joined(separator: " → ")).")
             }
             building.append(group.id)
@@ -62,6 +86,7 @@ public extension GeometryFieldProgram {
                 throw fieldFailure("Missing output '\(group.id).\(group.output)'.")
             }
             groupTypes[group.id] = result
+            completed.append(group)
             return result
         }
 
@@ -273,9 +298,10 @@ public extension GeometryFieldProgram {
             default: break
             }
         }
-        if groupID == nil { return types }
-        guard let requested else { throw fieldFailure("Unknown field group.") }
-        return requested
+        if groupID != nil && requested == nil { throw fieldFailure("Unknown field group.") }
+        // Keep all existing scope, output and lookup diagnostics ahead of this check.
+        try validateFieldGroupDepth(completed)
+        return requested ?? types
     }
 
     private func validIdentifier(_ id: String) -> Bool {
