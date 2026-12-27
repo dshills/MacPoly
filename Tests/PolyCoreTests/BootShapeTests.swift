@@ -74,6 +74,40 @@ final class BootShapeTests: XCTestCase {
         }
     }
 
+    /// The sole of a heeled boot rolls: behind the line that a walking foot turns over it slopes up, and below the toes it follows no other bone.
+    /// Without bones for the toes the front stays with the foot.
+    func testTheSoleRollsOnEveryBody() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for build in CharacterBody.Build.allCases {
+                for hasToes in [true, false] where hasToes || build == .hero {
+                    let name = "\(build) \(detail) \(hasToes)", empty = DocumentSnapshot.makeEmpty(), id = ObjectID(), body = CharacterBody(build, detail: detail), u = body.height
+                    var bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+                    let rigID = try XCTUnwrap(bare.skeletons.keys.first)
+                    func number(_ bone: JointID?) throws -> UInt16 { UInt16(try XCTUnwrap(bare.skeletons[rigID]?.joints.firstIndex { $0.id == bone })) }
+                    let bones = try HumanBones(XCTUnwrap(bare.skeletons[rigID])), foot = try number(bones.left.foot), toes = try number(bones.left.toes)
+                    if !hasToes {
+                        let skin = try XCTUnwrap(bare.objects[id]?.kind.meshData?.skinBinding)
+                        let whole = skin.vertexWeights.mapValues { pull in VertexSkinInfluence(shares: pull.shares.map { ($0.bone == toes ? foot : $0.bone, $0.share) }, limit: VertexSkinInfluence.most) ?? pull }
+                        bare = try run(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rigID, vertexWeights: whole, useDualQuaternion: skin.useDualQuaternion)), bare)
+                    }
+                    let made = try bare.dressCommand([Garment(.boots, boot: .heeled)], on: id), scene = try run(made.command, bare)
+                    let rig = try XCTUnwrap(scene.skeletons[rigID]), human = try HumanBones(rig), rest = rig.restWorldMatrices(), size = BodyMeasure(human, in: scene)
+                    let ankle = try XCTUnwrap(rest[human.left.foot]).transformPoint(.zero), joint = try XCTUnwrap(human.left.toes.flatMap { rest[$0] }).transformPoint(.zero)
+                    let data = try XCTUnwrap(scene.objects[made.pieces[0].id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), pulls = try XCTUnwrap(data.skinBinding).vertexWeights
+                    let world = scene.matrix(of: made.pieces[0].id, asSeenBy: rig)
+                    let sole = try mesh.vertices.map { (place: world.transformPoint(SIMD3(pgVec3d: $0.position)), pull: try XCTUnwrap(pulls[$0.id])) }.filter { $0.place.x > 0 && $0.place.y < size.floor + u * 0.015 }
+                    let front = sole.filter { $0.place.z > joint.z + u * 0.002 }
+                    XCTAssertGreaterThan(front.count, 5, name)
+                    for one in front { XCTAssertEqual(one.pull.total(of: hasToes ? toes : foot), 1, accuracy: 0.001, "\(name) \(one.place.z - joint.z)") }
+                    // No place at the back is below the line that lies on the ground when the foot lands with its toes up.
+                    let slope = tan(22 * Double.pi / 180), behind = sole.map { (over: $0.place.y - size.floor, back: ankle.z - $0.place.z - size.heel) }
+                    for one in behind where one.back > 0 { XCTAssertGreaterThan(one.over, one.back * slope - u * 0.0003, "\(name) \(one.back)") }
+                    XCTAssertLessThan(try XCTUnwrap(behind.filter { (-u * 0.02...u * 0.001).contains($0.back) }.map(\.over).min()), u * 0.001, "\(name): the heel still stands")
+                }
+            }
+        }
+    }
+
     func testARequestChangesOnlyBoots() throws {
         var request = OutfitRequest()
         request.bootShape = .heeled
