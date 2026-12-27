@@ -9,6 +9,9 @@ struct CharacterStudioView: View {
     @State private var group = "Face"
     @State private var layerName = "Fringe"
     @State private var guide = 0
+    @State private var handPage = "Gesture"
+    @State private var jointPage = "Arms"
+    @State private var digit = HandModel.Finger.index
     private var left: Bool { session.leftHand }
     private let accent = Color(red: 0.37, green: 0.91, blue: 0.79)
     private let panel = Color(red: 0.098, green: 0.116, blue: 0.148)
@@ -244,16 +247,30 @@ struct CharacterStudioView: View {
         row(title, session.field(path), range)
     }
 
-    private func row(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+    private func row(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>, degrees: Bool = false) -> some View {
         VStack(spacing: 3) {
             HStack {
                 Text(title)
                 Spacer()
-                Text(binding.wrappedValue, format: .number.precision(.fractionLength(2)))
+                Text(String(format: degrees ? "%.1f°" : "%.2f", binding.wrappedValue))
                     .monospacedDigit().foregroundStyle(accent)
             }
             Slider(value: binding, in: range, onEditingChanged: session.editing)
                 .controlSize(.small).accessibilityLabel(title).accessibilityIdentifier("studio.control.\(title)")
+        }
+    }
+
+    private func tabs(_ titles: [String], _ selected: Binding<String>, _ id: String) -> some View {
+        HStack(spacing: 4) {
+            ForEach(titles, id: \.self) { title in
+                Button { selected.wrappedValue = title } label: {
+                    let chosen = selected.wrappedValue == title
+                    Text(title).font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .foregroundStyle(chosen ? Color.black : Color.white)
+                        .background(chosen ? accent : .white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.\(id).\(title)")
+            }
         }
     }
 
@@ -317,18 +334,38 @@ struct CharacterStudioView: View {
         let pose: WritableKeyPath<StudioCharacter, HandPose.Ready?> = left ? \.fittings.leftHand : \.fittings.rightHand
         let fingers: WritableKeyPath<StudioCharacter, StudioCharacter.Fingers> = left ? \.controls.left : \.controls.right
         poseMode
+        tabs(["Gesture", "Fingers", "Shape"], $handPage, "handPage")
+        if handPage == "Shape" {
+            handShape
+        } else {
+            handControls(pose, fingers)
+        }
+    }
+
+    @ViewBuilder private func handControls(_ pose: WritableKeyPath<StudioCharacter, HandPose.Ready?>,
+                                           _ fingers: WritableKeyPath<StudioCharacter, StudioCharacter.Fingers>) -> some View {
         handPose("Gesture", pose)
-        HStack {
-            ForEach([HandPose.Ready.relaxed, .fist, .point], id: \.self) { choice in
-                Button(choice.title) { session.field(pose).wrappedValue = choice }
-                    .accessibilityIdentifier("studio.gesture.\(choice.rawValue)")
+        if handPage == "Gesture" || draft[keyPath: pose] == nil {
+            HStack {
+                ForEach([HandPose.Ready.relaxed, .fist, .point, .open], id: \.self) { choice in
+                    Button(choice.title) { session.field(pose).wrappedValue = choice }
+                        .accessibilityIdentifier("studio.gesture.\(choice.rawValue)")
+                }
             }
         }
-        Group {
-            slider("Finger curl", fingers.appending(path: \.curl), -1...1)
-            slider("Spread", fingers.appending(path: \.spread), -1...1)
-            slider("Thumb", fingers.appending(path: \.thumb), -1...1)
-        }.disabled(draft[keyPath: pose] == nil)
+        if handPage == "Fingers", let choice = draft[keyPath: pose] {
+            fingerControls(session.field(fingers), choice)
+        } else {
+            Group {
+                slider("Finger curl", fingers.appending(path: \.curl), -1...1)
+                slider("Spread", fingers.appending(path: \.spread), -1...1)
+                slider("Thumb", fingers.appending(path: \.thumb), -1...1)
+            }.disabled(draft[keyPath: pose] == nil)
+            let edited = HandModel.Finger.allCases.filter { draft[keyPath: fingers].customized($0) }
+            if !edited.isEmpty {
+                Text("Edited fingers · " + edited.map(\.bone).joined(separator: ", ")).font(.callout).foregroundStyle(accent)
+            }
+        }
         HStack {
             Button(left ? "Copy to right" : "Copy to left") {
                 var copy = draft
@@ -348,9 +385,44 @@ struct CharacterStudioView: View {
                 session.edit(copy)
             }.accessibilityIdentifier("studio.resetHand")
         }
-        Text("Choose a gesture to adjust the fingers. From clip follows the motion on this side.")
+        Text(handPage == "Fingers" && draft[keyPath: pose] != nil
+             ? "Edited angles stay fixed when the gesture changes. Reset the finger to follow the gesture again."
+             : "Choose a gesture to adjust the fingers. From clip follows the motion on this side.")
             .font(.callout).foregroundStyle(.secondary)
-        Divider()
+    }
+
+    @ViewBuilder private func fingerControls(_ settings: Binding<StudioCharacter.Fingers>, _ choice: HandPose.Ready) -> some View {
+        let selected = digit
+        HStack(spacing: 2) {
+            ForEach(HandModel.Finger.allCases, id: \.self) { finger in
+                Button { digit = finger } label: {
+                    VStack(spacing: 4) {
+                        Text(finger.bone).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        Capsule().fill(settings.wrappedValue.customized(finger) ? accent : .white.opacity(0.12)).frame(height: 2)
+                    }.frame(maxWidth: .infinity).padding(.top, 7)
+                        .background(selected == finger ? accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .foregroundStyle(selected == finger ? accent : .white)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.digit.\(finger.bone)")
+            }
+        }
+        HStack {
+            heading((left ? "Left " : "Right ") + selected.bone)
+            Spacer()
+            Button("Reset finger") { settings.wrappedValue.reset(selected) }
+                .disabled(!settings.wrappedValue.customized(selected)).accessibilityIdentifier("studio.resetDigit")
+        }
+        let labels = selected == .thumb ? ["Opposition", "Across palm", "Middle bend", "Tip bend"]
+                                        : ["Knuckle bend", "Middle bend", "Tip bend", "Side angle"]
+        ForEach(0..<4, id: \.self) { i in
+            let base = settings.wrappedValue.defaults(selected, pose: choice)[i]
+            let binding = Binding<Double>(get: { settings.wrappedValue[selected, axis: i] ?? base }, set: { angle in
+                settings.wrappedValue[selected, axis: i] = abs(angle - base) < 0.00001 ? nil : angle
+            })
+            row(labels[i], binding, StudioCharacter.Fingers.limits(selected, axis: i), degrees: true)
+        }
+    }
+
+    @ViewBuilder private var handShape: some View {
         heading("Shape · both hands")
         slider("Hand size", \.hand.size, 0.6...1.6)
         slider("Finger length", \.hand.fingerLength, 0.7...1.4)
@@ -376,27 +448,59 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var posture: some View {
-        heading("Left arm")
-        slider("Left arm lift", \.stance.leftArm, 0...140)
-        slider("Left forearm angle", \.stance.leftForearm, -75...175)
-        heading("Right arm")
-        slider("Right arm lift", \.stance.rightArm, 0...140)
-        slider("Right forearm angle", \.stance.rightForearm, -75...175)
-        heading("Balance")
-        slider("Head tilt", \.stance.tilt, -18...18)
-        slider("Foot spacing", \.stance.stance, 0.10...0.36)
-        HStack {
+        tabs(["Arms", "Spine", "Legs"], $jointPage, "joints")
+        if jointPage == "Arms" {
+            heading("Left arm")
+            angle("Left arm lift", \.stance.leftArm, 0...140)
+            angle("Left forearm angle", \.stance.leftForearm, -75...175)
+            angle("Left wrist bend", \.stance.joints.left.wristBend, -55...55)
+            angle("Left wrist roll", \.stance.joints.left.wristRoll, -85...85)
+            heading("Right arm")
+            angle("Right arm lift", \.stance.rightArm, 0...140)
+            angle("Right forearm angle", \.stance.rightForearm, -75...175)
+            angle("Right wrist bend", \.stance.joints.right.wristBend, -55...55)
+            angle("Right wrist roll", \.stance.joints.right.wristRoll, -85...85)
             Button("Mirror left arm") {
                 var copy = draft
                 copy.stance.rightArm = copy.stance.leftArm
                 copy.stance.rightForearm = copy.stance.leftForearm
+                copy.stance.joints.right.wristBend = copy.stance.joints.left.wristBend
+                copy.stance.joints.right.wristRoll = copy.stance.joints.left.wristRoll
                 session.edit(copy)
             }
-            Button("Reset pose") { session.field(\.posture).wrappedValue = nil }
-                .disabled(draft.posture == nil).accessibilityIdentifier("studio.resetPose")
+        } else if jointPage == "Spine" {
+            heading("Head")
+            angle("Head turn", \.stance.joints.headTurn, -65...65)
+            angle("Head nod", \.stance.joints.headNod, -30...35)
+            angle("Head tilt", \.stance.tilt, -18...18)
+            heading("Torso")
+            angle("Chest turn", \.stance.joints.chestTurn, -38...38)
+            angle("Forward lean", \.stance.joints.lean, -18...28)
+        } else {
+            slider("Foot spacing", \.stance.stance, 0.10...0.36)
+            heading("Left leg")
+            legControls("Left", \.stance.joints.left)
+            heading("Right leg")
+            legControls("Right", \.stance.joints.right)
+            Text("Step and lift use leg lengths. Raising a foot bends that knee.").font(.callout).foregroundStyle(.secondary)
         }
-        Text("Arm angles start at 0° pointing down. Foot spacing is a share of standing height. A custom pose adds a separate Picture Pose clip to the scene and GLB.")
+        Button("Reset pose") { session.field(\.posture).wrappedValue = nil }
+            .disabled(draft.posture == nil).accessibilityIdentifier("studio.resetPose")
+        Text("A custom pose adds a separate Picture Pose clip to the scene and GLB.")
             .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private func angle(_ label: String, _ path: WritableKeyPath<StudioCharacter, Double>, _ range: ClosedRange<Double>) -> some View {
+        row(label, session.field(path), range, degrees: true)
+    }
+
+    @ViewBuilder private func legControls(_ side: String, _ path: WritableKeyPath<StudioCharacter, PicturePose.Articulation.Side>) -> some View {
+        HStack(spacing: 16) {
+            slider("\(side) step", path.appending(path: \.step), -0.35...0.45)
+            slider("\(side) lift", path.appending(path: \.lift), 0...0.4)
+        }
+        angle("\(side) ankle pitch", path.appending(path: \.pitch), -22...38)
+        angle("\(side) foot turn", path.appending(path: \.toeOut), -20...35)
     }
 
     private func setting(_ key: FaceShape.Setting) -> Binding<Double> {
@@ -542,16 +646,72 @@ struct CharacterStudioView: View {
         }
     }
 
-    @ViewBuilder private var outfit: some View {
-        Picker("Style", selection: session.field(\.outfit)) {
-            ForEach(StudioCharacter.Outfit.allCases, id: \.self) { style in
-                Text(style.rawValue.capitalized).tag(style)
+    @ViewBuilder private var clearance: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                heading("Motion fit")
+                Spacer()
+                Text(draft.motion.title).foregroundStyle(accent)
             }
-        }
-        tint("Top", \.top)
-        tint("Bottom", \.bottom)
-        tint("Footwear", \.shoes)
-        Divider()
+            if session.checkingFit {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Checking clearance…")
+                    Spacer()
+                    Button("Cancel") { session.clearFit() }
+                }
+            } else if let review = session.fitReview {
+                let fit = review.current
+                let option = review.proposal
+                Text("\(fit.frames) poses · \(fit.samples) fabric samples").font(.callout).foregroundStyle(.secondary)
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 7) {
+                    GridRow {
+                        Text("Ease").gridColumnAlignment(.leading)
+                        Text(String(format: "%.2f", fit.ease))
+                        if let option { Text(String(format: "%.2f", option.ease)).foregroundStyle(accent) }
+                    }.fontWeight(.semibold)
+                    GridRow {
+                        Text("Under 5 mm")
+                        Text("\(fit.tight)")
+                        if let option { Text("\(option.tight)").foregroundStyle(accent) }
+                    }
+                    GridRow {
+                        Text("Inside body")
+                        Text("\(fit.inside)")
+                        if let option { Text("\(option.inside)").foregroundStyle(accent) }
+                    }
+                    GridRow {
+                        Text("Min. gap")
+                        Text(String(format: "%.1f mm", fit.minimum))
+                        if let option { Text(String(format: "%.1f mm", option.minimum)).foregroundStyle(accent) }
+                    }
+                    GridRow {
+                        Text("Trim inside")
+                        Text("\(fit.trimInside)")
+                        if let option { Text("\(option.trimInside)").foregroundStyle(accent) }
+                    }
+                }.monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
+                let whereWorst = fit.worstIsPose ? "standing pose" : "frame \(fit.worstFrame)"
+                Button("Inspect lowest gap · " + whereWorst) { session.inspectFit() }
+                    .accessibilityIdentifier("studio.inspectFit")
+                if let option {
+                    Button("Apply ease " + String(format: "%.2f", option.ease)) { session.applyFit() }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.applyFit")
+                } else {
+                    Text(fit.tight == 0 ? "All sampled fabric cleared 5 mm." : "No better fit in \(review.trials) settings.")
+                }
+                Text("Negative gaps flag possible clipping against the full body, including covered areas.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Compare sleeve and torso clearance across the clip and any standing pose.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Check clearance", systemImage: "ruler") { session.measureFit() }
+                    .accessibilityIdentifier("studio.measureFit")
+            }
+        }.padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private var outfit: some View {
         heading("Fitted layers")
         HStack(spacing: 4) {
             ForEach(StudioCharacter.Fittings.Outerwear.allCases, id: \.self) { layer in
@@ -568,10 +728,21 @@ struct CharacterStudioView: View {
         if draft.fittings.outerwear != .none {
             slider("Ease", \.fittings.ease)
             slider("Sleeves", \.fittings.sleeves)
+            clearance
         }
         Toggle("Boots", isOn: session.field(\.fittings.boots))
         Toggle("Gloves", isOn: session.field(\.fittings.gloves))
         if draft.fittings.outerwear != .none || draft.fittings.boots || draft.fittings.gloves { tint("Trim", \.fittings.trim) }
+        Divider()
+        heading("Base clothing")
+        Picker("Style", selection: session.field(\.outfit)) {
+            ForEach(StudioCharacter.Outfit.allCases, id: \.self) { style in
+                Text(style.rawValue.capitalized).tag(style)
+            }
+        }
+        tint("Top", \.top)
+        tint("Bottom", \.bottom)
+        tint("Footwear", \.shoes)
         if draft.outfit == .pleated {
             heading("Pleated skirt")
             slider("Length", \.hem)

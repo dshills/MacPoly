@@ -3,9 +3,212 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 import PolyStorage
+import simd
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testReviewShirtThroughMotionAndRebuildProposedFit() throws {
+        var draft = StudioCharacter()
+        XCTAssertThrowsError(try draft.measureFit())
+        draft.fittings.outerwear = .shirt
+        draft.fittings.ease = 0.46
+        draft.fittings.chest = 0.32
+        draft.fittings.waist = 0.2
+        draft.fittings.sleeves = 0.8
+        draft.controls.upperArm = 1.04
+        draft.controls.forearm = 1.04
+        draft.fittings.leftHand = .fist
+        draft.fittings.rightHand = .point
+        draft.stance.leftArm = 54
+        draft.stance.leftForearm = 133
+        draft.stance.joints.left.wristRoll = 17
+        draft.stance.joints.chestTurn = 15
+        draft.motion = .wave
+        draft.speed = 1.1
+        let original = draft
+        let review = try draft.reviewFit()
+        print("SHIRT", review)
+        XCTAssertEqual(draft, original)
+        XCTAssertEqual(review.current.frames, 14)
+        XCTAssertGreaterThan(review.current.samples, 1_000)
+        XCTAssertGreaterThan(review.current.trimSamples, 0)
+        let better = try XCTUnwrap(review.proposal)
+        XCTAssertEqual(review.trials, 5)
+        XCTAssertLessThan(better.ease, review.current.ease)
+        XCTAssertLessThan(better.tight, review.current.tight)
+        XCTAssertLessThanOrEqual(better.inside, review.current.inside)
+        XCTAssertLessThanOrEqual(better.trimInside, review.current.trimInside)
+        XCTAssertGreaterThanOrEqual(better.minimum, review.current.minimum - 0.001)
+        draft.fittings.ease = better.ease
+        let reread = try StudioCharacter.read(draft.encoded())
+        let measured = try reread.measureFit()
+        XCTAssertEqual(measured.inside, better.inside)
+        XCTAssertEqual(measured.tight, better.tight)
+        XCTAssertEqual(measured.minimum, better.minimum, accuracy: 0.001)
+        XCTAssertEqual(measured.samples, better.samples)
+        XCTAssertEqual(measured.worstFrame, better.worstFrame)
+    }
+
+    func testBlouseAndJacketClearanceUseOnlyOuterwear() throws {
+        for piece in [StudioCharacter.Fittings.Outerwear.blouse, .jacket] {
+            var draft = StudioCharacter(.theo)
+            draft.fittings.outerwear = piece
+            draft.fittings.boots = true
+            draft.fittings.gloves = true
+            draft.fittings.ease = 0.42
+            draft.motion = .walk
+            let fit = try draft.measureFit()
+            print("WALK", piece, fit)
+            XCTAssertEqual(fit.frames, 13)
+            XCTAssertGreaterThan(fit.samples, 0)
+            XCTAssertTrue(fit.minimum.isFinite)
+            XCTAssertFalse(fit.worstIsPose)
+        }
+    }
+
+    func testFitCountsEachFrameOnceOnShortRuns() throws {
+        var runner = StudioCharacter()
+        runner.height = 1.30
+        runner.legs = 0.36
+        runner.speed = 1.5
+        runner.motion = .run
+        runner.fittings.outerwear = .shirt
+        let made = try runner.make()
+        let clip = try XCTUnwrap(made.scene.clips[try XCTUnwrap(made.clipID)])
+        let count = clip.endFrame - clip.startFrame + 1
+        XCTAssertLessThan(count, 13)
+        let fit = try runner.measureFit()
+        XCTAssertEqual(fit.frames, count)
+        XCTAssertEqual(fit.worstFrame, clip.startFrame + (count - 1) * fit.worstStep / 24)
+        XCTAssertEqual(fit.samples % count, 0)
+    }
+
+    func testSingleFingerKeepsOtherDigitsAndKeysEveryClip() throws {
+        var draft = StudioCharacter(.kai)
+        draft.motion = .wave
+        draft.stance.leftArm = 54
+        draft.fittings.leftHand = .relaxed
+        draft.fittings.rightHand = .point
+        let legacy = try draft.encoded()
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("\"angles\""))
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("\"offsets\""))
+        XCTAssertEqual(try StudioCharacter.read(legacy), draft)
+        var preview = StudioCharacter.Preview()
+        let start = try preview.prepare(draft, animated: true)
+        draft.controls.left[.index, axis: 2] = 57
+        let end = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(start.skeletonID, end.skeletonID)
+        let rest = try XCTUnwrap(start.scene.skeletons[start.skeletonID])
+        let posed = try XCTUnwrap(end.scene.skeletons[end.skeletonID])
+        let hand = try XCTUnwrap(try HumanBones(rest).left.fullHand)
+        let tip = hand.digits[HandModel.Finger.index.rawValue][2]
+        let changed = rest.joints.filter { rest.poseOverrides[$0.id] != posed.poseOverrides[$0.id] }
+        XCTAssertEqual(changed.map(\.id), [tip])
+        var custom = HandPose.Ready.relaxed.pose
+        custom.fingers[0].z = 57
+        XCTAssertEqual(posed.poseOverrides[tip], hand.locals(custom, in: rest)[tip])
+        draft.controls.right[.thumb, axis: 0] = 55
+        draft.controls.right[.thumb, axis: 3] = 26
+        let made = try StudioCharacter.read(draft.encoded()).make()
+        let rig = try XCTUnwrap(made.scene.skeletons[made.skeletonID]), bones = try HumanBones(rig)
+        let index = try XCTUnwrap(bones.left.fullHand).digits[1][2]
+        let thumb = try XCTUnwrap(bones.right.fullHand).digits[0][2]
+        for clip in made.scene.clips.values {
+            for bone in [index, thumb] {
+                let track = try XCTUnwrap(clip.tracks.first { $0.target == .jointRotation(rig.id, bone) })
+                XCTAssertEqual(track.keyframes.count, 1)
+                guard case .quat(let rotation) = track.keyframes.first?.value else { return XCTFail("Missing joint turn") }
+                XCTAssertLessThan(try XCTUnwrap(rig.poseOverrides[bone]).rotation.angularDistanceRadians(to: rotation), 1e-6)
+            }
+        }
+        XCTAssertEqual(made.scene.clips.count, 3)
+        draft.controls.left.reset(.index)
+        draft.controls.right.reset(.thumb)
+        XCTAssertEqual(try draft.encoded(), legacy)
+        draft.controls.left[.ring, axis: 4] = 12
+        XCTAssertThrowsError(try draft.encoded())
+        draft.controls.left.reset(.ring)
+        draft.controls.right[.thumb, axis: 1] = 500
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
+    func testStandingJointsMatchPoseClipWithoutChangingWalk() throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .walk
+        draft.wearsHair = false
+        draft.stance.leftArm = 55
+        draft.fittings.rightHand = .relaxed
+        draft.controls.right[.ring, axis: 0] = 72
+        var cache = StudioCharacter.Preview()
+        let original = try cache.prepare(draft, animated: false)
+        let initialRig = try XCTUnwrap(original.scene.skeletons[original.skeletonID])
+        let initialWorlds = SkinningEvaluator.evaluateSkeleton(initialRig).jointWorldMatrices
+        let limbs = try HumanBones(initialRig)
+        draft.stance.joints.left.wristRoll = -48
+        draft.stance.joints.left.wristBend = 22
+        let wrist = try cache.prepare(draft, animated: false)
+        let wristRig = try XCTUnwrap(wrist.scene.skeletons[original.skeletonID])
+        let moved = SkinningEvaluator.evaluateSkeleton(wristRig).jointWorldMatrices
+        let a = try XCTUnwrap(initialWorlds[limbs.left.hand]), b = try XCTUnwrap(moved[limbs.left.hand])
+        XCTAssertLessThan(simd_distance(a.transformPoint(.zero), b.transformPoint(.zero)), 1e-7)
+        XCTAssertGreaterThan(simd_distance(a.columns.0, b.columns.0) + simd_distance(a.columns.1, b.columns.1), 0.1)
+        XCTAssertEqual(initialWorlds[limbs.right.hand], moved[limbs.right.hand])
+        draft.stance.joints.right.step = 0.21
+        draft.stance.joints.right.lift = 0.19
+        draft.stance.joints.right.toeOut = 14
+        draft.stance.joints.right.pitch = 11
+        draft.stance.joints.headTurn = 21
+        draft.stance.joints.headNod = -8
+        draft.stance.joints.chestTurn = -12
+        draft.stance.joints.lean = 9
+        let still = try cache.prepare(draft, animated: false)
+        let moving = try cache.prepare(draft, animated: true)
+        let saved = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(saved, draft)
+        let made = try saved.make()
+        func matrices(_ scene: DocumentSnapshot, _ id: SkeletonID, _ clip: ClipID?, _ frame: Int) throws -> [String: simd_double4x4] {
+            let rig = try XCTUnwrap(scene.skeletons[id])
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, frame: frame).pose
+            let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: world, curves: scene.rigCurves)
+            return try Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.name, try XCTUnwrap(solved.jointWorldMatrices[$0.id])) })
+        }
+        let standing = try matrices(still.scene, still.skeletonID, nil, 0)
+        let foot = try XCTUnwrap(standing["Foot.R"]).transformPoint(.zero)
+        let ground = try XCTUnwrap(initialWorlds[limbs.right.foot]).transformPoint(.zero)
+        XCTAssertGreaterThan(foot.y - ground.y, 0.12)
+        XCTAssertGreaterThan(foot.z - ground.z, 0.12)
+        let pose = try XCTUnwrap(made.scene.clips.values.first { $0.name.hasSuffix("Picture Pose") })
+        for (source, target) in [(standing, try matrices(made.scene, made.skeletonID, pose.id, 0)),
+                                 (try matrices(moving.scene, moving.skeletonID, moving.clipID, 13),
+                                  try matrices(made.scene, made.skeletonID, made.clipID, 13))] {
+            for (name, left) in source {
+                let right = try XCTUnwrap(target[name])
+                let delta = (0..<4).map { simd_distance(left[$0], right[$0]) }.max() ?? 0
+                XCTAssertLessThan(delta, 1e-5, name)
+            }
+        }
+        _ = try StudioDelivery.export(made.scene, bodyID: made.bodyID)
+        // Cancelling the template's one-degree lean produces exact rest
+        // rotations. They must not inherit the neutral stance's head tilt.
+        draft.posture = nil
+        draft.stance.joints.lean = -1
+        let direct = try draft.make(animated: false)
+        let interactive = try cache.prepare(draft, animated: false)
+        let delivery = try draft.make()
+        let neutralPose = try XCTUnwrap(delivery.scene.clips.values.first { $0.name.hasSuffix("Picture Pose") })
+        let directBones = try matrices(direct.scene, direct.skeletonID, nil, 0)
+        for target in [try matrices(interactive.scene, interactive.skeletonID, nil, 0),
+                       try matrices(delivery.scene, delivery.skeletonID, neutralPose.id, 0)] {
+            for (name, left) in directBones {
+                let right = try XCTUnwrap(target[name])
+                XCTAssertLessThan((0..<4).map { simd_distance(left[$0], right[$0]) }.max() ?? 0, 1e-5, name)
+            }
+        }
+        draft.stance.joints.left.lift = -0.2
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
     func testLimbProportionsMoveTheRestRigAndSkinAtAnOffset() throws {
         var draft = StudioCharacter()
         draft.wearsHair = false

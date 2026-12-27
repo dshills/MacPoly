@@ -67,7 +67,7 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
         [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
-        for view in body left right face expression hair wardrobe standing wave; do
+        for view in body left digits right thumb face expression hair wardrobe standing spine legs wave fit; do
             test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view.png"
             test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view-panel.png"
         done

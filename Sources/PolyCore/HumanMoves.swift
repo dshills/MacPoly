@@ -766,6 +766,29 @@ public extension HumanBones {
 /// Observed screen directions in fractions of standing height. Positive x
 /// is the person's left in a front view, positive y points up.
 public struct PicturePose: Sendable, Equatable {
+    /// Static direction offsets in degrees. Step and lift use leg lengths,
+    /// so the same pose can be applied to characters of different heights.
+    public struct Articulation: Codable, Sendable, Equatable {
+        public struct Side: Codable, Sendable, Equatable {
+            public var wristBend = 0.0, wristRoll = 0.0
+            public var step = 0.0, lift = 0.0, pitch = 0.0, toeOut = 0.0
+            public init() {}
+            var valid: Bool {
+                (-55...55).contains(wristBend) && (-85...85).contains(wristRoll)
+                    && (-0.35...0.45).contains(step) && (0...0.4).contains(lift)
+                    && (-22...38).contains(pitch) && (-20...35).contains(toeOut)
+            }
+        }
+        public var left = Side(), right = Side()
+        public var headTurn = 0.0, headNod = 0.0, chestTurn = 0.0, lean = 0.0
+        public init() {}
+        public var valid: Bool {
+            (-65...65).contains(headTurn) && (-30...35).contains(headNod)
+                && (-38...38).contains(chestTurn) && (-18...28).contains(lean) && left.valid && right.valid
+        }
+    }
+
+    public var articulation = Articulation()
     public struct Arm: Sendable, Equatable {
         public let upper, lower: SIMD2<Double>
 
@@ -795,7 +818,9 @@ public struct PicturePose: Sendable, Equatable {
         var mover = try Mover(body, size)
         mover.aims = true
         var m = body.ready(.natural, mover)
-        m.headTurn.z = tiltDegrees
+        guard articulation.valid else { throw PolyCoreError.invalidOperation("Check the joint angles and foot positions.") }
+        m.headTurn = [articulation.headNod, articulation.headTurn, tiltDegrees]
+        m.chestTurn += [articulation.lean, articulation.chestTurn, 0]
         m.grips = [0.22, 0.22]
         func fit(_ arm: Arm, _ i: Int) -> SIMD3<Double> {
             let side = body.side(isLeft: i == 0), sign = i == 0 ? 1.0 : -1
@@ -821,12 +846,43 @@ public struct PicturePose: Sendable, Equatable {
             let offset = simd_dot(mover.rest(side.foot) - mover.rest(body.hips), body.side) * sign
             m.feet[i].ankle.x = min(0.38, max(0, (stanceWidth * height / 2 - offset) / size.leg))
             m.feet[i].out = 5 + m.feet[i].ankle.x * 18
+            let offsets = i == 0 ? articulation.left : articulation.right
+            m.feet[i].out += offsets.toeOut
+            if offsets.pitch != 0 {
+                m.feet[i].pitch = offsets.pitch
+                m.feet[i].ankle += mover.rolled(offsets.pitch, isLeft: i == 0)
+                let floor = mover.soleHeight(m.feet[i], isLeft: i == 0)
+                m.feet[i].ankle.y -= min(0, floor)
+            }
+            m.feet[i].ankle += [0, offsets.lift, offsets.step]
             return upper
         }
         let l = fit(left, 0), r = fit(right, 1)
         m.armPoles = (l, r)
         m.hips.y -= max(0, mover.lack(m))
-        return mover.change(m)
+        var change = mover.change(m)
+        // A precise zero is an instruction too. The sparse motion solver
+        // drops rest rotations, which would inherit the neutral stance's
+        // tilt in both a cached preview and a one-key Picture Pose.
+        let trunk = [body.spine, body.chest, body.neck, body.head].compactMap { $0 }
+        for joint in body.skeleton.joints where trunk.contains(joint.id) && change.bones[joint.id] == nil {
+            change.bones[joint.id] = joint.restLocalTransform
+        }
+        for (side, offset, sign) in [(body.left, articulation.left, 1.0), (body.right, articulation.right, -1.0)] {
+            guard offset.wristRoll != 0 || offset.wristBend != 0 else { continue }
+            guard let hand = side.fullHand, let wrist = body.skeleton.joints.first(where: { $0.id == side.hand }),
+                  let world = body.skeleton.restWorldMatrices()[side.hand] else {
+                throw PolyCoreError.invalidOperation("Wrist posing requires a hand with individual fingers.")
+            }
+            let axis = world.inverse.transformDirection(hand.axes.columns.0)
+            let across = world.inverse.transformDirection(hand.axes.columns.2)
+            var local = change.bones[side.hand] ?? wrist.restLocalTransform
+            let roll = Quatd(axis: axis, angleDegrees: sign * offset.wristRoll)
+            let bend = Quatd(axis: across, angleDegrees: -sign * offset.wristBend)
+            local.rotation = (local.rotation * roll * bend).normalized() ?? local.rotation
+            change.bones[side.hand] = local
+        }
+        return change
     }
 }
 

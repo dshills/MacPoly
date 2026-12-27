@@ -266,7 +266,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         guard let data = scene.objects[id]?.kind.meshData, let rig = scene.skeletons[made.skeletonID] else {
             throw PolyCoreError.invalidOperation("The Studio figure is missing its skin or skeleton.")
         }
-        scene.skeletons[rig.id] = try posedRig(rig, in: scene)
+        // Sparse actions inherit any unkeyed joint from the standing rig.
+        // Use the same neutral base as Preview and key custom joints only in Picture Pose.
+        scene.skeletons[rig.id] = try posedRig(rig, in: scene, usePosture: !animated)
         try apply(expression(on: id, data: data))
         for case let slot? in data.materialSlots {
             guard var material = scene.materials[slot], material.name == "\(label) \(CharacterBody.Part.skin.title)" else { continue }

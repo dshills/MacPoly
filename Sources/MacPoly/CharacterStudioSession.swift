@@ -161,7 +161,7 @@ extension MacPolyDocumentController {
             }
             return result
         }
-        func act(_ id: String, increment: Bool = false) async throws {
+        func act(_ id: String, increment: Bool = false, decrement: Bool = false) async throws {
             var element: AnyObject?
             for _ in 0..<25 {
                 element = controls()["studio." + id]
@@ -171,14 +171,36 @@ extension MacPolyDocumentController {
             guard let element else {
                 throw PolyCoreError.invalidOperation("Studio missing \(id). Found \(controls().keys.sorted())")
             }
-            let done = increment ? element.accessibilityPerformIncrement?() : element.accessibilityPerformPress?()
+            let done = increment ? element.accessibilityPerformIncrement?()
+                : decrement ? element.accessibilityPerformDecrement?() : element.accessibilityPerformPress?()
             try expect(done == true, id + " dispatch")
             try await Task.sleep(for: .milliseconds(100))
             print("STUDIO ACTION \(id)")
         }
         func picture(_ label: String) async throws {
             try await settle()
-            try InterfaceSnapshots.save(window, as: "controls-" + label, inspectorWidth: 326)
+            let name = "controls-" + label
+            let panel = folder.appendingPathComponent(name + "-panel.png")
+            for attempt in 1...6 {
+                window.contentView?.needsDisplay = true
+                window.display()
+                try await Task.sleep(for: .milliseconds(150 * attempt))
+                try InterfaceSnapshots.save(window, as: name, inspectorWidth: 326)
+                // Offscreen windows can briefly lose their backing. Never
+                // accept a transparent or solid-black inspector as evidence.
+                guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: panel)) else { continue }
+                var ink = 0
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                           color.alphaComponent > 0.8, color.greenComponent > 0.6 {
+                            ink += 1
+                            if ink >= 35 { return }
+                        }
+                    }
+                }
+            }
+            throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
         try await settle()
         let first = session.recipe
@@ -210,6 +232,11 @@ extension MacPolyDocumentController {
         session.field(\.fittings.waist).wrappedValue = limbs.fittings.waist
         session.editing(false)
         try expect(session.recipe == limbs && session.canRedo, "return-to-origin preserves redo")
+        session.editing(true)
+        session.field(\.stance.joints.left.wristRoll).wrappedValue = 17
+        session.field(\.stance.joints.left.wristRoll).wrappedValue = 0
+        session.editing(false)
+        try expect(session.recipe == limbs && session.canRedo, "returning wrist to zero keeps implicit posture")
         try await act("redo")
         try expect(session.recipe.fittings.chest == 0.32, "redo full drag")
         try await act("control.Waist", increment: true)
@@ -239,12 +266,39 @@ extension MacPolyDocumentController {
         try await act("gesture.fist")
         try await act("control.Thumb", increment: true)
         try await picture("left")
+        let fist = session.recipe
+        let closed = session.image?.dataProvider?.data
+        try await act("handPage.Fingers")
+        try await act("digit.Index")
+        for _ in 0..<4 { try await act("control.Knuckle bend", decrement: true) }
+        for _ in 0..<5 { try await act("control.Middle bend", decrement: true) }
+        for _ in 0..<4 { try await act("control.Tip bend", decrement: true) }
+        try await act("control.Side angle", increment: true)
+        let index = session.recipe
+        try expect((0..<4).allSatisfy { index.controls.left[.index, axis: $0] != nil }
+                   && !index.controls.left.customized(.middle) && index.controls.right == fist.controls.right, "individual finger")
+        try await picture("digits")
+        guard let closed, let open = session.image?.dataProvider?.data, !CFEqual(closed, open) else {
+            throw PolyCoreError.invalidOperation("Index controls did not change the hand preview.")
+        }
+        try await act("resetDigit")
+        try expect(session.recipe == fist, "reset index only")
+        try await act("undo")
+        try expect(session.recipe == index, "undo finger reset")
+        try await act("handPage.Gesture")
         try await act("right")
         try await act("gesture.point")
         try await act("control.Spread", increment: true)
         try expect(session.recipe.fittings.leftHand == .fist && session.recipe.fittings.rightHand == .point
                    && session.recipe.controls.left.thumb > 0 && session.recipe.controls.right.spread > 0, "independent hands")
         try await picture("right")
+        try await act("handPage.Fingers")
+        try await act("digit.Thumb")
+        try await act("control.Opposition", decrement: true)
+        try await act("control.Across palm", increment: true)
+        try expect(session.recipe.controls.right.customized(.thumb) && session.recipe.controls.left == index.controls.left,
+                   "independent thumb")
+        try await picture("thumb")
         try await act("Hair")
         try await act("control.Fringe over eyes", increment: true)
         try await act("control.Tip depth", increment: true)
@@ -259,10 +313,33 @@ extension MacPolyDocumentController {
         try await act("standing")
         for _ in 0..<3 { try await act("control.Left arm lift", increment: true) }
         for _ in 0..<5 { try await act("control.Left forearm angle", increment: true) }
-        try await act("control.Head tilt", increment: true)
-        try expect(session.recipe.stance.leftArm > 48 && session.recipe.stance.leftForearm > 100
-                   && session.recipe.stance.rightArm == 12 && session.recipe.stance.tilt > 0, "manual pose")
+        try await act("control.Left wrist roll", increment: true)
+        try await act("control.Right wrist bend", decrement: true)
+        try expect(session.recipe.stance.joints.left.wristRoll > 0 && session.recipe.stance.joints.right.wristBend < 0
+                   && session.recipe.stance.joints.right.wristRoll == 0, "wrist isolation")
         try await picture("standing")
+        try await act("joints.Spine")
+        try await act("control.Head tilt", increment: true)
+        try await act("control.Head turn", decrement: true)
+        try await act("control.Head nod", increment: true)
+        for _ in 0..<2 { try await act("control.Chest turn", increment: true) }
+        try await act("control.Forward lean", increment: true)
+        try expect(session.recipe.stance.leftArm > 48 && session.recipe.stance.leftForearm > 100
+                   && session.recipe.stance.rightArm == 12 && session.recipe.stance.tilt > 0
+                   && session.recipe.stance.joints.headTurn < 0 && session.recipe.stance.joints.headNod > 0
+                   && session.recipe.stance.joints.chestTurn > 0 && session.recipe.stance.joints.lean > 0, "manual pose")
+        try await picture("spine")
+        try await act("joints.Legs")
+        for _ in 0..<3 {
+            try await act("control.Left step", increment: true)
+            try await act("control.Left lift", increment: true)
+        }
+        try await act("control.Left ankle pitch", increment: true)
+        try await act("control.Right foot turn", increment: true)
+        let raised = session.recipe.stance.joints
+        try expect(raised.left.lift > 0 && raised.left.step > 0 && raised.left.pitch > 0 && raised.right.toeOut > 0
+                   && raised.right.lift == 0 && raised.left.toeOut == 0, "independent foot")
+        try await picture("legs")
         try await act("clip")
         try await act("motion.wave")
         try await act("control.Speed", increment: true)
@@ -282,6 +359,27 @@ extension MacPolyDocumentController {
         try await act("Hands")
         try await settle()
         try expect(session.animated && paused == session.step, "hand preview keeps clip sample")
+        try await act("Wardrobe")
+        let prior = session.recipe
+        try await act("measureFit")
+        let limit = ContinuousClock.now + .seconds(120)
+        while session.checkingFit && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(100)) }
+        guard let review = session.fitReview else {
+            throw PolyCoreError.invalidOperation("Missing fit review. \(session.error)")
+        }
+        print("STUDIO FIT \(review)")
+        try expect(session.recipe == prior && review.current.frames == 14, "read-only motion fit")
+        try await act("inspectFit")
+        try await picture("fit")
+        try expect(session.animated != review.current.worstIsPose && session.step == review.current.worstStep, "inspect fit")
+        guard let better = review.proposal else { throw PolyCoreError.invalidOperation("No shirt fit improvement.") }
+        try await act("applyFit")
+        let fitted = session.recipe
+        try expect(fitted.fittings.ease == better.ease && session.fitReview == nil, "apply reviewed fit")
+        try await act("undo")
+        try expect(session.recipe == prior && session.fitReview == nil, "undo fit")
+        try await act("redo")
+        try expect(session.recipe == fitted, "redo fit")
         try await act("Motion")
         let saved = session.recipe
         try await act("save")
@@ -463,6 +561,8 @@ private actor CharacterStudioPreview {
     var frameCount = 0
     var arm = 0.0
     var leg = 0.0
+    private(set) var fitReview: StudioCharacter.FitReview?
+    private(set) var checkingFit = false
     private var saved = StudioCharacter()
     private var recipeURL: URL?
     #if DEBUG
@@ -477,6 +577,7 @@ private actor CharacterStudioPreview {
     private let preview = CharacterStudioPreview()
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var delivery: Task<Void, Never>?
+    @ObservationIgnored private var fitting: Task<Void, Never>?
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !next.isEmpty }
 
@@ -515,6 +616,10 @@ private actor CharacterStudioPreview {
             if dragOrigin == nil { dragOrigin = recipe }
         } else if let start = dragOrigin {
             dragOrigin = nil
+            if start.posture == nil, recipe.posture == StudioCharacter.Posture() {
+                recipe.posture = nil
+                refresh()
+            }
             if start != recipe { remember(start) }
         }
         lastChange = .distantPast
@@ -529,6 +634,7 @@ private actor CharacterStudioPreview {
 
     func edit(_ value: StudioCharacter, key: AnyKeyPath? = nil) {
         guard !busy, value != recipe else { return }
+        clearFit()
         let now = Date()
         // A shared color panel and the name editor stream values without
         // Slider's editing callbacks. Never combine different fields.
@@ -568,6 +674,7 @@ private actor CharacterStudioPreview {
     }
 
     private func restore(_ value: StudioCharacter) {
+        clearFit()
         dragOrigin = nil
         lastChange = .distantPast
         if recipe.layers != value.layers { hairLayers.removeAll() }
@@ -619,10 +726,59 @@ private actor CharacterStudioPreview {
     }
 
     func stop() {
+        clearFit()
         drawing?.cancel()
         delivery?.cancel()
         playing = false
         owner = nil
+    }
+
+    func clearFit() {
+        fitting?.cancel()
+        fitting = nil
+        fitReview = nil
+        checkingFit = false
+    }
+
+    func measureFit() {
+        guard !busy, !checkingFit, recipe.fittings.outerwear != .none else { return }
+        editing(false)
+        playing = false
+        let value = recipe
+        notice = ""
+        error = ""
+        checkingFit = true
+        fitting = Task { [weak self] in
+            let task = Task.detached(priority: .utility) { try value.reviewFit() }
+            defer {
+                if !Task.isCancelled { self?.checkingFit = false }
+            }
+            do {
+                let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+                guard !Task.isCancelled, let self, recipe == value else { return }
+                fitReview = result
+            } catch {
+                if !Task.isCancelled { self?.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func inspectFit() {
+        guard let fit = fitReview?.current else { return }
+        animated = !fit.worstIsPose
+        playing = false
+        step = fit.worstStep
+        portrait = false
+        zoom = 1
+        refresh()
+    }
+
+    func applyFit() {
+        guard !busy, let proposed = fitReview?.proposal else { return }
+        var value = recipe
+        value.fittings.ease = proposed.ease
+        edit(value)
+        notice = "Applied ease " + String(format: "%.2f", proposed.ease) + ". Undo to restore the previous fit."
     }
 
     func mayDiscard() -> Bool {
