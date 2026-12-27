@@ -272,10 +272,13 @@ struct PathGraph {
         steps = true;
         faceStep = false;
         const auto from = hops(a,edgeMode), to = hops(b,edgeMode);
-        Index minimum = kInvalidIdx;
-        for (Index i = 0; i < from.size(); ++i) if (to[i] == 0) minimum = std::min(minimum, from[i]);
-        if (minimum == kInvalidIdx) return {};
-        auto inside = [&](Index i) { return uint64_t(from[i]) + to[i] == minimum; };
+        // Blender measures from the other edge to BOTH ends of the active
+        // edge. The farther end sets the limit, so swapping edges can matter.
+        const Index limit = edgeMode
+            ? std::max(to[mesh.vertIndex.at(mesh.edges[a].v0)], to[mesh.vertIndex.at(mesh.edges[a].v1)])
+            : to[a];
+        if (limit == kInvalidIdx) return {};
+        auto inside = [&](Index i) { return uint64_t(from[i]) + to[i] <= limit; };
         std::vector<uint64_t> selected;
         if (edgeMode) {
             for (const auto& e : mesh.edges) {

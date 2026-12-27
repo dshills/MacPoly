@@ -67,6 +67,58 @@ final class MeshShortestPathTests: XCTestCase {
         }
     }
 
+    func testEdgeFillInBothDirectionsAgainstBlender() throws {
+        struct Study: Decodable {
+            let points: [[Double]]
+            let faces: [[UInt32]]
+            let edges: [[Int]]
+            let masks: [UInt64]
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("Fixtures/Parity/edge-fill.json")
+        let studies = try JSONDecoder().decode([Study].self, from: Data(contentsOf: file))
+        XCTAssertEqual(studies.count, 22)
+        XCTAssertEqual(studies.reduce(0) { $0 + $1.masks.count }, 5890)
+        for (index, study) in studies.enumerated() {
+            let mesh = try MeshHandle.buildFromRaw(
+                positions: study.points.map { SIMD3<Double>($0[0], $0[1], $0[2]) },
+                faceCornerCounts: study.faces.map { UInt32($0.count) },
+                faceVertexIndices: study.faces.flatMap { $0 }).get().mesh
+            let offsets = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+            var byPair = [[Int]: UInt64]()
+            for e in mesh.edges {
+                let pair = [try XCTUnwrap(offsets[e.v0]), try XCTUnwrap(offsets[e.v1])]
+                byPair[pair.sorted()] = e.id
+            }
+            let ids = try study.edges.map { try XCTUnwrap(byPair[$0]) }
+            XCTAssertEqual(ids.count, mesh.edgeCount)
+            var doc = DocumentSnapshot.makeEmpty()
+            let obj = SceneObject(name: "Fill", collectionID: doc.rootCollectionID,
+                                  kind: .mesh(.init(meshID: mesh.meshID)))
+            doc.meshes[mesh.meshID] = mesh
+            doc.objects[obj.id] = obj
+            doc.objectOrder = [obj.id]
+            // Generator order is first click then active edge. Each bit indexes
+            // one lexicographically sorted pair of vertex offsets.
+            var masks = study.masks.makeIterator()
+            for first in ids {
+                for active in ids where first != active {
+                    let mask = try XCTUnwrap(masks.next())
+                    let expected = Set(ids.indices.filter { mask & (1 << $0) != 0 }.map { ids[$0] })
+                    var selection = SelectionState(mode: .edit, domain: .edge,
+                        selectedObjectIDs: [obj.id], activeObjectID: obj.id,
+                        selectedEdgeIDs: [first, active], activeElementID: active)
+                    try selection.selectShortestPath(in: doc, options: .init(route: .fill))
+                    XCTAssertEqual(selection.selectedEdgeIDs, expected,
+                                   "Study \(index), edges \(first) then \(active)")
+                    XCTAssertEqual(selection.activeElementID, expected.isEmpty ? nil : active)
+                }
+            }
+            XCTAssertNil(masks.next())
+        }
+    }
+
     /// Quads split along alternating diagonals, on a flat or uneven surface.
     private func triangles(uneven: Bool) throws -> MeshHandle {
         var points = [SIMD3<Double>](), corners = [UInt32]()

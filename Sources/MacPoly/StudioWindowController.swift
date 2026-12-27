@@ -564,7 +564,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     private func selectShortestPath() {
         let dialog = NSAlert()
         dialog.messageText = "Select Shortest Path"
-        dialog.informativeText = "Choose two endpoints per mesh. Repeats start at the active element. Both endpoints stay selected. Fill uses all shortest routes by step count and ignores the other options."
+        dialog.informativeText = "Choose two endpoints per mesh. Repeats start at the active element. Fill ignores the other options. In edge mode, Fill depends on the active edge and clears the pair if there are no more edges to select."
         let route = NSPopUpButton()
         route.addItems(withTitles: ["Local Distance", "Fewest Steps", "Fill Shortest Region"])
         route.setAccessibilityLabel("Path calculation")

@@ -84,8 +84,12 @@ public extension SelectionState {
             let ids = try mesh.shortestPath(in: domain, from: first, to: last, options: options,
                                             documentID: snapshot.documentID)
             var result = MeshComponentSelection()
-            result[domain] = Set(ids)
-            result.active = first
+            // Blender toggles an already filled pair off. Keep the geometry
+            // query nonempty to distinguish this case from disconnected islands.
+            if domain != .edge || options.route != .fill || ids.count > 2 {
+                result[domain] = Set(ids)
+                result.active = first
+            }
             next.setComponents(result, for: object)
         }
         self = next

@@ -1,11 +1,11 @@
 # Shortest path selection
 
-Enter Edit Mode and select two vertices, two edges or two faces on a mesh. Choose **Edit → Mesh Selection → Shortest Path…**. The active endpoint starts the checker pattern. The default keeps the whole path. To keep alternate elements, set Select to 1 and Skip to 1. Offset shifts the pattern and allows negative values. Both original endpoints remain selected.
+Enter Edit Mode and select two vertices, two edges or two faces on a mesh. Choose **Edit → Mesh Selection → Shortest Path…**. The active endpoint starts the checker pattern. The default keeps the whole path. To keep alternate elements, set Select to 1 and Skip to 1. Offset shifts the pattern and allows negative values. Checker patterns always keep both endpoints.
 
 - **Local Distance** runs Dijkstra on mesh-local coordinates. Vertex steps measure lengths. Edge and face steps favor straighter crossings. Object transforms do not change the route.
 - **Fewest Steps** counts each transition equally.
 - **Face stepping** allows vertex diagonals, edge rings across polygons and faces connected at a vertex.
-- **Fill Shortest Region** uses two breadth-first distance maps. An edge region includes the edges inside the vertex corridor. Fill ignores other options.
+- **Fill Shortest Region** uses two breadth-first distance maps. For edges, click order matters. The distance limit is the number of steps from the first edge to the farther endpoint of the active edge. Include edges whose two vertices fall within that combined distance from the seeds. If the region contains just the two original edges, Fill clears them. Fill ignores other options.
 
 Several visible, unlocked meshes can participate. Select two endpoints per participating mesh. Empty cages remain untouched. A disconnected pair, stale endpoint or ambiguous selection fails without changing the other selections. This command changes selection only. It does not mark seams, bevels, creases or sharp edges.
 
@@ -21,7 +21,13 @@ Several routes often share the lowest cost. The search settles them the same way
 
 Ties therefore depend on the start element and on the stored order of elements. Swapping the endpoints or reordering polygons can choose another route of equal cost.
 
-These rules were also compared once with Blender 5.3.0 on seven other small meshes: flat, wide and uneven sheets, triangles, a tube, a sheet with holes and one with shuffled elements. Of 1,512 selections, 1,227 matched, up from 1,008 with ties resolved by stable ID. That comparison is not part of the fixture. The largest remaining differences are edge regions from Fill (16 of 84 matched) and edge rings with Face stepping (44 of 84). Fill has no tie to resolve, so its rule for edges differs. Ties between lengths that are not exact in binary can also differ, because MacPoly adds in double precision. The edge-ring metric uses edge midpoints.
+A separate exploratory comparison on seven small meshes matched 1,227 of 1,512 selections after tie handling changed, up from 1,008. That run preceded the edge Fill change below. Only 44 of 84 edge rings with Face stepping matched. MacPoly uses edge midpoints for that metric and accumulates lengths in double precision. The seven-mesh comparison has not been repeated after the Fill change.
+
+### Edge Fill and click order
+
+The [edge Fill generator](../Scripts/Parity/edge_fill.py) tests every ordered pair of different edges on 22 meshes, including triangulated sheets, quads, polygons and open tubes. The [reference selections](../Fixtures/Parity/edge-fill.json) use one bit per edge in sorted vertex-pair order. The outer loop iterates the first click and the inner loop iterates the active edge, skipping equal pairs. The native selection test matches all 5,890 results from Blender 5.3.0, including pairs that toggle off. This comparison covers visible geometry.
+
+For example, on the 3 × 2 sheet split into triangles, select edge (0,1) followed by (2,5). Four edges are selected. Reverse the clicks and seven edges are selected.
 
 With `blender` pointing to a Blender executable, regenerate the oracle in a temporary file and compare it without changing the fixture.
 
@@ -30,6 +36,9 @@ out=$(mktemp)
 "$blender" --background --threads 1 --factory-startup --disable-autoexec --python-exit-code 1 \
   --python Scripts/Parity/mesh_paths.py -- "$out"
 cmp "$out" Fixtures/Parity/shortest-path.json
+"$blender" --background --threads 1 --factory-startup --disable-autoexec --python-exit-code 1 \
+  --python Scripts/Parity/edge_fill.py -- "$out"
+cmp "$out" Fixtures/Parity/edge-fill.json
 ```
 
 Blender’s [path implementation](https://github.com/blender/blender/blob/main/source/blender/bmesh/tools/bmesh_path.cc) and [operator options](https://github.com/blender/blender/blob/main/source/blender/editors/mesh/editmesh_path.cc) informed the adjacency and metric comparison.
