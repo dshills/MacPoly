@@ -2172,14 +2172,14 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
         return true;
     }; };
 
-    // A certified source and the same tolerance prove every untouched element.
-    // Each changed vertex owns all its incident edges, including loose edges,
-    // and its corner list visits every incident polygon.
+    // A sparse edit visits faces in vertex order and may see the same face
+    // several times. Collect unique failures before assigning any diagonals.
+    std::array<uint32_t, 64> failed;
+    uint32_t n = 0;
     if (moved && mesh.vertexEdges.size() == mesh.vertices.size() &&
         mesh.vertexCorners.size() == mesh.vertices.size() && mesh.cornerFace.size() == mesh.corners.size()) {
+        // The source certificate and unchanged tolerance cover untouched elements.
         auto checkFace = face();
-        FoldEdges taken;
-        std::set<uint32_t> folds;
         for (size_t j = 0; j < movedCount; ++j) {
             const uint32_t i = moved[j];
             if (!vertex(i)) return false;
@@ -2187,33 +2187,33 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
             for (uint32_t c : mesh.vertexCorners[i]) {
                 const auto fi = mesh.cornerFace[c];
                 if (fi >= mesh.faces.size()) return false;
-                if (!checkFace(fi) && folds.insert(fi).second &&
-                    (!keepFolds || !certifiableFold(mesh, mesh.faces[fi], taken))) return false;
+                if (checkFace(fi)) continue;
+                if (!keepFolds || mesh.faces[fi].cornerCount != 4) return false;
+                const auto end = failed.begin() + n;
+                if (std::find(failed.begin(), end, fi) != end) continue;
+                if (n == failed.size()) return false;
+                failed[n++] = fi;
             }
         }
-        mesh.folded = !folds.empty();
-        return true;
+    } else {
+        if (!each(mesh.vertices.size(), [&] { return vertex; }) ||
+            !each(mesh.edges.size(), [&] { return edge; })) return false;
+        if (!keepFolds) return each(mesh.faces.size(), face);
+
+        // Each dense range owns its faces. Read the slots only after all ranges join.
+        std::atomic<uint32_t> count{0};
+        if (!each(mesh.faces.size(), [&] {
+            return [&, check = face()](uint32_t i) mutable {
+                if (check(i)) return true;
+                if (mesh.faces[i].cornerCount != 4) return false;
+                const auto slot = count.fetch_add(1, std::memory_order_relaxed);
+                if (slot >= failed.size()) return false;
+                failed[slot] = i;
+                return true;
+            };
+        })) return false;
+        n = count.load(std::memory_order_relaxed);
     }
-    if (!each(mesh.vertices.size(), [&] { return vertex; }) ||
-        !each(mesh.edges.size(), [&] { return edge; })) return false;
-    if (!keepFolds) return each(mesh.faces.size(), face);
-
-    // A dense pose can still fold just one quad. Reserve a unique slot per
-    // failure. No worker reads the slots until all ranges have joined.
-    std::array<uint32_t, 64> failed;
-    std::atomic<uint32_t> count{0};
-    if (!each(mesh.faces.size(), [&] {
-        return [&, check = face()](uint32_t i) mutable {
-            if (check(i)) return true;
-            if (mesh.faces[i].cornerCount != 4) return false;
-            const auto slot = count.fetch_add(1, std::memory_order_relaxed);
-            if (slot >= failed.size()) return false;
-            failed[slot] = i;
-            return true;
-        };
-    })) return false;
-
-    const auto n = count.load(std::memory_order_relaxed);
     if (!n) return true;
     // splitFolds adds an edge, a face and two corners per cut.
     if (mesh.vertexEdges.size() != mesh.vertices.size() || mesh.nextID > UINT64_MAX - 4 * n ||

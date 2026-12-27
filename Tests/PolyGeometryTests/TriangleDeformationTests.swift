@@ -196,6 +196,53 @@ final class TriangleDeformationTests: XCTestCase {
         }
     }
 
+    func testSparseFoldsRespectFaceOrderAcrossDenseThreshold() throws {
+        // Both quads want the 1–3 diagonal. Vertex 0 visits the second face first,
+        // but only the first face can use its alternate cut in the exact pose.
+        var rest = [PGVec3d(x: 0, y: -1, z: 0.5), PGVec3d(x: -1, y: 0, z: 0), PGVec3d(x: 0, y: 1, z: 0),
+                    PGVec3d(x: 1, y: 0, z: 0), PGVec3d(x: 0, y: -1, z: -0.5)]
+        // Two fixed extrema keep the tolerance unchanged as loose points move.
+        rest += [PGVec3d(x: -2, y: -2, z: -2), PGVec3d(x: 2, y: 2, z: 2)]
+        rest += (0..<126).map { PGVec3d(x: Double($0 - 63) / 64, y: -1.25, z: 1.25) }
+        let first: [UInt32] = [1, 2, 3, 4], second: [UInt32] = [3, 2, 1, 0]
+        for reversed in [false, true] {
+            let indices = reversed ? second + first : first + second
+            var raw: PGMeshRef?
+            XCTAssertEqual(pg_mesh_build_from_raw(nil, rest, rest.count, [4, 4], 2, indices, indices.count,
+                                                  nil, nil, nil, false, &raw, nil), PG_OK)
+            let source = try XCTUnwrap(raw)
+            defer { pg_mesh_release(source) }
+            for edits in [2, 127, 128] {
+                var positions = rest
+                positions[4] = PGVec3d(x: 1, y: 1, z: 0)
+                for i in 0..<(edits - 2) { positions[7 + i].y += 0.125 }
+                for (z, alternateIsSound) in [(0.0, false), (1e-21, false), (1e-10, true)] {
+                    positions[0] = PGVec3d(x: -0.5, y: 1.5, z: z)
+                    let context = "reversed=\(reversed) edits=\(edits) z=\(z)"
+                    var output: PGMeshRef?
+                    let status = pg_mesh_deform_positions_keeping_folds(source, positions, positions.count, &output)
+                    defer { if let output { pg_mesh_release(output) } }
+                    // Lifting the tip enough makes the second diagonal usable too.
+                    if !reversed && !alternateIsSound {
+                        XCTAssertEqual(status, PG_ERR_DEGENERATE_GEOMETRY, context)
+                        XCTAssertNil(output, context)
+                        continue
+                    }
+                    XCTAssertEqual(status, PG_OK, context)
+                    let folded = try XCTUnwrap(output, context)
+                    XCTAssertTrue(pg_mesh_has_folds(folded), context)
+                    XCTAssertFalse(pg_mesh_has_validation_certificate(folded), context)
+                    var split: PGMeshRef?
+                    XCTAssertEqual(pg_mesh_split_folds(folded, &split, nil), PG_OK, context)
+                    let surface = try XCTUnwrap(split, context)
+                    defer { pg_mesh_release(surface) }
+                    XCTAssertEqual(pg_mesh_face_count(surface), 4, context)
+                    XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK, context)
+                }
+            }
+        }
+    }
+
     func testDenseFoldsCannotReuseADiagonal() throws {
         // Three quads around two poles. All three request the same first diagonal (0, 1).
         // Moving the loose points forces a dense edit.
