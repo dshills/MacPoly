@@ -698,6 +698,44 @@ public struct ModifierStackEvaluator: Sendable {
         return total
     }
 
+    /// The public estimate doubles every face. Only revisit a triangle rejection when
+    /// welding can remove caps or bisection can discard faces. Count without building
+    /// a clipped mesh, keeping the original scratch estimate and the kernel's limit.
+    private static func fitsClippedMirror(_ mesh: MeshHandle, axis: Axis3D, weld: Bool, tolerance: Double,
+                                          bisect: Bool, limit: UInt64, estimate: MeshPreflightResult) -> Bool {
+        guard weld || bisect, estimate.status == .limitExceeded, estimate.estimatedTriangles > limit,
+              estimate.estimatedBytes != .max else { return false }
+        let epsilon = weld ? max(tolerance, 1e-9) : 1e-9
+        let corners = mesh.corners
+        var remaining = limit / 2  // Each retained face has one reflection.
+        for face in mesh.faces {
+            let start = Int(face.cornerStart), end = start + Int(face.cornerCount)
+            guard end <= corners.count else { return false }
+            var count = 0, first = 0, previous = 0
+            var offPlane = false
+            for i in start..<end {
+                guard let p = mesh.findVertex(id: corners[i].vertexID)?.position else { return false }
+                let d = axis == .x ? p.x : (axis == .y ? p.y : p.z)
+                let side = d > epsilon ? 1 : (d < -epsilon ? -1 : 0)
+                if !bisect || side >= 0 {
+                    count += 1
+                    if side != 0 { offPlane = true }
+                }
+                // mirrorWithTopologyChange inserts a cut only between strictly
+                // opposite sides. An endpoint on the plane is already counted.
+                if i == start { first = side }
+                if bisect && previous * side < 0 { count += 1 }
+                previous = side
+            }
+            if bisect && previous * first < 0 { count += 1 }
+            if count < 3 || (weld && !offPlane) { continue }
+            let triangles = UInt64(count - 2)
+            guard triangles <= remaining else { return false }
+            remaining -= triangles
+        }
+        return true
+    }
+
     // MARK: - Single Stage Evaluation with Preflight
 
     /// Corners of a Bevel modifier that differ from the choice, such as ones too tight to round.
@@ -849,7 +887,8 @@ public struct ModifierStackEvaluator: Sendable {
                 ))
             }
             let preflight = mesh.preflightMirror(axis: axis, weldCenter: weldCenter, maxTriangles: maxTriangles)
-            guard preflight.isAcceptable else {
+            guard preflight.isAcceptable || fitsClippedMirror(mesh, axis: axis, weld: weldCenter, tolerance: weldTolerance,
+                                                            bisect: bisect, limit: maxTriangles, estimate: preflight) else {
                 return .failure(makePreflightDiagnostic(
                     modifier: modifier,
                     preflight: preflight,
