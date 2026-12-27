@@ -94,8 +94,15 @@ public extension GeometryFieldProgram {
                     }
                 }
             }
-            func infer(_ id: String) throws -> GeometryFieldType {
-                if let type = types[id] { return type }
+            // Keep unresolved nodes off the worker stack. Ask for one dependency
+            // at a time so short-circuit checks still report the same first error.
+            // Only uncached nodes count towards the shared depth across groups.
+            struct Dependency: Error {
+                let id: String
+                let port: String
+            }
+            var pending: [GeometryFieldNode] = []
+            func push(_ id: String) throws {
                 guard let node = local[id] else {
                     throw fieldFailure("Missing field source '\(id)' at \(path.last ?? name).")
                 }
@@ -104,17 +111,16 @@ public extension GeometryFieldProgram {
                     throw fieldFailure("Field cycle or depth limit: \((path + [label]).joined(separator: " → ")).")
                 }
                 depth += 1
-                defer {
-                    depth -= 1
-                    active.remove(id)
-                }
+                pending.append(node)
+            }
+            func infer(_ node: GeometryFieldNode) throws -> GeometryFieldType {
+                let label = "\(name).\(node.id)"
                 var used = Set<String>()
                 func input(_ port: String) throws -> GeometryFieldType {
                     used.insert(port)
                     guard let target = node.inputs[port] else { throw fieldFailure("Missing socket '\(label).\(port)'.") }
-                    path.append("\(label).\(port)")
-                    defer { path.removeLast() }
-                    return try infer(target)
+                    guard let type = types[target] else { throw Dependency(id: target, port: "\(label).\(port)") }
+                    return type
                 }
                 func check(_ condition: Bool, _ expected: String) throws {
                     if !condition { throw fieldFailure("Invalid field '\(label)' (\(node.op.rawValue)). Expected \(expected).") }
@@ -160,9 +166,8 @@ public extension GeometryFieldProgram {
                     type = try input("value")
                 case .attribute:
                     guard let key = node.key, let source = captures[key] else { throw fieldFailure("Unknown attribute on '\(label)'.") }
-                    path.append("\(label).attribute")
-                    type = try infer(source)
-                    path.removeLast()
+                    guard let captured = types[source] else { throw Dependency(id: source, port: "\(label).attribute") }
+                    type = captured
                 case .group, .repeatZone, .simulationZone:
                     guard let key = node.key, let body = registry[key] else { throw fieldFailure("Missing group on '\(label)'.") }
                     type = try groupType(body)
@@ -235,12 +240,25 @@ public extension GeometryFieldProgram {
                 try check(used == Set(node.inputs.keys), "only declared input sockets. Check \(node.inputs.keys.sorted())")
                 if node.muted {
                     let bypass = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] ?? node.inputs["vector"]
-                    guard let bypass, try infer(bypass) == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
+                    guard let bypass, types[bypass] == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
                 }
-                types[id] = type
                 return type
             }
-            for node in nodes { _ = try infer(node.id) }
+            for node in nodes where types[node.id] == nil {
+                try push(node.id)
+                while let current = pending.last {
+                    do {
+                        types[current.id] = try infer(current)
+                        pending.removeLast()
+                        active.remove(current.id)
+                        depth -= 1
+                        if !pending.isEmpty { path.removeLast() }
+                    } catch let source as Dependency {
+                        path.append(source.port)
+                        try push(source.id)
+                    }
+                }
+            }
             return types
         }
 
