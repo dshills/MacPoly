@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://macpoly.org/">macpoly.org</a></strong> &nbsp; · &nbsp;
   <strong><a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">Watch the reel with sound</a></strong> &nbsp; · &nbsp; 28 seconds &nbsp; · &nbsp; <a href="#inside-the-reel">Open the six scenes</a>
 </p>
 
@@ -24,7 +25,7 @@
 
 **MacPoly is a native 3D studio for Apple silicon Macs.** Sculpt a character, paint its coat and make it walk. Follow it with a camera, light the scene and render a movie with Metal. You can work offline without an account.
 
-[Make your first picture in five minutes](docs/studio/start.md) · [Illustrated reference](docs/studio/reference/README.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](Examples/README.md)
+[Make your first picture in five minutes](docs/studio/start.md) · [Illustrated reference](docs/studio/reference/README.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](https://macpoly.org/gallery/)
 
 ## Inside the reel
 
