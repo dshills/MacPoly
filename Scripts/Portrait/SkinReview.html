@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MacPoly · Skin study</title>
+<style>
+* { box-sizing:border-box }
+body { background:#121517;color:#f4efe9;font:16px/1.5 system-ui;margin:0 }
+main { max-width:960px;margin:auto;padding:24px }
+small,footer,p { color:#bac2c7 }
+small { letter-spacing:.16em;font-weight:650 }
+h1 { font-size:clamp(25px,4vw,40px);letter-spacing:-.04em;margin:0 0 14px }
+nav,label,figcaption { display:flex;flex-wrap:wrap;gap:8px;align-items:center }
+label { margin:8px 0 }
+select,button { padding:8px 12px;background:#252b31;border:1px solid #495055;border-radius:6px;color:inherit;font:inherit }
+button { cursor:pointer }
+button[aria-pressed=true] { color:#161b20;background:#e3bb9d }
+figure { margin:18px auto 0;max-width:min(80vh,640px) }
+figcaption { justify-content:space-between;font-weight:600;margin-bottom:6px }
+#frame { position:relative;aspect-ratio:4/5;overflow:hidden;background:#22272e;--split:50%;touch-action:pan-y;cursor:ew-resize }
+img { width:100%;height:100%;position:absolute;inset:0;user-select:none;pointer-events:none }
+#left { clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+#frame:after { content:"";position:absolute;left:var(--split);top:0;height:100%;border-left:1px solid #fff }
+input { width:100%;accent-color:#e3bb9d }
+footer { border-top:1px solid #343b41;padding-top:14px;font-size:14px }
+a { color:#ebc19e }
+</style>
+<main>
+<small>MACPOLY &nbsp; / &nbsp; STUDY 02</small>
+<h1>Light through skin</h1>
+<nav>
+<label>View <select id="view">
+<option value="">Three-quarter</option><option>Front</option><option>Profile</option><option value="Rim">Backlight</option>
+<option value="skin-light">Light Skin</option><option value="skin-tan">Tan Skin</option><option value="skin-dark">Dark Skin</option>
+</select></label>
+<label>Before <select id="control"><option value="Legacy">Existing glow</option><option value="Plain">Scattering off</option></select></label>
+<button type="button" aria-pressed="true" data-zoom="Full">Full</button>
+<button type="button" aria-pressed="false" data-zoom="Ear">Ear</button>
+<button type="button" aria-pressed="false" data-zoom="Cheek">Cheek</button>
+<button type="button" aria-pressed="false" data-zoom="Nose">Nose</button>
+</nav>
+<figure>
+<figcaption><span id="before">Existing glow</span><span>Skin profile</span></figcaption>
+<div id="frame"><div id="right"><img alt="After"></div><div id="left" style="position:absolute;inset:0"><img alt="Before"></div></div>
+<input type="range" value="50" aria-label="Share of frame showing the original material">
+</figure>
+<p id="note"></p>
+<footer>MacPoly Metal path tracer · 480 × 600 · 96 samples · 4 bounces · Glow and denoising off. Drag the divider to compare original renders. Detail views magnify the same pixels.<br>
+Adapted from “Infinite, 3D Head Scan” by Lee Perry-Smith, © I-R Entertainment Ltd., via Morgan McGuire and Guedis Cardenas. <a href="CREDIT.md">Study changes and sources</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s), view=$('#view'), control=$('#control'), frame=$('#frame'), range=$('input')
+const centers={Ear:[21,50],Cheek:[52,57],Nose:[73,53]}
+let zoom='Full'
+function show(){
+  const v=view.value, preset=v.startsWith('skin-')
+  control.disabled=preset
+  $('#before').textContent=preset?'Original preset':control.selectedOptions[0].text
+  $('#left img').src=v+(preset?'':control.value)+'.png'
+  $('#right img').src=v+(preset?'-profile':'Skin')+'.png'
+  $('#note').textContent=(preset?'The preset keeps its original tint, strength and maps.': 'Scan with 45% scattering in the skin profile. ' + (v==='Rim'?'A separate lighting setup aims the rim light at the ear.':'The original studio lights are fixed.'))+' RGB distances are 2.4, 0.95 and 0.5 mm.'
+  const detail=v!=='Front'&&v!=='Profile'
+  if(!detail) zoom='Full'
+  for(const b of document.querySelectorAll('button')){
+    b.disabled=!detail&&b.dataset.zoom!=='Full'
+    b.setAttribute('aria-pressed',String(b.dataset.zoom===zoom))
+  }
+  for(const img of document.images){
+    const [x,y]=centers[zoom]||[50,50]
+    img.style.transform=zoom==='Full'?'none':'translate('+(3*(50-x))+'%,'+(3*(50-y))+'%) scale(3)'
+  }
+}
+view.onchange=control.onchange=show
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{zoom=b.dataset.zoom;show()})
+range.oninput=()=>frame.style.setProperty('--split',range.value+'%')
+function move(e){const r=frame.getBoundingClientRect();range.value=100*(e.clientX-r.left)/r.width;range.oninput()}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);move(e)}
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))move(e)}
+show()
+</script>
+</html>

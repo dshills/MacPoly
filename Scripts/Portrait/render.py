@@ -42,10 +42,12 @@ def main():
     parser.add_argument("study", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--runtime-revision", required=True)
+    parser.add_argument("--skin", action="store_true", help="Compare skin variants from study.sh skin")
     args = parser.parse_args()
     cli = Path(os.environ["PRODUCTS"]) / "macpoly"
     output = args.output
-    if not (args.study / "Head-4096.macpoly").is_dir():
+    required = "Skin.macpoly" if args.skin else "Head-4096.macpoly"
+    if not (args.study / required).is_dir():
         parser.error("The render suite requires the real scan study")
     output.mkdir()
     for name in ("CREDIT.md", "Infinite-Scan_License.txt"):
@@ -60,6 +62,22 @@ def main():
         row = render(cli, args.study, output, *params)
         data["renders"].append(row)
         print(row["name"], round(row["seconds"], 3), "s", row["peakRSSBytes"], "bytes RSS", flush=True)
+
+    if args.skin:
+        # Center view and zero control first. Keep any failing render report.
+        for variant in ("Plain", "Zero", "Legacy", "Skin", "RimPlain", "RimSkin", "RimLegacy"):
+            shot(variant, "ThreeQuarter", 480, 96, variant)
+            if variant == "Zero" and data["renders"][0]["sha256"] != data["renders"][1]["sha256"]:
+                raise RuntimeError("Zero strength changed the reference image")
+        for camera in ("Front", "Profile"):
+            for variant in ("Plain", "Legacy", "Skin"):
+                shot(variant, camera, 480, 96, camera + variant)
+        for preset in ("skin-light", "skin-tan", "skin-dark"):
+            for variant in (preset, preset + "-profile"):
+                shot(variant, "ThreeQuarter", 480, 96, variant)
+        (output / "measurements.json").write_text(json.dumps(data, indent=2) + "\n")
+        shutil.copyfile(Path(__file__).with_name("SkinReview.html"), output / "Review.html")
+        return
 
     for cam in ("Front", "ThreeQuarter", "Profile"):
         shot("Head-4096", cam, 640, 96, cam)

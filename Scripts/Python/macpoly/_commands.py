@@ -872,6 +872,9 @@ MATERIAL_SETTINGS = {
     'pattern_scale': 'patternScale',
     'subsurface': 'subsurface',
     'subsurface_color': 'subsurfaceColor',
+    'skin_radius_mm': 'skinRadiusMM',
+    'skin_mask': 'skinMask',
+    'skin_detail': 'skinDetail',
     'alpha_mode': 'alphaMode',
     'alpha_cutoff': 'alphaCutoff',
 }

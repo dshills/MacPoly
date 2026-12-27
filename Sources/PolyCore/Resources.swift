@@ -551,6 +551,39 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     }
 }
 
+/// Diffusion lengths in millimeters. An absent profile keeps the original glow model.
+public struct SkinProfile: Sendable, Codable, Hashable {
+    public static let standard = SkinProfile()
+    public var radiusMM: SIMD3<Double> = [2.4, 0.95, 0.5]
+    public var mask = false
+    public var detail = 1.0
+
+    public func validate() throws {
+        guard radiusMM.isFinite, radiusMM.min() >= 0.05, radiusMM.max() <= 10, (0...2).contains(detail) else {
+            throw PolyCoreError.invalidOperation("Use skin distances from 0.05 to 10 mm and detail from 0 to 2.")
+        }
+    }
+}
+
+public extension MaterialResource {
+    /// A zero triple is the explicit reset in both automation protocols.
+    mutating func setSkin(radiusMM: SIMD3<Double>?, mask: Bool?, detail: Double?) throws {
+        if radiusMM == .zero {
+            guard mask == nil && detail == nil else {
+                throw PolyCoreError.invalidOperation("Reset skin distances separately from other skin edits.")
+            }
+            skinProfile = nil
+            return
+        }
+        var p = skinProfile ?? .standard
+        if let radiusMM { p.radiusMM = radiusMM }
+        if let mask { p.mask = mask }
+        if let detail { p.detail = detail }
+        try p.validate()
+        skinProfile = p
+    }
+}
+
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public private(set) var id: MaterialID
 
@@ -609,6 +642,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var surfacePattern: ProceduralSurfacePattern
     /// V3.8 Spatial frequency multiplier for `surfacePattern` (default 2.5).
     public var patternScale: Double
+    /// Optional measured skin response. Nil keeps the original glow.
+    public var skinProfile: SkinProfile?
     /// V4.1 Physically-based Subsurface Scattering (SSS) strength in [0, 1] (jade, wax, alabaster, porcelain, foliage).
     public var subsurfaceFactor: Double
     /// V4.1 Linear RGB subsurface scatter tint color (default warm beeswax/jade scatter).
@@ -708,7 +743,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight, detailBake
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, tintDepth, softEdges, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, copyVariety, colorLink
+        case skinProfile, subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, copyVariety, colorLink
     }
 
     public init(from decoder: any Decoder) throws {
@@ -743,6 +778,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         iridescenceThicknessNM = try c.decodeIfPresent(Double.self, forKey: .iridescenceThicknessNM) ?? 420.0
         surfacePattern = try c.decodeIfPresent(ProceduralSurfacePattern.self, forKey: .surfacePattern) ?? .none
         patternScale = try c.decodeIfPresent(Double.self, forKey: .patternScale) ?? 2.5
+        skinProfile = try c.decodeIfPresent(SkinProfile.self, forKey: .skinProfile)
+        try skinProfile?.validate()
         subsurfaceFactor = try c.decodeIfPresent(Double.self, forKey: .subsurfaceFactor) ?? 0.0
         subsurfaceColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .subsurfaceColor) ?? SIMD3<Double>(1.0, 0.42, 0.22)
         anisotropy = try c.decodeIfPresent(Double.self, forKey: .anisotropy) ?? 0

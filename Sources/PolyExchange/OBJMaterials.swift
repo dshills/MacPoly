@@ -8,8 +8,8 @@ public enum OBJMaterials {
                             profile: OBJAxisProfile = .init()) throws -> ExchangeImportResult {
         let root = try ExchangeRoot(authorizedRoot)
         let bytes = try ExchangeFiles.read(file)
-        let result = try OBJExchange.importOBJ(data: bytes, name: file.deletingPathExtension().lastPathComponent,
-                                              axisProfile: profile)
+        let result = try OBJExchange.parseGeometry(data: bytes, name: file.deletingPathExtension().lastPathComponent,
+                                                  axisProfile: profile, allowPartialPreview: false, reportOmittedLibraries: false)
         var snapshot = result.snapshot
         var report = result.report
         guard let text = String(data: bytes, encoding: .utf8) else { throw ExchangeError.invalidInput("Expected UTF-8 OBJ.") }
@@ -86,8 +86,8 @@ public enum OBJMaterials {
             }
         }
         if !loaded.isEmpty {
-            report.warnings.removeAll { $0.code == "OBJ_MTLLIB_IGNORED" }
-            report.informationalNotes.append("Loaded \(loaded.count) authorized MTL libraries.")
+            report.informationalNotes.append(loaded.count == 1 ? "Loaded 1 authorized MTL library." :
+                "Loaded \(loaded.count) authorized MTL libraries.")
             for missing in Set(byName.keys).subtracting(names).sorted(by: { $0.text.utf8.lexicographicallyPrecedes($1.text.utf8) }) {
                 report.warnings.append(.init(code:"OBJ_MATERIAL_MISSING",severity:.warning,
                     message:"No MTL definition for \(missing.text). Used a default material."))

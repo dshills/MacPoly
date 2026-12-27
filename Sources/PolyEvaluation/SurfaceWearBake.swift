@@ -604,6 +604,9 @@ struct SurfaceCanvas {
                                 covered[pixel] = 1
                                 for c in 0..<3 { color[i + c] = ColorService.linearToSRGB8(Float(look.color[c])) }
                                 color[i + 3] = ColorService.linearToUInt8(Float(look.alpha))
+                                if let mask = source.skinMask(at: texel) {
+                                    finish[i] = ColorService.linearToUInt8(Float(mask))
+                                }
                                 finish[i + 1] = ColorService.linearToUInt8(Float(look.roughness))
                                 finish[i + 2] = ColorService.linearToUInt8(Float(look.metalness))
                             }
@@ -755,6 +758,7 @@ struct SurfaceSource: Sendable {
     private(set) var notes = [String]()
     private var color: Bound?
     private var finish: Bound?
+    private var mask: Bound?
     private var program: MaterialIR?
     private var programMaps = [TextureBinding: Bound]()
     private var coordinates = [SIMD2<Float>]()
@@ -825,6 +829,10 @@ struct SurfaceSource: Sendable {
             self.material = material
             return
         }
+        // Nodes can replace the finish, but the painted skin mask still uses the original map and UVs.
+        if purpose == "add wear", material.skinProfile?.mask == true, let binding = material.metallicRoughnessTexture {
+            mask = try bound(binding, srgb: false)
+        }
         let graph = material.shaderGraph
         if let program = graph?.program {
             let ir = try MaterialIR.compile(material: material)
@@ -858,7 +866,7 @@ struct SurfaceSource: Sendable {
             notes.append("The nodes of ‘\(material.name)’ were turned into images.")
         }
         if color == nil, let binding = material.baseColorTexture { color = try bound(binding, srgb: true) }
-        if finish == nil, let binding = material.metallicRoughnessTexture { finish = try bound(binding, srgb: false) }
+        if finish == nil, let binding = material.metallicRoughnessTexture { finish = try mask ?? bound(binding, srgb: false) }
         self.material = material
     }
 
@@ -869,6 +877,8 @@ struct SurfaceSource: Sendable {
             return SIMD2(Double(uv.x), Double(uv.y))
         }
     }
+
+    func skinMask(at texel: PGWearTexel) -> Double? { mask?.sample(texel).x }
 
     func look(at texel: PGWearTexel, registers: inout [MaterialIR.Register]) -> Look {
         if let program {

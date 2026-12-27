@@ -303,6 +303,12 @@ public enum TextureSetMaker {
             material.iridescenceThicknessNM = model.iridescenceThicknessNM
             material.subsurfaceFactor = model.subsurfaceFactor
             material.subsurfaceColor = model.subsurfaceColor
+            material.skinProfile = model.skinProfile
+            if model.skinProfile?.mask == true {
+                // This set reserves red for occlusion. It cannot store both.
+                material.skinProfile?.mask = false
+                notes.append("The texture set uses red for occlusion. Its skin strength is uniform. Keep the source for the painted mask.")
+            }
             material.anisotropy = model.anisotropy
             material.volumeDensity = model.volumeDensity
             material.hairRoughness = model.hairRoughness

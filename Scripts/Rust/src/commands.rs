@@ -6026,6 +6026,9 @@ pub struct MaterialSettings<'a> {
     pub pattern_scale: Option<f64>,
     pub subsurface: Option<f64>,
     pub subsurface_color: Option<Vector>,
+    pub skin_radius_mm: Option<Vector>,
+    pub skin_mask: Option<bool>,
+    pub skin_detail: Option<f64>,
     /// opaque, mask, blend
     pub alpha_mode: Option<&'a str>,
     pub alpha_cutoff: Option<f64>,
@@ -6055,6 +6058,9 @@ impl Fields for MaterialSettings<'_> {
         out.optional("patternScale", &self.pattern_scale);
         out.optional("subsurface", &self.subsurface);
         out.optional("subsurfaceColor", &self.subsurface_color);
+        out.optional("skinRadiusMM", &self.skin_radius_mm);
+        out.optional("skinMask", &self.skin_mask);
+        out.optional("skinDetail", &self.skin_detail);
         out.optional("alphaMode", &self.alpha_mode);
         out.optional("alphaCutoff", &self.alpha_cutoff);
     }

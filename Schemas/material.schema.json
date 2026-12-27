@@ -29,6 +29,16 @@
       "minLength": 1,
       "maxLength": 256
     },
+    "skinProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radiusMM", "detail", "mask"],
+      "properties": {
+        "radiusMM": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0.05, "maximum": 10 } },
+        "detail": { "type": "number", "minimum": 0, "maximum": 2 },
+        "mask": { "type": "boolean" }
+      }
+    },
     "baseColorFactor": {
       "description": "Linear base color multiplier [r, g, b, a], each in [0, 1]. Default is neutral gray [0.5, 0.5, 0.5, 1.0].",
       "type": "array",

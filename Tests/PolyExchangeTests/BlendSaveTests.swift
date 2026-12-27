@@ -5,6 +5,16 @@ import PolyGeometry
 import XCTest
 
 final class BlendSaveTests: XCTestCase {
+    func testSkinLossIsSpecificToProfiles() {
+        var mat = MaterialResource(name: "Surface")
+        let plain = BlendSurface.losses(mat)
+        mat.subsurfaceFactor = 0.45
+        let legacy = BlendSurface.losses(mat)
+        XCTAssertFalse((plain + legacy).contains { $0.contains("skin profile") })
+        mat.skinProfile = .standard
+        XCTAssertTrue(BlendSurface.losses(mat).contains { $0.contains("skin profile") })
+    }
+
     private func scratch() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)

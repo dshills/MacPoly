@@ -433,6 +433,7 @@ struct SurfaceLook: Sendable {
                 ("transmission", m.transmissionFactor > 0 ? [m.transmissionFactor, m.dispersion, m.tintDepth] : []),
                 ("index of refraction", [m.ior]),
                 ("iridescence", m.iridescenceFactor > 0 ? [m.iridescenceFactor, m.iridescenceThicknessNM] : []),
+                ("skin profile", m.skinProfile.map { color($0.radiusMM) + [$0.detail, $0.mask ? 1 : 0] } ?? []),
                 ("subsurface", m.subsurfaceFactor > 0 ? [m.subsurfaceFactor] + color(m.subsurfaceColor) : []),
                 ("anisotropy", [m.anisotropy]), ("volume density", [m.volumeDensity]), ("hair roughness", [m.hairRoughness])]
     }

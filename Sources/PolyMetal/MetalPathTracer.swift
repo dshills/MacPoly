@@ -985,8 +985,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         // When cancelled, drain the outstanding write before releasing the
         // buffers and their leases.
         let pixelCount = max(width * height, 1)
+        // Each direct skin sample can require three exit and three visibility
+        // rays. Bound the work even after a cheap strip of empty background.
+        let skin = prepared.maps.layouts.values.contains { $0.skin.x > 0 }
+        let budget = skin ? min(pixelBudget, 128 * 128) : pixelBudget
         // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
-        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? pixelBudget
+        let pixelBudget = prepared.volumes.map { max(min(1024, budget), budget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? budget
         // A successful command buffer can still have lost primary hits. Pass
         // exports record up to 32 accepted-surface bits per pixel and check
         // them before any AOV, checkpoint or denoised image can be published.
@@ -1006,7 +1010,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // samples showed the sky. Writes to the shared pass textures and the
         // visibility replay require this ordering too.
         let serial = prepared.hasGeometry || pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
-        let work = TraceWork(start: pixelBudget, fixed: !multiSampleAllowed || tile != nil)
+        let work = TraceWork(start: pixelBudget, fixed: skin || !multiSampleAllowed || tile != nil)
         var amounts: [ObjectIdentifier: Int] = [:]
         var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { [self] buffer in
             try finish(buffer) { "\(buffer.label ?? "Trace") at \(width)×\(height): \($0)" }
@@ -1770,7 +1774,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     packed.subsurfaceColorAndFactor = SIMD4(SIMD3<Float>(portal.tint),0)
                 }
                 packed.maps = maps.layouts[surfaceKey] ?? maps.plainLayout(hash: surfaceKey.hash)
-                if packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
+                if packed.maps.skin.x > 0 || packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
                     hasExtendedBSDF = true
                 }
                 if packed.maps.closure.y > 0 { hasRefractiveOrPortal = true }

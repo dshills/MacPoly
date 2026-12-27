@@ -1,8 +1,7 @@
 # Portrait baseline
 
 This is the first study in the [portrait plan](../../specs/PORTRAIT_RENDERING_PLAN.md).
-It uses the existing renderer and document APIs. It adds no production commands
-or UI. No source images, models or rendered examples are stored in Git.
+The [skin comparison](#skin-comparison) builds on the same rig. No source images, models or rendered examples are stored in Git.
 
 ## Reproduce
 
@@ -77,7 +76,7 @@ Apple M4 Pro. All 14 CLI runs reported hardware ray tracing with no warnings.
 The frontal, three-quarter and profile 4K-map pictures took 0.679, 0.636
 and 0.649 seconds respectively at 640 × 800. The projection, UV alignment
 and silhouettes were visually checked against the supplied reference.
-The ear remains opaque in this baseline. Assess transmission in step 2.
+The ear remains opaque in this baseline.
 
 | Color and normal | RGBA8 base levels | Median render time | Median peak process RSS |
 | --- | ---: | ---: | ---: |
@@ -92,3 +91,49 @@ total Metal residency. Use 2K for iteration and 4K for final inspection.
 The JSON report records the source checkout HEAD separately from the
 caller-supplied runtime revision. During development HEAD is the base of
 any uncommitted script edits.
+
+## Skin comparison
+
+Use a build with the [skin profile](../../docs/REAL_MATERIALS.md#skin-at-portrait-scale)
+and the directory that contains the original Head-4096.macpoly study, its credit
+and its license. Use fresh output paths. Set PRODUCTS to the build directory.
+
+```sh
+bash Scripts/Portrait/study.sh skin .build/Scan .build/Skin
+python3 Scripts/Portrait/render.py .build/Skin .build/SkinFrames --skin --runtime-revision "$(git rev-parse HEAD)"
+```
+
+Open Review.html in the output folder. The generator saves and reopens
+13 documents. The renderer checks 19 MacPoly hardware captures, including
+a byte comparison of the original surface and zero strength. A separate rim
+setup aims the light at the visible ear. All variants within a pair share
+lights, camera, object transforms, texture resolution, exposure and sampling.
+The three preset comparisons replace the scan maps with MacPoly library maps.
+
+This is direct diffusion, with a normalized exponential distance sample per
+channel and correlated directions. An inward segment and the first outward
+hit check the same instance and submesh. Failed probes retain local diffuse.
+Backlight uses a first exit up to six times the longest channel distance.
+Surface probes stop at 25 mm. These geometric checks assume consistently
+wound faces. They cannot establish topology for every intersecting shell
+within a single submesh. Visibility rays treat blockers as opaque. The skin
+profile works on opaque nontransmitting surfaces outside the anime shader.
+Specular lighting stays local. No separate pore map is synthesized.
+
+On the M4 Pro the Debug CLI reported the following single-run times at
+480 × 600, 96 samples, four bounces, no bloom or denoising. The scan used
+the same 4K color and normal maps in each capture. Builds ran concurrently,
+so these timings describe the study only.
+
+| View | Off | Existing glow | Skin |
+| --- | ---: | ---: | ---: |
+| Front | 5.38 s | 4.89 s | 6.67 s |
+| Three-quarter | 7.36 s | 7.50 s | 8.21 s |
+| Profile | 4.79 s | 5.29 s | 8.32 s |
+| Rim | 6.33 s | 7.38 s | 9.61 s |
+
+The initial backlight test reported a graphics reset. After bounding work
+per command, the same scene passed at 256 × 320 and 480 × 600. All 19
+comparison captures reported hardware tracing with no warnings. At 160 × 200,
+16 samples, wax, jade and all three skin presets without profiles matched
+the earlier 3c2105b8a runtime byte for byte. Keep the scan and outputs local.

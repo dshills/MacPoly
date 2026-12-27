@@ -1,5 +1,5 @@
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 import XCTest
 import simd
 
@@ -39,6 +39,43 @@ final class StudioGarmentTests: XCTestCase {
         XCTAssertEqual(result.selection.activeObjectID, bodyID)
         XCTAssertEqual(Set(result.selection.selectedObjectIDs), [id, bodyID])
         return Fit(scene: after, id: id, data: data, mesh: try XCTUnwrap(after.meshes[data.meshID]))
+    }
+
+    func testJacketProposalIsIndependentOfPreviewBlinkTiming() throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        draft.wearsHair = false
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.fittings.leftHand = .fist
+        var preview = StudioCharacter.Preview()
+        let source = try preview.clothingSource(draft)
+        let body = try XCTUnwrap(source.scene.objects[source.bodyID]?.kind.meshData)
+        XCTAssertNil(body.blinking)
+
+        let first = try preview.clothing(draft, frame: 36, adjusting: .jacket, region: .left)
+        let fit = try XCTUnwrap(first.replacement)
+        let original = try XCTUnwrap(first.pieces.first { $0.kind == .jacket })
+        let trial = try XCTUnwrap(first.trial)
+        XCTAssertLessThan(trial.crossed, original.crossed)
+        XCTAssertLessThanOrEqual(trial.lengthMM, original.lengthMM)
+        XCTAssertLessThanOrEqual(trial.fabric.inside, original.fabric.inside)
+        XCTAssertLessThanOrEqual(trial.trim.inside, original.trim.inside)
+        XCTAssertLessThanOrEqual(first.maximumMM, 6.02)
+
+        var fresh = StudioCharacter.Preview()
+        let reopened = try StudioCharacter.read(draft.encoded())
+        let second = try fresh.clothing(reopened, frame: 36, adjusting: .jacket, region: .left)
+        XCTAssertTrue(second.replacement == fit, "The same jacket must produce identical packed offsets.")
+        let range = try StudioClothingRange(model: fresh, recipe: reopened, kind: .jacket, trial: fit)
+        let replay = try range.measure(36)
+        XCTAssertEqual(replay.source.fabric, original.fabric)
+        XCTAssertEqual(replay.adjusted?.fabric, trial.fabric)
+        XCTAssertEqual(replay.adjusted?.trim, trial.trim)
+
+        let playing = try preview.prepare(draft, animated: true)
+        XCTAssertNotNil(playing.scene.objects[playing.bodyID]?.kind.meshData?.blinking)
     }
 
     func testFitAcrossBuildsAndStyles() throws {

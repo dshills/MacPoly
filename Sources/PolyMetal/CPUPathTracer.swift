@@ -1178,6 +1178,12 @@ private struct CPUIntegrator: Sendable {
 
 /// Portable renderer. No Metal device, command queue or acceleration structure is required.
 public struct CPUPathTracer: Sendable {
+    public static func skinNotice(in scene: DocumentSnapshot, usedHardwareRayTracing: Bool?) -> String? {
+        guard usedHardwareRayTracing == false,
+              scene.materials.values.contains(where: { $0.skinProfile != nil && $0.subsurfaceFactor > 0 }) else { return nil }
+        return "CPU rendering approximates skin as a local surface. Use Metal ray tracing for scattering, thickness and skin detail."
+    }
+
     private let liveMaterials = LiveMaterialMaps()
     public init() {}
 

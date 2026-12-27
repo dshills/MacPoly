@@ -12,6 +12,17 @@ case "${1:-}" in
       -module-cache-path "$work/cache" -I "$products" -L "$products" \
       -I Sources/PolyGeometry/include -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
       Scripts/Portrait/Study.swift -o "$work/study" ;;
+  skin)
+    sourceDir=${2:?Expected a scan study directory}
+    out=${3:?Expected a new output directory}
+    [[ ! -e $out ]] || { echo 'Output already exists' >&2; exit 1; }
+    xcrun swiftc -O -j 2 -swift-version 6 -target arm64-apple-macos15.0 \
+      -module-cache-path "$work/cache" -I "$products" -L "$products" \
+      -I Sources/PolyGeometry/include -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
+      Scripts/Portrait/Skin.swift -o "$work/skin"
+    mkdir "$out"
+    cp "$sourceDir/CREDIT.md" "$sourceDir/Infinite-Scan_License.txt" "$out/"
+    "$work/skin" "$sourceDir/Head-4096.macpoly" "$out" ;;
   synthetic|scan)
     mode=$1
     out=${2:?Expected a new output directory}
@@ -47,5 +58,5 @@ case "${1:-}" in
     shift
     python3 Scripts/Portrait/render.py "$@" ;;
   verify) "$work/study" verify "$2" ;;
-  *) echo 'Expected build, synthetic, scan, render or verify' >&2; exit 2 ;;
+  *) echo 'Expected build, synthetic, scan, skin, render or verify' >&2; exit 2 ;;
 esac

@@ -77,6 +77,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case realSize = "real-size.v1"
     case rectangularTiles = "rectangular-tiles.v1"
     case tintDepth = "tint-depth.v1"
+    case skinProfile = "skin-profile.v1"
     case softEdges = "soft-edges.v1"
     case animeLook = "anime-look.v1"
     case variedCopies = "varied-copies.v1"
@@ -138,7 +139,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .bodyDynamics, .animals, .largePictures, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
-        case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .blockHeels, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .blockHeels, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .skinProfile, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
@@ -200,6 +201,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .bounceLimit: return "Tame stray bright dots in Realistic pictures."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
+        case .skinProfile: return "Scatter light over measured distances in skin."
         case .softEdges: return "Let hard edges catch light as if they were rounded."
         case .animeLook: return "Draw materials with clean tones and ink lines."
         case .variedCopies: return "Give copies that share a material slightly different looks."
@@ -547,6 +549,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         if snapshot.materials.values.contains(where: { $0.realSize?.heightToWidth != nil }) { features.append(.rectangularTiles) }
         if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }
+        if snapshot.materials.values.contains(where: { $0.skinProfile != nil }) { features.append(.skinProfile) }
         if snapshot.materials.values.contains(where: { $0.softEdges != 0 }) { features.append(.softEdges) }
         if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }
         if snapshot.materials.values.contains(where: { $0.copyVariety != nil }) { features.append(.variedCopies) }

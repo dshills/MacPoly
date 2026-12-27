@@ -2472,6 +2472,9 @@ static const char *surface(mp_scene *scene, mp_material_settings settings) {
     if (settings.pattern_scale.set) mp_put_double(&w, "patternScale", settings.pattern_scale.value);
     if (settings.subsurface.set) mp_put_double(&w, "subsurface", settings.subsurface.value);
     if (settings.subsurface_color.set) mp_put_numbers(&w, "subsurfaceColor", (double[]){settings.subsurface_color.x, settings.subsurface_color.y, settings.subsurface_color.z}, 3);
+    if (settings.skin_radius_mm.set) mp_put_numbers(&w, "skinRadiusMM", (double[]){settings.skin_radius_mm.x, settings.skin_radius_mm.y, settings.skin_radius_mm.z}, 3);
+    if (settings.skin_mask.set) mp_put_bool(&w, "skinMask", settings.skin_mask.value);
+    if (settings.skin_detail.set) mp_put_double(&w, "skinDetail", settings.skin_detail.value);
     mp_put_text(&w, "alphaMode", settings.alpha_mode, false);
     if (settings.alpha_cutoff.set) mp_put_double(&w, "alphaCutoff", settings.alpha_cutoff.value);
     return mp_end(&w);

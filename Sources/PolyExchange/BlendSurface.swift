@@ -91,6 +91,7 @@ enum BlendSurface {
         if mat.iridescenceFactor > 0 && mat.iridescenceFactor < 1 {
             lose("partial iridescence becomes a full thin film. Blender has no film strength.")
         }
+        if mat.skinProfile != nil { lose("skin profile distances, mask and detail stay in MacPoly.") }
         if mat.subsurfaceFactor > 0 { lose("the scatter color becomes Subsurface Radius. Scattering looks different in Blender.") }
         if mat.sheenColor.max() > 1 { lose("sheen brighter than 1 is limited to 1.") }
         for slot in Slot.allCases {

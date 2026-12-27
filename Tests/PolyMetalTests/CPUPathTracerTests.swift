@@ -7,6 +7,19 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class CPUPathTracerTests: XCTestCase {
+    func testSkinNoticeRequiresAnActiveProfileAndCPURender() {
+        var doc = DocumentSnapshot.makeEmpty()
+        let mat = MaterialResource(name: "Wax", subsurfaceFactor: 0.5)
+        doc.materials[mat.id] = mat
+        XCTAssertNil(CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: false))
+        doc.materials[mat.id]?.skinProfile = .standard
+        XCTAssertNil(CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: true))
+        XCTAssertNil(CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: nil))
+        XCTAssertNotNil(CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: false))
+        doc.materials[mat.id]?.subsurfaceFactor = 0
+        XCTAssertNil(CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: false))
+    }
+
     func testCutoutsKeepCoincidentOpaqueHits() throws {
         var scene = DocumentSnapshot.makeEmpty()
         scene.environment.ambientIntensity = 0

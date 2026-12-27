@@ -7134,6 +7134,12 @@ pub struct MaterialCreateTool<'a> {
     pub preset: Option<&'a str>,
     /// Roughness, 0 to 1.
     pub roughness: Option<f64>,
+    /// Normal detail multiplier from 0 to 2. Enables skin.
+    pub skin_detail: Option<f64>,
+    /// Use packed roughness texture red as a strength mask. Enables skin.
+    pub skin_mask: Option<bool>,
+    /// Opt in to skin with RGB distances in mm, each 0.05 to 10. Use subsurface for strength. Edit via automation_run material.set, \[0,0,0\] resets.
+    pub skin_radius_mm: Option<Vector>,
     /// How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0).
     pub soft_edges: Option<f64>,
     /// Light through skin, wax or leaves, 0 to 1 (default 0).
@@ -7163,6 +7169,9 @@ impl Fields for MaterialCreateTool<'_> {
         out.optional("patternScale", &self.pattern_scale);
         out.optional("preset", &self.preset);
         out.optional("roughness", &self.roughness);
+        out.optional("skinDetail", &self.skin_detail);
+        out.optional("skinMask", &self.skin_mask);
+        out.optional("skinRadiusMM", &self.skin_radius_mm);
         out.optional("softEdges", &self.soft_edges);
         out.optional("subsurface", &self.subsurface);
         out.optional("subsurfaceColor", &self.subsurface_color);

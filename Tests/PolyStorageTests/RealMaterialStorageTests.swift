@@ -36,6 +36,41 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testSkinProfileOnlyWhenPresent() throws {
+        let root = try temp()
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.materials.keys.first)
+        for preset in ["wax", "jade", "skin-light"] {
+            let surface: MaterialResource
+            if preset == "jade" {
+                surface = MaterialResource(id: id, name: preset, baseColorFactor: [0.08, 0.44, 0.24, 1],
+                    roughnessFactor: 0.12, subsurfaceFactor: 0.78, subsurfaceColor: [0.18, 0.92, 0.46])
+            } else {
+                let item = try XCTUnwrap(RealMaterial.all.first(where: { $0.id == preset }))
+                let (m, images) = try item.make(pixels: 128)
+                surface = m.copy(id: id, name: m.name)
+                for image in images { doc.images[image.id] = image }
+            }
+            doc.materials[id] = surface
+            let url = root.appending(path: preset + ".macpoly")
+            XCTAssertFalse(try PackageWriter().write(snapshot: doc, to: url).manifest.requiredFeatures.contains("skin-profile.v1"))
+            XCTAssertEqual(try PackageReader().read(at: url).snapshot.materials[id], surface)
+        }
+        let before = doc.semanticHash()
+        try doc.materials[id]?.setSkin(radiusMM: [2.8, 1, 0.5], mask: true, detail: 0.75)
+        XCTAssertNotEqual(before, doc.semanticHash())
+        let url = root.appending(path: "Profile.macpoly")
+        XCTAssertTrue(try PackageWriter().write(snapshot: doc, to: url).manifest.requiredFeatures.contains("skin-profile.v1"))
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(reopened.semanticHash(), doc.semanticHash())
+        XCTAssertEqual(reopened.materials[id], doc.materials[id])
+        XCTAssertThrowsError(try doc.materials[id]?.setSkin(radiusMM: [.nan, 1, 2], mask: nil, detail: nil))
+        XCTAssertThrowsError(try doc.materials[id]?.setSkin(radiusMM: .zero, mask: true, detail: nil))
+        XCTAssertEqual(doc.materials[id], reopened.materials[id])
+        try doc.materials[id]?.setSkin(radiusMM: .zero, mask: nil, detail: nil)
+        XCTAssertEqual(doc.semanticHash(), before)
+    }
+
     func testSoftEdgesSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
         let root = try temp(), url = root.appending(path: "Soft.macpoly"), plain = root.appending(path: "Plain.macpoly")
         var scene = DocumentSnapshot.makeDefault()

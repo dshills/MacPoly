@@ -1434,6 +1434,9 @@ type ObjectsEditMaterialSettings struct {
 	Roughness              *float64  `json:"roughness,omitempty"`
 	SheenColor             []float64 `json:"sheenColor,omitempty"`
 	SheenRoughness         *float64  `json:"sheenRoughness,omitempty"`
+	SkinDetail             *float64  `json:"skinDetail,omitempty"`
+	SkinMask               *bool     `json:"skinMask,omitempty"`
+	SkinRadiusMm           []float64 `json:"skinRadiusMM,omitempty"`
 	SoftEdges              *float64  `json:"softEdges,omitempty"`
 	Subsurface             *float64  `json:"subsurface,omitempty"`
 	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
@@ -6035,6 +6038,12 @@ type MaterialCreateTool struct {
 	Preset *string `json:"preset,omitempty"`
 	// Roughness, 0 to 1.
 	Roughness *float64 `json:"roughness,omitempty"`
+	// Normal detail multiplier from 0 to 2. Enables skin.
+	SkinDetail *float64 `json:"skinDetail,omitempty"`
+	// Use packed roughness texture red as a strength mask. Enables skin.
+	SkinMask *bool `json:"skinMask,omitempty"`
+	// Opt in to skin with RGB distances in mm, each 0.05 to 10. Use subsurface for strength. Edit via automation_run material.set, [0,0,0] resets.
+	SkinRadiusMm *Vector `json:"skinRadiusMM,omitempty"`
 	// How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0).
 	SoftEdges *float64 `json:"softEdges,omitempty"`
 	// Light through skin, wax or leaves, 0 to 1 (default 0).

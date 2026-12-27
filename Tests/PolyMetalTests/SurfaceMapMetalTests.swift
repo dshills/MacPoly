@@ -6,6 +6,106 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class SurfaceMapMetalTests: XCTestCase {
+    func testSkinDetailWithUVAndRealSizeNormals() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Metal RT required") }
+        let tracer = try MetalPathTracer(device: device), raster = try OffscreenRenderer(device: device)
+        let mesh = try quad(), normal = try image(195, 128, 236)
+        for sized in [false, true] {
+            func frame(_ detail: Double) throws -> (Data, Float) {
+                var mat = MaterialResource(name: "Detail", metallicFactor: 0, normalTexture: .init(imageID: normal.id),
+                                           subsurfaceFactor: 0.45)
+                if sized { mat.realSize = RealSize(meters: 1) }
+                try mat.setSkin(radiusMM: nil, mask: nil, detail: detail)
+                let shot = packet(mesh, mat, [normal], lit: true)
+                let preview = try raster.renderFrame(packet: shot, settings: RenderSettings(width: 64, height: 64))
+                let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 1, enableDenoiser: false)
+                let pt = try tracer.cleanedPlanes(packet: shot, width: 32, height: 32, settings: settings,
+                                                  transparentBackground: false, isCancelled: { false })
+                return (Data(preview.rgba8SRGBBytes), pt.beauty[16*32+16].x)
+            }
+            let a = try frame(0), b = try frame(1)
+            XCTAssertNotEqual(a.0, b.0)
+            XCTAssertNotEqual(a.1, b.1, accuracy: 0.001)
+        }
+    }
+
+    func testSkinWedgeAndOpenSurface() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Metal RT required") }
+        let tracer = try MetalPathTracer(device: device)
+        let face: [SIMD3<Double>] = [[-0.02,-0.02,0],[0.02,-0.02,0],[0.02,0.02,0],[-0.02,0.02,0]]
+        let back = face.map { $0 - SIMD3(0, 0, $0.x < 0 ? 0.0003 : 0.013) }
+        let wedge = try MeshHandle.buildFromRaw(positions: face + back, faceCornerCounts: [4,4,4,4,4,4],
+            faceVertexIndices: [0,1,2,3, 7,6,5,4, 4,5,1,0, 5,6,2,1, 6,7,3,2, 7,4,0,3],
+            cornerUVs: Array(repeating: .zero, count: 24)).get().mesh
+        let sheet = try MeshHandle.buildFromRaw(positions: face, faceCornerCounts: [4],
+            faceVertexIndices: [0,1,2,3], cornerUVs: Array(repeating: .zero, count: 4)).get().mesh
+        let black = try image(0, 255, 0)
+        func samples(open: Bool = false, blocker: Bool = false, masked: Bool = false,
+                     radius: Double = 2.4, strength: Double = 0.8, quick: Bool = true) throws -> (Float, Float, Float) {
+            var doc = DocumentSnapshot.makeEmpty(name: "Backlight")
+            let mesh = open ? sheet : wedge
+            var mat = MaterialResource(name: "Ear", baseColorFactor: .one, metallicFactor: 0, roughnessFactor: 0.6,
+                                       subsurfaceFactor: strength)
+            if masked {
+                doc.images[black.id] = black
+                mat.metallicRoughnessTexture = .init(imageID: black.id)
+            }
+            try mat.setSkin(radiusMM: [radius, 0.95, 0.5], mask: masked, detail: 1)
+            doc.materials[mat.id] = mat
+            func add(_ kind: ObjectKind, _ transform: Transform = .identity) -> ObjectID {
+                let obj = SceneObject(name: "Item", collectionID: doc.rootCollectionID, transform: transform, kind: kind)
+                doc.objects[obj.id] = obj
+                doc.objectOrder.append(obj.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
+                return obj.id
+            }
+            doc.meshes[mesh.meshID] = mesh
+            _ = add(.mesh(.init(meshID: mesh.meshID, materialSlots: [mat.id])))
+            if blocker {
+                // An unattached piece with the same material cannot act as the open sheet's exit.
+                let block = MeshHandle.cube(size: [0.05, 0.05, 0.001])
+                doc.meshes[block.meshID] = block
+                _ = add(.mesh(.init(meshID: block.meshID, materialSlots: [mat.id])),
+                        Transform(translation: [0, 0, open ? -0.002 : -0.015]))
+            }
+            _ = add(.light(LightData(kind: .directional, intensity: 3, castsShadows: true)),
+                    CameraMath.cameraWorldTransform(eye: [0,0,-1], target: .zero))
+            doc.renderSettings.activeCameraID = add(.camera(.init(projection: .orthographic(width: 0.038))),
+                CameraMath.cameraWorldTransform(eye: [0,0,1], target: .zero))
+            doc.environment = .init(backgroundColor: .zero, ambientIntensity: 0)
+            let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            tracer.usesQuickKernels = quick
+            let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: false)
+            let pixels = try tracer.cleanedPlanes(packet: scene, width: 32, height: 32, settings: settings,
+                                                  transparentBackground: false, isCancelled: { false }).beauty
+            func mean(_ x: Int) -> SIMD4<Float> {
+                var total = SIMD4<Float>.zero
+                for y in 8..<24 { total += pixels[32 * y + x] }
+                return total / 16
+            }
+            let thin = mean(2), thick = mean(29)
+            return (thin.x, thin.y, thick.x)
+        }
+        // Isolate the change due to scattering. Even with a dark background,
+        // reflected light from the default world can reach the visible surface.
+        let reference = try samples(strength: 0)
+        func scatter(_ v: (Float, Float, Float)) -> (Float, Float, Float) {
+            (v.0 - reference.0, v.1 - reference.1, v.2 - reference.2)
+        }
+        let a = scatter(try samples()), b = scatter(try samples(quick: false))
+        print("Skin wedge, thin red / green / thick red", a, b)
+        XCTAssertGreaterThan(a.0, 0.01)
+        XCTAssertGreaterThan(a.0, a.1 * 2)
+        XCTAssertGreaterThan(a.0, a.2 * 10)
+        XCTAssertEqual(a.0, b.0, accuracy: a.0 * 0.05)
+        XCTAssertGreaterThan(scatter(try samples(radius: 6)).2, a.2)
+        for off in [try samples(open: true), try samples(open: true, blocker: true),
+                    try samples(blocker: true), try samples(masked: true)] {
+            let delta = scatter(off)
+            XCTAssertLessThan(max(abs(delta.0), abs(delta.1), abs(delta.2)), a.0 * 0.01)
+        }
+    }
+
     func testReusableEdgeFinishKeepsTheExistingColorInput() throws {
         let source = ShaderNodeKind.rgb.fresh(), output = ShaderNodeKind.principledOutput.fresh()
         var graph = ShaderNodeGraph(nodes: [source, output], links: [
@@ -348,8 +448,8 @@ final class SurfaceMapMetalTests: XCTestCase {
     }
 
     func testSurfaceCoverageAndColorService() throws {
-        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 288)
+        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 160)
+        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 304)
         for byte in 0...255 {
             XCTAssertEqual(ColorService.linearToSRGB8(ColorService.sRGBToLinear(Float(byte) / 255)), UInt8(byte))
         }

@@ -22,6 +22,8 @@ struct SurfaceMapUniforms: Sendable {
     var light = empty
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
+    /// xyz diffusion lengths in meters. w is 1 + normal detail, negative for an ORM red mask.
+    var skin = SIMD4<Float>.zero
     /// x: where the corner colors start. y: the bits of the tint depth of a clear material, or zero.
     /// z: one more than where baked light on the corners starts, or zero. w: where the roundness of flat facets starts. See `DrawnFacets`.
     var pointColor = empty
@@ -266,6 +268,10 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.light = try map(.light)
             layout.light.y = Float(mat.bakedLight?.strength ?? 0).bitPattern
             layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
+            if let skin = mat.skinProfile, mat.subsurfaceFactor > 0, mat.transmissionFactor == 0,
+               mat.alphaMode == .opaque, mat.anime == nil {
+                layout.skin = SIMD4(SIMD3<Float>(skin.radiusMM) * 0.001, Float(1 + skin.detail) * (skin.mask ? -1 : 1))
+            }
             layout.pointColor.y = SurfaceMapUniforms.depth(mat)
             layout.drawn.z = CopyLooks.settings(mat)
             if mat.copyVariety?.shift == true, !mat.canShiftCopies {

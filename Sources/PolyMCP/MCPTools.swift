@@ -579,6 +579,9 @@ internal struct MCPToolRegistry: Sendable {
                 "patternScale": MCPSchemaBuilder.number("Pattern frequency, 0.05 to 100 (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("Light through skin, wax or leaves, 0 to 1 (default 0)."),
                 "subsurfaceColor": MCPSchemaBuilder.vec3("Linear [r,g,b] (default [1, 0.42, 0.22])."),
+                "skinRadiusMM": MCPSchemaBuilder.vec3("Opt in to skin with RGB distances in mm, each 0.05 to 10. Use subsurface for strength. Edit via automation_run material.set, [0,0,0] resets."),
+                "skinMask": MCPSchemaBuilder.boolean("Use packed roughness texture red as a strength mask. Enables skin."),
+                "skinDetail": MCPSchemaBuilder.number("Normal detail multiplier from 0 to 2. Enables skin."),
                 "emissive": MCPSchemaBuilder.vec3("Linear [r,g,b]."),
                 "doubleSided": MCPSchemaBuilder.boolean("Default false.")
             ])
@@ -5427,6 +5430,9 @@ internal struct MCPToolRegistry: Sendable {
                 "patternScale": .double(mat.patternScale),
                 "subsurface": .double(mat.subsurfaceFactor),
                 "subsurfaceColor": .from(mat.subsurfaceColor),
+                "skinRadiusMM": mat.skinProfile.map { .from($0.radiusMM) } ?? .null,
+                "skinDetail": mat.skinProfile.map { .double($0.detail) } ?? .null,
+                "skinMask": mat.skinProfile.map { .bool($0.mask) } ?? .null,
                 "emissive": .from(mat.emissiveFactor)
             ])
         }
@@ -6675,6 +6681,18 @@ internal struct MCPToolRegistry: Sendable {
         if let sssCol = args["subsurfaceColor"]?.vec3Value {
             mat.subsurfaceColor = sssCol
         }
+        if args["skinRadiusMM"] != nil || args["skinDetail"] != nil || args["skinMask"] != nil {
+            let radius = args["skinRadiusMM"]?.vec3Value
+            let detail = args["skinDetail"]?.doubleValue
+            let mask = args["skinMask"]?.boolValue
+            guard args["skinRadiusMM"] == nil || radius != nil,
+                  args["skinDetail"] == nil || detail != nil,
+                  args["skinMask"] == nil || mask != nil else {
+                throw MCPToolError(code: "INVALID_ARGUMENT", message: "Expected three skin distances, numeric detail and a Boolean mask.")
+            }
+            do { try mat.setSkin(radiusMM: radius, mask: mask, detail: detail) }
+            catch { throw MCPToolError(code: "INVALID_ARGUMENT", message: String(describing: error)) }
+        }
         if let em = args["emissive"]?.vec3Value {
             mat.emissiveFactor = em
         }
@@ -6703,6 +6721,9 @@ internal struct MCPToolRegistry: Sendable {
             "patternScale": .double(mat.patternScale),
             "subsurface": .double(mat.subsurfaceFactor),
             "subsurfaceColor": .from(mat.subsurfaceColor),
+            "skinRadiusMM": mat.skinProfile.map { .from($0.radiusMM) } ?? .null,
+            "skinDetail": mat.skinProfile.map { .double($0.detail) } ?? .null,
+            "skinMask": mat.skinProfile.map { .bool($0.mask) } ?? .null,
             "emissive": .from(mat.emissiveFactor)
         ]))
     }

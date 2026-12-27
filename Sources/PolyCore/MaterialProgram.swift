@@ -209,6 +209,7 @@ public struct MaterialProgram: Codable, Sendable, Hashable {
 
 public extension MaterialResource {
     func validateSurface() throws {
+        try skinProfile?.validate()
         guard (0...1).contains(anisotropy), (0...1).contains(hairRoughness),
               (0...1_000).contains(volumeDensity) else {
             throw PolyCoreError.invalidOperation("Invalid anisotropy, volume density or hair roughness.")

@@ -2419,6 +2419,9 @@ type MaterialSettings struct {
 	PatternScale           *float64 `json:"patternScale,omitempty"`
 	Subsurface             *float64 `json:"subsurface,omitempty"`
 	SubsurfaceColor        *Vector  `json:"subsurfaceColor,omitempty"`
+	SkinRadiusMm           *Vector  `json:"skinRadiusMM,omitempty"`
+	SkinMask               *bool    `json:"skinMask,omitempty"`
+	SkinDetail             *float64 `json:"skinDetail,omitempty"`
 	AlphaMode              *string  `json:"alphaMode,omitempty"` // opaque, mask, blend
 	AlphaCutoff            *float64 `json:"alphaCutoff,omitempty"`
 }
