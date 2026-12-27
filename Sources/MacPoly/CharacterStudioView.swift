@@ -61,7 +61,7 @@ struct CharacterStudioView: View {
             Button("Open", systemImage: "folder") { session.open() }
                 .accessibilityIdentifier("studio.open")
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
-                .disabled(session.motionReview != nil)
+                .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.save")
             Spacer()
             if let omitted = session.omittedPerformances {
@@ -76,13 +76,13 @@ struct CharacterStudioView: View {
                 .accessibilityIdentifier("studio.redo")
             Divider().frame(height: 22)
             Button("Export GLB…", systemImage: "shippingbox") { session.exportGLB() }
-                .disabled(session.motionReview != nil)
+                .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.export")
             Button { session.insert() } label: {
                 Label("Add to Scene", systemImage: "plus").fontWeight(.semibold)
                     .foregroundStyle(Color.black.opacity(0.86)).padding(.horizontal, 14).padding(.vertical, 8)
                     .background(accent, in: RoundedRectangle(cornerRadius: 8))
-            }.disabled(session.motionReview != nil).accessibilityIdentifier("studio.insert")
+            }.disabled(session.reviewingFit).accessibilityIdentifier("studio.insert")
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20).frame(height: 58)
@@ -274,7 +274,7 @@ struct CharacterStudioView: View {
             }.padding(17)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: session.motionReview != nil ? 9 :
+                VStack(alignment: .leading, spacing: session.reviewingFit ? 9 :
                         (session.section == .hands || session.section == .body ? 12 : 15)) {
                     switch session.section {
                     case .body: proportions
@@ -976,7 +976,7 @@ struct CharacterStudioView: View {
         if session.section == .hair { return "hair" + hairPage }
         if session.confirmingFit { return "confirmFit" }
         if session.activeRange != nil { return "motionRange" }
-        return session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review")
+        return session.section.rawValue + (!session.reviewingFit && !session.checkingPoseClothing ? "" : ".review")
     }
 
     private typealias Sweep = StudioClothingRange
@@ -1272,11 +1272,13 @@ struct CharacterStudioView: View {
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.scanApply")
                 } else if let piece = session.sourcePiece {
                     Button("Preview adjustment") { session.checkClothing(adjust: true) }
-                        .disabled(session.checkingFit || piece.crossed == 0 || session.attemptedFit)
+                        .disabled(session.checkingFit || piece.crossed == 0 || session.attemptedFit || draft[fit: piece.kind]?.clip != nil)
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.clothPreview")
                 }
             }
-            Text("Counts include covered skin. Areas follow the rig. Apply changes this garment in every pose. Other frames can get worse.")
+            Text(session.sourcePiece.flatMap { draft[fit: $0.kind]?.clip } == nil
+                 ? "Counts include covered skin. Areas follow the rig. Apply changes this garment in every pose. Other frames can get worse."
+                 : "Counts include covered skin. Reset the clip fit in Wardrobe before a rest adjustment.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -2389,6 +2391,121 @@ struct CharacterStudioView: View {
         }
     }
 
+    private typealias Wear = StudioCharacter.WearReview
+
+    private func wearTimeline(_ review: Wear, _ row: Wear.Frame) -> some View {
+        let peak = max(1, review.rows.map { max($0.before.crossed, $0.after.crossed) }.max() ?? 0)
+        return GeometryReader { g in
+            let dx = g.size.width / CGFloat(review.last + 1)
+            let height = g.size.height
+            Canvas { canvas, _ in
+                for r in review.rows {
+                    let x = (CGFloat(r.number) + 0.5) * dx
+                    let width = max(1.5, min(7, dx * 0.78))
+                    if r.number == row.number {
+                        canvas.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: height)), with: .color(.white))
+                    }
+                    for (n, color) in [(r.before.crossed, Color.gray), (r.after.crossed, r.worse ? Color.orange : accent)] {
+                        let h = CGFloat(n) * (height - 9) / CGFloat(peak)
+                        let y = height - h
+                        canvas.fill(Path(CGRect(x: x - width/2, y: y, width: width, height: h)), with: .color(color))
+                    }
+                    if r.worse {
+                        canvas.fill(Path(ellipseIn: CGRect(x: x-1.7, y: 1, width: 3.4, height: 3.4)), with: .color(.orange))
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                let n = event.location.x / dx - 0.5
+                if let r = review.rows.min(by: { abs(CGFloat($0.number) - n) < abs(CGFloat($1.number) - n) }),
+                   r.number != row.number { session.inspectWear(r) }
+            })
+        }.frame(height: 58)
+    }
+
+    @ViewBuilder private func wearPanel(_ review: Wear, _ row: Wear.Frame) -> some View {
+        let full = review.rows.count == review.last + 1
+        let flagged = review.warnings
+        let source = row.before, trial = row.after
+        let index = review.rows.firstIndex { $0.number == row.number } ?? 0
+        let from = review.rows.reduce(0) { $0 + $1.before.crossed }
+        let to = review.rows.reduce(0) { $0 + $1.after.crossed }
+        HStack {
+            heading("Dressed fit")
+            Spacer()
+            Text(draft.motion.title + "  ·  F\(row.number)").foregroundStyle(accent)
+        }
+        tabs(["Before", "After"], Binding(get: { session.showingFit ? "After" : "Before" },
+                                        set: { session.compareWear($0 == "After") }), "wear")
+            .disabled(review.fit == nil)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(full ? "All \(review.rows.count) frames" : "Sample · \(review.rows.count) / \(review.last + 1)")
+                Spacer()
+                Text("\(from) → \(to)").monospacedDigit().foregroundStyle(accent)
+            }.fontWeight(.medium)
+            HStack {
+                Text("Crossed triangles")
+                Spacer()
+                Text("● Before").foregroundStyle(.secondary)
+                Text("● Trial").foregroundStyle(accent)
+            }.font(.caption)
+            wearTimeline(review, row)
+            HStack {
+                Button { session.inspectWear(review.rows[max(0, index-1)]) } label: { Image(systemName: "chevron.left") }
+                    .disabled(index == 0).accessibilityLabel("Previous checked frame")
+                Button("Peak") { session.inspectWear(review.peak) }.accessibilityIdentifier("studio.wearPeak")
+                Button("Most exposed") { session.inspectWear(review.exposedPeak) }.accessibilityIdentifier("studio.wearExposed")
+                Button { session.inspectWear(review.rows[min(index+1, review.rows.count-1)]) } label: { Image(systemName: "chevron.right") }
+                    .disabled(index == review.rows.count-1).accessibilityLabel("Next checked frame")
+            }.controlSize(.small)
+            if let first = flagged.first {
+                Button {
+                    session.inspectWear(flagged.first { $0.number > row.number } ?? first)
+                } label: {
+                    Label("Frames with increases · \(flagged.count)  ›", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.wearWarning")
+            }
+        }.padding(11).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 5) {
+            GridRow {
+                Text("Frame \(row.number)").gridColumnAlignment(.leading)
+                Text("Before")
+                Text("Trial").foregroundStyle(accent)
+            }.fontWeight(.medium)
+            difference("Fabric crossed", source.fabric, trial.fabric)
+            difference("Trim crossed", source.trim, trial.trim)
+            difference("Exposed", source.exposed, trial.exposed)
+            GridRow { Text("Near · < 5 mm"); Text("\(source.near)"); Text("\(trial.near)") }
+        }.monospacedDigit()
+        Text("Hidden skin is excluded. Exposed estimates visible crossings from 8 views. Near counts outside points.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(String(format: "%d points  ·  %.1f mm max  ·  Trim pinned", review.moved, review.maximumMM))
+            .font(.callout).monospacedDigit()
+        if !full {
+            Button("Check all \(review.last + 1) frames") { session.reviewWear(allFrames: true) }
+                .accessibilityIdentifier("studio.wearAll")
+        }
+        if review.fit == nil {
+            Text("No net improvement within this limit. The original is unchanged.").foregroundStyle(.orange)
+        } else {
+            Text(flagged.isEmpty ? "Clip only. Neutral stays unchanged." : "Some contacts increase. Review the orange frames before applying.")
+                .font(.callout).foregroundStyle(flagged.isEmpty ? accent : .orange)
+        }
+        HStack {
+            Button("Cancel") { session.cancelFit() }.keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("studio.wearCancel")
+            Spacer()
+            if review.fit != nil {
+                Button("Apply to " + draft.motion.title) { session.applyWear() }.buttonStyle(.borderedProminent)
+                    .disabled(!session.showingFit || session.updating || !session.error.isEmpty)
+                    .accessibilityIdentifier("studio.wearApply")
+            }
+        }
+    }
+
     @ViewBuilder private var clearance: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
@@ -2403,6 +2520,12 @@ struct CharacterStudioView: View {
                     Spacer()
                     Button("Cancel") { session.cancelFit() }
                 }
+            } else if let fit = draft.motionFit, let clip = fit.clip {
+                Label(clip.title + " fit applied", systemImage: "checkmark.circle").foregroundStyle(accent)
+                Text("Only this motion uses the correction. Body, cut and motion changes clear it.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Reset clip fit") { session.field(\.motionFit).wrappedValue = nil }
+                    .accessibilityIdentifier("studio.wearReset")
             } else if let fit = draft.motionFit {
                 row("Fit strength", Binding(get: { draft.motionFit?.amount ?? 1 }, set: {
                     var copy = draft
@@ -2466,7 +2589,12 @@ struct CharacterStudioView: View {
                 Button("Back") { session.cancelFit() }
             } else {
                 row("Limit per point (mm)", $session.maxShift, 2...16)
-                Text("Adjust local contact areas. Review every frame before applying.")
+                Button("Review dressed fit", systemImage: "tshirt") { session.reviewWear(allFrames: false) }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.wearStart")
+                Text("Check exposed contacts and preview a local correction for " + draft.motion.title + " only. Neutral stays unchanged.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("Change the rest cut for all poses. This check includes covered skin.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Fit through motion", systemImage: "figure.walk.motion") {
                     fitSurface = "Fabric"
@@ -2482,7 +2610,19 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var outfit: some View {
-        if let check = session.motionReview {
+        if let progress = session.wearProgress {
+            heading("Dressed fit")
+            Text("Checking " + draft.motion.title + " · skin and outerwear")
+            ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
+            HStack {
+                Text(progress.total == 0 ? "Preparing…" : "\(progress.done) / \(progress.total) steps").monospacedDigit()
+                Spacer()
+                Button("Cancel") { session.cancelFit() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.wearStop")
+            }
+        } else if let review = session.wearReview, let row = session.wearFrame {
+            wearPanel(review, row)
+        } else if let check = session.motionReview {
             fitComparison(check)
         } else {
             garments

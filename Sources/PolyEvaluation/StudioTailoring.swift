@@ -753,6 +753,7 @@ extension StudioCharacter {
         fileprivate let offsets: Data
         public let limitMM: Double
         public var amount = 1.0
+        public fileprivate(set) var clip: HumanMove?
 
         var valid: Bool {
             surface.count == 32 && !offsets.isEmpty && offsets.count.isMultiple(of: 6)
@@ -872,6 +873,119 @@ extension StudioCharacter {
                 throw PolyCoreError.invalidOperation("Motion fit would change too much of the garment.")
             }
             return try mesh.moving(to: zip(positions, moves).map(+)).get()
+        }
+
+        /// Resolve only triangles crossing the skin left by the existing
+        /// coverage. Cache the local deformation derivative for each pose.
+        struct WearPose {
+            var grid: StudioSkinGrid
+            let surface: MeshSurfaceIndex
+            let points: [SIMD3<Double>]
+            let axes: [Int: simd_double3x3]
+            let incident: [Int: [SIMD3<Int>]]
+        }
+
+        func wearPose(worn: MeshHandle, triangles: [StudioTriangle],
+                      surface: MeshSurfaceIndex, grid: StudioSkinGrid, place: simd_double4x4,
+                      rig: SkeletonResource, solved: EvaluatedSkeleton, binding: MeshSkinBinding) throws -> WearPose {
+            let back = place.inverse
+            let matrices = rig.joints.map { bone -> simd_double4x4 in
+                let bind = solved.place == nil ? bone.inverseBindMatrix : solved.jointInverseBindMatrices[bone.id] ?? bone.inverseBindMatrix
+                return back * (solved.jointWorldMatrices[bone.id] ?? matrix_identity_double4x4) * bind * place
+            }
+            let motion = SkinningEvaluator.BoneMotion(matrices, dual: binding.useDualQuaternion)
+            var points = positions
+            var axes = [Int: simd_double3x3](), incident = [Int: [SIMD3<Int>]]()
+            for v in worn.vertices {
+                guard let i = indices[v.id] else { throw PolyCoreError.invalidOperation("Missing fitted point.") }
+                points[i] = place.transformPoint(SIMD3(pgVec3d: v.position))
+                guard let weights = binding.vertexWeights[v.id] else { continue }
+                let zero = motion.move(.zero, weights)
+                func axis(_ v: SIMD3<Double>) -> SIMD3<Double> {
+                    place.transformDirection(motion.move(v, weights) - zero)
+                }
+                axes[i] = simd_double3x3(columns: (axis([1,0,0]), .zero, axis([0,0,1])))
+            }
+            for t in triangles {
+                guard let a = indices[t.ids.x], let b = indices[t.ids.y], let c = indices[t.ids.z] else {
+                    throw PolyCoreError.invalidOperation("Missing fitted triangle.")
+                }
+                let f = SIMD3(a,b,c)
+                for i in [a,b,c] { incident[i, default: []].append(f) }
+            }
+            return WearPose(grid: grid, surface: surface, points: points, axes: axes, incident: incident)
+        }
+
+        func wearFit(_ active: Set<UInt64>, poses: inout [WearPose], limitMM: Double) throws -> MotionFit {
+            // The contact solve cannot move trim or its shared boundary.
+            // Preserve height, seam limits and orientation in every training pose.
+            var moves = Array(repeating: SIMD3<Double>.zero, count: positions.count)
+            let ids = mesh.vertices.map(\.id)
+            let corners = mesh.corners
+            var pinned = Set<UInt64>()
+            for face in mesh.faces where face.materialSlot > 0 {
+                let start = Int(face.cornerStart)
+                for j in 0..<Int(face.cornerCount) { pinned.insert(corners[start+j].vertexID) }
+            }
+            let indices = ids.indices.filter { active.contains(ids[$0]) && !fixed.contains($0) && !pinned.contains(ids[$0]) }
+            let axes: [SIMD3<Double>] = [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]
+            for step in [0.004, 0.003, 0.002, 0.001, 0.0005, 0.00025] {
+                for i in indices {
+                    try Task.checkCancellation()
+                    let cap = min(limitMM, 14) / 1000
+                    // Discourage solving a single frame at the expense of
+                    // another. The final check still flags any regressions.
+                    var limits = Array(repeating: 0, count: poses.count)
+                    func cost(_ move: SIMD3<Double>, record: Bool = false) -> Double {
+                        var score = 0.35 * simd_length_squared(move) * 1e6
+                        for j in neighbors[i] {
+                            let strain = simd_distance(move, moves[j]) / max(1e-8, simd_distance(positions[i], positions[j]))
+                            if strain > (pinned.contains(ids[j]) ? 0.17 : 0.28) { return .infinity }
+                            score += 50 * strain * strain
+                        }
+                        for n in poses.indices {
+                            let points = poses[n].points, axes = poses[n].axes
+                            func position(_ j: Int) -> SIMD3<Double> {
+                                points[j] + (axes[j] ?? matrix_identity_double3x3) * (j == i ? move : moves[j])
+                            }
+                            let p = position(i)
+                            if let hit = poses[n].surface.nearest(to: p, maxDistance: 0.03) {
+                                let gap = simd_dot(p - hit.point, hit.normal) * 1000
+                                score += 0.04 * pow(max(0, 1 - gap), 2)
+                            }
+                            var count = 0
+                            for f in poses[n].incident[i] ?? [] {
+                                let a = position(f.x), b = position(f.y), c = position(f.z)
+                                let rest = simd_cross(points[f.y] - points[f.x], points[f.z] - points[f.x])
+                                guard simd_dot(rest, simd_cross(b-a,c-a)) >= 0.6 * simd_length_squared(rest) else {
+                                    return .infinity
+                                }
+                                var hit = false
+                                poses[n].grid.crossings(StudioTriangle(a,b,c)) { _,_,extent in
+                                    if !hit { count += 1 }
+                                    score += (hit ? 1 : 18) + extent * 1000
+                                    hit = true
+                                }
+                            }
+                            if record { limits[n] = count }
+                            else if count > limits[n] { score += 70 * Double(count - limits[n]) }
+                        }
+                        return score
+                    }
+                    let center = moves[i]
+                    var best = cost(center, record: true)
+                    for axis in axes {
+                        let next = center + step * axis
+                        guard simd_length(next) <= cap else { continue }
+                        let trial = cost(next)
+                        if trial < best {
+                            moves[i] = next
+                            best = trial
+                        }
+                    }
+                }
+            }
+            return packed(moves, limitMM: limitMM)
         }
 
         // Transport a small displacement between the posed and bind spaces.
@@ -1030,6 +1144,219 @@ extension StudioCharacter {
     }
 
 
+    /// A clip-only fit is a local additive garment morph. Keep the original bind
+    /// mesh (including all trim), standing pose and secondary clips untouched.
+    func animateFit(_ scene: inout DocumentSnapshot, on body: ObjectID, clipID: ClipID) throws {
+        guard let fit = motionFit, fit.clip == motion else { return }
+        let (id, _, shell) = try outerShell(scene, body)
+        guard let clip = scene.clips[clipID], let data = scene.objects[id]?.kind.meshData else {
+            throw PolyCoreError.invalidOperation("Missing motion or fitted surface.")
+        }
+        let moves = try fit.moves(for: shell.mesh)
+        var deltas = [UInt64: SIMD3<Double>]()
+        for (key, i) in shell.indices where moves[i] != .zero { deltas[key] = moves[i] }
+        guard !deltas.isEmpty else { return }
+        let key = ShapeKey(name: "Studio fit " + motion.title, vertexDeltas: deltas)
+        let path = AnimatedPath(id.rawValue, .shapeWeight, element: key.id.rawValue)
+        let end = clip.terminalKeyFrame ?? clip.endFrame
+        let keys = [clip.startFrame, end].map {
+            Keyframe(tick: clip.tick(atFrame: $0), value: .scalar(1), interpolation: .linear)
+        }
+        var animation = scene.propertyAnimation ?? .init()
+        animation.curves.append(.init(clipID: clip.id, target: path, keys: keys))
+        let command = DocumentCommand.batch(commands: [
+            .setShapeKeys(objectID: id, keys: data.shapeKeys + [key], label: "Fit garment in motion"),
+            .setPropertyAnimation(animation)
+        ], label: "Apply clip fit")
+        scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(),
+                                          nextRevision: scene.revision).get().snapshot
+    }
+
+    public struct WearReview: Sendable {
+        public struct Sample: Sendable {
+            public fileprivate(set) var fabric = 0, trim = 0, near = 0
+            public fileprivate(set) var exposed = 0, lengthMM = 0.0
+            public var crossed: Int { fabric + trim }
+            public fileprivate(set) var focus: SIMD3<Double>?
+            public fileprivate(set) var angle = 0
+        }
+        public struct Frame: Sendable {
+            public let number: Int
+            public let before, after: Sample
+            public var worse: Bool {
+                after.exposed > before.exposed || after.fabric > before.fabric || after.trim > before.trim
+            }
+        }
+        public let rows: [Frame]
+        public let last: Int
+        public let fit: MotionFit?
+        public let moved: Int
+        public let maximumMM: Double
+        public let trimMM: Double
+        public let training: [Int]
+        public var peak: Frame { rows.max { $0.before.crossed < $1.before.crossed }! }
+        public var exposedPeak: Frame { rows.max { $0.before.exposed < $1.before.exposed }! }
+        public var warnings: [Frame] { rows.filter(\.worse) }
+    }
+
+    // A strict crossing of the dressed body is still often occluded by the
+    // forearm or the cuff. Sample either side of its projected intersection.
+    // Require a reversal of the frontmost skin and cloth depths close to
+    // that intersection. These are inspection hints, never a pixel count.
+    private static func sightline(_ point: SIMD3<Double>, _ tangent: SIMD3<Double>,
+                                  skin: MeshSurfaceIndex, cloth: MeshSurfaceIndex) -> Int? {
+        for angle in [0, 45, -45, 90, -90, 180, 135, -135] {
+            let theta = Double(angle) * .pi / 180
+            let axis = simd_normalize(SIMD3(sin(theta), 0.08, cos(theta)))
+            let across = simd_cross(axis, tangent)
+            guard simd_length_squared(across) > 1e-28 else { continue }
+            let d = simd_normalize(across) * 0.00045
+            func gap(_ origin: SIMD3<Double>) -> Double? {
+                guard let a = skin.raycast(origin: origin, direction: -axis),
+                      let b = cloth.raycast(origin: origin, direction: -axis),
+                      abs(a.distance - 3) < 0.005, abs(b.distance - 3) < 0.005 else { return nil }
+                return a.distance - b.distance
+            }
+            let eye = point + 3 * axis
+            if let a = gap(eye - d), let b = gap(eye + d), min(a,b) < -0.00002, max(a,b) > 0.00002 {
+                return angle
+            }
+        }
+        return nil
+    }
+
+    public func reviewWear(model: Preview, limitMM: Double, allFrames: Bool,
+                           progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> WearReview {
+        guard motionFit == nil, (2...16).contains(limitMM) else {
+            throw PolyCoreError.invalidOperation("Reset the outerwear fit first and choose a limit of 2 to 16 mm.")
+        }
+        var cache = model
+        let source = try cache.prepare(self, animated: true)
+        let scene = source.scene, body = source.bodyID
+        guard let rig = scene.skeletons[source.skeletonID], let clip = source.clipID.flatMap({ scene.clips[$0] }),
+              let data = scene.objects[body]?.kind.meshData, let base = scene.meshes[data.meshID],
+              clip.startFrame == 0, clip.endFrame > 0 else {
+            throw PolyCoreError.invalidOperation("Choose an animated Studio figure.")
+        }
+        let (id, binding, shell) = try outerShell(scene, body)
+        guard let garment = scene.objects[id]?.garment, let cloth = scene.objects[id]?.kind.meshData else {
+            throw PolyCoreError.invalidOperation("Missing outerwear.")
+        }
+        // Evaluate the existing Hide Part groups on the rest cage, exactly
+        // where the renderer fixes coverage before bending. Never change them.
+        let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: clip.id, frame: 0)
+        let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+        guard let matrix = worlds[body], data.modifiers.filter(\.enabled).allSatisfy({
+            if case .hide? = $0.kind.shaping, case .group? = $0.reach?.source { return true }
+            return false
+        }) else { throw PolyCoreError.invalidOperation("This skin stack cannot be checked in Wardrobe.") }
+        let context = ModifierStackEvaluator.sceneContext(snapshot: scene, host: body, data: data,
+                                                          world: matrix, matrices: worlds, seconds: 0)
+        let cut = ModifierStackEvaluator.evaluate(baseMesh: base, modifiers: data.modifiers,
+                                                  sceneContext: context, documentID: scene.documentID)
+        guard cut.isValid, cut.allDiagnostics.isEmpty else { throw PolyCoreError.invalidOperation("Could not evaluate skin coverage.") }
+        let last = clip.endFrame
+        let sample = StudioClothingRange.Coverage.sampled.frames(in: self, anchor: last / 2, last: last)
+        let training = sample.count <= 13 ? sample : (0...12).map { last * $0 / 12 }
+        let checks = allFrames ? Array(0...last) : training
+        let total = training.count + checks.count
+        var touched = Set<UInt64>(), poses = [Shell.WearPose]()
+        var candidate: MotionFit?
+        var adjusted: MeshHandle?
+        var rows = [WearReview.Frame]()
+        progress(0, total)
+        for (step, frame) in (training + checks).enumerated() {
+            try Task.checkCancellation()
+            let learning = step < training.count
+            if step == training.count {
+                let fit = try shell.wearFit(touched, poses: &poses, limitMM: limitMM)
+                candidate = fit
+                poses.removeAll()
+                adjusted = try shell.adjusted(fit)
+            }
+            let evaluation = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: frame)
+            let pose = evaluation.pose
+            let w = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            guard !evaluation.hasErrors, let bodyWorld = w[body], let place = w[id] else {
+                throw PolyCoreError.invalidOperation("Failed to sample the dressed figure.")
+            }
+            let solved = try SkinningEvaluator.checkedSkeleton(rig, pose: pose, objectWorldMatrices: w, curves: scene.rigCurves)
+            func bend(_ mesh: MeshHandle, _ m: simd_double4x4, _ data: MeshObjectData) -> MeshHandle {
+                SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: m, shapeKeys: data.shownShapeKeys(),
+                                             skinBinding: data.skinBinding, evaluatedSkeleton: solved, pose: pose, skeleton: rig)
+            }
+            let skin = bend(cut.mesh, bodyWorld, data)
+            let index = try skin.makeSurfaceIndex(targetToSource: bodyWorld, documentID: scene.documentID).get()
+            var grid = try StudioSkinGrid(skin, world: bodyWorld)
+            var affected = Set<UInt64>()
+            func inspect(_ mesh: MeshHandle) throws -> WearReview.Sample {
+                var sample = WearReview.Sample()
+                let worn = bend(mesh, place, cloth)
+                defer { withExtendedLifetime(worn) {} }
+                let outer = learning ? nil : try worn.makeSurfaceIndex(targetToSource: place, documentID: scene.documentID).get()
+                // Prefer the cluster with the most exposed contacts. A single
+                // long collar crossing can otherwise steal focus from a cuff.
+                var density = [SIMD3<Int>: Int]()
+                var bestCount = 0, bestLength = 0.0
+                let triangles = try StudioTriangle.triangles(worn, world: place, slots: garment.tints.count)
+                for t in triangles {
+                    var crossed = false, exposed = false
+                    grid.crossings(t) { other, point, extent in
+                        crossed = true
+                        sample.lengthMM += 1000 * extent
+                        if let outer {
+                            let line = simd_cross(simd_cross(t.b-t.a,t.c-t.a), simd_cross(other.b-other.a,other.c-other.a))
+                            let angle = Self.sightline(point, line, skin: index, cloth: outer)
+                            if angle != nil { exposed = true }
+                            let cell = SIMD3<Int>((point / (height * 0.05)).rounded(.toNearestOrAwayFromZero))
+                            if angle != nil { density[cell, default: 0] += 1 }
+                            let count = angle == nil ? 0 : density[cell, default: 0]
+                            if count > bestCount || (count == bestCount && extent > bestLength) {
+                                bestCount = count
+                                bestLength = extent
+                                sample.focus = point
+                                sample.angle = angle ?? (point.z < 0 ? 180 : 0)
+                            }
+                        }
+                    }
+                    guard crossed else { continue }
+                    if t.slot == 0 { sample.fabric += 1 } else { sample.trim += 1 }
+                    if exposed { sample.exposed += 1 }
+                    if learning { for j in 0..<3 { affected.insert(t.ids[j]) } }
+                }
+                if learning {
+                    touched.formUnion(affected)
+                    poses.append(try shell.wearPose(worn: worn, triangles: triangles, surface: index, grid: grid,
+                                                    place: place, rig: rig, solved: solved, binding: binding))
+                } else {
+                    for v in worn.vertices where shell.fabric.contains(v.id) || shell.trim.contains(v.id) {
+                        let p = place.transformPoint(SIMD3(pgVec3d: v.position))
+                        if let hit = index.nearest(to: p, maxDistance: 0.005),
+                           hit.distance < 0.005, simd_dot(p - hit.point, hit.normal) >= 0 { sample.near += 1 }
+                    }
+                }
+                return sample
+            }
+            let before = try inspect(shell.mesh)
+            if let adjusted {
+                try Task.checkCancellation()
+                rows.append(.init(number: frame, before: before, after: try inspect(adjusted)))
+            }
+            progress(step + 1, total)
+        }
+        guard var fit = candidate else { throw PolyCoreError.invalidOperation("No frames to check.") }
+        fit.clip = motion
+        let lengths = try fit.moves(for: shell.mesh).map { simd_length($0) * 1000 }
+        let trim = shell.trim.compactMap { shell.indices[$0].map { lengths[$0] } }.max() ?? 0
+        func totalOf(_ score: (WearReview.Sample) -> Int) -> Int {
+            rows.reduce(0) { $0 + score($1.after) - score($1.before) }
+        }
+        let better = totalOf(\.crossed) < 0 && totalOf(\.exposed) <= 0 && totalOf(\.trim) <= 0
+        return WearReview(rows: rows, last: last, fit: better ? fit : nil,
+                          moved: lengths.filter { $0 > 0 }.count, maximumMM: lengths.max() ?? 0,
+                          trimMM: trim, training: training)
+    }
+
     func fitCommands(in scene: DocumentSnapshot, on body: ObjectID) throws -> [DocumentCommand] {
         guard hasGarmentFit else { return [] }
         return try garments.compactMap { garment in
@@ -1039,7 +1366,11 @@ extension StudioCharacter {
                 throw PolyCoreError.invalidOperation("Missing garment for the saved fit.")
             }
             let shell = try Shell(mesh, slots: garment.tints.count)
-            return .replaceMesh(meshID: meshID, newMesh: try shell.adjusted(fit), label: "Fit " + garment.kind.title)
+            // Recipe loading builds a standing figure to validate the cut.
+            // Validate clip offsets there too, but never move the base mesh.
+            let corrected = try shell.adjusted(fit)
+            guard fit.clip == nil else { return nil }
+            return .replaceMesh(meshID: meshID, newMesh: corrected, label: "Fit " + garment.kind.title)
         }
     }
 
@@ -1063,6 +1394,7 @@ extension StudioCharacter {
     /// For an already fitted garment, measure the saved offsets at the
     /// current strength against the uncorrected garment, without refitting.
     public func reviewMotion(limitMM: Double) throws -> MotionReview {
+        guard motionFit?.clip == nil else { throw PolyCoreError.invalidOperation("Reset the clip fit first.") }
         guard (2...16).contains(limitMM) else { throw PolyCoreError.invalidOperation("Choose a limit of 2 to 16 mm.") }
         var base = self
         base.motionFit = nil
@@ -1116,7 +1448,7 @@ extension StudioCharacter {
     /// standard samples plus the saved garment's deepest fabric and trim
     /// frames. Compare both meshes on the same full clip and control poses.
     public func refineMotion() throws -> MotionReview {
-        guard let old = motionFit else { throw PolyCoreError.invalidOperation("Apply a motion fit before refining it.") }
+        guard let old = motionFit, old.clip == nil else { throw PolyCoreError.invalidOperation("Apply a motion fit before refining it.") }
         var base = self
         base.motionFit = nil
         let made = try base.make(), (_, _, shell) = try base.outerShell(made.scene, made.bodyID)
@@ -1567,7 +1899,7 @@ extension StudioCharacter {
             }
             let shell = try Shell(original, slots: garment.tints.count)
             let saved = self[fit: garment.kind]
-            let active = kind == garment.kind
+            let active = kind == garment.kind && saved?.clip == nil
             let title = garment.shirtShape == .blouse ? "Blouse" : garment.kind.title
             var zones = [UInt64: Clearance.Region]()
             for (key, weight) in binding.vertexWeights {

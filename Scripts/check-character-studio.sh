@@ -40,13 +40,16 @@ xcrun swiftc -j 2 -swift-version 6 -enable-upcoming-feature ExistentialAny -targ
     Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
     -o "$bundle/Contents/MacOS/StudioChecks"
 
-suites=(StudioPoseClothingTests StudioLowerBodyTests StudioUpperBodyTests StudioHandAnimationTests StudioBodyShapingTests StudioBodyProfileTests StudioContourTests StudioPerformanceTests StudioEyeAnimationTests StudioCombTests StudioMotionRefinementTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+suites=(StudioWearTests StudioPoseClothingTests StudioLowerBodyTests StudioUpperBodyTests StudioHandAnimationTests StudioBodyShapingTests StudioBodyProfileTests StudioContourTests StudioPerformanceTests StudioEyeAnimationTests StudioCombTests StudioMotionRefinementTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
 suites+=(GLBCharacterTests/testTheRateComesFromTheFile GLBCharacterTests/testRunsComeBackOnTheirOwnFrames)
 suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys RiggingSkinningTests/testDenseSkinningCacheValidatesOrderedVertexIDs)
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_PROFILE:-0}" == 1 || -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}" ]]; then
+if [[ -n "${MACPOLY_STUDIO_WEAR_INPUT:-}" ]]; then
+    suites=(StudioWearTests StudioBodyProfileTests StudioPoseClothingTests/testRangeCoverageUsesProjectedJointKeysAndOnlyPlayableFrames
+            StudioCharacterTests/testLocalMotionFitRechecksAllWaveFramesWithoutHidingGeometry)
+elif [[ "${MACPOLY_STUDIO_PROFILE:-0}" == 1 || -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}" ]]; then
     suites=(StudioBodyProfileTests StudioBodyShapingTests StudioContourTests/testDefaultEncodingResetAndInvalidOffsets
             StudioPoseClothingTests/testRangeCoverageUsesProjectedJointKeysAndOnlyPlayableFrames)
 elif [[ "${MACPOLY_STUDIO_CONTOUR:-0}" == 1 || -n "${MACPOLY_STUDIO_CONTOUR_INPUT:-}" ]]; then
@@ -101,14 +104,20 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
     output=Controls
-    if [[ -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}${MACPOLY_STUDIO_CONTOUR_INPUT:-}${MACPOLY_STUDIO_COMB_INPUT:-}${MACPOLY_STUDIO_EYE_KEYS_INPUT:-}${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
+    if [[ -n "${MACPOLY_STUDIO_WEAR_INPUT:-}${MACPOLY_STUDIO_PROFILE_INPUT:-}${MACPOLY_STUDIO_CONTOUR_INPUT:-}${MACPOLY_STUDIO_COMB_INPUT:-}${MACPOLY_STUDIO_EYE_KEYS_INPUT:-}${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
     if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
         [[ -s "$MACPOLY_SNAPSHOT_DIR/$output.glb" && -s "$MACPOLY_SNAPSHOT_DIR/$output.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}" ]]; then
+        if [[ -n "${MACPOLY_STUDIO_WEAR_INPUT:-}" ]]; then
+            views=({Mira,Theo}-{start,exposed-before,exposed-after,wave36-before,wave36-after,reopened})
+            for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-wear.csv {Mira,Theo}-audit.txt; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+            for who in Mira Theo; do test -d "$MACPOLY_SNAPSHOT_DIR/$who.macpoly"; done
+        elif [[ -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}" ]]; then
             views=({Mira,Theo}-{before,chest,profile,front,reopened,wave15,wave36})
             for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-profile.csv {Mira,Theo}-audit.txt; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"

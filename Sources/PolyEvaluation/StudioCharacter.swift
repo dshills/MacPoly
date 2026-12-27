@@ -797,6 +797,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var autoBlink = true
     public var posture: Posture?
     public var motionFit: MotionFit?
+
+    public func sameFitMotion(as old: Self) -> Bool {
+        motion == old.motion && speed == old.speed && controls.style == old.controls.style
+            && poseTracks == old.poseTracks && handTracks == old.handTracks
+            && controls.left == old.controls.left && controls.right == old.controls.right
+            && fittings.leftHand == old.fittings.leftHand && fittings.rightHand == old.fittings.rightHand
+    }
     private var bootFit: MotionFit?
     private var gloveFit: MotionFit?
 
@@ -980,7 +987,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }) else { throw PolyCoreError.invalidOperation("Invalid expression timing, motion or values.") }
         }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
-        guard motionFit?.valid != false, motionFit == nil || fittings.outerwear != .none,
+        guard motionFit?.clip == nil || motionFit?.clip == motion, bootFit?.clip == nil, gloveFit?.clip == nil,
+              motionFit?.valid != false, motionFit == nil || fittings.outerwear != .none,
               bootFit?.valid != false, bootFit == nil || fittings.boots,
               gloveFit?.valid != false, gloveFit == nil || fittings.gloves,
               controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
@@ -1482,6 +1490,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             try animateFace(&scene, on: id, clips: madeClips)
             try animateEyes(&scene, on: id, neutral: data, clips: madeClips)
+            if let clipID { try animateFit(&scene, on: id, clipID: clipID) }
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
                 try apply(pose.command)
@@ -1765,6 +1774,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if animated, let clip = scene.renderSettings.activeClipID {
                 try recipe.animateFace(&scene, on: standing.bodyID, clips: [(recipe.motion, clip)])
                 try recipe.animateEyes(&scene, on: standing.bodyID, neutral: data, clips: [(recipe.motion, clip)])
+                try recipe.animateFit(&scene, on: standing.bodyID, clipID: clip)
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)

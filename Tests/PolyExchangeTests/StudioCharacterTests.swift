@@ -149,6 +149,98 @@ final class StudioPoseClothingTests: XCTestCase {
     }
 }
 
+final class StudioWearTests: XCTestCase {
+    func testCoverageAndMotionInvalidation() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var d = StudioCharacter(preset)
+            d.motion = .wave
+            d[shape: .hipDepth] = 0.625
+            let bytes = try d.encoded()
+            let old = try StudioCharacter.read(bytes)
+            XCTAssertEqual(try old.encoded(), bytes)
+            XCTAssertEqual(old, d)
+            XCTAssertTrue(old.sameFitMotion(as: d))
+            d.smile = 0.45
+            XCTAssertTrue(old.sameFitMotion(as: d))
+            d.speed = 1.3
+            XCTAssertFalse(old.sameFitMotion(as: d))
+            d = old
+            try d.editPose(.add(.init()), region: .leftLeg, frame: 36, last: 72)
+            XCTAssertFalse(old.sameFitMotion(as: d))
+            d = old
+            d.motion = .idle
+            XCTAssertFalse(old.sameFitMotion(as: d))
+            XCTAssertThrowsError(try d.reviewWear(model: .init(), limitMM: 18, allFrames: false))
+        }
+    }
+
+    func testDressedWaveKeepsTheRestCutAndAddsOnlyOneClipMorph() throws {
+        guard let root = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_WEAR_INPUT"] else {
+            throw XCTSkip("Set MACPOLY_STUDIO_WEAR_INPUT to the native profile replay folder.")
+        }
+        for tag in ["Mira", "Theo"] {
+            let file = URL(fileURLWithPath: root).appendingPathComponent(tag + ".mpcharacter")
+            let original = try Data(contentsOf: file)
+            let d = try StudioCharacter.read(original)
+            var cache = StudioCharacter.Preview()
+            let rest = try cache.prepare(d, animated: false)
+            let review = try d.reviewWear(model: cache, limitMM: 14, allFrames: false)
+            XCTAssertEqual(review.rows.map(\.number), review.training)
+            XCTAssertLessThan(review.rows.count, review.last + 1)
+            XCTAssertTrue(review.training.contains(36))
+            let fit = try XCTUnwrap(review.fit)
+            XCTAssertEqual(fit.clip, .wave)
+            XCTAssertLessThanOrEqual(review.maximumMM, fit.limitMM)
+            XCTAssertGreaterThan(review.moved, 0)
+            XCTAssertLessThan(review.rows.reduce(0) { $0 + $1.after.crossed - $1.before.crossed }, 0)
+            for row in review.rows {
+                XCTAssertLessThanOrEqual(row.before.exposed, row.before.crossed)
+                XCTAssertLessThanOrEqual(row.after.exposed, row.after.crossed)
+            }
+            var fixed = d
+            fixed.motionFit = fit
+            XCTAssertEqual(try StudioCharacter.read(fixed.encoded()), fixed)
+            let neutral = try cache.prepare(fixed, animated: false)
+            let shirt = try XCTUnwrap(rest.scene.garments(on: rest.bodyID).first(where: {
+                let k = rest.scene.objects[$0]?.garment?.kind
+                return k == .shirt || k == .jacket
+            }))
+            for id in [rest.bodyID, shirt] {
+                let data = try XCTUnwrap(rest.scene.objects[id]?.kind.meshData)
+                let actual = try XCTUnwrap(neutral.scene.objects[id]?.kind.meshData)
+                XCTAssertEqual(actual.modifiers, data.modifiers)
+                XCTAssertEqual(actual.skinBinding, data.skinBinding)
+                XCTAssertEqual(neutral.scene.meshes[actual.meshID]?.contentHashHex, rest.scene.meshes[data.meshID]?.contentHashHex)
+            }
+            let active = try cache.prepare(fixed, animated: true)
+            let key = try XCTUnwrap(active.scene.objects[shirt]?.kind.meshData?.shapeKeys.first { $0.name == "Studio fit Wave" })
+            XCTAssertEqual(key.weight, 0)
+            XCTAssertEqual(key.vertexDeltas.count, review.moved)
+            XCTAssertEqual(review.trimMM, 0)
+            let data = try XCTUnwrap(active.scene.objects[shirt]?.kind.meshData)
+            let base = try XCTUnwrap(active.scene.meshes[data.meshID])
+            let corners = base.corners
+            for face in base.faces where face.materialSlot > 0 {
+                for j in 0..<Int(face.cornerCount) {
+                    XCTAssertNil(key.vertexDeltas[corners[Int(face.cornerStart) + j].vertexID])
+                }
+            }
+            XCTAssertTrue(review.rows.allSatisfy { $0.before.trim == $0.after.trim })
+            XCTAssertTrue(key.vertexDeltas.values.allSatisfy { $0.y == 0 })
+            for frame in [0, 15, 36, review.last] {
+                let pose = AnimationEvaluator.evaluate(snapshot: active.scene, clipID: active.clipID, frame: frame)
+                XCTAssertEqual(pose.shapeKeyWeights[key.id], 1)
+            }
+            var stale = fixed
+            stale[shape: .waistDepth] = 0.4
+            XCTAssertThrowsError(try StudioCharacter.read(stale.encoded()))
+            fixed.motion = .idle
+            XCTAssertThrowsError(try fixed.encoded())
+            XCTAssertEqual(try Data(contentsOf: file), original)
+        }
+    }
+}
+
 final class StudioBodyProfileTests: XCTestCase {
     typealias V = SIMD3<Double>
     typealias Part = StudioCharacter.BodyFeature
