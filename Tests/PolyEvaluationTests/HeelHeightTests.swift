@@ -43,6 +43,54 @@ final class HeelHeightTests: XCTestCase {
         for sole in try look(done, id, XCTUnwrap(done.clips.values.first { $0.name == "Taken" }).id).soles { XCTAssertEqual(sole, 0, accuracy: limit) }
     }
 
+    /// While a foot is on the ground, a heeled boot neither sinks in nor drags: not while it rolls over the heel, not flat, and not over the ball.
+    /// Measured in every frame of a walk that is made on heels.
+    func testHeeledBootsRollOverTheGround() throws {
+        let bodies = [CharacterBody(.hero), CharacterBody(.hero, detail: .medium), CharacterBody(.tall, detail: .medium), CharacterBody(.small, detail: .medium), CharacterBody(.stocky), CharacterBody(.realistic, detail: .medium)]
+        for body in bodies {
+            let id = ObjectID(), empty = DocumentSnapshot.makeEmpty(), limit = body.height * 0.001
+            let bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+            let made = try bare.dressCommand([Garment(.boots, boot: .heeled)], on: id)
+            var scene = try run(made.command, bare)
+            let rig = try XCTUnwrap(scene.skeletons.values.first), human = try HumanBones(rig), size = BodyMeasure(human, in: scene), walk = try human.motion(.walk, size: size)
+            let clip = AnimationClip(name: "Walk", fps: walk.fps, startFrame: 0, endFrame: 0)
+            scene = try run(scene.poseKeysCommand(PoseKeys(poses: walk.poses, isSmooth: true, loopFrame: walk.frames), skeletonID: rig.id, clip: clip, label: "Walk"), scene)
+            let boots = made.pieces[0].id, data = try XCTUnwrap(scene.objects[boots]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), pulls = try XCTUnwrap(data.skinBinding).vertexWeights
+            let world = scene.matrix(of: boots, asSeenBy: rig)
+            for (side, start) in [(1.0, 0.0), (-1.0, 0.5)] {
+                let motion = try SkeletonMotion(XCTUnwrap(scene.clips[clip.id]), of: rig.id, in: scene, loops: false), frames = walk.frames, step = walk.speed / Double(walk.fps)
+                XCTAssertGreaterThanOrEqual(motion.poses.count, frames)
+                let sole = try mesh.vertices.map { (place: world.transformPoint(SIMD3(pgVec3d: $0.position)), pull: try XCTUnwrap(pulls[$0.id])) }.filter { $0.place.x * side > 0 && $0.place.y < size.floor + body.height * 0.02 }
+                func places(_ frame: Int) -> [SIMD3<Double>] {
+                    let pose = motion.poses[(frame + Int(start * Double(frames))) % frames], moved = rig.joints.indices.map { Transform(translation: pose.places[$0], rotation: pose.turns[$0]).matrix * rig.joints[$0].inverseBindMatrix }
+                    return sole.map { point in point.pull.shares.reduce(SIMD3<Double>.zero) { $0 + moved[Int($1.bone)].transformPoint(point.place) * Double($1.share) } }
+                }
+                // From where the heel lands to where the toes leave, at 0.6 of the loop.
+                let seen = (0...Int(0.6 * Double(frames))).map(places)
+                for (phase, from, to) in [("heel", 0.0, 0.10), ("flat", 0.10, 0.34), ("ball", 0.34, 0.60)] {
+                    let name = "\(body.height) m \(body.detail) \(side) \(phase)", span = seen.indices.filter { (from...to).contains(Double($0) / Double(frames)) }
+                    for frame in span {
+                        let low = try XCTUnwrap(seen[frame].map(\.y).min()) - size.floor
+                        XCTAssertGreaterThan(low, -limit, "\(name) \(frame) sinks")
+                        // The square heel of a simple figure lands a little early.
+                        XCTAssertLessThan(low, limit * 2, "\(name) \(frame) floats")
+                    }
+                    // Each place on the sole passes back with the ground for as long as it touches.
+                    var most = 0.0
+                    for i in sole.indices {
+                        var slip = 0.0
+                        for (a, b) in zip(span, span.dropFirst()) {
+                            guard seen[a][i].y < size.floor + limit * 0.3, seen[b][i].y < size.floor + limit * 0.3 else { slip = 0; continue }
+                            slip += seen[b][i].z - seen[a][i].z + step
+                            most = max(most, abs(slip))
+                        }
+                    }
+                    XCTAssertLessThan(most, limit, name)
+                }
+            }
+        }
+    }
+
     /// A pose that was saved on flat feet turns the feet the same way on heels.
     func testASavedPoseFitsAfterwards() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()

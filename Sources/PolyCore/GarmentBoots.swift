@@ -11,18 +11,22 @@ struct HeeledBoot {
         var heel = 0.0, long = 1.0
         /// How high the heel of the foot stands above its ball.
         var raise = 0.0
+        /// How far behind the ankle the body's own heel ends, along `forward`. A walking foot rolls over this line.
+        var pivot = Double.infinity
         /// How far a place lies between the heel at 0 and the toe at 1.
         func share(_ p: V) -> Double { (simd_dot(p, ahead) - heel) / long }
         /// How high the skin under the foot is there, above the floor.
         func rise(_ share: Double) -> Double { raise * min(1, max(0, (0.66 - share) / 0.56)) }
     }
 
-    private let feet: [Foot], up: V, floor: Double, u: Double
+    private let feet: [Foot], up: V, forward: V, floor: Double, u: Double
     /// Where the heel ends in front, and where the sole meets the ground again.
     private static let heelEnd = 0.30, archStart = 0.335, archEnd = 0.52
+    /// The slope behind that line: as steep as the 22 degrees at which a walking heel lands, and never higher than this share of the body.
+    private static let heelSlope = tan(22 * Double.pi / 180), heelLift = 0.008
 
     init(_ skin: [V], body: FittingBody, floor: Double) {
-        (up, u, self.floor) = (body.up, body.height, floor)
+        (up, forward, u, self.floor) = (body.up, body.forward, body.height, floor)
         let up = body.up, legs = body.legs
         feet = legs.indices.map { side in
             let behind = skin.filter { simd_dot($0 - legs[side][2], body.forward) < 0 && simd_distance($0, legs[side][2]) < simd_distance($0, legs[1 - side][2]) }
@@ -33,6 +37,10 @@ struct HeeledBoot {
             let ahead = simd_dot(flat, body.forward) > simd_length(flat) * 0.5 ? simd_normalize(flat) : body.forward
             var foot = Foot(limb: legs[side], ahead: ahead, left: simd_cross(up, ahead))
             foot.raise = raise
+            // Measured like `BodyMeasure.heel`, which places the feet of a walk.
+            let limb = legs[side], sole = floor + (simd_distance(limb[0], limb[1]) + simd_distance(limb[1], limb[2])) * 0.06
+            let bare = body.points.indices.filter { simd_dot(body.points[$0], up) < sole && body.pulls[$0].shares.reduce(Float(0)) { body.legSides[side].contains(Int($1.bone)) ? $0 + $1.share : $0 } > 0.5 }
+            if let most = bare.map({ simd_dot(limb[2] - body.points[$0], body.forward) }).max() { foot.pivot = most }
             let reach = low.map { simd_dot($0, ahead) }
             if let near = reach.min(), let far = reach.max(), far > near { (foot.heel, foot.long) = (near, far - near) }
             return foot
@@ -48,6 +56,21 @@ struct HeeledBoot {
         guard share > Self.heelEnd, share < Self.archEnd else { return 0 }
         let rise = min(1, (share - Self.heelEnd) / (Self.archStart - Self.heelEnd)), fall = min(1, (Self.archEnd - share) / (Self.archEnd - Self.archStart))
         return top(share, foot) * 0.62 * rise * fall
+    }
+    /// How far a place on the outline of the sole lies behind the line that the foot rolls over.
+    private func behind(_ p: SIMD2<Double>, _ foot: Foot) -> Double { simd_dot(foot.limb[2] - foot.ahead * p.x - foot.left * p.y, forward) - foot.pivot }
+
+    /// Lets the front of the boot follow the toes alone, from below their joint on. With a share of the foot it would sink into the ground and drag there while the heel lifts.
+    /// Higher up the leather keeps its soft bend. A foot without bones for its toes stays as it is.
+    private func freeToes(_ fit: inout FittedGarment, _ points: [Int], _ foot: Foot) {
+        var held = [UInt16: Float]()
+        for i in points where foot.share(fit.points[i]) < 0.3 && tall(fit.points[i]) < u * 0.024 + foot.raise { for one in fit.pulls[i].shares { held[one.bone, default: 0] += one.share } }
+        guard let bone = held.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key else { return }
+        for i in points where foot.share(fit.points[i]) > 0.5 {
+            let share = fit.pulls[i].total(of: bone), amount = Float(1 - Self.ramp(0.024, 0.045, tall(fit.points[i]) / u))
+            guard share > 0, share <= 0.501, amount > 0 else { continue }
+            fit.pulls[i] = VertexSkinInfluence(shares: fit.pulls[i].shares.map { ($0.bone, $0.bone == bone ? $0.share * (1 - amount) : $0.share) }, limit: VertexSkinInfluence.most) ?? fit.pulls[i]
+        }
     }
 
     /// Lays the leather closer around the ankle and gives the toe a stiff, round cap. `closest` is how near each point may come to the skin.
@@ -73,6 +96,7 @@ struct HeeledBoot {
     func addSoles(to fit: inout FittedGarment, slot: UInt32) {
         let count = fit.points.count, sides = fit.points.map(side(of:))
         for (side, foot) in feet.enumerated() {
+            freeToes(&fit, (0..<count).filter { sides[$0] == side }, foot)
             let own = (0..<count).filter { sides[$0] == side && tall(fit.points[$0]) < u * 0.024 + foot.rise(foot.share(fit.points[$0])) }
             let hull = StrapSurface.hull(own.map { SIMD2(simd_dot(fit.points[$0], foot.ahead), simd_dot(fit.points[$0], foot.left)) })
             guard hull.count > 2 else { continue }
@@ -83,7 +107,7 @@ struct HeeledBoot {
                 let s = (simd_dot(fit.points[i], foot.ahead) - low) / long
                 fit.points[i] += up * max(0, foot.rise(s) + (top(s, foot) - foot.rise(s)) * 0.78 - tall(fit.points[i]))
             }
-            // Even steps, and one at each place where the heel and the arch begin or end.
+            // Even steps, and one at each place where the heel, its slope and the arch begin or end.
             var ways = [0.0]
             for k in hull.indices { ways.append(ways[k] + simd_distance(hull[k], hull[(k + 1) % hull.count])) }
             let around = ways.last!, steps = count < 1200 ? 18 : 34
@@ -95,13 +119,15 @@ struct HeeledBoot {
             for k in hull.indices {
                 let a = share(hull[k]), b = share(hull[(k + 1) % hull.count])
                 for edge in [Self.heelEnd, Self.archStart, Self.archEnd] where (a < edge) != (b < edge) { marks.append(ways[k] + (edge - a) / (b - a) * (ways[k + 1] - ways[k])) }
+                let near = behind(hull[k], foot), far = behind(hull[(k + 1) % hull.count], foot)
+                if (near < 0) != (far < 0) { marks.append(ways[k] + near / (near - far) * (ways[k + 1] - ways[k])) }
             }
             let step = around / Double(steps)
             let line = ((0..<steps).map { Double($0) * step }.filter { way in !marks.contains { abs($0 - way) < step * 0.35 || around - abs($0 - way) < step * 0.35 } } + marks).sorted().map(place)
             guard line.count > 5 else { continue }
             let rings = line.indices.map { i -> [Int] in
                 let p = line[i], way = line[(i + 1) % line.count] - line[(i + line.count - 1) % line.count], out = simd_length(way) > 0 ? SIMD2(way.y, -way.x) / simd_length(way) : .zero
-                let s = share(p), high = top(s, foot), base = free(s, foot), pull = own.min { near(fit.points[$0], p, foot) < near(fit.points[$1], p, foot) }.map { fit.pulls[$0] } ?? fit.pulls[0]
+                let s = share(p), high = top(s, foot), base = free(s, foot) + min(u * Self.heelLift, max(0, behind(p + out * u * 0.0010, foot)) * Self.heelSlope), pull = own.min { near(fit.points[$0], p, foot) < near(fit.points[$1], p, foot) }.map { fit.pulls[$0] } ?? fit.pulls[0]
                 let rows: [(z: Double, out: Double)] = [(base, 0.0010), (base + u * 0.0012, 0.0024), (high - u * 0.0052, 0.0022), (high - u * 0.0048, 0.0044), (high - u * 0.0010, 0.0044), (high, 0.0030), (high, -0.0040)]
                 return rows.map { row in
                     let q = p + out * u * row.out
