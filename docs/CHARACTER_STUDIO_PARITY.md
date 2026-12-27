@@ -33,6 +33,9 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 
 ## Draft control checks
 
+- `character_studio_recipe` accepts a partial standing pose under `posture.offsets`. A wrist edit keeps the other side and fills missing joint settings with native defaults.
+- `character_studio_preview` returns projected width, facial or finger controls for supported views. The [preview guide](CHARACTER_STUDIO_MCP.md) describes the view conditions. The front and profile checks use the same camera as the native preview. A Python replay preserved all six facial landmark IDs through save and reopen.
+
 - `testStudioShapeLocksResetAndScript` compares ten diagram controls. Pass the locks on each call. A reset leaves locked values alone.
 - `testStudioKeysFaceEyesHandsAndPose` checks independent cues and timing. A Python example changed a head turn, expression and two mirrored hair guides at the same camera angle and clip frame.
 - `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points.
