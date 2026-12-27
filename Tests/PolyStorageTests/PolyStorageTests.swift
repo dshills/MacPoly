@@ -1728,6 +1728,45 @@ final class PolyStorageTests: XCTestCase {
         try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
     }
 
+    func testIncompleteRecoveryScanNeverSweepsLiveBlobs() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        let doc = makeRichSnapshot(name: "Retained")
+        let saved = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+        let dir = saved.checkpointURL.deletingLastPathComponent()
+        let blobDir = tempRoot.appendingPathComponent("blobs")
+        let blobs = try fs.contentsOfDirectory(at: blobDir)
+        XCTAssertFalse(blobs.isEmpty)
+        let orphan = blobDir.appendingPathComponent("orphan")
+        try Data([42]).write(to: orphan)
+
+        // Retiring an unrelated document triggers collection. A failed stat
+        // must stop the whole sweep, even for files that look unreferenced.
+        fs.denyAttributes.withLock { $0 = dir.lastPathComponent }
+        do {
+            try await manager.retireCheckpoints(for: DocumentID())
+            XCTFail("An incomplete scan must report failure")
+        } catch StorageError.permissionDenied { }
+        fs.denyAttributes.withLock { $0 = nil }
+        XCTAssertTrue(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+
+        let metadata = saved.checkpointURL.appendingPathComponent("checkpoint-meta.json")
+        let bytes = try fs.readData(at: metadata)
+        try fs.removeItem(at: metadata)
+        do {
+            try await manager.retireCheckpoints(for: DocumentID())
+            XCTFail("An incomplete checkpoint cannot be ignored during collection")
+        } catch StorageError.fileNotFound { }
+        XCTAssertTrue(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+
+        try fs.writeData(bytes, to: metadata)
+        try await manager.retireCheckpoints(for: DocumentID())
+        XCTAssertFalse(fs.itemExists(at: orphan))
+        XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
+    }
+
     func testRecoveryPrunePreservesFutureReaderAndUnknownFeatureCheckpointsAndBlobs() async throws {
         for scenario in ["futureReader", "unknownFeature"] {
             let baseDir = FileManager.default.temporaryDirectory
@@ -1811,7 +1850,13 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
         try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
     }
     func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
-    func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+    let denyAttributes = LockedBox<String?>(nil)
+    func attributes(at url: URL) throws -> FileAttributes {
+        if denyAttributes.withLock({ $0 == url.lastPathComponent }) {
+            throw StorageError.permissionDenied(path: url.path)
+        }
+        return try base.attributes(at: url)
+    }
     func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
     func fsync(at url: URL) throws { try base.fsync(at: url) }
     func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
