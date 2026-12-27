@@ -28,6 +28,57 @@ final class StudioDeliveryTests: XCTestCase {
         }
     }
 
+    func testDeliveredSkinSharesSmoothCornersButKeepsSeamsAndSeparatePoints() throws {
+        // Lift one corner of a panel. Its smooth diagonal must stay connected
+        // so the imported normals on either side turn together during motion.
+        enum Panel { case smooth, uvSeam, hardEdge, separate }
+        for panel in [Panel.smooth, .uvSeam, .hardEdge, .separate] {
+            var points: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+            if panel == .separate { points += [points[0], points[2]] }
+            var uv: [SIMD2<Float>] = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]
+            var normals = Array(repeating: SIMD3<Float>(0, 0, 1), count: 6)
+            for i in 3..<6 {
+                if panel == .uvSeam { uv[i].x += 1 }
+                if panel == .hardEdge { normals[i] = [0, 0.6, 0.8] }
+            }
+            let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3, 3],
+                faceVertexIndices: panel == .separate ? [0, 1, 2, 4, 5, 3] : [0, 1, 2, 0, 2, 3],
+                cornerUVs: uv, cornerNormals: normals).get().mesh
+            var scene = DocumentSnapshot.makeEmpty()
+            let rig = SkeletonResource(name: "Rig", joints: [JointNode(name: "Root")])
+            scene.skeletons[rig.id] = rig
+            let weights = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, VertexSkinInfluence()) })
+            let binding = MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights)
+            let fold = ShapeKey(name: "Fold", vertexDeltas: [mesh.vertices[3].id: [0, 0, 0.5]])
+            let data = MeshObjectData(meshID: mesh.meshID, skinBinding: binding, shapeKeys: [fold])
+            let object = SceneObject(name: "Panel", collectionID: scene.rootCollectionID, kind: .mesh(data))
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+
+            let bytes = try StudioDelivery.export(scene, bodyID: object.id).data
+            let copy = try GLBImporter.importGLB(data: bytes).snapshot
+            let part = try XCTUnwrap(copy.objects.values.compactMap { $0.kind.meshData }.first)
+            let surface = try XCTUnwrap(copy.meshes[part.meshID])
+            XCTAssertEqual(surface.vertexCount, panel == .smooth ? 4 : 6, String(describing: panel))
+            XCTAssertEqual(surface.faceCount, 2)
+            guard panel == .smooth else { continue }
+            let morph = try XCTUnwrap(part.shapeKeys.first)
+            let bent = try surface.moving(to: surface.vertices.map {
+                SIMD3<Double>(pgVec3d: $0.position) + (morph.vertexDeltas[$0.id] ?? .zero)
+            }).get()
+            defer { withExtendedLifetime(bent) {} }
+            for (a, b) in [(0, 3), (2, 4)] {
+                let left = bent.corners[a].splitNormal, right = bent.corners[b].splitNormal
+                XCTAssertLessThan(left.z, 0.999)
+                XCTAssertEqual(left.x, right.x, accuracy: 1e-6)
+                XCTAssertEqual(left.y, right.y, accuracy: 1e-6)
+                XCTAssertEqual(left.z, right.z, accuracy: 1e-6)
+            }
+        }
+    }
+
     func testOnlyMatchingStudioTimingOverridesAnEndBoundary() {
         let clip = AnimationClip(name: "Gesture", fps: 30, startFrame: 10, endFrame: 89)
         let tags = ["extras": GLBFrameRate.extras(clip, preservePlayback: true)]
