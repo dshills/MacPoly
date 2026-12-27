@@ -473,7 +473,9 @@ extension BlendCharacterTests {
             }
         }
         let weights = keys { .scalar(0.25 + 0.5 * $0) }
-        let power = keys { .scalar(6 + 12 * $0) }
+        // With exposure this ramps from 100 to 500. Rounding each
+        // intermediate key to float would miss the 1e-5 check below.
+        let power = keys { .scalar(25 + 100 * $0) }
         let zoom = keys { .scalar(24 + 24 * $0) }
         if scalar {
             doc.propertyAnimation = .init(curves:[
@@ -522,7 +524,7 @@ extension BlendCharacterTests {
                 let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,frame:frame)
                 XCTAssertFalse(result.hasErrors)
                 let pose = result.pose
-                XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[glow.id]),24 + 48 * t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[glow.id]),100 + 400 * t,accuracy:1e-5)
                 XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]),36 + 36 * t,accuracy:1e-5)
                 XCTAssertEqual(try XCTUnwrap(pose.shapeKeyWeights[shape.id]),0.25 + 0.5 * t,accuracy:1e-6)
                 XCTAssertEqual(try XCTUnwrap(pose.jointTranslations[root.id]).x,0.25 + t,accuracy:1e-6)
@@ -535,11 +537,15 @@ extension BlendCharacterTests {
             for channel in [AnimatedChannel.lightIntensity,.cameraFocalLength] {
                 var altered = copy
                 let lane = try XCTUnwrap(altered.propertyAnimation?.curves.firstIndex { $0.target.channel == channel })
-                let tick = TimeClock.frameToTicks(frame:12,fps:24)
-                let key = try XCTUnwrap(altered.propertyAnimation?.curves[lane].keys.firstIndex { $0.tick == tick })
-                altered.propertyAnimation?.curves[lane].keys[key].value = .scalar(1)
+                let ticks = [0,12,24,36,48].map { TimeClock.frameToTicks(frame:$0,fps:24) }
+                let keys = try XCTUnwrap(altered.propertyAnimation?.curves[lane].keys)
+                XCTAssertEqual(keys.map(\.tick),ticks)
+                // Changing the first peak now changes interpolation from frame 1.
+                let peak = try XCTUnwrap(keys.firstIndex { $0.tick == ticks[1] })
+                altered.propertyAnimation?.curves[lane].keys[peak].value = .scalar(1)
+                let detail = channel == .lightIntensity ? "Light power of Glow" : "Focal length of Lens"
                 XCTAssertThrowsError(try BlendSavePlan(source).verifyCharacters(source:source,reopened:altered)) {
-                    XCTAssertTrue($0.localizedDescription.contains("frame 12"))
+                    XCTAssertTrue($0.localizedDescription.contains("\(detail) at frame 1 changed"),$0.localizedDescription)
                 }
             }
         }
