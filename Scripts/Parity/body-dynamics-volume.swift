@@ -6,12 +6,12 @@ import PolyCore
 @testable import PolyEvaluation
 import simd
 
-private typealias Point = SIMD3<Double>
+typealias Point = SIMD3<Double>
 private typealias Face = VolumeCage.Face
 
 enum Study: String { case lean, seat, run }
 
-private struct Surface {
+struct Surface {
     let mesh: MeshHandle
     let matrix: simd_double4x4
     let points: [Point]
@@ -71,7 +71,7 @@ private func stencil(_ body: Surface, _ top: Surface, _ garment: [Double], _ cag
     }
 }
 
-private func capture(_ source: DocumentSnapshot, _ meshes: [(ObjectID,Surface)], frame: Int,
+func capture(_ source: DocumentSnapshot, _ meshes: [(ObjectID,Surface)], frame: Int,
                      url: URL, center: Point, study: Study) throws {
     // Display the actual post-skin result exactly once. Keep unrelated scene objects animated.
     var copy = source
@@ -93,7 +93,7 @@ private func capture(_ source: DocumentSnapshot, _ meshes: [(ObjectID,Surface)],
 }
 
 func volumeStudy(reference: DocumentSnapshot, moving: DocumentSnapshot, bodyID: ObjectID, rigID: SkeletonID,
-                 output: URL, study: Study) throws {
+                 output: URL, study: Study, support: Double = 0) throws {
     let args = CommandLine.arguments
     let clip = moving.renderSettings.activeClipID!
     let shirt = moving.objectOrder.first { moving.objects[$0]?.garment?.kind == .shirt }!
@@ -123,10 +123,17 @@ func volumeStudy(reference: DocumentSnapshot, moving: DocumentSnapshot, bodyID: 
     case .seat: sample = [0,8,24,30,33,34,38,43,48,54,60]
     case .run: sample = [0,5,10,17]
     }
-    let frames = args.contains("--sample") ? sample : Array(0...moving.clips[clip]!.endFrame)
+#if PRESSURE_STUDY
+    let frames = study == .run ? Array(0...17) : Array(0...22)
+    let selected = args.contains("--sample") ? frames.filter { [0,5,10,14,16,17,20,22].contains($0) } : frames
+    var trial = try PressureStudy(cloth: cloth, weights: weights, clothWeights: clothWeights,
+                                  bodyFaces: cage.triangles, topFaces: topFaces, output: output, support: support)
+#else
+    let selected = args.contains("--sample") ? sample : Array(0...moving.clips[clip]!.endFrame)
+#endif
     print(study.rawValue, "patch sizes", cage.patches.map { $0.points.count }, "rim", rim.count, "top links", links.count)
     var csv = "frame,boneML,cageML,boneMM,cageMM,correctionMM,tangentMM,rimMM,fixedMM,flips,topMM,insideBefore,insideAfter,newNear,worstMM,remote,seatAddedMM,fallback,solveMS,compressionMM\n"
-    for frame in frames {
+    for frame in selected {
         func evaluate(_ doc: DocumentSnapshot) throws -> (Surface, Surface, Point) {
             let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip, frame: frame)
             let m = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: pose)
@@ -141,7 +148,11 @@ func volumeStudy(reference: DocumentSnapshot, moving: DocumentSnapshot, bodyID: 
             let center = solved.jointWorldMatrices[joint]!.transformPoint(.zero)
             return (bent(bodyID),bent(shirt),center)
         }
+#if PRESSURE_STUDY
+        let (original,restTop,_) = try evaluate(reference)
+#else
         let (original,_,_) = try evaluate(reference)
+#endif
         let (body,top,anchor) = try evaluate(moving)
         let baseline = original.points, p = body.points
         let start = DispatchTime.now().uptimeNanoseconds
@@ -195,12 +206,18 @@ func volumeStudy(reference: DocumentSnapshot, moving: DocumentSnapshot, bodyID: 
         precondition(values.allSatisfy(\.isFinite) && fixed == 0 && border < 0.1 && inverted == 0 && intrusion < 1e-9)
         csv += values.map { String($0) }.joined(separator: ",") + "\n"
         try csv.write(to: output.appendingPathComponent("volume.csv"), atomically: true, encoding: .utf8)
+#if PRESSURE_STUDY
+        try trial.sample(frame: frame, scene: moving, bodyID: bodyID, shirt: shirt, anchor: anchor, study: study,
+                         original: original, restTop: restTop, body: corrected, top: garment, gaps: after,
+                         uncorrected: before)
+#else
         if args.contains("--measure-only") { continue }
         let center = study == .seat ? Point(0,0.85,-0.12) : anchor + Point(0,study == .lean ? 0.06 : 0.34,0)
         for (k,pair) in [(body,top),(corrected,garment)].enumerated() {
             try capture(moving,[(bodyID,pair.0),(shirt,pair.1)], frame: frame,
                         url: output.appendingPathComponent("\(k)-\(frame).png"), center: center, study: study)
         }
+#endif
     }
-    print(frames.count, "post-skin frames, no scene or GLB export")
+    print(selected.count, "post-skin frames, no scene or GLB export")
 }

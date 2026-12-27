@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M8 published · M9 research prototype · M10–M12 planned**
+**M1–M8 published · M9–M10 research prototypes · M11–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -73,7 +73,7 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 
 ## Regional anatomy and whole-body requirements · M6–M12
 
-M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9 is a research prototype. M10–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9 and M10 are research prototypes. M11 and M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
 
 ### M6 · Anatomical regions and weight painting
 
@@ -117,6 +117,14 @@ Compare a localized post-skinning cage with the bone-only result under leaning, 
 ### M10 · Clothing interaction
 
 Represent coverage, support and clearance per layer. Calibrate fitted, loose and overlapping garments separately. Compare with the unmasked posed body, distinguishing pre-existing crossings from new ones. Trial bounded two-way pressure against the one-way baseline with iteration limits and a stable fallback. Invalidate affected fits on recut, remove support on removal and preserve independent accessories.
+
+#### Offline pressure trial
+
+- **CLO-01 · Scope.** Use the unmasked Studio body and actual fitted top from M9 at matching source times. The one-way reference includes the M9 correction and its transfer to the garment. The opposing response begins from those exact points on every frame. Keep layers, forces and any failed attempt out of source recipes, scene data, exports and caches.
+- **CLO-02 · Coverage.** Sample helper-weighted shirt or blouse points against the posed skin. Use the current surface index and its corner IDs for barycentric transfer because posing can split folded faces. Saturate coverage at a combined share of 0.125. Reserve the existing rest clearance up to 12 mm for shirts and 16 mm for blouses. Suppress pressure on stationary points and at existing gaps below −1 mm. Let a newly penetrated fixed edge constrain only the mobile triangle beneath it. Bound each skin shift by 1.5 mm, 6 mm times its helper share and 30% of its existing displacement.
+- **CLO-03 · Layers.** Build disposable panel meshes from active fabric triangles excluding trim. Use a bind-space trunk cut, a front cut for Run and blouses, and exclude 34 mm on either side of the blouse button centreline. Keep panel membership stable during animation. Give lining, loose panel and overlap 1.4, 4 and 2.8 mm spacing respectively. Their response to the fitted top's normal travel uses follow factors 0.86, 0.40 and 0.62. Apply the overlap to one side. Compare adjacent samples and signed nearest-surface gaps before and after pressure. There is no general pattern import, friction, continuous collision detection or free cloth simulation.
+- **CLO-04 · Solve.** At each sample process layers from inside out. Apply equal and opposite loads from positive clearance deficits scaled by coverage and strength. Use dimensionless compliance 0.45 for skin, 0.56 for shirt, 0.74 for blouse, 0.32 for lining, 0.85 for loose and 0.45 for overlap. Relax 34% toward each bounded target simultaneously. Limit fabric travel to 2.5 mm. Stop at a maximum update of 10⁻⁸ m or 32 passes. These are displacement controls without calibrated physical pressure units.
+- **CLO-05 · Failure and release.** Rebuild from the original cut after edits and remove the top's offsets on removal or recut. Retain boots and gloves. Zero strength must be identical to the one-way reference. On iteration exhaustion or unsafe skin or primary fabric orientation restore the one-way frame and flag failure. Refuse invalid panel geometry, unsupported penetration, incomplete reports and export. Check cancellation during each solve and before publishing a frame. Keep earlier complete frames for diagnostics. Require E and the [pressure replay checks](../docs/BODY_DYNAMICS.md#m10-clothing-interaction) before accepting a combination.
 
 ### M11 · Integrated human performance
 

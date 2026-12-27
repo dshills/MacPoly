@@ -23,6 +23,43 @@ compile() {
         -lPolyExchange -lPolyEvaluation -lPolyAutomation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ "$@"
 }
 case "$mode" in
+    --pressure-checks)
+        [[ $# == 1 ]] || exit 2
+        compile -parse-as-library Scripts/Parity/body-dynamics-pressure{,-tests}.swift -o "$run/check"
+        "$run/check" | tee "$run/pressure.log"
+        compile -parse-as-library Scripts/Parity/body-dynamics-fit-checks.swift -o "$run/fit"
+        "$run/fit" | tee "$run/fits.log"
+        exit 0 ;;
+    --pressure)
+        shift
+        fixture=poses
+        layers=fitted
+        for opt in "$@"; do
+            case "$opt" in
+                --run) fixture=upper ;;
+                --loose|--stack|--swap)
+                    [[ $layers == fitted ]] || { echo "Choose one panel configuration." >&2; exit 2; }
+                    layers=${opt#--} ;;
+                --theo|--high|--blouse|--sample|--measure-only|--off) ;;
+                --export) echo "M10 is a pressure trial. Export would omit the correction." >&2; exit 2 ;;
+                *) echo "Unknown pressure option $opt" >&2; exit 2 ;;
+            esac
+        done
+        cp "Scripts/Parity/body-dynamics-$fixture.swift" "$run/main.swift"
+        compile -D VOLUME_STUDY -D PRESSURE_STUDY Sources/PolyMetal/StudioSoftwarePreview.swift \
+            Scripts/Parity/body-dynamics-{cage,volume,pressure,clothing}.swift "$run/main.swift" -o "$run/render"
+        "$run/render" "$run/frames" "$@" | tee "$run/controls.log"
+        python3 Scripts/Parity/body_dynamics_pressure_check.py "$run/frames" "$@" | tee "$run/report.log"
+        for folder in "$run/frames" "$run/frames"/{0,50,100}; do
+            [[ -f "$folder/contact.csv" ]] || continue
+            title="Run · $layers"
+            if [[ $fixture == poses ]]; then title="Lift and stop · $layers · support ${folder##*/}%"; fi
+            if [[ "$*" == *--off* ]]; then title="$title · pressure disabled"; fi
+            if [[ "$*" != *--measure-only* ]]; then
+                python3 Scripts/Parity/body_dynamics_pressure.py "$folder" "$folder/replay.html" "$title"
+            fi
+        done
+        exit 0 ;;
     --volume)
         shift
         fixture=poses
