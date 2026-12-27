@@ -210,20 +210,42 @@ public extension DocumentSnapshot {
             }
         }
         let moves = clips.values.sorted { $0.id < $1.id }
-        // The feet that stand on a block in each clip, by the goal that leads them.
-        var blocks = [ClipID: [ObjectID: LegReach]]()
-        for (id, sole) in soles where withBoots && abs(lift) > 1e-12 {
-            guard let goal = rig.ikConstraints.first(where: { $0.targetObjectID == id }) else { continue }
-            func seat(_ id: ObjectID) -> simd_double4x4 { place.inverse * (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4) }
-            let pole = goal.poleObjectID.flatMap { pole in objects[pole].map { (id: pole, seat: seat(pole), rest: $0.transform.translation) } }
-            let leg = LegReach(sole: sole, side: stand.body.left.foot == sole.ends.foot ? stand.body.left : stand.body.right, body: stand.body, goal: goal, target: id, seat: seat(id), pole: pole, rise: rise)
-            for clip in moves where clip.tracks.contains(where: { $0.target == .objectTranslation(id) }) { blocks[clip.id, default: [:]][id] = leg }
+        // The feet that can stand on a block, by their bone. Of several goals the last one that is on leads the foot, as the armature solves them. The others go along with it.
+        // A foot that shares its goal, is led only in part or by a longer chain, or whose knee points at something that hangs on a goal, keeps the skin on the ground.
+        var leaders = [JointID: LegReach](), feetOfGoals = [ObjectID: Set<JointID>]()
+        for goal in rig.ikConstraints { if let id = goal.targetObjectID { feetOfGoals[id, default: []].insert(goal.endEffectorJointID) } }
+        if withBoots && abs(lift) > 1e-12 {
+            for side in [stand.body.left, stand.body.right] {
+                guard let goal = rig.ikConstraints.last(where: { $0.endEffectorJointID == side.foot && $0.weight > 0 }), let id = goal.targetObjectID, let sole = soles[id], feetOfGoals[id]?.count == 1,
+                      goal.poleObjectID.map({ !ancestors(of: $0).contains(where: legs.contains) }) ?? true else { continue }
+                func seat(_ id: ObjectID) -> simd_double4x4 { place.inverse * (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4) }
+                let pole = goal.poleObjectID.flatMap { pole in objects[pole].map { (id: pole, seat: seat(pole), rest: $0.transform.translation) } }
+                leaders[side.foot] = LegReach(sole: sole, side: side, body: stand.body, goal: goal, target: id, seat: seat(id), pole: pole, rise: rise)
+            }
         }
-        // Boots from before the block counted only kept the skin on the ground, and what was added for those has to come off again the same way.
-        // So the block only counts where the clip itself can tell later that it did. All others keep the skin on the ground, both ways.
-        for clip in moves where blocks[clip.id].map({ LegReach.tellsBlock(Array($0.values), in: clip, lowering: lowering) }) == false { blocks[clip.id] = nil }
         for clip in moves {
-            let legs = blocks[clip.id] ?? [:]
+            let keys = ClipKeys(clip)
+            // Boots from before the block counted only kept the skin on the ground, and what was added for those has to come off again the same way.
+            // So the block only counts where the clip itself can tell later that it did. All others keep the skin on the ground, both ways.
+            var stands = leaders.filter { $0.value.reads(keys) }
+            if !stands.isEmpty, !LegReach.tellsBlock(Array(stands.values), in: keys, lowering: lowering) { stands = [:] }
+            /// The keys of a foot goal afterwards. A foot that rolls needs less or more than one that stands flat, so that its lowest point stays where it was.
+            func raised(_ track: AnimationTrack, _ id: ObjectID, _ sole: SoleReach, _ way: SIMD3<Double>) -> [Keyframe] {
+                let leg = feetOfGoals[id]?.count == 1 ? stands[sole.ends.foot] : nil, ticks = track.keyframes.map(\.tick), inside = (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
+                let ways = ticks.map { tick in leg.map { inside.transformDirection(place.transformDirection($0.way(in: keys, at: tick))) } ?? way * (sole.lift(in: keys, at: tick) / lift) }
+                return track.keyframes.enumerated().map { i, old in
+                    var key = old
+                    if case .vec3(let v) = key.value { key.value = .vec3(v + ways[i]) }
+                    let a = max(0, i - 1), b = min(ticks.count - 1, i + 1), seconds = ClipKeys.seconds(ticks[a], ticks[b])
+                    let slope = seconds > 0 ? (ways[b] - ways[a]) / seconds : .zero
+                    func more(_ t: [Double]) -> [Double] { t.count == 3 ? [t[0] + slope.x, t[1] + slope.y, t[2] + slope.z] : t }
+                    (key.inTangent, key.outTangent) = (key.inTangent.map(more), key.outTangent.map(more))
+                    return key
+                }
+            }
+            // A foot key between two keys of its goal has to know how the goal moves there afterwards.
+            var after = keys
+            for leg in stands.values { if let track = keys.track(.objectTranslation(leg.target)), let way = rises[leg.target] { after.replace(track, with: raised(track, leg.target, leg.sole, way)) } }
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
                     for var key in track.keyframes {
@@ -238,23 +260,12 @@ public extension DocumentSnapshot {
                 case .objectTranslation(let id):
                     guard let way = rises[id] else { break }
                     guard let sole = soles[id], abs(lift) > 1e-12 else { higher(way); break }
-                    // A foot that rolls needs less or more than one that stands flat, so that its lowest point stays where it was.
-                    let ticks = track.keyframes.map(\.tick), inside = (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4).inverse
-                    let ways = ticks.map { tick in legs[id].map { inside.transformDirection(place.transformDirection($0.way(in: clip, at: tick))) } ?? way * (sole.lift(in: clip, at: tick) / lift) }
-                    for (i, old) in track.keyframes.enumerated() {
-                        var key = old
-                        if case .vec3(let v) = key.value { key.value = .vec3(v + ways[i]) }
-                        let a = max(0, i - 1), b = min(ticks.count - 1, i + 1), seconds = TimeClock.ticksToSeconds(ticks[b] - ticks[a])
-                        let slope = seconds > 0 ? (ways[b] - ways[a]) / seconds : .zero
-                        func more(_ t: [Double]) -> [Double] { t.count == 3 ? [t[0] + slope.x, t[1] + slope.y, t[2] + slope.z] : t }
-                        (key.inTangent, key.outTangent) = (key.inTangent.map(more), key.outTangent.map(more))
-                        commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key))
-                    }
+                    for key in raised(track, id, sole, way) { commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key)) }
                 case .jointRotation(rig.id, let joint) where turns[joint] != nil:
-                    if let leg = legs.values.first(where: { $0.sole.ends.foot == joint }) {
+                    if let leg = stands[joint] {
                         for var key in track.keyframes {
                             // The knee bends a little differently below the new ankle. The foot keeps its own turn.
-                            let still = leg.still(in: clip, at: key.tick)
+                            let still = leg.still(in: keys, after: after, at: key.tick)
                             func held(_ t: [Double]) -> [Double] {
                                 guard t.count == 4 else { return t }
                                 let q = still * turned(Quatd(x: t[0], y: t[1], z: t[2], w: t[3]), joint)
@@ -336,10 +347,10 @@ private struct SoleReach {
     }
 
     /// How much higher the ankle has to be at this moment, so that the skin stays on the ground.
-    func lift(in clip: AnimationClip, at tick: Int64) -> Double {
+    func lift(in clip: ClipKeys, at tick: Int64) -> Double {
         var turn = Quatd.identity, turns = [JointID: Quatd]()
         for i in chain {
-            turn = turn * own(i, in: clip, at: tick)
+            turn = turn * (clip.blended(rig.joints[i].id, in: rig.id, at: tick) ?? rig.joints[i].restLocalTransform.rotation)
             turns[rig.joints[i].id] = turn
         }
         guard let f = turns[ends.foot], let t = turns[ends.toes], let (own, tip) = fromRest(f, t), let a = low(foot[0], 0, own, tip), let b = low(foot[1], 1, own, tip) else { return 0 }
@@ -360,7 +371,7 @@ private struct SoleReach {
         return (up * (a - b) + level(own.rotate(change)) - still) * stands + rise * (1 - stands)
     }
 
-    func own(_ i: Int, in clip: AnimationClip, at tick: Int64) -> Quatd { clip.rotation(of: rig.joints[i].id, in: rig.id, at: tick) ?? rig.joints[i].restLocalTransform.rotation }
+    func own(_ i: Int, in clip: ClipKeys, at tick: Int64) -> Quatd { clip.rotation(of: rig.joints[i].id, in: rig.id, at: tick) ?? rig.joints[i].restLocalTransform.rotation }
 
     /// Turned from rest, which is the same for both shapes.
     private func fromRest(_ f: Quatd, _ t: Quatd) -> (foot: Quatd, toes: Quatd)? {
@@ -380,7 +391,8 @@ private struct LegReach {
     typealias V = SIMD3<Double>
     let sole: SoleReach
     private let rest: [JointID: simd_double4x4], thigh: JointID, shin: JointID, solver: LimbSolver, solves: Bool
-    private let target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, aim: V?, rise: V
+    let target: ObjectID
+    private let seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, aim: V?, rise: V
 
     init(sole: SoleReach, side: HumanBones.Side, body: HumanBones, goal: IKConstraint, target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, rise: V) {
         (self.sole, self.target, self.seat, self.pole, self.rise) = (sole, target, seat, pole, rise)
@@ -391,10 +403,18 @@ private struct LegReach {
         solves = goal.chainLength == 2 && goal.weight == 1 && goal.flatTurn == nil && (aim != nil || pole != nil) && parent(side.foot) == side.shin && parent(side.shin) == side.thigh
     }
 
-    private func ankle(in clip: AnimationClip, at tick: Int64) -> V { seat.transformPoint(clip.place(of: target, at: tick) ?? .zero) }
+    /// Whether the keys say where this leg is. What bends their curves from outside, or goes on after they end, is not followed here.
+    func reads(_ clip: ClipKeys) -> Bool {
+        guard solves, let goal = clip.span(.objectTranslation(target)) else { return false }
+        let own = [TrackTarget.objectTranslation(target)] + (pole.map { [.objectTranslation($0.id)] } ?? []) + sole.chain.flatMap { i in [.jointRotation(sole.rig.id, sole.rig.joints[i].id), .jointTranslation(sole.rig.id, sole.rig.joints[i].id)] }
+        let foot = clip.span(.jointRotation(sole.rig.id, sole.ends.foot)) ?? goal
+        return own.allSatisfy { clip.isPlain($0, within: min(goal.lowerBound, foot.lowerBound)...max(goal.upperBound, foot.upperBound)) }
+    }
+
+    private func ankle(in clip: ClipKeys, at tick: Int64) -> V { seat.transformPoint(clip.place(of: target, at: tick) ?? .zero) }
 
     /// Where a joint of the leg is by the keys of the bones alone.
-    private func joint(_ id: JointID, in clip: AnimationClip, at tick: Int64) -> V {
+    private func joint(_ id: JointID, in clip: ClipKeys, at tick: Int64) -> V {
         var world = matrix_identity_double4x4
         for i in sole.chain {
             let bone = sole.rig.joints[i]
@@ -408,76 +428,150 @@ private struct LegReach {
     }
 
     /// How the shin stands in the armature when the ankle and the whole body move by these ways, or by nothing at all.
-    private func shin(in clip: AnimationClip, at tick: Int64, ankle more: V = .zero, body all: V = .zero) -> Quatd? {
+    private func shin(in clip: ClipKeys, at tick: Int64, ankle more: V = .zero, body all: V = .zero) -> Quatd? {
         guard solves, let home = rest[shin].flatMap({ try? Transform.decompose(matrix: $0).rotation }) else { return nil }
         let now = pole.map { $0.seat.transformPoint(clip.place(of: $0.id, at: tick) ?? $0.rest) } ?? aim ?? .zero
         return solver.solve(from: joint(thigh, in: clip, at: tick) + all, to: ankle(in: clip, at: tick) + more, pole: (aim ?? now, now + all)).lower * home
     }
 
-    private func turns(in clip: AnimationClip, at tick: Int64) -> (foot: Quatd, toes: Quatd) {
-        var turn = Quatd.identity, foot = Quatd.identity
-        for i in sole.chain {
-            turn = turn * sole.own(i, in: clip, at: tick)
-            // The goal decides how the shin stands, whatever its own keys say.
-            if sole.rig.joints[i].id == shin, let bent = shin(in: clip, at: tick) { turn = bent }
-            if sole.rig.joints[i].id == sole.ends.foot { foot = turn }
+    /// How foot and toes stand in the armature. Between two keys of the foot that is worked out from those, where it stays the same on heels: in between, the shin leads it a little differently then.
+    private func turns(in clip: ClipKeys, at tick: Int64) -> (foot: Quatd, toes: Quatd) {
+        func foot(_ tick: Int64) -> Quatd {
+            var turn = Quatd.identity
+            for i in sole.chain {
+                turn = turn * sole.own(i, in: clip, at: tick)
+                // The goal decides how the shin stands, whatever its own keys say.
+                if sole.rig.joints[i].id == shin, let bent = shin(in: clip, at: tick) { turn = bent }
+                if sole.rig.joints[i].id == sole.ends.foot { break }
+            }
+            return turn
         }
-        return (foot, turn)
+        let turn = clip.turn(.jointRotation(sole.rig.id, sole.ends.foot), at: tick, foot) ?? foot(tick)
+        // Every bone from the foot on, also when the toes do not hang on it directly.
+        let front = sole.chain.drop { sole.rig.joints[$0].id != sole.ends.foot }.dropFirst()
+        return (turn, front.reduce(turn) { $0 * sole.own($1, in: clip, at: tick) })
     }
 
-    func way(in clip: AnimationClip, at tick: Int64) -> V { let t = turns(in: clip, at: tick); return sole.way(t.foot, t.toes, body: rise) }
+    func way(in clip: ClipKeys, at tick: Int64) -> V { let t = turns(in: clip, at: tick); return sole.way(t.foot, t.toes, body: rise) }
 
     /// Whether a clip can tell, once its boots are on, that the block of the heel counted. The keys of thigh and shin do: a new heel height leaves them alone,
     /// so with the right amount taken off, the goal is back at the end of the leg that they make. Each clip speaks for itself, before the boots go on and before they come off.
-    static func tellsBlock(_ legs: [LegReach], in clip: AnimationClip, lowering: Bool) -> Bool {
-        var skin = 0, block = 0
-        for leg in legs where [leg.thigh, leg.shin].allSatisfy({ bone in clip.tracks.contains { $0.target == .jointRotation(leg.sole.rig.id, bone) && !$0.keyframes.isEmpty } }) {
-            for key in clip.tracks.first(where: { $0.target == .objectTranslation(leg.target) })?.keyframes ?? [] {
-                let way = leg.way(in: clip, at: key.tick), old = leg.sole.up * leg.sole.lift(in: clip, at: key.tick)
-                let off = leg.joint(leg.sole.ends.foot, in: clip, at: key.tick) - leg.ankle(in: clip, at: key.tick), wanted = lowering ? off + leg.rise : way - off
-                // A move that was made on heels has its goals at the end of the leg as it is, and counts for the block.
-                let apart = min(simd_distance(way, old), simd_distance(leg.rise, old)), near = min(simd_distance(way, wanted), simd_distance(leg.rise, wanted)), far = simd_distance(old, wanted)
+    /// Goals that were all moved by the same amount still tell it by the way from one key to the next.
+    static func tellsBlock(_ legs: [LegReach], in clip: ClipKeys, lowering: Bool) -> Bool {
+        var skin = 0, places = 0, steps = 0
+        for leg in legs where [leg.thigh, leg.shin].allSatisfy({ clip.span(.jointRotation(leg.sole.rig.id, $0)) != nil }) {
+            /// A move that was made on heels has its goals at the end of the leg as it is, and counts for the block.
+            func vote(_ wanted: V, way: V, made: V, old: V, for block: inout Int) {
+                let apart = min(simd_distance(way, old), simd_distance(made, old)), near = min(simd_distance(way, wanted), simd_distance(made, wanted)), far = simd_distance(old, wanted)
                 // Where all agree, or the goal was moved by hand, a key says nothing. A right one fits to about a millimeter.
                 if apart > leg.sole.slack, min(near, far) < min(apart * 0.4, leg.sole.slack * 3) { if far < near { skin += 1 } else { block += 1 } }
             }
+            var last: (wanted: V, way: V, old: V)?
+            for key in clip.keyframes(.objectTranslation(leg.target)) {
+                let way = leg.way(in: clip, at: key.tick), old = leg.sole.up * leg.sole.lift(in: clip, at: key.tick)
+                let off = leg.joint(leg.sole.ends.foot, in: clip, at: key.tick) - leg.ankle(in: clip, at: key.tick), wanted = lowering ? off + leg.rise : way - off
+                vote(wanted, way: way, made: leg.rise, old: old, for: &places)
+                if let last { vote(wanted - last.wanted, way: way - last.way, made: .zero, old: old - last.old, for: &steps) }
+                last = (wanted, way, old)
+            }
         }
-        return block > skin
+        // A few steps alone may fit by chance. Then the way of earlier boots is the safe one.
+        return places + steps > skin && (places > 0 || steps > 3)
     }
 
     /// What the foot turns back below its shin, so that it stands in the armature as it did.
-    func still(in clip: AnimationClip, at tick: Int64) -> Quatd {
-        guard let a = shin(in: clip, at: tick), let b = shin(in: clip, at: tick, ankle: way(in: clip, at: tick), body: rise) else { return .identity }
+    func still(in clip: ClipKeys, after: ClipKeys, at tick: Int64) -> Quatd {
+        guard let a = shin(in: clip, at: tick), let b = shin(in: clip, at: tick, ankle: ankle(in: after, at: tick) - ankle(in: clip, at: tick), body: rise) else { return .identity }
         return (b.inverse * a).normalized() ?? .identity
     }
 }
 
-private extension AnimationClip {
+/// The keys of a clip, read as `AnimationEvaluator` shows them. It lives in another module, and long clips need each key found quickly.
+private struct ClipKeys {
+    typealias V = SIMD3<Double>
+    private var tracks = [TrackTarget: AnimationTrack](), doubled = Set<TrackTarget>(), bent = Set<TrackID>(), eases = [KeyID: KeyEaseCurve](), handles = [KeyID: ActionHandle]()
+
+    init(_ clip: AnimationClip) {
+        for track in clip.tracks where !track.keyframes.isEmpty { if tracks[track.target] == nil { tracks[track.target] = track } else { doubled.insert(track.target) } }
+        var seen = Set<TrackID>()
+        for channel in clip.action?.channels ?? [] where seen.insert(channel.trackID).inserted {
+            if !channel.modifiers.isEmpty { bent.insert(channel.trackID) }
+            for ease in channel.eases ?? [] where eases[ease.keyID] == nil { eases[ease.keyID] = ease.curve }
+            for handle in channel.handles where handles[handle.keyID] == nil { handles[handle.keyID] = handle }
+        }
+    }
+
+    /// Keys may lie further apart than a tick can count.
+    private static func ticks(_ a: Int64, _ b: Int64) -> Double { Double(Int128(b) - Int128(a)) }
+    static func seconds(_ a: Int64, _ b: Int64) -> Double { ticks(a, b) / Double(TimeClock.ticksPerSecond) }
+
+    func track(_ target: TrackTarget) -> AnimationTrack? { tracks[target] }
+    mutating func replace(_ track: AnimationTrack, with keys: [Keyframe]) { tracks[track.target]?.keyframes = keys }
+    func keyframes(_ target: TrackTarget) -> [Keyframe] { tracks[target]?.keyframes ?? [] }
+    func span(_ target: TrackTarget) -> ClosedRange<Int64>? { tracks[target].map { $0.keyframes[0].tick...$0.keyframes[$0.keyframes.count - 1].tick } }
+
+    /// Whether the keys alone make this curve in a stretch of time.
+    func isPlain(_ target: TrackTarget, within time: ClosedRange<Int64>) -> Bool {
+        guard let track = tracks[target], let own = span(target) else { return true }
+        return !doubled.contains(target) && !bent.contains(track.id) && (track.extrapolation == .constant || (own.contains(time.lowerBound) && own.contains(time.upperBound)))
+    }
+
     /// The keys around a moment, and how far it lies between them.
-    func keys(_ target: TrackTarget, at tick: Int64) -> (a: Keyframe, b: Keyframe, t: Double)? {
-        guard let keys = tracks.first(where: { $0.target == target })?.keyframes, let after = keys.firstIndex(where: { $0.tick >= tick }) ?? keys.indices.last else { return nil }
-        guard after > 0, keys[after].tick > tick else { return (keys[after], keys[after], 0) }
-        return (keys[after - 1], keys[after], Double(tick - keys[after - 1].tick) / Double(keys[after].tick - keys[after - 1].tick))
+    private func around(_ target: TrackTarget, _ tick: Int64) -> (a: Keyframe, b: Keyframe, t: Double)? {
+        guard let track = tracks[target] else { return nil }
+        let keys = track.keyframes
+        var low = 0, high = keys.count - 1
+        while low < high { let mid = (low + high) / 2; if keys[mid].tick < tick { low = mid + 1 } else { high = mid } }
+        guard low > 0, keys[low].tick > tick else { return (keys[low], keys[low], 0) }
+        return (keys[low - 1], keys[low], Self.ticks(keys[low - 1].tick, tick) / Self.ticks(keys[low - 1].tick, keys[low].tick))
     }
 
     /// The turn of a bone at a moment, from its own keys.
     func rotation(of bone: JointID, in rig: SkeletonID, at tick: Int64) -> Quatd? {
-        guard let near = keys(.jointRotation(rig, bone), at: tick), case .quat(let a) = near.a.value, case .quat(let b) = near.b.value else { return nil }
+        let target = TrackTarget.jointRotation(rig, bone)
+        return turn(target, at: tick) { tick in if let key = around(target, tick)?.a, case .quat(let q) = key.value { q } else { .identity } }
+    }
+
+    /// Goes from what holds at one key to what holds at the next, in the way of this curve.
+    func turn(_ target: TrackTarget, at tick: Int64, _ value: (Int64) -> Quatd) -> Quatd? {
+        guard let near = around(target, tick) else { return nil }
+        let a = value(near.a.tick)
+        guard near.t > 0, near.a.interpolation != .step else { return a }
+        let b = value(near.b.tick)
+        if near.a.interpolation == .linear, let ease = eases[near.a.id] { return .turning(a, b, share: ease.value(at: near.t)) }
+        return Quatd.slerp(a, b.ensuredSignContinuity(relativeTo: a), t: near.t)
+    }
+
+    /// The same turn as earlier versions read it, also between keys that hold. What they added has to come off again.
+    func blended(_ bone: JointID, in rig: SkeletonID, at tick: Int64) -> Quatd? {
+        guard let near = around(.jointRotation(rig, bone), tick), case .quat(let a) = near.a.value, case .quat(let b) = near.b.value else { return nil }
         return near.t > 0 ? Quatd.slerp(a, b, t: near.t) : a
     }
 
-    func place(of object: ObjectID, at tick: Int64) -> SIMD3<Double>? { place(at: .objectTranslation(object), tick) }
+    func place(of object: ObjectID, at tick: Int64) -> V? { place(at: .objectTranslation(object), tick) }
 
-    func place(at target: TrackTarget, _ tick: Int64) -> SIMD3<Double>? {
-        guard let near = keys(target, at: tick), case .vec3(let a) = near.a.value, case .vec3(let b) = near.b.value else { return nil }
+    func place(at target: TrackTarget, _ tick: Int64) -> V? {
+        guard let near = around(target, tick), case .vec3(let a) = near.a.value, case .vec3(let b) = near.b.value else { return nil }
+        guard near.t > 0 else { return a }
         switch near.a.interpolation {
         case .step: return a
-        case .linear: return a + (b - a) * near.t
+        case .linear: return a + (b - a) * (eases[near.a.id]?.value(at: near.t) ?? near.t)
         case .cubicHermite:
-            // As the clip is shown, except for weighted handles.
-            func slope(_ t: [Double]?) -> SIMD3<Double> { if let t, t.count == 3 { [t[0], t[1], t[2]] } else { .zero } }
-            let t = near.t, t2 = t * t, t3 = t2 * t, seconds = TimeClock.ticksToSeconds(near.b.tick - near.a.tick)
-            let ends = a * (2 * t3 - 3 * t2 + 1) + b * (3 * t2 - 2 * t3)
-            return ends + (slope(near.a.outTangent) * (t3 - 2 * t2 + t) + slope(near.b.inTangent) * (t3 - t2)) * seconds
+            func curve(_ a: V, _ b: V, _ from: V, _ to: V, _ t: Double) -> V {
+                let t2 = t * t, t3 = t2 * t
+                return a * (2 * t3 - 3 * t2 + 1) + b * (3 * t2 - 2 * t3) + from * (t3 - 2 * t2 + t) + to * (t3 - t2)
+            }
+            func slope(_ t: [Double]?) -> V { if let t, t.count == 3 { [t[0], t[1], t[2]] } else { .zero } }
+            let out = handles[near.a.id]?.outgoing ?? 1.0 / 3, into = handles[near.b.id]?.incoming ?? 1.0 / 3
+            var t = near.t
+            if out != 1.0 / 3 || into != 1.0 / 3 {
+                // Weighted handles bend time as well.
+                var low = 0.0, high = 1.0
+                for _ in 0..<48 { t = (low + high) / 2; if curve(.zero, V(repeating: 1), V(repeating: 3 * out), V(repeating: 3 * into), t).x < near.t { low = t } else { high = t } }
+                t = (low + high) / 2
+            }
+            let seconds = Self.seconds(near.a.tick, near.b.tick)
+            return curve(a, b, slope(near.a.outTangent) * (seconds * 3 * out), slope(near.b.inTangent) * (seconds * 3 * into), t)
         }
     }
 }

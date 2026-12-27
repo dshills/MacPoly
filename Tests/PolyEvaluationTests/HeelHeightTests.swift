@@ -214,6 +214,129 @@ final class HeelHeightTests: XCTestCase {
         }
     }
 
+    /// A walk, changed before the boots go on. `poses` also looks between the frames.
+    private struct Walk {
+        let id = ObjectID(), bare: DocumentSnapshot, clip: ClipID, rig: SkeletonResource, sides: [HumanBones.Side], goals: [ObjectID]
+        init() throws {
+            let empty = DocumentSnapshot.makeEmpty()
+            bare = try DocumentReducer.apply(command: empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: id, expressions: false, blinks: false, moves: .init(moves: [.walk])).command, to: empty, selection: .init()).get().snapshot
+            clip = try XCTUnwrap(bare.clips.keys.first)
+            rig = try XCTUnwrap(bare.skeletons.values.first)
+            let human = try HumanBones(rig), all = rig.ikConstraints
+            sides = [human.left, human.right]
+            goals = try sides.map { side in try XCTUnwrap(all.first { $0.endEffectorJointID == side.foot }?.targetObjectID) }
+        }
+        func changed(_ change: (inout AnimationClip) -> Void) -> DocumentSnapshot { var scene = bare; change(&scene.clips[clip]!); return scene }
+        func isLeg(_ target: TrackTarget) -> Bool { if case .jointRotation(_, let bone) = target { sides.contains { [$0.thigh, $0.shin, $0.foot, $0.toes!].contains(bone) } } else { false } }
+        func isGoal(_ target: TrackTarget) -> Bool { if case .objectTranslation(let id) = target { goals.contains(id) } else { false } }
+        func poses(_ scene: DocumentSnapshot) throws -> [SkeletonMotion.Pose] {
+            var clip = try XCTUnwrap(scene.clips[clip])
+            clip.fps *= 2
+            clip.startFrame *= 2
+            clip.endFrame *= 2
+            clip.terminalKeyFrame = nil
+            return try SkeletonMotion(clip, of: rig.id, in: scene, loops: false).poses
+        }
+        func farthest(_ a: DocumentSnapshot, _ b: DocumentSnapshot) throws -> Double {
+            try zip(poses(a), poses(b)).reduce(0) { most, pair in max(most, zip(pair.0.places, pair.1.places).map { simd_distance($0, $1) }.max() ?? 0) }
+        }
+        func values(_ scene: DocumentSnapshot) -> [[KeyframeValue]] { scene.clips[clip]!.tracks.map { $0.keyframes.map(\.value) } }
+    }
+
+    /// Keys that hold, that are eased or weighted, and feet and goals with keys at different moments are read as the clip is shown, so all of it comes back.
+    func testSteppedWeightedAndStaggeredKeysComeBack() throws {
+        let walk = try Walk()
+        func every(_ n: Int, _ keys: [Keyframe], _ mode: InterpolationMode) -> [Keyframe] {
+            keys.enumerated().filter { $0.offset % n == 0 || $0.offset == keys.count - 1 }.map { var key = $0.element; key.interpolation = mode; return key }
+        }
+        func legs(_ change: @escaping ([Keyframe]) -> [Keyframe]) -> DocumentSnapshot { walk.changed { for i in $0.tracks.indices where walk.isLeg($0.tracks[i].target) { $0.tracks[i].keyframes = change($0.tracks[i].keyframes) } } }
+        func smooth(weighted: Bool) -> DocumentSnapshot {
+            walk.changed { clip in
+                for i in clip.tracks.indices where walk.isGoal(clip.tracks[i].target) { clip.tracks[i].keyframes = every(4, clip.tracks[i].keyframes, .cubicHermite).map { var key = $0; key.inTangent = key.inTangent ?? [0, 0, 0]; key.outTangent = key.outTangent ?? [0, 0, 0]; return key } }
+                if weighted { clip.action = ActionSettings(channels: clip.tracks.filter { walk.isGoal($0.target) }.map { ActionChannel(trackID: $0.id, handles: $0.keyframes.map { ActionHandle(keyID: $0.id, incoming: 0.8, outgoing: 0.7) }) }) }
+            }
+        }
+        var eased = legs { every(5, $0, .linear) }
+        eased.clips[walk.clip]!.action = ActionSettings(channels: eased.clips[walk.clip]!.tracks.filter { walk.isLeg($0.target) }.map { ActionChannel(trackID: $0.id, eases: $0.keyframes.map { KeyEase(keyID: $0.id, curve: KeyEaseCurve(.cubic)) }) })
+        let later = legs { $0.map { var key = $0; key.tick += TimeClock.ticksPerSecond / 60; return key } }
+        var cycled = legs { Array($0.prefix($0.count / 2)) }
+        for i in cycled.clips[walk.clip]!.tracks.indices where walk.isLeg(cycled.clips[walk.clip]!.tracks[i].target) { cycled.clips[walk.clip]!.tracks[i].extrapolation = .cycle }
+        for (name, scene) in [("stepped", legs { every(1, $0, .step) }), ("every 5th", legs { every(5, $0, .linear) }), ("every 5th, stepped", legs { every(5, $0, .step) }), ("eased", eased), ("half a frame later", later), ("smooth goals", smooth(weighted: false)), ("weighted goals", smooth(weighted: true)), ("cycled", cycled)] {
+            let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
+            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 5e-5, name)
+        }
+    }
+
+    /// Of several goals of one foot, the last one that is on leads it. The boots change the same scene the same way every time.
+    func testTheLastGoalThatIsOnLeadsTheFoot() throws {
+        let walk = try Walk()
+        var results = [String: [[KeyframeValue]]]()
+        for (name, first, second) in [("first", 1.0, 0.0), ("second", 0, 1), ("both", 1, 1), ("half", 1, 0.5), ("none", 0, 0)] {
+            var scene = walk.bare, rig = walk.rig
+            for goal in walk.goals {
+                let i = try XCTUnwrap(rig.ikConstraints.firstIndex { $0.targetObjectID == goal }), old = try XCTUnwrap(scene.objects[goal]), leads = rig.ikConstraints[i], new = ObjectID()
+                var object = SceneObject(id: new, name: "Second", collectionID: old.collectionID, transform: old.transform, kind: .empty)
+                object.parentID = old.parentID
+                scene = try run(.addObject(object: object), scene)
+                rig.ikConstraints[i].weight = first
+                rig.ikConstraints.append(IKConstraint(name: "Second", endEffectorJointID: leads.endEffectorJointID, targetObjectID: new, targetWorldPosition: leads.targetWorldPosition, poleTargetPosition: leads.poleTargetPosition, weight: second, poleObjectID: leads.poleObjectID))
+                let keys = try XCTUnwrap(scene.clips[walk.clip]?.tracks.first { $0.target == .objectTranslation(goal) }?.keyframes)
+                scene.clips[walk.clip]!.tracks.append(AnimationTrack(target: .objectTranslation(new), keyframes: keys.enumerated().filter { $0.offset % 2 == 0 || $0.offset == keys.count - 1 }.map { _, key in
+                    if case .vec3(let place) = key.value { Keyframe(tick: key.tick, value: .vec3(place + [0.012, 0.025, 0])) } else { key }
+                }))
+            }
+            scene.skeletons[rig.id] = rig
+            let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
+            for _ in 0..<5 { XCTAssertEqual(walk.values(high), try walk.values(run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)), name) }
+            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 5e-5, name)
+            results[name] = walk.values(high)
+        }
+        XCTAssertEqual(results["second"], results["both"])
+        XCTAssertNotEqual(results["first"], results["second"])
+        // One that leads only in part keeps the skin on the ground, as without a leader.
+        XCTAssertEqual(results["half"], results["none"])
+    }
+
+    /// Keys at both ends of time lie further apart than their own numbers can count.
+    func testKeysAtTheEndsOfTimeAreRead() throws {
+        let walk = try Walk(), thigh = walk.sides[0].thigh, foot = walk.sides[0].foot
+        let place = try XCTUnwrap(walk.rig.joints.first { $0.id == thigh }?.restLocalTransform.translation), turn = try XCTUnwrap(walk.rig.joints.first { $0.id == foot }?.restLocalTransform.rotation), goal = try XCTUnwrap(walk.bare.objects[walk.goals[0]]?.transform.translation)
+        for (target, value) in [(TrackTarget.jointTranslation(walk.rig.id, thigh), KeyframeValue.vec3(place)), (.objectTranslation(walk.goals[0]), .vec3(goal)), (.jointRotation(walk.rig.id, foot), .quat(turn))] {
+            let scene = walk.changed { clip in
+                clip.tracks.removeAll { $0.target == target }
+                clip.tracks.append(AnimationTrack(target: target, keyframes: [Int64.min + 1, .max - 1].map { Keyframe(tick: $0, value: value) }))
+            }
+            let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene), off = try run(high.dressCommand([Garment(.boots)], on: walk.id).command, high)
+            for (a, b) in zip(walk.values(scene).joined(), walk.values(off).joined()) {
+                switch (a, b) {
+                case (.vec3(let a), .vec3(let b)): XCTAssertLessThan(simd_distance(a, b), 5e-5, "\(target)")
+                case (.quat(let a), .quat(let b)): XCTAssertLessThan(a.angularDistanceRadians(to: b), 1e-3, "\(target)")
+                default: XCTFail("\(target)")
+                }
+            }
+        }
+    }
+
+    /// Goals that were all moved by hand, by the same amount, keep that when the boots come off: boots from now, and those from before the block of the heel counted.
+    func testGoalsMovedByHandStayMoved() throws {
+        let walk = try Walk(), now = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare)
+        let raised = try run(walk.bare.heelHeightCommand(now.heelHeight(of: walk.id).height, on: walk.id), walk.bare), older = try run(raised.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, raised)
+        for way in [SIMD3<Double>(0, 0.004, 0), [0, 0, 0.004], [0, 0.012, 0], [0, 0.024, 0], [0.01, 0.02, -0.015]] {
+            func moved(_ scene: DocumentSnapshot) -> DocumentSnapshot {
+                var scene = scene
+                for i in scene.clips[walk.clip]!.tracks.indices where walk.isGoal(scene.clips[walk.clip]!.tracks[i].target) {
+                    for k in scene.clips[walk.clip]!.tracks[i].keyframes.indices { if case .vec3(let place) = scene.clips[walk.clip]!.tracks[i].keyframes[k].value { scene.clips[walk.clip]!.tracks[i].keyframes[k].value = .vec3(place + way) } }
+                }
+                return scene
+            }
+            let wanted = moved(walk.bare)
+            // The block turns a little with the foot that was moved, so newer boots give back a few millimeters less.
+            for (age, scene, limit) in [("now", moved(now), 0.007), ("older", moved(older), 0.001)] {
+                XCTAssertLessThan(try walk.farthest(run(scene.dressCommand([Garment(.boots)], on: walk.id).command, scene), wanted), limit, "\(age) \(way)")
+            }
+        }
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
