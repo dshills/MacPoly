@@ -1144,6 +1144,14 @@ extension StudioCharacter {
     }
 
 
+    private func fitKey(_ fit: MotionFit, on shell: Shell) throws -> ShapeKey? {
+        let moves = try fit.moves(for: shell.mesh)
+        var deltas = [UInt64: SIMD3<Double>]()
+        for (key, i) in shell.indices where moves[i] != .zero { deltas[key] = moves[i] }
+        guard !deltas.isEmpty else { return nil }
+        return ShapeKey(name: "Studio fit " + motion.title, vertexDeltas: deltas)
+    }
+
     /// A clip-only fit is a local additive garment morph. Keep the original bind
     /// mesh (including all trim), standing pose and secondary clips untouched.
     func animateFit(_ scene: inout DocumentSnapshot, on body: ObjectID, clipID: ClipID) throws {
@@ -1152,11 +1160,7 @@ extension StudioCharacter {
         guard let clip = scene.clips[clipID], let data = scene.objects[id]?.kind.meshData else {
             throw PolyCoreError.invalidOperation("Missing motion or fitted surface.")
         }
-        let moves = try fit.moves(for: shell.mesh)
-        var deltas = [UInt64: SIMD3<Double>]()
-        for (key, i) in shell.indices where moves[i] != .zero { deltas[key] = moves[i] }
-        guard !deltas.isEmpty else { return }
-        let key = ShapeKey(name: "Studio fit " + motion.title, vertexDeltas: deltas)
+        guard let key = try fitKey(fit, on: shell) else { return }
         let path = AnimatedPath(id.rawValue, .shapeWeight, element: key.id.rawValue)
         let end = clip.terminalKeyFrame ?? clip.endFrame
         let keys = [clip.startFrame, end].map {
@@ -1175,6 +1179,7 @@ extension StudioCharacter {
     public struct WearReview: Sendable {
         public struct Sample: Sendable {
             public fileprivate(set) var fabric = 0, trim = 0, near = 0
+            public fileprivate(set) var arm = 0
             public fileprivate(set) var exposed = 0, lengthMM = 0.0
             public var crossed: Int { fabric + trim }
             public fileprivate(set) var focus: SIMD3<Double>?
@@ -1184,7 +1189,8 @@ extension StudioCharacter {
             public let number: Int
             public let before, after: Sample
             public var worse: Bool {
-                after.exposed > before.exposed || after.fabric > before.fabric || after.trim > before.trim
+                after.arm > before.arm || after.exposed > before.exposed
+                    || after.fabric > before.fabric || after.trim > before.trim
             }
         }
         public let rows: [Frame]
@@ -1232,6 +1238,34 @@ extension StudioCharacter {
         }
         var cache = model
         let source = try cache.prepare(self, animated: true)
+        return try scanWear(source, limitMM: limitMM, allFrames: allFrames, progress: progress)
+    }
+
+    /// Measure two independently animated skins and garments. Include the
+    /// existing clip morph on both, without training another garment fit.
+    public func reviewArm(model: Preview, adjustment: ArmAdjustment, last: Int,
+                          progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> WearReview {
+        let trial = try adjustingArm(adjustment, last: last)
+        guard trial != self else { throw PolyCoreError.invalidOperation("Adjust the arm or wrist first.") }
+        var cache = model
+        func pass(_ value: Self, offset: Int) throws -> WearReview {
+            let source = try cache.prepare(value, animated: true)
+            guard source.clipID.flatMap({ source.scene.clips[$0]?.endFrame }) == last else {
+                throw PolyCoreError.invalidOperation("The clip length changed. Reopen arm clearance.")
+            }
+            return try value.scanWear(source, limitMM: nil, allFrames: true, left: adjustment.left) { done, count in
+                progress(offset + done, 2 * count)
+            }
+        }
+        let a = try pass(self, offset: 0)
+        try Task.checkCancellation()
+        let b = try pass(trial, offset: last + 1)
+        let rows = zip(a.rows, b.rows).map { WearReview.Frame(number: $0.number, before: $0.before, after: $1.before) }
+        return WearReview(rows: rows, last: last, fit: nil, moved: 0, maximumMM: 0, trimMM: 0, training: [])
+    }
+
+    private func scanWear(_ source: Preview.FrameSource, limitMM: Double?, allFrames: Bool, left: Bool? = nil,
+                          progress: @Sendable (Int, Int) -> Void) throws -> WearReview {
         let scene = source.scene, body = source.bodyID
         guard let rig = scene.skeletons[source.skeletonID], let clip = source.clipID.flatMap({ scene.clips[$0] }),
               let data = scene.objects[body]?.kind.meshData, let base = scene.meshes[data.meshID],
@@ -1255,24 +1289,51 @@ extension StudioCharacter {
         let cut = ModifierStackEvaluator.evaluate(baseMesh: base, modifiers: data.modifiers,
                                                   sceneContext: context, documentID: scene.documentID)
         guard cut.isValid, cut.allDiagnostics.isEmpty else { throw PolyCoreError.invalidOperation("Could not evaluate skin coverage.") }
+        var armVertices = Set<UInt64>()
+        var wrist: JointID?
+        if let left {
+            let side = try HumanBones(rig).side(isLeft: left)
+            wrist = side.hand
+            // The rig's roll helper is a child of the forearm alongside
+            // the hand. Its skin participates even at zero wrist roll.
+            let bones = Set([side.forearm, side.hand] + side.fingers.map(\.0))
+            let indices = Set(rig.joints.indices.filter {
+                let joint = rig.joints[$0]
+                return joint.parentJointID == side.forearm || bones.contains(joint.id)
+            })
+            guard let weights = data.skinBinding?.vertexWeights else {
+                throw PolyCoreError.invalidOperation("Missing arm weights.")
+            }
+            for (id, w) in weights {
+                var share: Float = 0
+                for i in w.slots where indices.contains(Int(w.joint(i))) { share += w.share(i) }
+                if share >= 0.5 { armVertices.insert(id) }
+            }
+            guard !armVertices.isEmpty else { throw PolyCoreError.invalidOperation("Missing forearm and hand skin.") }
+        }
         let last = clip.endFrame
         let sample = StudioClothingRange.Coverage.sampled.frames(in: self, anchor: last / 2, last: last)
-        let training = sample.count <= 13 ? sample : (0...12).map { last * $0 / 12 }
+        let training = limitMM == nil ? [] : (sample.count <= 13 ? sample : (0...12).map { last * $0 / 12 })
         let checks = allFrames ? Array(0...last) : training
         let total = training.count + checks.count
         var touched = Set<UInt64>(), poses = [Shell.WearPose]()
         var candidate: MotionFit?
-        var adjusted: MeshHandle?
+        var adjusted: ShapeKey?
         var rows = [WearReview.Frame]()
         progress(0, total)
         for (step, frame) in (training + checks).enumerated() {
             try Task.checkCancellation()
             let learning = step < training.count
-            if step == training.count {
+            if step == training.count, let limitMM {
                 let fit = try shell.wearFit(touched, poses: &poses, limitMM: limitMM)
                 candidate = fit
                 poses.removeAll()
-                adjusted = try shell.adjusted(fit)
+                // Validate the constraints, then evaluate the same additive
+                // morph as playback. Moving the bind cage first can flip a
+                // quad diagonal when skinning splits a folded face.
+                _ = try shell.adjusted(fit)
+                adjusted = try fitKey(fit, on: shell)
+                adjusted?.weight = 1
             }
             let evaluation = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: frame)
             let pose = evaluation.pose
@@ -1281,17 +1342,19 @@ extension StudioCharacter {
                 throw PolyCoreError.invalidOperation("Failed to sample the dressed figure.")
             }
             let solved = try SkinningEvaluator.checkedSkeleton(rig, pose: pose, objectWorldMatrices: w, curves: scene.rigCurves)
-            func bend(_ mesh: MeshHandle, _ m: simd_double4x4, _ data: MeshObjectData) -> MeshHandle {
-                SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: m, shapeKeys: data.shownShapeKeys(),
+            func bend(_ mesh: MeshHandle, _ m: simd_double4x4, _ data: MeshObjectData, trial: ShapeKey? = nil) -> MeshHandle {
+                var keys = data.shownShapeKeys()
+                if let trial { keys.append(trial) }
+                return SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: m, shapeKeys: keys,
                                              skinBinding: data.skinBinding, evaluatedSkeleton: solved, pose: pose, skeleton: rig)
             }
             let skin = bend(cut.mesh, bodyWorld, data)
             let index = try skin.makeSurfaceIndex(targetToSource: bodyWorld, documentID: scene.documentID).get()
             var grid = try StudioSkinGrid(skin, world: bodyWorld)
             var affected = Set<UInt64>()
-            func inspect(_ mesh: MeshHandle) throws -> WearReview.Sample {
+            func inspect(_ trial: ShapeKey? = nil) throws -> WearReview.Sample {
                 var sample = WearReview.Sample()
-                let worn = bend(mesh, place, cloth)
+                let worn = bend(shell.mesh, place, cloth, trial: trial)
                 defer { withExtendedLifetime(worn) {} }
                 let outer = learning ? nil : try worn.makeSurfaceIndex(targetToSource: place, documentID: scene.documentID).get()
                 // Prefer the cluster with the most exposed contacts. A single
@@ -1300,8 +1363,10 @@ extension StudioCharacter {
                 var bestCount = 0, bestLength = 0.0
                 let triangles = try StudioTriangle.triangles(worn, world: place, slots: garment.tints.count)
                 for t in triangles {
-                    var crossed = false, exposed = false
+                    var crossed = false, exposed = false, arm = false
                     grid.crossings(t) { other, point, extent in
+                        if wrist != nil && (armVertices.contains(other.ids.x) || armVertices.contains(other.ids.y)
+                                            || armVertices.contains(other.ids.z)) { arm = true }
                         crossed = true
                         sample.lengthMM += 1000 * extent
                         if let outer {
@@ -1321,6 +1386,7 @@ extension StudioCharacter {
                     }
                     guard crossed else { continue }
                     if t.slot == 0 { sample.fabric += 1 } else { sample.trim += 1 }
+                    if arm { sample.arm += 1 }
                     if exposed { sample.exposed += 1 }
                     if learning { for j in 0..<3 { affected.insert(t.ids[j]) } }
                 }
@@ -1335,14 +1401,25 @@ extension StudioCharacter {
                            hit.distance < 0.005, simd_dot(p - hit.point, hit.normal) >= 0 { sample.near += 1 }
                     }
                 }
+                if let wrist {
+                    guard let hand = solved.jointWorldMatrices[wrist] else {
+                        throw PolyCoreError.invalidOperation("Missing evaluated wrist.")
+                    }
+                    sample.focus = hand.transformPoint(.zero)
+                }
                 return sample
             }
-            let before = try inspect(shell.mesh)
+            let before = try inspect()
             if let adjusted {
                 try Task.checkCancellation()
                 rows.append(.init(number: frame, before: before, after: try inspect(adjusted)))
+            } else if !learning {
+                rows.append(.init(number: frame, before: before, after: before))
             }
             progress(step + 1, total)
+        }
+        if limitMM == nil {
+            return WearReview(rows: rows, last: last, fit: nil, moved: 0, maximumMM: 0, trimMM: 0, training: [])
         }
         guard var fit = candidate else { throw PolyCoreError.invalidOperation("No frames to check.") }
         fit.clip = motion

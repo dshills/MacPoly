@@ -149,6 +149,137 @@ final class StudioPoseClothingTests: XCTestCase {
     }
 }
 
+final class StudioArmClearanceTests: XCTestCase {
+    func testClipOffsetKeepsAnimationOnBothSidesAndUsesExistingKeys() throws {
+        for left in [true, false] {
+            var d = StudioCharacter(left ? .mira : .theo)
+            let arm: StudioCharacter.PoseRegion = left ? .leftArm : .rightArm
+            let wrist: StudioCharacter.PoseRegion = left ? .leftWrist : .rightWrist
+            var a = StudioCharacter.PoseCue(), b = StudioCharacter.PoseCue()
+            a[.lift] = -3; a[.swing] = 13; a[.elbow] = 26
+            b[.bend] = -17; b[.roll] = 16
+            d.motion = .idle
+            try d.editPose(.add(a), region: arm, frame: 15, last: 60)
+            var offset = StudioCharacter.ArmAdjustment()
+            offset.left = left
+            offset.lift = 5
+            offset.bend = 2.5
+            let loop = try d.adjustingArm(offset, last: 60)
+            XCTAssertEqual(loop.poseKeys(arm, last: 60).map(\.frame), [0, 15])
+            XCTAssertEqual(loop.poseOffset(arm, frame: 61, last: 60), loop.poseOffset(arm, frame: 0, last: 60))
+            d.motion = .wave
+            try d.editPose(.add(a), region: arm, frame: 24, last: 72)
+            for side in [true, false] {
+                try d.editPose(.add(b), region: side ? .leftWrist : .rightWrist, frame: 36, last: 72)
+                try d.editHand(.add(.init(.fist)), left: side, frame: 25, last: 72)
+            }
+            XCTAssertEqual(try d.adjustingArm(.init(), last: 72), d)
+            let edited = try d.adjustingArm(offset, last: 36)
+            XCTAssertEqual(try StudioCharacter.read(edited.encoded()), edited)
+            XCTAssertEqual(edited.poseKeys(arm, last: 72).map(\.frame), [0,24,72])
+            for last in [36,72] {
+                for f in 0...last {
+                    for region in [arm, wrist] {
+                        for axis in region.axes {
+                            let delta = axis == .lift ? offset.lift : axis == .bend ? offset.bend : 0
+                            XCTAssertEqual(edited.poseOffset(region, frame: f, last: last)[axis],
+                                           d.poseOffset(region, frame: f, last: last)[axis] + delta, accuracy: 1e-9)
+                        }
+                    }
+                }
+            }
+            var reverted = edited
+            try reverted.editPose(.clear, region: arm, frame: 0, last: 72)
+            try reverted.editPose(.add(a), region: arm, frame: 24, last: 72)
+            try reverted.editPose(.clear, region: wrist, frame: 0, last: 72)
+            try reverted.editPose(.add(b), region: wrist, frame: 36, last: 72)
+            XCTAssertEqual(reverted, d)
+        }
+    }
+
+    func testFittedWaveReviewMeasuresTheActualClipMorphAndNeighboringFrames() throws {
+        guard let root = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_ARM_INPUT"] else {
+            throw XCTSkip("Set MACPOLY_STUDIO_ARM_INPUT to the fitted Wave replay folder.")
+        }
+        for name in ["Mira", "Theo"] {
+            let file = URL(fileURLWithPath: root).appendingPathComponent(name + ".mpcharacter")
+            let original = try Data(contentsOf: file)
+            let fitted = try StudioCharacter.read(original)
+            let fit = try XCTUnwrap(fitted.motionFit)
+            XCTAssertEqual(fit.clip, .wave)
+            var cache = StudioCharacter.Preview()
+            let source = try cache.prepare(fitted, animated: true)
+            let clip = try XCTUnwrap(source.scene.clips[try XCTUnwrap(source.clipID)])
+            let last = clip.endFrame
+            var unfitted = fitted
+            unfitted.motionFit = nil
+            let cloth = try unfitted.reviewWear(model: cache, limitMM: fit.limitMM, allFrames: true)
+            XCTAssertEqual(cloth.fit, fit)
+            var arm = StudioCharacter.ArmAdjustment()
+            arm.lift = 8
+            let poses = try fitted.reviewArm(model: cache, adjustment: arm, last: last)
+            XCTAssertEqual(poses.rows.map(\.number), Array(0...last))
+            XCTAssertTrue(poses.warnings.isEmpty)
+            XCTAssertEqual(poses.rows.count, cloth.rows.count)
+            for (a, b) in zip(cloth.rows, poses.rows) {
+                let note = "\(name) frame \(a.number)"
+                XCTAssertEqual(a.after.fabric, b.before.fabric, note)
+                XCTAssertEqual(a.after.trim, b.before.trim, note)
+                XCTAssertEqual(a.after.exposed, b.before.exposed, note)
+                XCTAssertEqual(a.after.near, b.before.near, note)
+                XCTAssertEqual(a.after.lengthMM, b.before.lengthMM, accuracy: 1e-6, note)
+                XCTAssertGreaterThan(b.before.arm, 0, note)
+                XCTAssertEqual(b.after.arm, 0, note)
+                let before = try XCTUnwrap(b.before.focus)
+                let after = try XCTUnwrap(b.after.focus)
+                XCTAssertGreaterThan(after.x - before.x, 0.065, note)
+            }
+            let adjusted = try fitted.adjustingArm(arm, last: last)
+            XCTAssertEqual(adjusted.motionFit, fit)
+            var cleared = try StudioCharacter.read(adjusted.encoded())
+            try cleared.editPose(.clear, region: .leftArm, frame: 0, last: last)
+            XCTAssertEqual(cleared, fitted)
+
+            // A bend on the already keyed waving wrist must carry its roll,
+            // pose neighbors and digit animation through the whole clip.
+            var wrist = StudioCharacter.ArmAdjustment()
+            wrist.left = false
+            wrist.bend = 5
+            let flex = try fitted.adjustingArm(wrist, last: last)
+            let next = try cache.prepare(flex, animated: true)
+            let skeleton = try XCTUnwrap(source.scene.skeletons[source.skeletonID])
+            let hand = try HumanBones(skeleton).right.hand
+            for f in 0...last {
+                let a = AnimationEvaluator.evaluate(snapshot: source.scene, clipID: source.clipID, frame: f)
+                let b = AnimationEvaluator.evaluate(snapshot: next.scene, clipID: next.clipID, frame: f)
+                XCTAssertEqual(a.jointRotations.filter { $0.key != hand }, b.jointRotations.filter { $0.key != hand })
+                let angle = try XCTUnwrap(a.jointRotations[hand]).angularDistanceRadians(to: XCTUnwrap(b.jointRotations[hand]))
+                XCTAssertEqual(angle * 180 / .pi, 5, accuracy: 1e-5, "\(name) F\(f)")
+            }
+            XCTAssertEqual(try Data(contentsOf: file), original)
+        }
+    }
+
+    func testRejectsClippingOrOverwritingAuthoredKeys() throws {
+        var d = StudioCharacter(.theo)
+        d.motion = .wave
+        var offset = StudioCharacter.ArmAdjustment()
+        offset.lift = 4; offset.bend = 5
+        var b = StudioCharacter.PoseCue()
+        b[.bend] = 52
+        try d.editPose(.add(b), region: .leftWrist, frame: 24, last: 72)
+        XCTAssertThrowsError(try d.adjustingArm(offset, last: 72))
+        offset.bend = 0
+        for f in 1...7 { try d.editPose(.add(.init()), region: .leftArm, frame: f, last: 72) }
+        XCTAssertThrowsError(try d.adjustingArm(offset, last: 72))
+        try d.editPose(.delete, region: .leftArm, frame: 7, last: 72)
+        XCTAssertThrowsError(try d.adjustingArm(offset, last: 6))
+        XCTAssertThrowsError(try d.adjustingArm(offset, last: 0))
+        offset.lift = .nan
+        XCTAssertThrowsError(try d.adjustingArm(offset, last: 72))
+    }
+}
+
 final class StudioWearTests: XCTestCase {
     func testCoverageAndMotionInvalidation() throws {
         for preset: StudioCharacter.Preset in [.mira, .theo] {

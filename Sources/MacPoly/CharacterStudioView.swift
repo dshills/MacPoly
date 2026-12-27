@@ -164,8 +164,8 @@ struct CharacterStudioView: View {
                 VStack {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
-                            Text((session.activeRange == nil ? session.focusPoint : session.activeRange?.point) != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
-                            Text(session.showingDepth ? "Torso" : session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
+                            Text(session.armTrial != nil ? "Wrist" : (session.activeRange == nil ? session.focusPoint : session.activeRange?.point) != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
+                            Text(session.armTrial != nil ? "Full body" : session.showingDepth ? "Torso" : session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
                             .onChange(of: session.portrait) { session.refresh() }
                         Spacer()
@@ -2506,12 +2506,128 @@ struct CharacterStudioView: View {
         }
     }
 
+    private func armPanel(_ trial: StudioCharacter.ArmAdjustment, frame: Int) -> some View {
+        let last = session.frameCount, stops = session.armStops
+        func change(_ field: WritableKeyPath<StudioCharacter.ArmAdjustment, Double>) -> Binding<Double> {
+            Binding(get: { trial[keyPath: field] }, set: { degrees in
+                var edit = trial
+                edit[keyPath: field] = (degrees * 2).rounded() / 2
+                session.adjustArm(edit)
+            })
+        }
+        let lift = change(\.lift)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                heading("Arm clearance")
+                Spacer()
+                Text(draft.motion.title + "  ·  F\(frame)").monospacedDigit().foregroundStyle(accent)
+            }
+            tabs(["Left arm", "Right arm"], Binding(get: { trial.left ? "Left arm" : "Right arm" },
+                set: { name in
+                    var edit = trial
+                    edit.left = name == "Left arm"
+                    session.adjustArm(edit)
+                }), "armSide")
+            Text("Character’s side · offsets every frame of \(draft.motion.title). Finger keys and clothing stay intact.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            row("Arm lift", lift, -12...18, degrees: true)
+            row("Wrist bend", change(\.bend), -24...24, degrees: true)
+            HStack {
+                Button("Lift +4°") { lift.wrappedValue = 4 }.accessibilityIdentifier("studio.armFour")
+                Button("Lift +8°") { lift.wrappedValue = 8 }.accessibilityIdentifier("studio.armEight")
+                Spacer()
+                Button("Reset") {
+                    var edit = StudioCharacter.ArmAdjustment()
+                    edit.left = trial.left
+                    session.adjustArm(edit)
+                }.accessibilityIdentifier("studio.armReset")
+            }.controlSize(.small)
+            tabs(["Before", "After"], Binding(get: { session.showingFit ? "After" : "Before" },
+                                            set: { session.compareWear($0 == "After") }), "arm")
+                .disabled(trial.unchanged)
+            HStack {
+                Button("‹ Key") { session.seekArm(stops.last { $0 < frame } ?? 0) }.disabled(frame == 0)
+                Spacer()
+                Button("−1") { session.seekArm(frame-1) }.disabled(frame == 0).accessibilityIdentifier("studio.armPrev")
+                Text("F\(frame)").frame(minWidth: 36).monospacedDigit()
+                Button("+1") { session.seekArm(frame+1) }.disabled(frame == last).accessibilityIdentifier("studio.armNext")
+                Spacer()
+                Button("Key ›") { session.seekArm(stops.first { $0 > frame } ?? last) }.disabled(frame == last)
+            }.controlSize(.small)
+            if let review = session.wearReview, let row = session.wearFrame {
+                armResults(review, row)
+            } else {
+                Slider(value: Binding(get: { Double(frame) }, set: { session.seekArm(Int($0)) }),
+                       in: 0...Double(max(1, last)), step: 1).accessibilityLabel("Frame")
+                Text("Check the dressed figure at every frame before applying. Adds endpoint keys where needed.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel") { session.cancelFit() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.armCancel")
+                Spacer()
+                if session.wearReview != nil {
+                    Button("Apply pose to " + draft.motion.title) { session.applyArm() }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.armApply")
+                        .disabled(!session.showingFit || session.updating || !session.error.isEmpty)
+                } else {
+                    Button("Check all \(last + 1) frames") { session.reviewWear(allFrames: true) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.armCheck")
+                        .disabled(trial.unchanged || session.updating || !session.error.isEmpty)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func armResults(_ review: Wear, _ row: Wear.Frame) -> some View {
+        let source = row.before, trial = row.after
+        let count = review.rows.count
+        let from = review.rows.reduce(0) { $0 + $1.before.crossed }
+        let to = review.rows.reduce(0) { $0 + $1.after.crossed }
+        let warnings = review.warnings
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(count) frames  ·  \(from) → \(to) crossed").monospacedDigit()
+                Spacer()
+                Button("Peak") {
+                    if let peak = review.rows.max(by: { $0.before.arm < $1.before.arm }) { session.inspectWear(peak) }
+                }.controlSize(.small).help("Most original forearm and hand crossings")
+            }
+            wearTimeline(review, row)
+            if let first = warnings.first {
+                Button {
+                    session.inspectWear(warnings.first { $0.number > row.number } ?? first)
+                } label: {
+                    Label("Increases on \(warnings.count) frames  ›", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.armWarning")
+            }
+        }.padding(9).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
+            GridRow {
+                Text("F\(row.number) · Crossings").gridColumnAlignment(.leading)
+                Text("Before")
+                Text("After").foregroundStyle(accent)
+            }.fontWeight(.medium)
+            difference("Forearm + hand", source.arm, trial.arm)
+            difference("All fabric", source.fabric, trial.fabric)
+            difference("All trim", source.trim, trial.trim)
+            difference("Exposed est.", source.exposed, trial.exposed)
+        }.monospacedDigit()
+        Text("Arm is a subset. Exposed estimates visibility from 8 views.").font(.callout)
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder private var clearance: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
                 heading("Motion fit")
                 Spacer()
                 Text(draft.motion.title).foregroundStyle(accent)
+            }
+            if !session.checkingFit {
+                Button("Review arm clearance…", systemImage: "hand.raised") { session.startArmReview() }
+                    .accessibilityIdentifier("studio.armStart")
             }
             if session.checkingFit {
                 HStack {
@@ -2611,7 +2727,7 @@ struct CharacterStudioView: View {
 
     @ViewBuilder private var outfit: some View {
         if let progress = session.wearProgress {
-            heading("Dressed fit")
+            heading(session.armTrial == nil ? "Dressed fit" : "Arm clearance")
             Text("Checking " + draft.motion.title + " · skin and outerwear")
             ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
             HStack {
@@ -2619,6 +2735,12 @@ struct CharacterStudioView: View {
                 Spacer()
                 Button("Cancel") { session.cancelFit() }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("studio.wearStop")
+            }
+        } else if let trial = session.armTrial {
+            if let frame = session.inspectionFrame { armPanel(trial, frame: frame) }
+            else {
+                ProgressView("Preparing motion…")
+                Button("Cancel") { session.cancelFit() }.keyboardShortcut(.cancelAction)
             }
         } else if let review = session.wearReview, let row = session.wearFrame {
             wearPanel(review, row)

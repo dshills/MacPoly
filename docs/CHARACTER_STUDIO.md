@@ -72,6 +72,21 @@ The correction uses one horizontal offset field throughout the clip. It searches
 
 Set `MACPOLY_STUDIO_WEAR_INPUT` to a profile replay folder containing the shaped Mira and Theo Wave recipes to run the focused checks. Include `MACPOLY_STUDIO_CONTROLS=1` for the native software replay, inspector captures, per-frame CSV, native packages and rigged GLBs.
 
+## Move a hand away from the hem
+
+In **Wardrobe → Motion fit**, choose **Review arm clearance**. You can keep an applied clip fit. Opening the review leaves the pose alone.
+
+1. Choose the character’s left or right arm. **Arm lift** turns the upper arm outward as the angle increases. **Wrist bend** changes hand orientation. The two lift shortcuts set the offset to the shown angle. Switching sides previews the same offsets on the other arm. Only the selected side can be applied.
+2. Check the wrist close-up and full body. Step one frame at a time or jump between pose and hand keys, including the ends of the motion. **Before** shows your saved pose and **After** previews the offsets. **Reset** zeros both offsets. **Cancel** drops the trial.
+3. **Check all frames** measures the two dressed poses at every playable frame. Drag the graph to compare them. **Peak** finds the most original forearm and hand crossings. The orange button visits increases in that subset, fabric, trim or estimated exposure. Changing the angle or side discards the previous check.
+4. From **After**, choose **Apply pose** to update the selected motion in one undo step. The reviewed garment correction stays intact. Save the recipe to retain editable keys. Ordinary changes to motion keys outside this review still invalidate a clip fit.
+
+The offsets apply across the selected clip, including existing keys. Studio makes implicit endpoints explicit where needed, with a single start key for a loop. A change that would shift existing keys, exceed eight keys per region or exceed pose limits is refused. For local timing edits, use **Motion → Pose keys**. The opposite arm and finger tracks are preserved. Fingers travel with their wrist.
+
+**Forearm + hand** counts crossed garment triangles touching a skin triangle with at least one vertex weighted at least halfway to the selected forearm, hand or fingers. This subset overlaps the fabric and trim totals. Review includes retained body skin and one outer layer. It does not check gloves as a separate contact surface, self-contact or subframe collisions. A lower count can still leave visible clipping.
+
+For a focused replay, set `MACPOLY_STUDIO_ARM_INPUT` to the previous dressed review’s output containing fitted Mira and Theo Wave recipes. Use `MACPOLY_STUDIO_CONTROLS=1` with `Scripts/check-character-studio.sh` to exercise the software UI, save and reopen, insert and undo, and reimport GLB. The replay records paired captures at frames 35–37 and per-frame CSV files.
+
 ## Key the upper body
 
 Open **Motion → Pose keys → Upper body**. Choose a clip, then select the character’s left or right arm, either wrist, the spine or the head. Switch between **Upper body** and **Full body** to check the edit in context. The orange line marks the current whole frame. A small diamond beside a region means it has keys. It fills at a keyed frame. Click a numbered button to inspect that region’s key.

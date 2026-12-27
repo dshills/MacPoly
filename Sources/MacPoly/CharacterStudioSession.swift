@@ -542,6 +542,94 @@ extension MacPolyDocumentController {
         print("STUDIO BODY drag \(part.rawValue) side \(side) points \(points) cancel \(cancel) value \(session.recipe[shape: part])")
     }
 
+    private func checkArm(_ tag: String, prior: StudioCharacter, folder: URL,
+                          press: @MainActor (String, Bool, Bool) async throws -> Void,
+                          picture: @MainActor (String) async throws -> Void,
+                          settle: @MainActor () async throws -> Void) async throws {
+        func act(_ name: String) async throws { try await press(name, false, false) }
+        func expect(_ ok: Bool, _ message: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Arm review failed at \(message). " + session.error) }
+        }
+        try expect(prior.motionFit?.clip == .wave, "dressed Wave input")
+        try await act("Wardrobe")
+        try await act("armStart")
+        try await settle()
+        try expect(session.armTrial?.unchanged == true && !session.showingFit, "no automatic pose")
+        try await act("armSide.Right arm")
+        try await press("control.Wrist bend", true, false)
+        try await settle()
+        try expect(session.armTrial?.left == false && session.armTrial?.bend != 0 && session.recipe == prior, "right wrist")
+        try await act("armReset")
+        try expect(session.armTrial?.unchanged == true, "reset")
+        try await act("armFour")
+        try await settle()
+        try await act("armCheck")
+        try await act("wearStop")
+        try expect(!session.checkingFit && !session.reviewingFit && session.recipe == prior, "cancel scan")
+        try await act("armStart")
+        try await settle()
+        try await act("armFour")
+        try await act("armCancel")
+        try expect(!session.reviewingFit && session.recipe == prior && !session.canUndo, "cancel trial")
+        try await act("armStart")
+        try await settle()
+        let last = session.frameCount
+        try expect(session.inspectionFrame == 36 && session.armStops.contains(36), "key frame")
+        try await act("armEight")
+        try await picture(tag + "-trial")
+        guard let trial = session.armTrial, trial.left, trial.lift == 8, trial.bend == 0 else {
+            throw PolyCoreError.invalidOperation("Missing lift.")
+        }
+        let adjusted = try prior.adjustingArm(trial, last: last)
+        let start = ContinuousClock.now
+        try await act("armCheck")
+        while session.checkingFit && ContinuousClock.now - start < .seconds(240) {
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        guard let review = session.wearReview else { throw PolyCoreError.invalidOperation("Missing arm comparison. " + session.error) }
+        print("STUDIO ARM \(tag) \(review.rows.count) frames in \(ContinuousClock.now - start)")
+        try expect(review.rows.map(\.number) == Array(0...last) && session.recipe == prior, "coverage")
+        try expect(review.rows[35...37].allSatisfy { $0.after.arm == 0 && $0.before.arm > 0 && !$0.worse },
+                   "clear selected forearm and hand without new increases")
+        var csv = ["frame,poseOrHandKey,arm0,arm1,fabric0,fabric1,trim0,trim1,exposed0,exposed1,near0,near1,x0,y0,z0,x1,y1,z1,worse"]
+        for row in review.rows {
+            let a = row.before, b = row.after
+            guard let u = a.focus, let v = b.focus else { throw PolyCoreError.invalidOperation("Missing wrist point.") }
+            csv.append("\(row.number),\(session.armStops.contains(row.number)),\(a.arm),\(b.arm),\(a.fabric),\(b.fabric),\(a.trim),\(b.trim),\(a.exposed),\(b.exposed),\(a.near),\(b.near),\(u.x),\(u.y),\(u.z),\(v.x),\(v.y),\(v.z),\(row.worse)")
+        }
+        try csv.joined(separator: "\n").write(to: folder.appendingPathComponent(tag + "-arm.csv"), atomically: true, encoding: .utf8)
+        if !review.warnings.isEmpty {
+            try await act("armWarning")
+            try expect(session.wearFrame?.worse == true, "warning jump")
+            session.seekArm(36)
+        }
+        try await act("armPrev")
+        for f in 35...37 {
+            if f != 35 { try await act("armNext") }
+            try await act("arm.Before")
+            let focus = session.focusPoint, angle = session.angle
+            try await picture(tag + "-f\(f)-before")
+            session.applyArm()
+            try expect(session.recipe == prior, "before blocks apply")
+            try await act("arm.After")
+            try await picture(tag + "-f\(f)-after")
+            try expect(session.focusPoint == focus && session.angle == angle && session.inspectionFrame == f &&
+                       session.showingFit && session.recipe == prior && !session.canUndo, "fixed frame \(f)")
+        }
+        try expect(!session.save(), "trial cannot save")
+        try await act("armApply")
+        try expect(session.recipe == adjusted && !session.reviewingFit && session.recipe.motionFit == prior.motionFit, "apply")
+        try await act("undo")
+        try expect(session.recipe == prior && !session.canUndo, "one undo")
+        try await act("redo")
+        try expect(session.recipe == adjusted, "redo")
+        try await act("save")
+        try await act("undo")
+        try await act("open")
+        try await picture(tag + "-reopened")
+        try expect(session.recipe == adjusted && !session.isEdited && !session.canUndo, "reopen")
+    }
+
     private func checkWear(_ tag: String, prior: StudioCharacter, folder: URL,
                            press: @MainActor (String, Bool, Bool) async throws -> Void,
                            picture: @MainActor (String) async throws -> Void,
@@ -1168,6 +1256,7 @@ extension MacPolyDocumentController {
         func adjust(_ name: String, by steps: Int) async throws {
             for _ in 0..<abs(steps) { try await press("control." + name, steps > 0, steps < 0) }
         }
+        let armReview = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_ARM_INPUT"] != nil
         func source(_ time: Int) async throws {
             session.seekTimeline(time)
             try await act("poseEdit")
@@ -1182,14 +1271,18 @@ extension MacPolyDocumentController {
             try session.open(from: url)
             session.testURL = folder.appendingPathComponent(tag + ".mpcharacter")
             let prior = session.recipe
-            try expect(prior.motion == .wave && (wear ? prior.motionFit == nil : prior.motionFit != nil) && prior.posture != nil
+            try expect(prior.motion == .wave && (wear && !armReview ? prior.motionFit == nil : prior.motionFit != nil) && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
             if !eyes && !eyeKeys && !comb && !contour && !profile && !wear {
                 session.angle = -24
                 try await act("Motion")
                 try await act("poseKeys")
             }
-            if wear {
+            if armReview {
+                try await checkArm(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "unchanged arm input")
+            } else if wear {
                 try await checkWear(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged dressed input")
@@ -1378,6 +1471,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if armReview {
+            print("STUDIO PASS arm review, native history, package, insertion and GLB \(ContinuousClock.now - started)")
+            return
+        }
         if wear {
             print("STUDIO PASS dressed review, clip fit, package, insertion and GLB \(ContinuousClock.now - started)")
             return
@@ -1487,7 +1584,8 @@ extension MacPolyDocumentController {
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
         let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
         let eyeKeys = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYE_KEYS_INPUT"]
-        let wearInput = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_WEAR_INPUT"]
+        let wearInput = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_ARM_INPUT"]
+            ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_WEAR_INPUT"]
         let profileInput = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PROFILE_INPUT"]
         let contour = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CONTOUR_INPUT"]
         let comb = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_COMB_INPUT"]
@@ -2581,9 +2679,11 @@ private actor CharacterStudioPreview {
         var fitting: Bool
         var torso: Bool
         var focus: SIMD3<Double>?
+        var reviewLeftArm: Bool?
     }
     struct Frame: Sendable {
         let image: CGImage
+        let wrist: SIMD3<Double>?
         let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
@@ -2617,6 +2717,7 @@ private actor CharacterStudioPreview {
         let scene = result.scene
         let end = result.clipID.flatMap { scene.clips[$0]?.endFrame } ?? 0
         let sample = min(end, exactFrame ?? step * end / 24)
+        var wrist: SIMD3<Double>?
         let image: CGImage
         if let existing = images[sample] {
             image = existing
@@ -2629,6 +2730,17 @@ private actor CharacterStudioPreview {
                 radius = SIMD3(0.29, 0.29, 0.19) * h
             } else if let focus = view.focus, view.fitting && !view.portrait {
                 middle = focus
+                radius = SIMD3(repeating: h * 0.106)
+            } else if let left = view.reviewLeftArm {
+                let hand = try HumanBones(rig).side(isLeft: left).hand
+                let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: result.clipID, frame: sample)
+                let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+                let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: worlds, curves: scene.rigCurves)
+                guard let joint = solved.jointWorldMatrices[hand] else {
+                    throw PolyCoreError.invalidOperation("Missing wrist.")
+                }
+                middle = joint.transformPoint(.zero)
+                wrist = middle
                 radius = SIMD3(repeating: h * 0.106)
             } else if view.fitting && !view.portrait {
                 middle.y = h * (recipe.legs + (1 - recipe.head - recipe.legs) * 0.48)
@@ -2673,7 +2785,7 @@ private actor CharacterStudioPreview {
                 images[sample] = image
             }
         }
-        return Frame(image: image, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        return Frame(image: image, wrist: wrist, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
@@ -3306,15 +3418,85 @@ private actor CharacterStudioPreview {
     private(set) var wearReview: StudioCharacter.WearReview?
     private(set) var wearProgress: (done: Int, total: Int)?
     private var wearTicket = 0
-    var reviewingFit: Bool { motionReview != nil || wearReview != nil || wearProgress != nil }
+    private(set) var armTrial: StudioCharacter.ArmAdjustment?
+
+    func startArmReview() {
+        guard !busy, !checkingFit, section == .outfit, recipe.fittings.outerwear != .none else { return }
+        editing(false)
+        clearFit()
+        armTrial = .init()
+        playing = false
+        animated = true
+        angle = 0
+        portrait = false
+        zoom = 1
+        step = 12
+        frameCount = 0
+        notice = ""
+        refresh()
+    }
+
+    func adjustArm(_ value: StudioCharacter.ArmAdjustment) {
+        guard let previous = armTrial, value != previous, !checkingFit else { return }
+        if previous.left != value.left { focusPoint = nil }
+        armTrial = value
+        showingFit = !value.unchanged
+        wearReview = nil
+        refresh(debounce: true)
+    }
+
+    func seekArm(_ number: Int) {
+        guard armTrial != nil, !checkingFit, (0...frameCount).contains(number) else { return }
+        if let row = wearReview?.rows.first(where: { $0.number == number }) {
+            inspectWear(row)
+        } else {
+            inspectionFrame = number
+            focusPoint = nil
+            refresh(debounce: true)
+        }
+    }
+
+    var armStops: [Int] {
+        guard inspectionFrame != nil else { return [] }
+        var keys = StudioClothingRange.Coverage.keys.frames(in: recipe, anchor: 0, last: frameCount)
+        for left in [true, false] {
+            keys += recipe.handKeys(left: left, last: frameCount).map(\.frame)
+        }
+        return Set(keys + [frameCount]).filter { $0 >= 0 && $0 <= frameCount }.sorted()
+    }
+
+    func applyArm() {
+        guard !busy, !checkingFit, !updating, error.isEmpty, showingFit, let trial = armTrial,
+              !trial.unchanged, let review = wearReview, review.last == frameCount,
+              review.rows.count == frameCount + 1,
+              let checked = try? recipe.adjustingArm(trial, last: frameCount) else { return }
+        // Only this transaction can retain a clip fit over a pose edit.
+        // Both sides of the complete review included its exact offsets.
+        let frame = inspectionFrame
+        editing(false)
+        remember(recipe)
+        exactBodyFrame = frame
+        portrait = false
+        zoom = 1
+        restore(checked)
+        notice = "Applied " + (trial.left ? "left" : "right") + " arm keys to " + recipe.motion.title + ". Undo restores the prior pose."
+    }
+
+    var reviewingFit: Bool { motionReview != nil || wearReview != nil || wearProgress != nil || armTrial != nil }
     var wearFrame: StudioCharacter.WearReview.Frame? {
         wearReview?.rows.first { $0.number == inspectionFrame }
     }
 
     func reviewWear(allFrames: Bool) {
-        guard !busy, !checkingFit, section == .outfit, recipe.motionFit == nil else { return }
-        editing(false)
-        clearFit()
+        guard !busy, !checkingFit, section == .outfit, armTrial != nil || recipe.motionFit == nil else { return }
+        let adjustment = armTrial, lastFrame = frameCount
+        if let adjustment {
+            guard !adjustment.unchanged, !updating, error.isEmpty, lastFrame > 0 else { return }
+            wearTicket += 1
+        } else {
+            editing(false)
+            clearFit()
+        }
         let value = recipe, limit = maxShift, ticket = wearTicket
         playing = false
         checkingFit = true
@@ -3331,7 +3513,10 @@ private actor CharacterStudioPreview {
             let model = await preview.clothingModel()
             guard !Task.isCancelled else { return }
             let worker = Task.detached(priority: .utility) {
-                try value.reviewWear(model: model, limitMM: limit, allFrames: allFrames, progress: report)
+                if let adjustment {
+                    return try value.reviewArm(model: model, adjustment: adjustment, last: lastFrame, progress: report)
+                }
+                return try value.reviewWear(model: model, limitMM: limit, allFrames: allFrames, progress: report)
             }
             do {
                 let review = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
@@ -3340,7 +3525,11 @@ private actor CharacterStudioPreview {
                 wearProgress = nil
                 notice = ""
                 wearReview = review
-                inspectWear(review.exposedPeak.before.exposed > 0 ? review.exposedPeak : review.peak)
+                if adjustment != nil, let row = wearFrame {
+                    inspectWear(row)
+                } else {
+                    inspectWear(review.exposedPeak.before.exposed > 0 ? review.exposedPeak : review.peak)
+                }
             } catch {
                 guard !Task.isCancelled, let self, wearTicket == ticket else { return }
                 cancelFit()
@@ -3356,6 +3545,12 @@ private actor CharacterStudioPreview {
         playing = false
         zoom = 1
         portrait = false
+        if armTrial != nil, let a = frame.before.focus, let b = frame.after.focus {
+            focusPoint = (a + b) / 2
+            zoom = min(1, recipe.height * 0.106 / (recipe.height * 0.085 + simd_distance(a, b) / 2))
+            refresh()
+            return
+        }
         let sample = frame.before.focus == nil ? frame.after : frame.before
         focusPoint = sample.focus
         angle = sample.angle
@@ -3363,8 +3558,8 @@ private actor CharacterStudioPreview {
     }
 
     func compareWear(_ after: Bool) {
-        guard let review = wearReview else { return }
-        showingFit = after && review.fit != nil
+        guard armTrial != nil || wearReview != nil else { return }
+        showingFit = after && (wearReview?.fit != nil || armTrial?.unchanged == false)
         refresh()
     }
 
@@ -3399,8 +3594,8 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var delivery: Task<Void, Never>?
     @ObservationIgnored private var fitting: Task<Void, Never>?
-    var canUndo: Bool { !previewingKey && !previous.isEmpty }
-    var canRedo: Bool { !previewingKey && !next.isEmpty }
+    var canUndo: Bool { armTrial == nil && !previewingKey && !previous.isEmpty }
+    var canRedo: Bool { armTrial == nil && !previewingKey && !next.isEmpty }
 
     func choosePreset(_ preset: StudioCharacter.Preset) {
         editing(false)
@@ -3535,7 +3730,7 @@ private actor CharacterStudioPreview {
     }
 
     func undo() {
-        guard !previewingKey, !busy else { return }
+        guard armTrial == nil, !previewingKey, !busy else { return }
         editing(false)
         guard let old = previous.popLast() else { return }
         next.append(recipe)
@@ -3543,7 +3738,7 @@ private actor CharacterStudioPreview {
     }
 
     func redo() {
-        guard !previewingKey, !busy else { return }
+        guard armTrial == nil, !previewingKey, !busy else { return }
         editing(false)
         guard let new = next.popLast() else { return }
         previous.append(recipe)
@@ -3570,11 +3765,14 @@ private actor CharacterStudioPreview {
     func refresh(debounce: Bool = false) {
         drawing?.cancel()
         let focus = activeRange == nil ? focusPoint : activeRange?.point
-        let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
+        let reviewingArm = armTrial != nil
+        let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait && !reviewingArm,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
-                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil || focus != nil,
-                                                    torso: showingDepth, focus: focus)
+                                                    animated: animated, zoom: zoom,
+                                                    fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
+                                                    torso: showingDepth, focus: focus,
+                                                    reviewLeftArm: portrait ? nil : armTrial?.left)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -3591,7 +3789,11 @@ private actor CharacterStudioPreview {
                     if let review = self?.motionReview {
                         previewValue.motionFit = self?.showingFit == true ? review.fit : review.sourceFit
                     }
-                    if let review = self?.wearReview, self?.showingFit == true { previewValue.motionFit = review.fit }
+                    if let trial = self?.armTrial, self?.showingFit == true {
+                        previewValue = try value.adjustingArm(trial, last: self?.frameCount ?? 0)
+                    } else if let review = self?.wearReview, self?.showingFit == true {
+                        previewValue.motionFit = review.fit
+                    }
                     let exact: Int?
                     if let review = self?.activeRange {
                         exact = review.current.number
@@ -3606,6 +3808,8 @@ private actor CharacterStudioPreview {
                     image = frame.image
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
+                    if armTrial != nil && inspectionFrame == nil { inspectionFrame = frame.last / 2 }
+                    if let wrist = frame.wrist { focusPoint = wrist }
                     if footFrames != frame.steps { footFrames = frame.steps }
                     if recipe != value { continue }
                     if hairLayers != frame.layers { hairLayers = frame.layers }
@@ -3842,6 +4046,7 @@ private actor CharacterStudioPreview {
         fitting = nil
         fitReview = nil
         wearTicket += 1
+        armTrial = nil
         wearReview = nil
         wearProgress = nil
         motionReview = nil

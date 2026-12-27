@@ -446,6 +446,52 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         try Self.editTrack(&poseTracks, id: id, edit: edit, frame: frame, last: last, validate: region.accepts)
     }
 
+    /// A constant change to one arm on the active move. Store ordinary
+    /// pose keys so Motion can edit them and earlier readers can play them.
+    public struct ArmAdjustment: Equatable, Sendable {
+        public var left = true
+        public var lift = 0.0
+        public var bend = 0.0
+        public init() {}
+        public var unchanged: Bool { lift == 0 && bend == 0 }
+    }
+
+    public func adjustingArm(_ offset: ArmAdjustment, last: Int) throws -> Self {
+        guard (1...10_000).contains(last) else { throw PolyCoreError.invalidOperation("Wait for the clip.") }
+        var copy = self
+        func shift(_ region: PoseRegion, _ axis: PoseAxis, _ degrees: Double) throws {
+            guard degrees != 0 else { return }
+            let id = Self.poseTrack(motion, region)
+            // Keep the track's authored time scale. Make implicit source
+            // endpoints explicit, including just the start for a loop.
+            let track = poseTracks?[id]
+            let end = track?.last ?? last
+            var keys = Self.offsets(track?.keys ?? [], last: end, looping: motion.loops)
+            if motion.loops { keys.removeLast() }
+            guard keys.count <= Self.maxPoseKeys else {
+                throw PolyCoreError.invalidOperation("Free space for endpoint keys on \(region.title) in Motion.")
+            }
+            for i in keys.indices {
+                keys[i].cue[axis] += degrees
+                guard region.accepts(keys[i].cue) else {
+                    throw PolyCoreError.invalidOperation("Reduce the offset. \(region.title) would exceed its pose limits.")
+                }
+            }
+            let changed = MotionTrack(last: end, keys: keys)
+            let projected = changed.projected(last)
+            let expected = Self.offsets(poseKeys(region, last: last), last: last, looping: motion.loops)
+            guard projected.count == keys.count, projected.map(\.frame) == expected.prefix(keys.count).map(\.frame) else {
+                throw PolyCoreError.invalidOperation("This speed leaves too little room for the endpoint keys.")
+            }
+            var tracks = copy.poseTracks ?? [:]
+            tracks[id] = changed
+            copy.poseTracks = tracks
+        }
+        try shift(offset.left ? .leftArm : .rightArm, .lift, offset.lift)
+        try shift(offset.left ? .leftWrist : .rightWrist, .bend, offset.bend)
+        return copy
+    }
+
     private static func offsets(_ keys: [PoseKey], last: Int, looping: Bool) -> [PoseKey] {
         var points = keys
         if points.first?.frame != 0 { points.insert(.init(frame: 0, cue: .init()), at: 0) }
