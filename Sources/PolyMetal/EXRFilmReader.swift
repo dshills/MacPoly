@@ -30,50 +30,40 @@ private struct EXRCursor {
     }
 }
 
-/// Owns a raw pixel buffer so concurrent workers can scatter disjoint rows safely without Swift Array exclusivity races.
-private final class EXRDestination: @unchecked Sendable {
+/// These arrays become the returned film planes via copy-on-write. Only the
+/// scatter step mutates them, under one lock when blocks decode in parallel.
+private final class EXRDestination {
     let channel: FilmChannel
-    let count: Int
-    let byteCount: Int
-    private let buffer: UnsafeMutableRawPointer?
+    var ints = [UInt32]()
+    var halves = [Float16]()
+    var floats = [Float]()
 
     init(_ channel: FilmChannel, count: Int) {
         self.channel = channel
-        self.count = count
-        self.byteCount = count * channel.size
-        if byteCount > 0 {
-            let ptr = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: max(4, channel.size))
-            ptr.initializeMemory(as: UInt8.self, repeating: 0, count: byteCount)
-            self.buffer = ptr
-        } else {
-            self.buffer = nil
+        switch channel.code {
+        case 0: ints = .init(repeating: 0, count: count)
+        case 1: halves = .init(repeating: 0, count: count)
+        default: floats = .init(repeating: 0, count: count)
         }
     }
 
-    deinit {
-        buffer?.deallocate()
-    }
-
     func copy(from source: UnsafeRawPointer, row: Int, width: Int) {
-        guard let buffer else { return }
         let length = width * channel.size
-        buffer.advanced(by: row * length).copyMemory(from: source, byteCount: length)
+        func fill(_ destination: UnsafeMutableRawBufferPointer) {
+            destination.baseAddress!.advanced(by: row * length).copyMemory(from: source, byteCount: length)
+        }
+        switch channel.code {
+        case 0: ints.withUnsafeMutableBytes(fill)
+        case 1: halves.withUnsafeMutableBytes(fill)
+        default: floats.withUnsafeMutableBytes(fill)
+        }
     }
 
     var plane: FilmPlane {
         switch channel.code {
-        case 0:
-            guard let buffer, count > 0 else { return .uint([]) }
-            let typed = buffer.assumingMemoryBound(to: UInt32.self)
-            return .uint(Array(UnsafeBufferPointer(start: typed, count: count)))
-        case 1:
-            guard let buffer, count > 0 else { return .half([]) }
-            let typed = buffer.assumingMemoryBound(to: Float16.self)
-            return .half(Array(UnsafeBufferPointer(start: typed, count: count)))
-        default:
-            guard let buffer, count > 0 else { return .float([]) }
-            let typed = buffer.assumingMemoryBound(to: Float.self)
-            return .float(Array(UnsafeBufferPointer(start: typed, count: count)))
+        case 0: .uint(ints)
+        case 1: .half(halves)
+        default: .float(floats)
         }
     }
 }
@@ -179,14 +169,16 @@ public enum EXRFilmReader {
             }
             let destinations = selected.map { EXRDestination($0, count: crop.width * crop.height) }
             let activeBlocks = records.filter { $0.y < crop.y + crop.height && $0.y + $0.lines > crop.y }
-            let baseAddr = data.baseAddress!
+            // The mapping stays read-only and alive until concurrentPerform joins.
+            nonisolated(unsafe) let baseAddr = data.baseAddress!
 
-            func scatterBlock(_ source: UnsafeRawPointer, block: (offset: Int, size: Int, y: Int, lines: Int)) {
+            let inputStride = rowBytes
+            @Sendable func scatterBlock(_ source: UnsafeRawPointer, block: (offset: Int, size: Int, y: Int, lines: Int), into targets: [EXRDestination]) {
                 let y0 = max(crop.y, block.y)
                 let y1 = min(crop.y + crop.height, block.y + block.lines)
                 for y in y0..<y1 {
-                    let row = source.advanced(by: (y - block.y) * rowBytes)
-                    for entry in destinations {
+                    let row = source.advanced(by: (y - block.y) * inputStride)
+                    for entry in targets {
                         let offset = entry.channel.offset + entry.channel.size * crop.x
                         entry.copy(from: row.advanced(by: offset), row: y - crop.y, width: crop.width)
                     }
@@ -194,18 +186,14 @@ public enum EXRFilmReader {
             }
 
             let maxCPUWorkers = max(1, ProcessInfo.processInfo.activeProcessorCount)
-            let singleScratch = compression == 0 ? 0 : 2 * rows * rowBytes
-            let budgetWorkers: Int
-            if singleScratch == 0 {
-                budgetWorkers = 1
-            } else {
-                let remainingForScratch = maxBytes - allocation
-                budgetWorkers = max(1, remainingForScratch / singleScratch)
-            }
+            let budgetWorkers = scratch == 0 ? 1 : (maxBytes - allocation) / scratch
             let workers = min(activeBlocks.count, maxCPUWorkers, budgetWorkers)
 
             if workers >= 2 && activeBlocks.count >= 4 && compression != 0 {
                 let maxBlockBytes = rows * rowBytes
+                // Decompress into per-worker scratch concurrently. Serialize just
+                // the row copies so only one writer borrows the arrays at a time.
+                let scatterLock = OSAllocatedUnfairLock(uncheckedState: destinations)
                 let errorState = OSAllocatedUnfairLock<(any Error)?>(uncheckedState: nil)
                 DispatchQueue.concurrentPerform(iterations: workers) { w in
                     let tmpIn = UnsafeMutablePointer<UInt8>.allocate(capacity: maxBlockBytes)
@@ -217,17 +205,21 @@ public enum EXRFilmReader {
                         let block = activeBlocks[idx]
                         idx += workers
                         let start = baseAddr.advanced(by: block.offset)
-                        let size = rowBytes * block.lines
+                        let size = inputStride * block.lines
+                        let decoded: UnsafeRawPointer
                         if block.size == size {
-                            scatterBlock(start, block: block)
+                            decoded = start
                         } else {
                             do {
                                 try Self.inflateZIP(start, count: block.size, size: size, compressedBuf: tmpIn, outputBuf: tmpOut)
-                                scatterBlock(UnsafeRawPointer(tmpOut), block: block)
+                                decoded = UnsafeRawPointer(tmpOut)
                             } catch {
                                 errorState.withLockUnchecked { if $0 == nil { $0 = error } }
                                 return
                             }
+                        }
+                        scatterLock.withLockUnchecked { targets in
+                            scatterBlock(decoded, block: block, into: targets)
                         }
                     }
                 }
@@ -239,12 +231,12 @@ public enum EXRFilmReader {
                 defer { tmpIn?.deallocate(); tmpOut?.deallocate() }
                 for block in activeBlocks {
                     let start = baseAddr.advanced(by: block.offset)
-                    let size = rowBytes * block.lines
+                    let size = inputStride * block.lines
                     if block.size == size {
-                        scatterBlock(start, block: block)
+                        scatterBlock(start, block: block, into: destinations)
                     } else {
                         try Self.inflateZIP(start, count: block.size, size: size, compressedBuf: tmpIn!, outputBuf: tmpOut!)
-                        scatterBlock(UnsafeRawPointer(tmpOut!), block: block)
+                        scatterBlock(UnsafeRawPointer(tmpOut!), block: block, into: destinations)
                     }
                 }
             }

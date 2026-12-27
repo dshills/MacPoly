@@ -287,6 +287,8 @@ final class FilmTests: XCTestCase {
             let crop = FilmRegion(x: 5, y: 12, width: 19, height: 41)
             let cropAlloc = crop.width * crop.height * (2 + 4 + 4)
             let singleScratch = 2 * blockRows * rowBytes
+            XCTAssertThrowsError(try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + singleScratch - 1))
+            let parallel = try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + 2 * singleScratch)
             let tight = try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + singleScratch)
             var expR = [Float](), expG = [Float16](), expID = [UInt32]()
             for y in crop.y..<(crop.y + crop.height) {
@@ -295,6 +297,7 @@ final class FilmTests: XCTestCase {
                     expR.append(rFloats[i]); expG.append(gHalves[i]); expID.append(idUInts[i])
                 }
             }
+            XCTAssertEqual(parallel, tight)
             XCTAssertEqual(tight.channels["R"], .float(expR))
             XCTAssertEqual(tight.channels["G"], .half(expG))
             XCTAssertEqual(tight.channels["ID"], .uint(expID))
