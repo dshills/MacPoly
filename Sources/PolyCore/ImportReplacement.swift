@@ -96,7 +96,7 @@ public extension DocumentSnapshot {
             hashes[ObjectIdentifier(mesh)] = value
             return value
         }
-        let rigs = try importedRigs(known.pairs, in: file, choice, hash: hash) { id in
+        var rigs = try importedRigs(known.pairs, in: file, choice, hash: hash) { id in
             guard let object = objects[id], let data = object.kind.meshData, let part = known.pairs[id].flatMap({ file.objects[$0] }), let next = part.kind.meshData else { return nil }
             return whyShapeStays(object, data, file, part, next, slots[id] ?? [])
         }
@@ -157,6 +157,7 @@ public extension DocumentSnapshot {
             after.sculpts[id] = nil
             if !isWhole { after.meshNames[id] = file.meshNames[pair.new] ?? meshNames[pair.old] }
         }
+        rigs = try after.takingHeelsOff(rigs, before: self, for: file, pairs: known.pairs)
         for rig in rigs {
             if case .held = rig.verdict, !rig.fits { continue }
             for id in rig.members where bending.contains(id) { changed.insert(id) }

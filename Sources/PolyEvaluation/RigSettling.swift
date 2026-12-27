@@ -8,7 +8,7 @@ public extension DocumentSnapshot {
     /// Rest pose, bind matrices, goals and the keys of root bones move to the place of the armature. Nothing looks different.
     /// Armatures that stand where they were made stay untouched, so scenes without a moved figure come back as they are.
     func settlingRigs() throws -> DocumentSnapshot {
-        var result = self
+        var result = self, places = [SkeletonID: simd_double4x4]()
         for (id, rig) in skeletons.sorted(by: { $0.key < $1.key }) {
             guard let carrier = rig.carrier, let matrix = rigPlace(of: rig) else { continue }
             let name = objects[carrier.objectID]?.name ?? rig.name
@@ -43,6 +43,7 @@ public extension DocumentSnapshot {
             }
             next.carrier?.inverse = try ChildOfInverse(targetWorld: worldMatrix(objectID: carrier.objectID))
             result.skeletons[id] = next
+            places[id] = matrix
 
             for (clipID, clip) in clips {
                 let targets = clip.actionTargets(in: self)
@@ -53,6 +54,7 @@ public extension DocumentSnapshot {
                     var copy = clip
                     copy.tracks = baked.tracks
                     copy.action = baked.action
+                    copy.setBlockHeels(baked.blockHeels ?? [])
                     result.clips[clipID] = copy
                 }
                 guard var tracks = result.clips[clipID]?.tracks else { continue }
@@ -84,6 +86,23 @@ public extension DocumentSnapshot {
                 }
                 result.clips[clipID]?.tracks = tracks
             }
+        }
+        // What block heels added to a goal is written in the space of the armature, which is the scene from now on. A foot below its shin turns as before.
+        for (clipID, clip) in result.clips {
+            guard var heels = clip.blockHeels, heels.contains(where: { places[$0.rig] != nil }) else { continue }
+            for h in heels.indices {
+                guard let matrix = places[heels[h].rig] else { continue }
+                func moved(_ way: [Double]) -> [Double] {
+                    guard way.count == 3 else { return way }
+                    let v = matrix.transformDirection([way[0], way[1], way[2]])
+                    return [v.x, v.y, v.z]
+                }
+                for i in heels[h].ways.indices {
+                    heels[h].ways[i].change = moved(heels[h].ways[i].change)
+                    heels[h].ways[i].slope = heels[h].ways[i].slope.map(moved)
+                }
+            }
+            result.clips[clipID]?.setBlockHeels(heels)
         }
         return result
     }

@@ -139,6 +139,55 @@ final class AnimationEditingStorageTests: XCTestCase {
         }
     }
 
+    func testRotationTangentsSurviveOrRejectMalformedMembersInEitherClip() throws {
+        let (start, first, box, _) = try scene()
+        var doc = start
+        let rig = SkeletonResource.makeTwoBoneRig()
+        doc.skeletons[rig.id] = rig
+        let second = AnimationClip(name: "Other shot")
+        doc.clips[second.id] = second
+        let ids = [first, second.id].sorted()
+        for id in ids {
+            doc.clips[id]?.tracks = [TrackTarget.objectRotation(box), .jointRotation(rig.id, rig.joints[1].id)].map { target in
+                AnimationTrack(target: target, keyframes: [
+                    .init(tick: 0, value: .quat(.identity)),
+                    .init(tick: 13579, value: .quat(.identity), inTangent: [1, 2, 3, 4], outTangent: [0, -2, 3, 0]),
+                    .init(tick: 27158, value: .quat(.identity))
+                ])
+            }
+        }
+        func reject(_ value: CanonicalJSONValue, _ field: String, _ property: String, in id: ClipID) {
+            XCTAssertThrowsError(try checkClipFields(doc, id, readOnly: false) { fields in
+                var channels = try XCTUnwrap(fields["channels"]?.arrayValue)
+                let index = try XCTUnwrap(channels.firstIndex { $0.objectValue?["property"] == .string(property) })
+                var channel = try XCTUnwrap(channels[index].objectValue)
+                var keys = try XCTUnwrap(channel["keys"]?.arrayValue)
+                var key = try XCTUnwrap(keys[1].objectValue)
+                XCTAssertEqual(key["tick"], .string("13579"))
+                key[field] = value
+                keys[1] = .object(key)
+                channel["keys"] = .array(keys)
+                channels[index] = .object(channel)
+                fields["channels"] = .array(channels)
+            }) { error in
+                guard case StorageError.schemaValidationFailed(let member, let detail) = error else {
+                    return XCTFail("Unexpected error \(error)")
+                }
+                XCTAssertEqual(member, "clips/\(id.uuidString).json")
+                XCTAssertTrue(detail.contains("keys[1].\(field)"), detail)
+            }
+        }
+        for id in ids {
+            try checkClipFields(doc, id, readOnly: false) { _ in }
+            for property in ["rotation", "jointRotation"] {
+                for field in ["inTangent", "outTangent"] {
+                    reject(.object(["future": .bool(true)]), field, property, in: id)
+                    reject(.double(0.375), field, property, in: id)
+                }
+            }
+        }
+    }
+
     func testUnknownExtrapolationIsRefused() throws {
         let (start, clip, _, _) = try scene()
         let data = try PackageCodec.encodeClip(try XCTUnwrap(start.clips[clip]))
