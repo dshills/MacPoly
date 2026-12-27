@@ -125,6 +125,73 @@ final class SubdivideFoldTests: XCTestCase {
         }
     }
 
+    func testSlideWithinCutTriangleUpdatesItsControlQuadNormals() throws {
+        let points: [SIMD3<Double>] = [[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]]
+        func quad(_ normal: SIMD3<Float>?) throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+                cornerNormals: normal.map { Array(repeating: $0, count: 4) }).get().mesh
+        }
+        func move(_ m: MeshHandle, _ i: Int, _ delta: SIMD3<Double>) throws -> MeshHandle {
+            try m.transformVertices(vertexIDs: [m.vertices[i].id], transform: Transform(translation: delta).matrix, pivot: .zero).get().mesh
+        }
+        func compare(_ actual: MeshHandle, _ direct: MeshHandle) throws {
+            // The two paths can cut different diagonals. Compare by position.
+            for mesh in [actual, direct] { XCTAssertEqual(mesh.faceCount, 2) }
+            let a = try actual.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+            let b = try direct.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+            XCTAssertEqual(a.faceCount, 4)
+            XCTAssertEqual(b.faceCount, 4)
+            for (lhs, rhs) in [(actual, direct), (a, b)] {
+                for v in lhs.vertices {
+                    let p = SIMD3<Double>(pgVec3d: v.position)
+                    let other = try XCTUnwrap(rhs.vertices.first { SIMD3<Double>(pgVec3d: $0.position) == p })
+                    let expected = try XCTUnwrap(normals(rhs, at: other.id).first)
+                    let samples = normals(lhs, at: v.id)
+                    XCTAssertEqual(Set(samples).count, 1)
+                    XCTAssertTrue(samples.allSatisfy { simd_distance($0, expected) < 0.00001 })
+                }
+            }
+        }
+
+        let up = SIMD3<Float>(0, 1, 0)
+        for initial in [up, SIMD3<Float>(0.6, 0.8, 0)] {
+            let base = try quad(initial)
+            let cut = try move(base, 0, [0, 0.25, 0])
+            let reopened = try MeshHandle.decodeMPMesh(data: cut.encodeMPMesh().get()).get().mesh
+            // The exact slide stays on y = (1 - x - z) / 4. A tiny
+            // departure from that child plane must give the same behavior.
+            for epsilon in [0.0, 0.000001] {
+                let direct = try move(base, 0, [0.25, 0.1875 + epsilon, 0])
+                for source in [cut, reopened] {
+                    try compare(move(source, 0, [0.25, -0.0625 + epsilon, 0]), direct)
+                }
+            }
+            let translated = try cut.transformVertices(vertexIDs: cut.vertices.map(\.id),
+                transform: Transform(translation: [1, 2, 3]).matrix, pivot: .zero).get().mesh
+            for v in cut.vertices { XCTAssertEqual(normals(translated, at: v.id), normals(cut, at: v.id)) }
+            let flat = try move(cut, 0, [0, -0.25, 0])
+            let slide = try move(flat, 2, [0.25, 0, 0])
+            for v in flat.vertices { XCTAssertEqual(normals(slide, at: v.id), normals(flat, at: v.id)) }
+            if initial == up {
+                let shifted = try move(base, 2, [0.25, 0, 0])
+                try compare(move(reopened, 2, [0.25, 0, 0]), move(shifted, 0, [0, 0.25, 0]))
+            }
+        }
+        // Only the corner across the diagonal has an authored direction.
+        let sparse = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+            cornerNormals: [.zero, .zero, up, .zero]).get().mesh
+        let cut = try move(sparse, 0, [0, 0.25, 0])
+        let second = try move(cut, 0, [0.25, -0.0625, 0])
+        let opposite = sparse.vertices[2].id
+        let direction = try XCTUnwrap(normals(second, at: opposite).first)
+        XCTAssertLessThan(simd_distance(direction, [0.10593368, 0.98871440, 0.10593368]), 0.00001)
+        for initial: SIMD3<Float>? in [nil, .zero] {
+            let cut = try move(quad(initial), 0, [0, 0.25, 0])
+            let shifted = try move(cut, 0, [0.25, -0.0625, 0])
+            XCTAssertTrue(shifted.corners.allSatisfy { $0.flags & UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue) == 0 })
+        }
+    }
+
     func testNormalFansCrossUVSeamsAndPreserveDistantTilts() throws {
         let base = try normalGrid(8, seam: true) { x in
             (2..<6).contains(x) ? [0, 1, 0] : [x < 4 ? -0.6 : 0.6, 0.8, 0]
