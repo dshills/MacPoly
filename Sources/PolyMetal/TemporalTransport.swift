@@ -76,7 +76,9 @@ public enum TemporalTransport {
         let revision = backend == "cpu" ? (calibrated ? "v8" : "v3") : (calibrated ? "v8" : "v2")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         let sky = opening.environment.fullSkyLight && backend != "cpu" ? "-sky-v2" : ""
-        let identity = "temporal-\(revision)\(surfaces)\(sky)-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        // Cameras can share opening matrices and move apart during the shutter.
+        // A new prefix also excludes older checkpoints whose camera is unknown.
+        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height

@@ -6,6 +6,91 @@ import PolyMetal
 import simd
 
 final class TemporalTransportTests: XCTestCase {
+    func testCPUCheckpointFollowsResolvedShutterCamera() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID
+        let mesh = MeshHandle.cube(size: SIMD3(repeating: 0.6))
+        let material = MaterialResource(emissiveFactor: [1.1, 0.2, 0.1])
+        let subject = SceneObject(name: "Cube", collectionID: root, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        let a = SceneObject(name: "A", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: [0, 0, 3], target: .zero),
+                            kind: .camera(.init(projection: .orthographic(width: 3))))
+        let b = SceneObject(name: "B", collectionID: root, transform: a.transform, kind: a.kind)
+        scene.objects = [subject.id: subject, a.id: a, b.id: b]
+        scene.objectOrder = [subject.id, a.id, b.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.materials[material.id] = material
+        scene.meshes[mesh.meshID] = mesh
+        scene.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0)
+        let clip = AnimationClip(name: "Shutter", fps: 24, endFrame: 10, tracks: [
+            .init(target: .objectTranslation(b.id), keyframes: [
+                .init(tick: TimeClock.frameToTicks(frame: 5, fps: 24), value: .vec3([0, 0, 3])),
+                .init(tick: TimeClock.frameToTicks(frame: 6, fps: 24), value: .vec3([-0.95, 0, 3]))])])
+        scene.clips[clip.id] = clip
+        scene.renderSettings.activeCameraID = a.id
+        let evaluator = SceneEvaluator()
+        func opening(_ id: ObjectID) -> RenderPacket {
+            evaluator.evaluate(snapshot: scene, clipID: clip.id, frame: 5, quality: .full,
+                               cameraObjectID: id, aspectRatio: 23.0 / 19)
+        }
+        let left = opening(a.id).activeCamera, right = opening(b.id).activeCamera
+        XCTAssertEqual(left.viewMatrix, right.viewMatrix)
+        XCTAssertEqual(left.projMatrix, right.projMatrix)
+        XCTAssertNotEqual(left.objectID, right.objectID)
+
+        let cpu = CPUPathTracer()
+        let settings = PathTracerSettings(samplesPerPixel: 5, maxBounces: 1, enableDenoiser: false,
+                                          enableAOVExport: true, motionBlurShutter: 0.75)
+        func plan(_ doc: DocumentSnapshot) -> PathTraceTilePlan {
+            PathTraceTilePlan(width: 23, height: 19, tileSize: 32, transparentBackground: true,
+                              calibrated: true, sourceIdentity: doc.semanticHash())
+        }
+        func render(_ doc: DocumentSnapshot, _ camera: ObjectID?, in folder: URL? = nil, hit: Bool = false) throws -> PathTraceTile {
+            var output: PathTraceTile?, traces = 0
+            let metrics = try TemporalTransport.render(snapshot: doc, clipID: clip.id, frame: 5, cameraObjectID: camera,
+                settings: settings, plan: plan(doc), backend: "cpu", evaluator: evaluator, strata: 5,
+                checkpointDirectory: folder, consume: { output = $0 }) { packet, batch, crop, deliver in
+                traces += 1
+                _ = try cpu.renderTiles(packet: packet, settings: batch, plan: crop, consume: deliver)
+            }
+            XCTAssertEqual(metrics.resumedTiles, hit ? 1 : 0)
+            XCTAssertEqual(traces, hit ? 0 : 5)
+            return try XCTUnwrap(output)
+        }
+        func compare(_ actual: PathTraceTile, _ cold: PathTraceTile) throws {
+            for (name, pixels, expected) in [("Beauty", actual.beauty, cold.beauty),
+                                            ("Vector", try XCTUnwrap(actual.passes["Vector"]), try XCTUnwrap(cold.passes["Vector"]))] {
+                XCTAssertEqual(pixels.count, expected.count)
+                let errors = zip(pixels, expected).compactMap { p, q in p == q ? nil : simd_reduce_max(simd_abs(p - q)) }
+                XCTAssertTrue(errors.isEmpty, "\(name): \(errors.count) different pixels, maximum error \(errors.max() ?? 0)")
+            }
+        }
+        let coldA = try render(scene, a.id), coldB = try render(scene, b.id)
+        XCTAssertNotEqual(coldA.beauty, coldB.beauty)
+        XCTAssertNotEqual(coldA.passes["Vector"], coldB.passes["Vector"])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for (first, second, coldFirst, coldSecond) in [(a.id, b.id, coldA, coldB), (b.id, a.id, coldB, coldA)] {
+            let folder = directory.appendingPathComponent(first.uuidString)
+            try compare(render(scene, first, in: folder), coldFirst)
+            try compare(render(scene, first, in: folder, hit: true), coldFirst)
+            try compare(render(scene, second, in: folder), coldSecond)
+            try compare(render(scene, second, in: folder, hit: true), coldSecond)
+            // The default and an explicit choice of A resolve to the same camera.
+            try compare(render(scene, nil, in: folder, hit: true), coldA)
+        }
+
+        // The previous identity could hold either camera's tile, even when the requested one is explicit.
+        let legacy = directory.appendingPathComponent("legacy")
+        _ = try plan(scene).render(packet: opening(a.id), settings: settings, engine: "temporal-v8-cpu-5-false",
+                                   checkpointDirectory: legacy, consume: { _ in }, trace: { _ in coldA })
+        try compare(render(scene, b.id, in: legacy), coldB)
+
+        var edited = scene
+        edited.clips[clip.id]?.tracks[0].keyframes[1].value = .vec3([0.5, 0, 3])
+        XCTAssertNotEqual(edited.semanticHash(), scene.semanticHash())
+        try compare(render(edited, b.id, in: legacy), render(edited, b.id))
+    }
+
     func testMovingMeshDeformationCameraAndTemporalCancellation() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Hardware ray tracing is unavailable.")
