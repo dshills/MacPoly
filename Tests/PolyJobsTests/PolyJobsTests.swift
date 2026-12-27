@@ -701,6 +701,96 @@ final class PolyJobsTests: XCTestCase {
         }
     }
 
+    func testRefuseExistingKeepsFrameRestoredDuringRender() throws {
+        try checkFrameRestoredDuringRender(.refuseExisting)
+    }
+
+    func testOverwriteReplacesFrameRestoredDuringRender() throws {
+        try checkFrameRestoredDuringRender(.overwrite)
+    }
+
+    private func checkFrameRestoredDuringRender(_ policy: RenderCollisionPolicy) throws {
+        let dir = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: dir, filenamePrefix: "Turn")
+        let request = RenderJobRequest(snapshot: makeWindmillFixture(width: 64, height: 64).snapshot,
+                                       target: target, collisionPolicy: policy)
+        let first = target.frameURL(for: 0)
+        let second = target.frameURL(for: 1)
+        let plan = try RenderJobRunner.preflight(request: request)
+        XCTAssertEqual(plan.framesToRender, [0, 1])
+        // The mock calls back after producing the PNG but before the runner publishes it.
+        // Restore a different, valid PNG with the same dimensions at that exact boundary.
+        let restored = OSAllocatedUnfairLock<Data?>(initialState: nil)
+        let backend = MockFrameRenderBackend(onFrameRendered: { frame, _ in
+            guard frame == 1 else { return }
+            do {
+                let png = try Data(contentsOf: first)
+                try png.write(to: second, options: .withoutOverwriting)
+                restored.withLock { $0 = png }
+            } catch {
+                XCTFail("Could not restore the second frame: \(error)")
+            }
+        })
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan, backend: backend)
+        let original = try XCTUnwrap(restored.withLock { $0 })
+        XCTAssertEqual(backend.renderedFrames, [0, 1])
+        XCTAssertEqual(try Data(contentsOf: first), original)
+        XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
+        let bytes = try Data(contentsOf: second)
+        let manifest = try RenderSequenceManifest.parseCanonicalJSON(from: Data(contentsOf: XCTUnwrap(target.manifestURL)))
+        let verified = manifest.frames.filter { $0.status == "verified" }
+        XCTAssertEqual(verified.first?.sha256, RenderSequenceManifest.sha256Hex(original))
+        if policy == .overwrite {
+            XCTAssertEqual(result.state, .completed)
+            XCTAssertNotEqual(bytes, original)
+            XCTAssertEqual(verified.map(\.frame), [0, 1])
+            XCTAssertEqual(verified.last?.sha256, RenderSequenceManifest.sha256Hex(bytes))
+        } else {
+            XCTAssertEqual(bytes, original)
+            XCTAssertEqual(verified.map(\.frame), [0])
+            XCTAssertEqual(result.failedFrame, 1)
+            XCTAssertEqual(result.completedFrames, 1)
+            XCTAssertEqual(result.writtenFiles, [first])
+            guard case .failed(let reason) = result.state else {
+                return XCTFail("Expected a collision at frame 1, got \(result.state)")
+            }
+            XCTAssertTrue(reason.contains(second.lastPathComponent), reason)
+        }
+    }
+
+    func testRefuseExistingKeepsPreexistingManifest() throws {
+        let dir = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: dir, filenamePrefix: "Turn")
+        let request = RenderJobRequest(snapshot: makeWindmillFixture().snapshot, target: target)
+        let manifest = try XCTUnwrap(target.manifestURL)
+        let original = Data("existing artist manifest".utf8)
+        try original.write(to: manifest)
+        XCTAssertThrowsError(try RenderJobRunner.preflight(request: request)) { error in
+            XCTAssertEqual(error as? RenderJobError, .targetCollision(manifest))
+        }
+        XCTAssertEqual(try Data(contentsOf: manifest), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [manifest.lastPathComponent])
+    }
+
+    func testRefuseExistingKeepsManifestRestoredAfterPreflight() throws {
+        let dir = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: dir, filenamePrefix: "Turn")
+        let request = RenderJobRequest(snapshot: makeWindmillFixture().snapshot, target: target)
+        let plan = try RenderJobRunner.preflight(request: request)
+        let manifest = try XCTUnwrap(target.manifestURL)
+        let original = Data("restored artist manifest".utf8)
+        try original.write(to: manifest)
+        let backend = MockFrameRenderBackend()
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan, backend: backend)
+        XCTAssertEqual(backend.renderedCallCount, 0)
+        XCTAssertEqual(try Data(contentsOf: manifest), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [manifest.lastPathComponent])
+        guard case .failed(let reason) = result.state else {
+            return XCTFail("Expected a manifest collision, got \(result.state)")
+        }
+        XCTAssertTrue(reason.contains(manifest.lastPathComponent), reason)
+    }
+
     // MARK: - 6. Full Disk Simulation via FaultInjectingFileSystem
 
     func testDiskFullPreflightAndMidRenderCleanup() async throws {
