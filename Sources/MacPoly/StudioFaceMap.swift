@@ -1,11 +1,13 @@
 import PolyCore
+import PolyEvaluation
 import SwiftUI
 
-/// The front and profile maps edit the same symmetric native face.
+/// Shared face landmarks and optional, signed offsets on the front map.
 struct StudioFaceMap: View {
     @Binding var face: FaceShape
     let profile: Bool
     let editing: (Bool) -> Void
+    let session: CharacterStudioSession
     @Namespace private var space
     @GestureState private var origin: FaceShape?
     @State private var selected: Feature?
@@ -17,27 +19,38 @@ struct StudioFaceMap: View {
     private var active: Feature? { origin == nil ? hovered ?? selected : selected }
 
     var body: some View {
-        let drawing = Drawing(face, profile: profile)
+        let sculpt = !profile && session.contourSide != "Linked"
+        let drawing = Drawing(face, profile: profile, left: session.recipe[contour: true], right: session.recipe[contour: false])
         let border = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(spacing: 0) {
             GeometryReader { box in
                 Canvas { context, size in drawing.draw(in: &context, size: size) }
                     .accessibilityHidden(true)
-                ForEach(profile ? [Feature.nose, .mouth, .chin] : Feature.allCases, id: \.self) { feature in
-                    let point = drawing.point(feature)
-                    let middle = box.size.width / 2
-                    handle(feature, side: 1)
-                        .position(x: middle + point.x, y: point.y)
-                    if !profile && point.x > 0 {
-                        handle(feature, side: -1)
-                            .position(x: middle - point.x, y: point.y)
+                if sculpt {
+                    ContourHandles(session: session, left: session.contourSide == "Left",
+                                   pins: [drawing.point(.cheeks), drawing.point(.jaw),
+                                          drawing.point(.cheeks, left: false), drawing.point(.jaw, left: false)])
+                        .frame(width: box.size.width, height: box.size.height)
+                } else {
+                    ForEach(profile ? [Feature.nose, .mouth, .chin] : Feature.allCases, id: \.self) { feature in
+                        let point = drawing.point(feature)
+                        let middle = box.size.width / 2
+                        handle(feature, side: 1)
+                            .position(x: middle + point.x, y: point.y)
+                        if !profile && point.x > 0 {
+                            handle(feature, side: -1)
+                                .position(x: middle - drawing.point(feature, left: false).x, y: point.y)
+                        }
                     }
                 }
             }
             .coordinateSpace(name: space)
             .frame(height: 208)
             HStack(spacing: 8) {
-                if let active {
+                if sculpt {
+                    Image(systemName: "arrow.left.and.right").foregroundStyle(Self.mint)
+                    Text("Drag either side • Outward to build up")
+                } else if let active {
                     Text(active.rawValue).fontWeight(.semibold).foregroundStyle(Self.mint)
                     Text(hint(active))
                 } else {
@@ -165,13 +178,17 @@ struct StudioFaceMap: View {
         let pins: FaceLandmarks
         let profile: Bool
 
-        init(_ face: FaceShape, profile: Bool) {
+        let leftContour, rightContour: StudioCharacter.Contour
+
+        init(_ face: FaceShape, profile: Bool, left: StudioCharacter.Contour, right: StudioCharacter.Contour) {
+            leftContour = left
+            rightContour = right
             self.face = face
             self.profile = profile
             pins = FaceLandmarks.project(face, height: 1)
         }
 
-        func point(_ feature: Feature) -> CGPoint {
+        func point(_ feature: Feature, left: Bool = true) -> CGPoint {
             if profile {
                 switch feature {
                 case .nose: return CGPoint(x: 78 + face[.noseSize] * 12, y: 117 - face[.noseLevel] * 6)
@@ -183,7 +200,10 @@ struct StudioFaceMap: View {
             switch feature {
             case .temples: return CGPoint(x: 66 + 5 * face[.faceWidth], y: 80)
             case .eyes: return project(pins.rightEye)
-            case .cheeks: return project(pins.cheek ?? [0.782, 0.69])
+            case .cheeks:
+                var p = project(pins.cheek ?? [0.782, 0.69])
+                p.x += 206 * (left ? leftContour : rightContour).cheekWidth
+                return p
             case .nose: return project(pins.nose)
             case .mouth:
                 // Even on a narrow anime jaw, keep a separate hit target for
@@ -191,7 +211,10 @@ struct StudioFaceMap: View {
                 var p = project(pins.mouthRight)
                 if face.style == .anime { p.x = 5 + 0.7 * p.x }
                 return p
-            case .jaw: return project(pins.jaw ?? [0.718, 0.84])
+            case .jaw:
+                var p = project(pins.jaw ?? [0.718, 0.84])
+                p.x += 206 * (left ? leftContour : rightContour).jawWidth
+                return p
             case .chin: return project(pins.chin)
             }
         }
@@ -232,7 +255,7 @@ struct StudioFaceMap: View {
         func draw(in context: inout GraphicsContext, size: CGSize) {
             if profile { drawProfile(&context, size); return }
             let slate = Color(red: 0.56, green: 0.70, blue: 0.84)
-            let temple = point(.temples), cheek = point(.cheeks), jaw = point(.jaw), chin = point(.chin)
+            let temple = point(.temples), chin = point(.chin)
             let eye = point(.eyes), nose = point(.nose), mouth = point(.mouth)
             context.translateBy(x: size.width / 2, y: 0)
             var guides = Path()
@@ -242,39 +265,40 @@ struct StudioFaceMap: View {
             guides.addLine(to: CGPoint(x: edge, y: eye.y))
             context.stroke(guides, with: .color(slate.opacity(0.24)), style: StrokeStyle(lineWidth: 0.8, dash: [3, 4]))
 
-            var outline = Path()
-            outline.move(to: CGPoint(x: 0, y: 10))
-            outline.addCurve(to: temple, control1: CGPoint(x: temple.x * 0.68, y: 10), control2: CGPoint(x: temple.x, y: 36))
-            outline.addCurve(to: cheek, control1: CGPoint(x: temple.x, y: 103), control2: CGPoint(x: cheek.x + 3, y: cheek.y - 14))
-            outline.addQuadCurve(to: jaw, control: CGPoint(x: cheek.x - 3, y: jaw.y - 9))
-            let chinWidth: CGFloat = face.style == .anime ? 9 : 20
-            outline.addCurve(to: chin, control1: CGPoint(x: jaw.x * 0.78, y: jaw.y + 9), control2: CGPoint(x: chinWidth, y: chin.y))
-
-            var lines = Path()
-            lines.move(to: CGPoint(x: temple.x - 1, y: 102))
-            lines.addCurve(to: cheek, control1: CGPoint(x: temple.x + 15, y: 92), control2: CGPoint(x: temple.x + 6, y: cheek.y + 3))
-            if let inner = pins.innerEye, let outer = pins.outerEye, let top = pins.upperLid, let bottom = pins.lowerLid {
-                let a = project(inner), b = project(outer), mid = (a.y + b.y) / 2
-                let high = project(top).y, low = project(bottom).y
-                lines.move(to: a)
-                lines.addQuadCurve(to: b, control: CGPoint(x: eye.x, y: 2 * high - mid))
-                lines.addQuadCurve(to: a, control: CGPoint(x: eye.x, y: 2 * low - mid))
-                let brow = high - 10 - (face.style == .anime ? 4 * face[.browHeight] : 0)
-                lines.move(to: CGPoint(x: a.x - 2, y: brow + 2))
-                lines.addQuadCurve(to: CGPoint(x: b.x + 4, y: brow + 1), control: CGPoint(x: eye.x, y: brow - 6))
-            }
-            let wing = (face.style == .anime ? 7 : 10) * (1 + 0.35 * face[.noseSize])
-            lines.move(to: CGPoint(x: 4, y: eye.y + 4))
-            lines.addQuadCurve(to: CGPoint(x: wing, y: nose.y), control: CGPoint(x: 4, y: nose.y - 6))
-            lines.addQuadCurve(to: CGPoint(x: 0, y: nose.y + 3), control: CGPoint(x: wing + 2, y: nose.y + 4))
-            if let top = pins.upperLip, let bottom = pins.lowerLip {
-                lines.move(to: project(top))
-                lines.addQuadCurve(to: mouth, control: CGPoint(x: mouth.x * 0.4, y: project(top).y - 2))
-                lines.addQuadCurve(to: project(bottom), control: CGPoint(x: mouth.x * 0.55, y: project(bottom).y))
-                lines.move(to: CGPoint(x: 0, y: mouth.y + 0.7))
-                lines.addLine(to: mouth)
-            }
             for side in [1.0, -1.0] {
+                let cheek = point(.cheeks, left: side > 0), jaw = point(.jaw, left: side > 0)
+                var outline = Path()
+                outline.move(to: CGPoint(x: 0, y: 10))
+                outline.addCurve(to: temple, control1: CGPoint(x: temple.x * 0.68, y: 10), control2: CGPoint(x: temple.x, y: 36))
+                outline.addCurve(to: cheek, control1: CGPoint(x: temple.x, y: 103), control2: CGPoint(x: cheek.x + 3, y: cheek.y - 14))
+                outline.addQuadCurve(to: jaw, control: CGPoint(x: cheek.x - 3, y: jaw.y - 9))
+                let chinWidth: CGFloat = face.style == .anime ? 9 : 20
+                outline.addCurve(to: chin, control1: CGPoint(x: jaw.x * 0.78, y: jaw.y + 9), control2: CGPoint(x: chinWidth, y: chin.y))
+
+                var lines = Path()
+                lines.move(to: CGPoint(x: temple.x - 1, y: 102))
+                lines.addCurve(to: cheek, control1: CGPoint(x: temple.x + 15, y: 92), control2: CGPoint(x: temple.x + 6, y: cheek.y + 3))
+                if let inner = pins.innerEye, let outer = pins.outerEye, let top = pins.upperLid, let bottom = pins.lowerLid {
+                    let a = project(inner), b = project(outer), mid = (a.y + b.y) / 2
+                    let high = project(top).y, low = project(bottom).y
+                    lines.move(to: a)
+                    lines.addQuadCurve(to: b, control: CGPoint(x: eye.x, y: 2 * high - mid))
+                    lines.addQuadCurve(to: a, control: CGPoint(x: eye.x, y: 2 * low - mid))
+                    let brow = high - 10 - (face.style == .anime ? 4 * face[.browHeight] : 0)
+                    lines.move(to: CGPoint(x: a.x - 2, y: brow + 2))
+                    lines.addQuadCurve(to: CGPoint(x: b.x + 4, y: brow + 1), control: CGPoint(x: eye.x, y: brow - 6))
+                }
+                let wing = (face.style == .anime ? 7 : 10) * (1 + 0.35 * face[.noseSize])
+                lines.move(to: CGPoint(x: 4, y: eye.y + 4))
+                lines.addQuadCurve(to: CGPoint(x: wing, y: nose.y), control: CGPoint(x: 4, y: nose.y - 6))
+                lines.addQuadCurve(to: CGPoint(x: 0, y: nose.y + 3), control: CGPoint(x: wing + 2, y: nose.y + 4))
+                if let top = pins.upperLip, let bottom = pins.lowerLip {
+                    lines.move(to: project(top))
+                    lines.addQuadCurve(to: mouth, control: CGPoint(x: mouth.x * 0.4, y: project(top).y - 2))
+                    lines.addQuadCurve(to: project(bottom), control: CGPoint(x: mouth.x * 0.55, y: project(bottom).y))
+                    lines.move(to: CGPoint(x: 0, y: mouth.y + 0.7))
+                    lines.addLine(to: mouth)
+                }
                 var half = context
                 half.scaleBy(x: side, y: 1)
                 half.fill(outline, with: .linearGradient(Gradient(colors: [slate.opacity(0.13), slate.opacity(0.04)]),
@@ -283,5 +307,100 @@ struct StudioFaceMap: View {
                 half.stroke(lines, with: .color(slate.opacity(0.78)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
             }
         }
+    }
+}
+
+private struct ContourHandles: NSViewRepresentable {
+    let session: CharacterStudioSession
+    let left: Bool
+    let pins: [CGPoint]
+    func makeNSView(context: Context) -> StudioContourCanvas { StudioContourCanvas() }
+    func updateNSView(_ view: StudioContourCanvas, context: Context) {
+        view.session = session
+        view.left = left
+        view.pins = pins
+        view.needsDisplay = true
+    }
+}
+
+/// The face drawing is centered. Positive X is the wearer's left in front view.
+/// Drag from the original coordinate so a moving handle cannot accumulate error.
+final class StudioContourCanvas: NSView {
+    weak var session: CharacterStudioSession?
+    var left = true
+    var pins = [CGPoint]()
+    private var drag: (index: Int, x: CGFloat)?
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    func marker(_ i: Int) -> NSPoint {
+        let p = pins[i]
+        return NSPoint(x: bounds.midX + (i < 2 ? p.x : -p.x), y: p.y)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let mint = NSColor(srgbRed: 0.38, green: 0.94, blue: 0.82, alpha: 1)
+        let muted = NSColor(srgbRed: 0.63, green: 0.72, blue: 0.82, alpha: 1)
+        for i in pins.indices {
+            let p = marker(i), isLeft = i < 2, selected = isLeft == left
+            let ink = drag?.index == i ? NSColor.systemOrange : (selected ? mint : muted)
+            let label: NSString = i.isMultiple(of: 2) ? "Cheek" : "Jaw"
+            let style: [NSAttributedString.Key: Any] = [.foregroundColor: ink, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)]
+            let edge = isLeft ? bounds.maxX - 12 : 12
+            let x = isLeft ? edge - label.size(withAttributes: style).width : edge
+            label.draw(at: NSPoint(x: x, y: p.y - 7), withAttributes: style)
+            if i.isMultiple(of: 2) {
+                let side: NSString = isLeft ? "L" : "R"
+                side.draw(at: NSPoint(x: isLeft ? edge - 10 : edge, y: 18),
+                          withAttributes: [.foregroundColor: ink, .font: NSFont.boldSystemFont(ofSize: 15)])
+            }
+            ink.setStroke()
+            let leader = NSBezierPath()
+            leader.move(to: p)
+            leader.line(to: NSPoint(x: isLeft ? x - 5 : x + label.size(withAttributes: style).width + 5, y: p.y))
+            leader.stroke()
+            let dot = NSBezierPath(ovalIn: NSRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+            (selected ? ink : NSColor.black).setFill()
+            dot.fill()
+            dot.lineWidth = 1.8
+            dot.stroke()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        func distance(_ i: Int) -> CGFloat { hypot(marker(i).x - p.x, marker(i).y - p.y) }
+        guard let i = pins.indices.min(by: { distance($0) < distance($1) }), distance(i) <= 13 else { return }
+        window?.makeFirstResponder(self)
+        session?.beginContour(left: i < 2)
+        drag = (i, event.locationInWindow.x)
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag else { return }
+        let delta = (event.locationInWindow.x - drag.x) / 64
+        session?.changeContour(cheek: drag.index.isMultiple(of: 2), by: drag.index < 2 ? delta : -delta)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDragged(with: event)
+        end(cancel: false)
+    }
+
+    private func end(cancel: Bool) {
+        guard drag != nil else { return }
+        drag = nil
+        session?.finishContour(cancel: cancel)
+        needsDisplay = true
+    }
+
+    override func cancelOperation(_ sender: Any?) { end(cancel: true) }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { end(cancel: true) }
+        super.viewWillMove(toWindow: newWindow)
     }
 }

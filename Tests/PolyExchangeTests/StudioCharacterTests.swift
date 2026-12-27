@@ -229,6 +229,205 @@ final class StudioBodyShapingTests: XCTestCase {
     }
 }
 
+final class StudioContourTests: XCTestCase {
+    typealias V = SIMD3<Double>
+    typealias Source = StudioCharacter.Preview.FrameSource
+
+    func testDefaultEncodingResetAndInvalidOffsets() throws {
+        for preset in StudioCharacter.Preset.allCases {
+            var recipe = StudioCharacter(preset)
+            let prior = try recipe.encoded()
+            XCTAssertFalse(String(decoding: prior, as: UTF8.self).contains("\"contours\""))
+            recipe = try StudioCharacter.read(prior)
+            recipe[contour: true].cheek = 0.75
+            recipe[contour: false].jaw = -1
+            XCTAssertEqual(try StudioCharacter.read(recipe.encoded()), recipe)
+            recipe[contour: true] = .init()
+            XCTAssertEqual(recipe[contour: false].jaw, -1)
+            recipe[contour: false] = .init()
+            XCTAssertEqual(try recipe.encoded(), prior)
+            recipe[contour: true].jaw = .nan
+            XCTAssertThrowsError(try recipe.validate())
+            recipe[contour: true] = .init()
+            recipe[contour: false].cheek = -1.01
+            XCTAssertThrowsError(try StudioCharacter.read(JSONEncoder().encode(recipe)))
+        }
+    }
+
+    private func mesh(_ source: Source, at frame: Int? = nil) throws -> MeshHandle {
+        let data = try XCTUnwrap(source.scene.objects[source.bodyID]?.kind.meshData)
+        let mesh = try XCTUnwrap(source.scene.meshes[data.meshID])
+        guard let frame else { return mesh }
+        let pose = AnimationEvaluator.evaluate(snapshot: source.scene, clipID: source.clipID, frame: frame)
+        return SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: matrix_identity_double4x4,
+            shapeKeys: data.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: pose)
+    }
+
+    private func points(_ mesh: MeshHandle) -> [UInt64: V] {
+        defer { withExtendedLifetime(mesh) {} }
+        return Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, V(pgVec3d: $0.position)) })
+    }
+
+    func testRestLandmarksAreLocalAndKeepTheCenterAndWinding() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            let original = StudioCharacter(preset)
+            let unit = original.height * original.head
+            let chin = original.height - unit
+            let pins = FaceLandmarks.project(original.face, height: 1)
+            let cheekY = 1 - (try XCTUnwrap(pins.cheek)).y
+            let jawY = 1 - (try XCTUnwrap(pins.jaw)).y
+            var cache = StudioCharacter.Preview()
+            let base = try cache.prepare(original, animated: false)
+            let rest = try mesh(base)
+            let reference = points(rest)
+            let triangles = try StudioTriangle.triangles(rest, world: matrix_identity_double4x4)
+            for left in [true, false] {
+                for cheek in [true, false] {
+                    for amount in [-1.0, 1.0] {
+                        var recipe = original
+                        if cheek { recipe[contour: left].cheek = amount }
+                        else { recipe[contour: left].jaw = amount }
+                        let sample = try cache.prepare(recipe, animated: false)
+                        XCTAssertEqual(sample.bodyID, base.bodyID)
+                        let edited = points(try mesh(sample))
+                        XCTAssertTrue(edited.keys == reference.keys)
+                        var moved = 0, wrongSide = 0, flipped = 0, peak = 0.0, depth = 0.0
+                        for (id, p) in reference {
+                            let d = try XCTUnwrap(edited[id]) - p
+                            guard d != .zero else { continue }
+                            moved += 1
+                            if (p.x > 0) != left || abs(p.x) <= unit * 0.105 { wrongSide += 1 }
+                            XCTAssertEqual(d.y, 0)
+                            let y = (p.y - chin) / unit
+                            XCTAssertLessThan(abs(y - (cheek ? cheekY : jawY)), 0.131)
+                            peak = max(peak, d.x * amount * (left ? 1 : -1))
+                            depth = max(depth, d.z * amount)
+                        }
+                        for t in triangles {
+                            let a = try XCTUnwrap(edited[t.ids.x])
+                            let b = try XCTUnwrap(edited[t.ids.y])
+                            let c = try XCTUnwrap(edited[t.ids.z])
+                            if a == t.a && b == t.b && c == t.c { continue }
+                            let n = simd_cross(t.b - t.a, t.c - t.a)
+                            if simd_length(n) > 1e-13 && simd_dot(n, simd_cross(b - a, c - a)) <= 0 { flipped += 1 }
+                        }
+                        print("REST \(preset) \(left ? "L" : "R") \(cheek ? "cheek" : "jaw") \(amount) moved \(moved) lateral \(peak*1000) mm depth \(depth*1000) mm wrong \(wrongSide) flipped \(flipped)")
+                        XCTAssertGreaterThan(moved, 15)
+                        XCTAssertGreaterThan(peak, 0.004)
+                        if cheek { XCTAssertGreaterThan(depth, 0.002) } else { XCTAssertEqual(depth, 0) }
+                        XCTAssertEqual(wrongSide, 0)
+                        XCTAssertEqual(flipped, 0)
+                    }
+                }
+            }
+            let reset = try cache.prepare(original, animated: false)
+            XCTAssertTrue(try points(mesh(reset)) == reference)
+        }
+    }
+
+    func testSmileAndBlinkKeepTheirDeltasAndReopenedMeshInScene() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var recipe = StudioCharacter(preset)
+            recipe.motion = .wave
+            recipe.autoBlink = true
+            recipe.teeth = true
+            var pose = recipe.baseFacePose
+            try recipe.editFace(.add(pose), frame: 9, last: 72)
+            pose.smileL = 1
+            pose.smileR = 0.4
+            pose.lidL = 1
+            pose.lidR = 0.9
+            pose.jaw = 0.6
+            try recipe.editFace(.add(pose), frame: 15, last: 72)
+            try recipe.editFace(.add(recipe.baseFacePose), frame: 21, last: 72)
+            var cache = StudioCharacter.Preview()
+            let base = try cache.prepare(recipe, animated: true)
+            recipe[contour: true].cheek = 0.875
+            recipe[contour: true].jaw = 0.75
+            recipe[contour: false].cheek = -0.8125
+            recipe[contour: false].jaw = -0.875
+            let saved = try StudioCharacter.read(recipe.encoded())
+            let edited = try cache.prepare(saved, animated: true)
+            let a = points(try mesh(base)), b = points(try mesh(edited))
+            XCTAssertTrue(a != b)
+            let empty = DocumentSnapshot.makeEmpty()
+            let made = try saved.make(in: empty)
+            let scene = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
+            let data = try XCTUnwrap(scene.objects[made.bodyID]?.kind.meshData)
+            let inserted = try XCTUnwrap(scene.meshes[data.meshID])
+            let live = try mesh(edited)
+            XCTAssertTrue(inserted.vertices.map { V(pgVec3d: $0.position) } == live.vertices.map { V(pgVec3d: $0.position) })
+            withExtendedLifetime(live) {}
+            // GLB splits vertices at material and shading seams. Match by the
+            // actual sculpted bind position at the interchange precision.
+            let output = try StudioDelivery.export(scene, bodyID: made.bodyID)
+            let copy = try GLBImporter.importGLB(data: output.data).snapshot
+            let wave = try XCTUnwrap(copy.clips.values.first { $0.name.hasSuffix(" Wave") })
+            let skin = try XCTUnwrap(copy.objects.values.compactMap { $0.kind.meshData }.first {
+                $0.shapeKeys.contains { $0.name == "eyeBlinkLeft" }
+            })
+            // Automatic blinking is seeded by object ID. Compare with this
+            // export's actual source, never a separately generated preview.
+            let idle = try XCTUnwrap(scene.clips.values.first { $0.name.hasSuffix(" Idle") })
+            let baked = try XCTUnwrap(copy.clips.values.first { $0.name == idle.name })
+            XCTAssertEqual(idle.endFrame, baked.endFrame)
+            let blink = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeBlinkLeft" })
+            let imported = try XCTUnwrap(skin.shapeKeys.first { $0.name == blink.name })
+            var peak = 0.0
+            for frame in 0...idle.endFrame {
+                let native = AnimationEvaluator.evaluate(snapshot: scene, clipID: idle.id, frame: frame)
+                let delivered = AnimationEvaluator.evaluate(snapshot: copy, clipID: baked.id, frame: frame)
+                let amount = native.shapeKeyWeights[blink.id] ?? blink.weight
+                peak = max(peak, amount)
+                XCTAssertEqual(amount, delivered.shapeKeyWeights[imported.id] ?? imported.weight, accuracy: 1e-5)
+            }
+            XCTAssertEqual(peak, 1, accuracy: 1e-5)
+            let surface = try XCTUnwrap(copy.meshes[skin.meshID])
+            let chin = recipe.height * (1 - recipe.head)
+            let face = b.filter { $0.value.y >= chin }
+            let index = Dictionary(grouping: face.keys, by: { SIMD3<Float>(face[$0]!) })
+            var match = [UInt64: [UInt64]]()
+            for v in surface.vertices {
+                match[v.id] = index[SIMD3<Float>(V(pgVec3d: v.position))]
+            }
+            XCTAssertTrue(Set(match.values.joined()) == Set(face.keys))
+            var glb = 0.0
+            var worst = 0.0, eye = 0.0, mouth = 0.0
+            let origin = points(try mesh(base, at: 9))
+            let unit = recipe.head * recipe.height
+            for frame in [0,9,12,15,18,21] {
+                let before = points(try mesh(base, at: frame)), after = points(try mesh(edited, at: frame))
+                let sample = AnimationEvaluator.evaluate(snapshot: copy, clipID: wave.id, frame: frame)
+                let morphs = SkinningEvaluator.deformMesh(baseMesh: surface, meshWorldMatrix: matrix_identity_double4x4,
+                    shapeKeys: skin.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: sample)
+                for v in morphs.vertices {
+                    guard let ids = match[v.id] else { continue }
+                    let xyz = V(pgVec3d: v.position)
+                    glb = max(glb, try XCTUnwrap(ids.compactMap { after[$0] }.map { simd_distance(xyz, $0) }.min()))
+                }
+                withExtendedLifetime(morphs) {}
+                for (id, p) in a {
+                    let d = try XCTUnwrap(after[id]) - (try XCTUnwrap(b[id]))
+                    let r = try XCTUnwrap(before[id]) - p
+                    worst = max(worst, simd_distance(d, r))
+                    if frame == 15 {
+                        let change = try simd_distance(XCTUnwrap(origin[id]), XCTUnwrap(before[id]))
+                        let y = (p.y - recipe.height + unit) / unit
+                        if (0.4...0.6).contains(y) { eye = max(eye, change) }
+                        if (0.1...0.3).contains(y) { mouth = max(mouth, change) }
+                    }
+                }
+            }
+            print("CONTOUR \(preset) GLB \(match.count) head vertices max morph error \(glb*1000) mm")
+            XCTAssertLessThan(glb, 1e-6)
+            print("CONTOUR \(preset) blink \(eye*1000) mm smile/jaw \(mouth*1000) mm max delta error \(worst*1000) mm")
+            XCTAssertGreaterThan(eye, 0.001)
+            XCTAssertGreaterThan(mouth, 0.001)
+            XCTAssertLessThan(worst, 1e-9)
+        }
+    }
+}
+
 final class StudioCombTests: XCTestCase {
     typealias Point = SIMD3<Double>
     let lockLayer = "Side Locks"

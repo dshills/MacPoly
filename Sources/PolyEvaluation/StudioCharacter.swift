@@ -25,6 +25,33 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var detail = CharacterBody.Detail.medium
     public var hand = HandModel.Look.ordinary
     public var face = FaceShape.Preset.atelier.face
+
+    /// Signed offsets from the shared FaceShape, in the character's own frame.
+    /// A missing pair is exactly the original version-one document.
+    public struct Contour: Codable, Sendable, Equatable {
+        public var cheek = 0.0
+        public var jaw = 0.0
+        public init() {}
+        public var cheekWidth: Double { 0.032 * cheek }
+        public var jawWidth: Double { 0.038 * jaw }
+    }
+
+    private struct Contours: Codable, Sendable, Equatable {
+        var left = Contour(), right = Contour()
+    }
+
+    private var contours: Contours?
+    public var hasContours: Bool { contours != nil }
+
+    public subscript(contour left: Bool) -> Contour {
+        get { (left ? contours?.left : contours?.right) ?? Contour() }
+        set {
+            var pair = contours ?? Contours()
+            if left { pair.left = newValue } else { pair.right = newValue }
+            contours = pair == Contours() ? nil : pair
+        }
+    }
+
     public var skin = SIMD3(0.74, 0.38, 0.23), eyes = SIMD3(0.034, 0.24, 0.22)
     public var hair = SIMD3(0.165, 0.045, 0.022), top = SIMD3(0.024, 0.275, 0.265)
     public var bottom = SIMD3(0.046, 0.062, 0.104), shoes = SIMD3(0.105, 0.058, 0.042)
@@ -891,6 +918,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        if let contours {
+            for side in [contours.left, contours.right] {
+                guard (-1...1).contains(side.cheek), (-1...1).contains(side.jaw) else {
+                    throw PolyCoreError.invalidOperation("Cheek and jaw offsets must be between −1 and 1.")
+                }
+            }
+        }
         _ = try posture?.pose()
         if let problem = skirt.fitted(to: body).problem { throw PolyCoreError.invalidOperation(problem) }
         for (cut, edits) in grooming ?? [:] {
@@ -1398,6 +1432,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             try apply(scene.hairCommand(style, on: id).command)
         }
+        if let command = try sculpt(in: scene, on: id) { try apply(command) }
         guard let data = scene.objects[id]?.kind.meshData, let rig = scene.skeletons[made.skeletonID] else {
             throw PolyCoreError.invalidOperation("The Studio figure is missing its skin or skeleton.")
         }
@@ -1528,6 +1563,41 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         arc(gaze.y > 0 ? "Up" : "Down", gaze.y, angle: v, axis: [1,0,0], vertical: true)
     }
 
+    /// Modify only rest positions, after fitting accessories to the shared head.
+    /// Rig weights, relative expression deltas and vertex identities stay intact.
+    private func sculpt(in scene: DocumentSnapshot, on id: ObjectID) throws -> DocumentCommand? {
+        guard let contours else { return nil }
+        guard let data = scene.objects[id]?.kind.meshData, let mesh = scene.meshes[data.meshID] else {
+            throw PolyCoreError.objectNotFound(id)
+        }
+        let unit = head * height, chin = height * (1 - head)
+        let pins = FaceLandmarks.project(face, height: 1)
+        let cheek = 1 - (pins.cheek?.y ?? 0.69), jaw = 1 - (pins.jaw?.y ?? 0.84)
+        let top = min(cheek + 0.105, 1 - (pins.lowerLid?.y ?? 0.55) - 0.012)
+        func smooth(_ t: Double) -> Double {
+            let v = max(0, min(1, t))
+            return v * v * (3 - 2 * v)
+        }
+        let positions = mesh.vertices.map { vertex -> SIMD3<Double> in
+            let p = SIMD3<Double>(pgVec3d: vertex.position)
+            let y = (p.y - chin) / unit
+            guard y > jaw - 0.13, y < top else { return p }
+            let x = abs(p.x) / unit, z = p.z / unit
+            // Anchor the mouth, midline and back of the skull. Feather into the lower lid.
+            guard x > 0.105, x < 0.43, z > -0.045 else { return p }
+            let side = p.x > 0 ? contours.left : contours.right
+            guard side != Contour() else { return p }
+            let weight = unit * smooth((x - 0.105) / 0.115) * smooth((0.43 - x) / 0.105)
+                * smooth((z + 0.045) / 0.14) * smooth((top - y) / 0.075)
+            let c = smooth(1 - abs(y - cheek) / 0.125)
+            let j = smooth(1 - abs(y - jaw) / 0.13)
+            let width = weight * (side.cheekWidth * c + side.jawWidth * j)
+            return p + SIMD3(p.x > 0 ? width : -width, 0, weight * 0.018 * side.cheek * c)
+        }
+        return .replaceMesh(meshID: data.meshID, newMesh: try mesh.rebuildingWithPositions(positions).get(),
+                            label: "Sculpt cheek and jaw")
+    }
+
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
         var controls = data.faceControls
         let values = ["Smile": SIMD2(fittings.asymmetricSmile, smile), "Open Mouth": [0, -jaw], "Blink": [fittings.wink, blink],
@@ -1586,6 +1656,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             var key = recipe
             key.name = "Studio"
             key.clearGarmentFits()
+            key.contours = nil
             key.motion = .idle; key.speed = 1
             key.posture = nil
             key.faceTracks = nil; key.eyeTracks = nil; key.handTracks = nil; key.poseTracks = nil
@@ -1603,6 +1674,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.name = key.name
                 original.resetEyes()
                 original.clearGarmentFits()
+                original.contours = nil
                 original.posture = nil
                 original.fittings.leftHand = nil
                 original.fittings.rightHand = nil
@@ -1647,7 +1719,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 scene.skeletons[rig.id] = try recipe.posedRig(rig, in: scene)
             }
             let colors = recipe.body.colors
-            var commands = [recipe.expression(on: standing.bodyID, data: data)]
+            var commands = [DocumentCommand]()
+            if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }
+            commands.append(recipe.expression(on: standing.bodyID, data: data))
             commands += try recipe.fitCommands(in: scene, on: standing.bodyID)
             for case let id? in data.materialSlots {
                 guard var material = scene.materials[id], material.colorLink == nil,

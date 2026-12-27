@@ -1477,8 +1477,46 @@ struct CharacterStudioView: View {
             session.zoom = 1
             session.refresh()
         }), "facePage")
-        StudioFaceMap(face: session.field(\.face), profile: facePage == "Profile", editing: session.editing)
+        let independent = facePage == "Front" && session.contourSide != "Linked"
+        if facePage == "Front" {
+            tabs(["Linked", "Left", "Right"], $session.contourSide, "contourSide")
+        }
+        StudioFaceMap(face: session.field(\.face), profile: facePage == "Profile", editing: session.editing, session: session)
             .id(facePage)
+        if independent {
+            let left = session.contourSide == "Left"
+            HStack {
+                Text("\(session.contourSide) • Rest shape").fontWeight(.semibold)
+                Spacer()
+                Button("Reset \(session.contourSide)") { session.resetContour() }
+                    .disabled(draft[contour: left] == .init())
+                    .accessibilityIdentifier("studio.contourReset")
+            }
+            row("Cheek prominence", session.field(\.[contour: left].cheek), -1...1)
+            row("Jaw contour", session.field(\.[contour: left].jaw), -1...1)
+            Text("Sides follow the character. Linked keeps both offsets. Escape cancels a drag.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            if draft.hasContours {
+                HStack {
+                    Text("Side offsets retained").font(.caption)
+                    Spacer()
+                    Button("Clear both offsets") {
+                        var copy = draft
+                        copy[contour: true] = .init()
+                        copy[contour: false] = .init()
+                        session.edit(copy)
+                    }.accessibilityIdentifier("studio.contourClear")
+                }
+            } else if facePage == "Front" {
+                Text("Shape both sides, or select a side to sculpt cheek and jaw.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            sharedFeatures
+        }
+    }
+
+    @ViewBuilder private var sharedFeatures: some View {
         let groups = FaceShape.groups.filter { draft.face.style == .anime || $0.title != "Brows" }
         Picker("Features", selection: $group) {
             ForEach(groups, id: \.title) { item in Text(item.title).tag(item.title) }

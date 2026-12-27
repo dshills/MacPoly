@@ -486,6 +486,108 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
+    private func checkContour(_ tag: String, prior: StudioCharacter,
+                           press: @MainActor (String, Bool, Bool) async throws -> Void,
+                           picture: @MainActor (String) async throws -> Void,
+                           settle: @MainActor () async throws -> Void) async throws {
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        func expect(_ ok: Bool, _ label: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Contour check failed at \(label).") }
+        }
+        func find(_ v: NSView) -> StudioContourCanvas? {
+            if let map = v as? StudioContourCanvas { return map }
+            for item in v.subviews { if let found = find(item) { return found } }
+            return nil
+        }
+        func drag(_ tip: Int, _ dx: CGFloat, cancel: Bool = false,
+                  pause: Bool = false, back: Bool = false) async throws {
+            guard let window, let content = window.contentView, let canvas = find(content),
+                  canvas.pins.count == 4 else { throw PolyCoreError.invalidOperation("Missing rest-face map.") }
+            let start = canvas.marker(tip)
+            let p = canvas.convert(start, to: nil)
+            func event(_ type: NSEvent.EventType, _ t: CGFloat) throws -> NSEvent {
+                guard let e = NSEvent.mouseEvent(with: type, location: .init(x: p.x + t*dx, y: p.y),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+                    throw PolyCoreError.invalidOperation("Missing contour input.")
+                }
+                return e
+            }
+            canvas.mouseDown(with: try event(.leftMouseDown, 0))
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 0.4))
+            try expect(session.sculpting, "map received drag")
+            if pause { try await Task.sleep(for: .milliseconds(550)) }
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 1))
+            if cancel {
+                guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+                else { throw PolyCoreError.invalidOperation("Missing contour cancel event.") }
+                canvas.keyDown(with: escape)
+            }
+            canvas.mouseUp(with: try event(.leftMouseUp, back ? 0 : 1))
+            try expect(!session.sculpting, "finished gesture")
+            try await Task.sleep(for: .milliseconds(180))
+        }
+
+        try await act("Face")
+        try await act("facePage.Front")
+        session.zoom = 1.25
+        session.refresh()
+        try await settle()
+        try expect(!prior.hasContours && session.contourSide == "Linked", "legacy default")
+        try await act("contourSide.Left")
+        try await picture(tag + "-base")
+        try await drag(0, 56, pause: true)
+        let first = session.recipe
+        try expect(first[contour: true].cheek == 0.875 && first[contour: false] == .init(), "left cheek")
+        try await act("undo")
+        try expect(session.recipe == prior && !session.canUndo, "single undo")
+        try await drag(1, -38, cancel: true)
+        try await drag(0, 35, back: true)
+        try expect(session.recipe == prior && session.canRedo && !session.canUndo, "Escape and return preserve redo")
+        try await act("redo")
+        try expect(session.recipe == first, "redo")
+        try await drag(1, 48)
+        let left = session.recipe
+        try expect(left[contour: true].jaw == 0.75, "left jaw")
+        try await picture(tag + "-left")
+        try await act("contourReset")
+        try expect(session.recipe == prior, "reset left")
+        try await act("undo")
+        try await drag(2, 52)
+        try expect(session.contourSide == "Right", "map picked right side")
+        try await act("contourSide.Right")
+        try await drag(3, 56)
+        let saved = session.recipe
+        try expect(saved[contour: false].cheek == -0.8125 && saved[contour: false].jaw == -0.875
+                   && saved[contour: true] == left[contour: true], "right contour")
+        try await picture(tag + "-right")
+        try await act("contourReset")
+        try expect(session.recipe == left, "reset right only")
+        try await act("undo")
+        try await act("contourSide.Linked")
+        try expect(session.recipe == saved, "non-destructive link")
+        try await picture(tag + "-linked")
+        try await act("contourClear")
+        try expect(session.recipe == prior, "clear restores every original setting")
+        try await act("undo")
+        try await act("save")
+        try await act("contourClear")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == saved && !session.canUndo && !session.isEdited, "reopen")
+        try await act("contourSide.Left")
+        try await picture(tag + "-reopened")
+        try await act("Expression")
+        try await act("faceMode.Performance")
+        try await settle()
+        session.seekTimeline(15)
+        try await picture(tag + "-smile")
+        try expect(session.recipe == saved && session.timelineFrame == 15, "performance")
+        print("STUDIO CONTOUR \(tag) native sides, drag, cancel, undo/redo, relink, reset, reopen and Wave 15 passed")
+    }
+
     private func checkComb(_ tag: String, prior: StudioCharacter, folder: URL,
                            press: @MainActor (String, Bool, Bool) async throws -> Void,
                            picture: @MainActor (String) async throws -> Void,
@@ -832,7 +934,7 @@ extension MacPolyDocumentController {
     }
 
     private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
-                                 eyes: Bool, eyeKeys: Bool, comb: Bool,
+                                 eyes: Bool, eyeKeys: Bool, comb: Bool, contour: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -861,12 +963,16 @@ extension MacPolyDocumentController {
             let prior = session.recipe
             try expect(prior.motion == .wave && prior.motionFit != nil && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
-            if !eyes && !eyeKeys && !comb {
+            if !eyes && !eyeKeys && !comb && !contour {
                 session.angle = -24
                 try await act("Motion")
                 try await act("poseKeys")
             }
-            if comb {
+            if contour {
+                try await checkContour(tag, prior: prior, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "unchanged contour input")
+            } else if comb {
                 try await checkComb(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged input")
@@ -1033,6 +1139,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if contour {
+            print("STUDIO PASS rest contours, native landmarks, reopen, insertion and GLB \(ContinuousClock.now - started)")
+            return
+        }
         if comb {
             print("STUDIO PASS multi-guide hair, native map events, reopen, insertion and GLB \(ContinuousClock.now - started)")
             return
@@ -1130,10 +1240,11 @@ extension MacPolyDocumentController {
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
         let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
         let eyeKeys = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYE_KEYS_INPUT"]
+        let contour = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CONTOUR_INPUT"]
         let comb = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_COMB_INPUT"]
         let poseInput = cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"]
-        if let input = comb ?? eyeKeys ?? eyes ?? poseInput {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil, comb: comb != nil,
+        if let input = contour ?? comb ?? eyeKeys ?? eyes ?? poseInput {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil, comb: comb != nil, contour: contour != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }
@@ -2393,6 +2504,46 @@ private actor CharacterStudioPreview {
     var notice = ""
     var image: CGImage?
     var hairLayers = [HairLayer]()
+    var contourSide = "Linked"
+    private(set) var sculpting = false
+    private var contourNotice = ""
+
+    func beginContour(left: Bool) {
+        guard !busy, section == .face, contourSide != "Linked" else { return }
+        editing(false)
+        contourSide = left ? "Left" : "Right"
+        contourNotice = notice
+        editing(true)
+        sculpting = true
+    }
+
+    func changeContour(cheek: Bool, by delta: Double) {
+        guard sculpting, var copy = dragOrigin else { return }
+        let left = contourSide == "Left"
+        var side = copy[contour: left]
+        if cheek { side.cheek = max(-1, min(1, side.cheek + delta)) }
+        else { side.jaw = max(-1, min(1, side.jaw + delta)) }
+        copy[contour: left] = side
+        edit(copy)
+    }
+
+    func finishContour(cancel: Bool) {
+        guard sculpting else { return }
+        if cancel, let start = dragOrigin {
+            dragOrigin = nil
+            if recipe != start { restore(start) }
+            notice = contourNotice
+        }
+        editing(false)
+    }
+
+    func resetContour() {
+        var copy = recipe
+        if contourSide != "Right" { copy[contour: true] = .init() }
+        if contourSide != "Left" { copy[contour: false] = .init() }
+        edit(copy)
+    }
+
     var combLayer = "Side Locks"
     var combSelection: Set<Int> = [0]
     var combRight = false
@@ -2993,7 +3144,7 @@ private actor CharacterStudioPreview {
     // A gesture can pause or return to its origin. Commit it to history only
     // once, and preserve Redo if the user never made a net change.
     func editing(_ active: Bool) {
-        if !active { draggingBody = nil; startAmount = nil; combing = false }
+        if !active { draggingBody = nil; startAmount = nil; combing = false; sculpting = false }
         if active {
             if dragOrigin == nil { dragOrigin = recipe }
         } else if let start = dragOrigin {
@@ -3560,6 +3711,7 @@ private actor CharacterStudioPreview {
         copiedFace = nil
         copiedEye = nil
         chooseCombLayer()
+        contourSide = "Linked"
         timelineReady = false
         if handTimeline || poseTimeline { animated = true }
         if section == .expression { animated = value.keyedMotions.contains(value.motion) || value.keyedEyes.contains(value.motion) }
