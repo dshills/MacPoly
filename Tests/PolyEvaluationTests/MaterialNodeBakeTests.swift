@@ -216,6 +216,306 @@ final class MaterialNodeBakeTests: XCTestCase {
         XCTAssertGreaterThan(abs(direct - rounded), 1e-6)
     }
 
+    // MARK: Isolated Blender Noise graph
+
+    private func grainGraph() -> ShaderNodeGraph {
+        let uv = node(.texCoord)
+        let grain = node(.noiseTexture, ["sampling": .string("blender"), "scale": .float(3.25),
+                                         "roughness": .float(0.375), "detail": .int(2), "lacunarity": .float(2)])
+        var ramp = node(.colorRamp)
+        ramp.ramp = ShaderColorRamp(stops: [.init(0.125, [0.03125, 0.125, 0.25, 1]), .init(0.75, [0.875, 0.5, 0.125, 1])])
+        let mix = node(.mixColor, ["fac": .float(0.25), "colorB": .color([0.75, 0.5, 0.25, 1])])
+        let surface = node(.principledOutput, ["metallic": .float(0.25)])
+        return ShaderNodeGraph(name: "Shared Grain", nodes: [uv, grain, ramp, mix, surface], links: [
+            wire(uv, "UV", grain, "Vector"), wire(grain, "Fac", ramp, "Fac"), wire(grain, "Fac", surface, "Roughness"),
+            wire(ramp, "Color", mix, "ColorA"), wire(mix, "Color", surface, "BaseColor")
+        ])
+    }
+
+    func testBlenderNoiseGraphSharedEdits() throws {
+        // Reopened Blender 5.3 CPU readings for Left and Right in blend_shared_materials.py.
+        // The first edit moves both stops past the old high stop in one transaction.
+        var graph = grainGraph()
+        let uv: [SIMD2<Float>] = [[0.125, 0.25], [0.125, 0.75]]
+        func check(_ finish: SIMD2<Float>, _ palette: SIMD4<Float>, _ mixed: SIMD4<Float>, line: UInt = #line) throws {
+            let compiled = try BlenderNoiseProgram(graph)
+            let left = try compiled.samples(at: uv)
+            let right = try compiled.samples(at: Array(uv.reversed()))
+            XCTAssertEqual(left, Array(right.reversed()), line: line)
+            XCTAssertEqual(left[0].roughness, finish.x, accuracy: 1e-6, line: line)
+            XCTAssertEqual(left[1].roughness, finish.y, accuracy: 1e-6, line: line)
+            for i in 0..<4 {
+                XCTAssertEqual(left[0].palette[i], palette[i], accuracy: 1e-6, line: line)
+                XCTAssertEqual(left[0].baseColor[i], mixed[i], accuracy: 1e-6, line: line)
+            }
+        }
+        try check([0.541768074, 0.437167674], [0.593886912, 0.375060856, 0.166646391, 1], [0.632915199, 0.406295657, 0.187484801, 1])
+        graph.nodes[1].parameters["scale"] = .float(9.5)
+        graph.nodes[1].parameters["roughness"] = .float(0.6875)
+        graph.nodes[2].ramp = ShaderColorRamp(stops: [.init(0.8125, [0.125, 0.25, 0.375, 1]), .init(0.875, [0.25, 0.75, 0.375, 1])])
+        graph.nodes[3].parameters["fac"] = .float(0.625)
+        graph.nodes[3].parameters["colorB"] = .color([0.125, 0.375, 0.875, 1])
+        try check([0.602634013, 0.605117917], [0.125, 0.25, 0.375, 1], [0.125, 0.328125, 0.6875, 1])
+        // Also exercise an edited gradient between the stops, beyond the flat left edge above.
+        let edited = graph
+        graph.nodes[2].ramp = ShaderColorRamp(stops: [.init(0.125, [0.03125, 0.125, 0.25, 1]), .init(0.875, [0.25, 0.75, 0.375, 1])])
+        graph.nodes[3].parameters["colorB"] = .color([0.125, 0.5, 0.875, 1])
+        try check([0.602634013, 0.605117917], [0.170559913, 0.523028374, 0.329605669, 1], [0.142084971, 0.50863564, 0.670477152, 1])
+        graph = edited
+        graph.nodes[1].name = "Renamed by artist"
+        graph.nodes[1].parameters["scale"] = .float(6.25)
+        graph.nodes[2].parameters["stop1"] = .color([0.875, 0.25, 0.75, 1])
+        graph.nodes[3].parameters["fac"] = .float(0.5)
+        try check([0.473115921, 0.435295165], [0.125, 0.25, 0.375, 1], [0.125, 0.3125, 0.625, 1])
+        graph.nodes[1].parameters["roughness"] = .float(0.5)
+        graph.nodes.reverse()
+        graph.links.reverse()
+        try check([0.431713581, 0.43566829], [0.125, 0.25, 0.375, 1], [0.125, 0.3125, 0.625, 1])
+    }
+
+    func testBlenderNoiseGraphChecksSourceUVsBeforeEvaluation() throws {
+        var graph = grainGraph()
+        graph.nodes[1].parameters["scale"] = .float(1000)
+        graph.nodes[1].parameters["roughness"] = .float(1)
+        let program = try BlenderNoiseProgram(graph)
+        let corners: [SIMD2<Float>] = [[0, 0], [0.03125, 0.84375], [1, 1]]
+        let batch = (0...NodeFrame.width).map { corners[$0 % corners.count] }
+        let result = try program.samples(at: batch)
+        XCTAssertEqual(result.count, batch.count)
+        XCTAssertEqual(result.last, result[NodeFrame.width % corners.count])
+        XCTAssertNotEqual(result.first, result.last)
+        XCTAssertEqual(try program.samples(at: []), [])
+        for bad: SIMD2<Float> in [[0.538826108, 0.264856726], [-0.25, 0], [0, 1.25], [.nan, 1], [0, .infinity]] {
+            XCTAssertThrowsError(try program.samples(at: batch + [bad]))
+        }
+    }
+
+    func testBlenderNoiseGraphRefusesUnsupportedProfilesBeforeDefaults() throws {
+        func reject(_ edit: (inout ShaderNodeGraph) -> Void, line: UInt = #line) {
+            var graph = grainGraph()
+            edit(&graph)
+            XCTAssertThrowsError(try BlenderNoiseProgram(graph), line: line)
+        }
+        reject { $0.nodes[1].parameters["sampling"] = nil }
+        reject { $0.nodes[1].parameters["sampling"] = .string("native") }
+        reject { $0.nodes[1].parameters["type"] = .string("ridged") }
+        reject { $0.nodes[1].parameters["detail"] = .float(2.25) }
+        reject { $0.nodes[1].parameters["lacunarity"] = .float(2.02) }
+        reject { $0.nodes[1].parameters["distortion"] = .float(0.01) }
+        reject { $0.nodes[1].parameters["scale"] = .float(Double(1000).nextUp) }
+        reject { $0.nodes[1].parameters["roughness"] = .float(.nan) }
+        reject { $0.nodes[1].parameters["roughness"] = .float(Double(1).nextUp) }
+        reject { $0.nodes[1].parameters["normalize"] = .bool(false) }
+        reject { $0.nodes[1].parameters["dimensions"] = .int(4) }
+        reject { $0.nodes[1].parameters["scale"] = nil }
+        reject { $0.nodes[2].parameters["interpolation"] = .string("ease") }
+        reject { $0.nodes[2].parameters["stopCount"] = .int(3) }
+        reject { $0.nodes[2].parameters["at0"] = .float(0.875) }
+        reject { $0.nodes[2].parameters["at0"] = .float(Double(0.75).nextDown) }
+        reject { $0.nodes[2].parameters["stop0"] = .color([0, 0, 0, 0.5]) }
+        reject { $0.nodes[3].parameters["colorB"] = .color([0, 1, 2, 1]) }
+        reject { $0.nodes[3].parameters["fac"] = .float(1.1) }
+        reject { $0.nodes[3].parameters["mode"] = .string("multiply") }
+        reject { $0.nodes[3].parameters["clamp"] = .bool(true) }
+        reject { $0.nodes[4].parameters["alpha"] = .float(0.75) }
+        reject { $0.nodes[4].parameters["emissionStrength"] = .float(1) }
+        reject { $0.nodes[4].parameters["roughness"] = .float(.infinity) }
+        reject { $0.nodes[3].parameters["colorA"] = .color([.nan, 0, 0, 1]) }
+        reject { $0.nodes[2].parameters["fac"] = .string("0.5") }
+        reject { $0.links[0].fromSocket = "Object" }
+        reject { $0.links[1].fromSocket = "Color" }
+        reject { $0.links[1].fromSocket = "Unknown" }
+        reject { $0.links[2].toSocket = "Metallic" }
+        reject { $0.links[2] = $0.links[1] }
+        reject { $0.links.append(wire($0.nodes[0], "UV", $0.nodes[1], "Scale")) }
+        reject { $0.nodes.append(node(.value)) }
+        reject { $0.maps = ShaderNodeMaps() }
+        reject { $0.colorGroup = NodeGraphID() }
+    }
+
+    func testBlenderNoiseGraphCannotLeakIntoLegacyPaths() throws {
+        let graph = grainGraph()
+        XCTAssertTrue(graph.needsMaterialNodes)
+        XCTAssertThrowsError(try graph.validateNodes())
+        XCTAssertThrowsError(try MaterialNodeProgram(graph, roots: [.output(graph.nodes[1].id)]))
+        XCTAssertThrowsError(try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 8, height: 8).get())
+        // Check compilation with no ramp or nonstandard numeric settings to block it incidentally.
+        let noise = node(.noiseTexture)
+        XCTAssertNil(noise.parameters["sampling"])
+        XCTAssertEqual(noise.parameters["detail"], .int(4))
+        XCTAssertEqual(noise.parameters["scale"], .float(8))
+        let surface = node(.principledOutput)
+        var simple = ShaderNodeGraph(nodes: [noise, surface], links: [wire(noise, "Fac", surface, "Roughness")])
+        let old = try ShaderGraphCompiler.compileToMSL(graph: simple).get()
+        simple.nodes[0].parameters["sampling"] = .string("native")
+        XCTAssertEqual(try ShaderGraphCompiler.compileToMSL(graph: simple).get(), old)
+        XCTAssertFalse(simple.needsMaterialNodes)
+        for bad: NodeValue in [.string("blender"), .string("unknown"), .bool(true)] {
+            simple.nodes[0].parameters["sampling"] = bad
+            XCTAssertThrowsError(try simple.validateNodes())
+            XCTAssertThrowsError(try ShaderGraphCompiler.compileToMSL(graph: simple).get())
+        }
+    }
+
+    private func sharedGrain(_ left: MeshHandle, _ right: MeshHandle) -> (DocumentSnapshot, MaterialID) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let material = MaterialResource(name: "Shared Grain")
+        doc.materials[material.id] = material
+        for (name, mesh) in [("Left", left), ("Right", right)] {
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID,
+                                     kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc.meshes[mesh.meshID] = mesh
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+        }
+        return (doc, material.id)
+    }
+
+    func testBlenderNoisePreflightResolvesEveryNamedMap() throws {
+        // Both named maps have ID 1, in different list positions. Neither is the edit map.
+        func plane(_ v: Float) throws -> MeshHandle {
+            try MeshHandle.plane().addingUVLayer(name: "Grain", coordinates: [[0.125, v], [1, 0], [1, 1], [0, 1]])
+        }
+        let left = try plane(0.75), right = try plane(0.25).movingLayer(1, to: 0)
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        let plan = try BlenderNoisePreflight(graph, uvMap: "Grain", for: id, in: doc)
+        XCTAssertEqual(plan.uvLayerID, 1)
+        var native = graph
+        native.nodes[1].parameters["sampling"] = nil
+        XCTAssertThrowsError(try BlenderNoisePreflight(native, uvMap: "Grain", for: id, in: doc))
+        XCTAssertEqual(plan.layers, [left.meshID: 1, right.meshID: 1])
+        let inputs = try [left, right].map { mesh -> SIMD2<Float> in
+            let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: plan.uvLayerID)?.first)
+            return [uv.x, 1 - uv.y]
+        }
+        let samples = try plan.program.samples(at: inputs)
+        XCTAssertEqual(samples[0].roughness, 0.541768074, accuracy: 1e-6)
+        XCTAssertEqual(samples[1].roughness, 0.437167674, accuracy: 1e-6)
+        doc.objectOrder.reverse()
+        doc.revision += 1
+        try plan.validate(graph, uvMap: "Grain", for: id, in: doc)
+        XCTAssertNil(doc.materials[id]?.shaderGraph)
+        XCTAssertTrue(doc.images.isEmpty)
+    }
+
+    func testBlenderNoisePreflightRequiresCompatibleRenderMapsWhenNumbersDiffer() throws {
+        let left = MeshHandle.plane()
+        let right = try MeshHandle.plane().renamingLayer(0, name: "Other").addingUVLayer(name: "UVMap")
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        func resolve() throws -> BlenderNoisePreflight {
+            try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        }
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = try right.settingRenderUVLayer(1)
+        let plan = try resolve()
+        XCTAssertNil(plan.uvLayerID)
+        XCTAssertEqual(plan.layers, [left.meshID: 0, right.meshID: 1])
+        doc.meshes[right.meshID] = right
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+        doc.meshes[right.meshID] = try right.renamingLayer(1, name: "Wrong")
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = nil
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = MeshHandle.empty(id: right.meshID)
+        XCTAssertThrowsError(try resolve())
+        doc.meshes[right.meshID] = try right.settingRenderUVLayer(1).replacingUVLayer(1, coordinates: [[0, 0], [1, 0], [1, 1], [0, 1.5]])
+        XCTAssertThrowsError(try resolve())
+        doc.objects.removeAll()
+        XCTAssertThrowsError(try resolve())
+    }
+
+    func testBlenderNoisePreflightChecksUnmappedCornersOnTheSelectedLayerOnly() throws {
+        // Missing imported UV data still supplies a full array of zero coordinates.
+        let bare = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                               faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let right = try bare.addingUVLayer(name: "Detail", coordinates: [[0, 0], [1, 0], [0, 1]])
+        let left = try MeshHandle.plane().addingUVLayer(name: "Detail")
+        var (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph()
+        XCTAssertThrowsError(try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertNoThrow(try BlenderNoisePreflight(graph, uvMap: "Detail", for: id, in: doc))
+        doc.meshes[right.meshID] = try right.activatingUVLayer(1)
+        XCTAssertThrowsError(try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertNoThrow(try BlenderNoisePreflight(graph, uvMap: "Detail", for: id, in: doc))
+    }
+
+    func testBlenderNoisePreflightChecksBothBindingsAndTheirImages() throws {
+        let left = try MeshHandle.plane().addingUVLayer(name: "Other")
+        var (doc, id) = sharedGrain(left, try MeshHandle.plane().addingUVLayer(name: "Other"))
+        let graph = grainGraph()
+        func packed(_ red: UInt8, id: ImageID = ImageID()) throws -> PolyCore.ImageResource {
+            let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([red, 0, 0, 255]), width: 1, height: 1).get()
+            return ImageResource(id: id, name: "Packed.png", format: .png, width: 1, height: 1, encodedBytes: bytes)
+        }
+        let image = try packed(32)
+        func resolve() throws -> BlenderNoisePreflight {
+            try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        }
+        doc.materials[id]?.baseColorTexture = TextureBinding(imageID: image.id)
+        XCTAssertThrowsError(try resolve())
+        doc.images[image.id] = image
+        doc.materials[id]?.metallicRoughnessTexture = TextureBinding(imageID: image.id, uvLayerID: 1)
+        XCTAssertThrowsError(try resolve())
+        doc.materials[id]?.metallicRoughnessTexture?.uvLayerID = 0
+        let plan = try resolve()
+        XCTAssertEqual(plan.uvLayerID, 0)
+        XCTAssertEqual(doc.images[image.id], image)
+        doc.materials[id]?.baseColorTexture?.udimTiles = [1001: image.id]
+        XCTAssertThrowsError(try resolve())
+        doc.materials[id]?.baseColorTexture?.udimTiles = nil
+        // A valid replacement under the old image ID is a new dependency.
+        doc.images[image.id] = try packed(128, id: image.id)
+        XCTAssertNoThrow(try resolve())
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+        doc.images[image.id] = image
+        try plan.validate(graph, uvMap: "UVMap", for: id, in: doc)
+        doc.images[image.id]?.isMissingOrCorrupt = true
+        XCTAssertThrowsError(try resolve())
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: doc))
+    }
+
+    func testBlenderNoisePreflightRejectsStaleInputsAtTheSameRevision() throws {
+        let left = MeshHandle.plane(), right = MeshHandle.plane()
+        let (doc, id) = sharedGrain(left, right)
+        let graph = grainGraph(), plan = try BlenderNoisePreflight(graph, uvMap: "UVMap", for: id, in: doc)
+        var edit = graph
+        edit.nodes[1].parameters["scale"] = .float(9.5)
+        XCTAssertThrowsError(try plan.validate(edit, uvMap: "UVMap", for: id, in: doc))
+        XCTAssertThrowsError(try plan.validate(graph, uvMap: "Other", for: id, in: doc))
+        func stale(_ change: (inout DocumentSnapshot) throws -> Void, line: UInt = #line) throws {
+            var next = doc
+            try change(&next)
+            XCTAssertThrowsError(try plan.validate(graph, uvMap: "UVMap", for: id, in: next), line: line)
+        }
+        try stale { $0.documentID = DocumentID() }
+        try stale { $0.materials[id]?.metallicFactor = 0.75 }
+        try stale { $0.objects[doc.objectOrder[1]] = nil }
+        try stale { next in
+            let copy = SceneObject(name: "Instance", collectionID: next.rootCollectionID,
+                                   kind: .mesh(.init(meshID: right.meshID, materialSlots: [id])))
+            next.objects[copy.id] = copy
+            next.objectOrder.append(copy.id)
+        }
+        try stale { $0.objects[doc.objectOrder[0]]?.kind = .mesh(.init(meshID: right.meshID, materialSlots: [id])) }
+        try stale { $0.meshes[left.meshID] = try left.replacingUVLayer(0, coordinates: [[0.125, 0.75], [1, 0], [1, 1], [0, 1]]) }
+        try plan.validate(graph, uvMap: "UVMap", for: id, in: doc)
+    }
+
+    func testBlenderNoiseGraphCannotBecomeLiveBeforeStorageSupport() throws {
+        let graph = grainGraph()
+        let (doc, id, _) = try scene(ShaderNodeGraph())
+        var material = try XCTUnwrap(doc.materials[id])
+        material.shaderGraph = graph
+        XCTAssertThrowsError(try apply(.setShaderGraph(materialID: id, graph: graph), doc))
+        XCTAssertThrowsError(try apply(.createMaterial(material: MaterialResource(shaderGraph: graph)), doc))
+        XCTAssertThrowsError(try apply(.updateMaterial(material: material), doc))
+        XCTAssertThrowsError(try apply(.setMaterialNodes(material: material, images: []), doc))
+        XCTAssertThrowsError(try MaterialNodeBaker.bake(graph, for: id, in: doc, resolution: 8))
+        XCTAssertTrue(MaterialNodeBaker.pictures(of: graph, images: [:]).isEmpty)
+    }
+
     func testBlenderVoronoiMatchesCycles() throws {
         // First texel in the 128² Cycles references in Scripts/Parity/voronoi_blender.py.
         let p = SIMD3<Float>(-0.49609375, -0.49609375, 0.17) * 3.7

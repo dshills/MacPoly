@@ -65,6 +65,108 @@ final class FBXImportTests: XCTestCase {
         XCTAssertTrue(messages(result).contains("Broken"))
     }
 
+    func testFBXRejectsShapeOffsetsOnLiveSubdivision() throws {
+        for panel in [AnimatedPanel.bend, .mix, .remote, .lift] {
+            for mixed in [false, true] {
+                try panel.checkBlocked(.fbx, panel.scene(mixed: mixed))
+            }
+        }
+        let doc = try AnimatedPanel.lift.scene(mixed: true)
+        let selected = SelectionState(selectedObjectIDs: [try XCTUnwrap(doc.objectOrder.last)])
+        XCTAssertFalse(ExchangeRegistry.preflight(.fbx, snapshot: doc, selection: selected).isBlocked)
+        for frame in 0...2 {
+            let frozen = FBXExporter(doc, options: .init(frame: frame))
+            XCTAssertFalse(frozen.report.isBlocked)
+            let shape = try XCTUnwrap(frozen.scene.geometries.first { $0.name == "Panel" })
+            XCTAssertTrue(shape.shapes.isEmpty)
+            XCTAssertEqual(shape.points.count, 9)
+            XCTAssertTrue(shape.points.allSatisfy { $0.y == Double(frame) / 2 })
+        }
+    }
+
+    func testFBXSkinnedSubdivisionStillProjectsMotion() throws {
+        var doc = try AnimatedPanel.lift.scene()
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let mesh = try XCTUnwrap(doc.meshes[data.meshID])
+        let rig = SkeletonResource.makeTwoBoneRig()
+        doc.skeletons[rig.id] = rig
+        data.skinBinding = .computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig)
+        func export(_ stack: [ModifierSpec]) -> FBXExporter {
+            data.modifiers = stack
+            doc.objects[id]?.kind = .mesh(data)
+            return FBXExporter(doc, options: .init())
+        }
+
+        let sub = data.modifiers[0]
+        let hidden = ModifierSpec(kind: sub.kind, hiddenIn: .finalRender)
+        let zero = ModifierSpec(kind: .subdivide(levels: 0, viewportLevels: nil, preserveBoundaries: true))
+        let array = ModifierSpec(kind: .array(count: 2, offset: [4, 0, 0], rotationDegrees: .zero, scale: .one))
+        let hiddenArray = ModifierSpec(kind: array.kind, hiddenIn: .finalRender)
+        let canvasOnly = ModifierSpec(kind: array.kind, hiddenIn: .canvas)
+
+        // Only the first effective stage determines eligibility. Sample the entire render stack.
+        let cases: [([ModifierSpec], Int)] = [
+            ([sub], 9), ([hidden, sub], 9), ([zero, sub], 9), ([hiddenArray, sub], 9),
+            ([hidden, zero, sub, array], 18)
+        ]
+        for (stack, count) in cases {
+            let result = export(stack)
+            XCTAssertFalse(result.report.isBlocked)
+            XCTAssertTrue(result.report.losses.contains { $0.message == SmoothMotion.loss })
+            let geometry = try XCTUnwrap(result.scene.geometries.first)
+            XCTAssertTrue(geometry.clusters.isEmpty)
+            XCTAssertEqual(geometry.points.count, count)
+            XCTAssertEqual(geometry.shapes.count, 2)
+            for (i, shape) in geometry.shapes.enumerated() {
+                XCTAssertEqual(shape.deltas, Array(repeating: [0, Double(i + 1) / 2, 0], count: count))
+            }
+        }
+
+        // Without render subdivision, retain the skin and original editable lift.
+        for stack in [[hidden], [zero], [hidden, zero]] {
+            let result = export(stack)
+            XCTAssertFalse(result.report.isBlocked)
+            XCTAssertFalse(result.report.losses.contains { $0.message == SmoothMotion.loss })
+            let geometry = try XCTUnwrap(result.scene.geometries.first)
+            XCTAssertFalse(geometry.clusters.isEmpty)
+            XCTAssertEqual(geometry.points.count, 4)
+            XCTAssertEqual(geometry.shapes.map(\.name), ["Lift"])
+        }
+
+        for stack in [[array, sub], [hidden, array, sub], [zero, canvasOnly, sub]] {
+            let result = export(stack)
+            XCTAssertTrue(result.report.isBlocked)
+            XCTAssertFalse(result.report.losses.contains { $0.message == SmoothMotion.loss })
+        }
+    }
+
+    func testFBXInactiveSubdivisionKeepsEditableShapes() throws {
+        var doc = try AnimatedPanel.lift.scene()
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        var disabled = data.modifiers[0], hidden = disabled
+        disabled.enabled = false
+        hidden.hiddenIn = .finalRender
+        let zero = ModifierSpec(kind: .subdivide(levels: 0, viewportLevels: nil, preserveBoundaries: true))
+        for stack in [[], [disabled], [hidden], [zero]] {
+            data.modifiers = stack
+            doc.objects[id]?.kind = .mesh(data)
+            let export = FBXExporter(doc, options: .init())
+            XCTAssertFalse(export.report.isBlocked)
+            let shape = try XCTUnwrap(export.scene.geometries.first?.shapes.first)
+            XCTAssertEqual(shape.deltas, Array(repeating: [0, 1, 0], count: 4))
+        }
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 0, preserveBoundaries: true))]
+        data.shapeKeys = []
+        doc.clips = [:]
+        doc.renderSettings.activeClipID = nil
+        doc.objects[id]?.kind = .mesh(data)
+        let still = FBXExporter(doc, options: .init())
+        XCTAssertFalse(still.report.isBlocked)
+        XCTAssertEqual(still.scene.geometries.first?.points.count, 9)
+    }
+
     func testReopenedRigMatchesAtEveryFrame() throws {
         let arm = GameAssetFixtures.arm(), result = try reopened(arm.doc), doc = result.snapshot
         XCTAssertEqual(messages(result), "")

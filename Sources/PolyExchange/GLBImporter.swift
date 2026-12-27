@@ -134,7 +134,9 @@ public enum GLBImporter {
 
         if let usedExts = root["extensionsUsed"] as? [Any] {
             for item in usedExts {
-                if let extName = item as? String, !supportedExtensions.contains(extName) {
+                // We read optional baked light bindings without accepting the extension as required.
+                if let extName = item as? String, !supportedExtensions.contains(extName),
+                   extName != GLBExporter.bakedLightExtension {
                     warnings.append(DiagnosticItem(
                         code: "GLB_UNSUPPORTED_EXTENSION_USED",
                         severity: .warning,

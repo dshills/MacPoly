@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import PolyCore
+import PolyGeometry
 import os
 import simd
 
@@ -19,6 +20,8 @@ final class MeshMotionPlayback: Sendable {
         let source: MeshHandle
         let motion: String
         let fits: Bool
+        /// Retain the undeformed split selection across frames, including zero weights.
+        var subdivisionCage: MeshHandle?
         /// The last moved mesh. Camera and selection changes ask for the same frame again.
         var key: String?
         var mesh: MeshHandle?
@@ -45,13 +48,32 @@ final class MeshMotionPlayback: Sendable {
             let isSculpted = snapshot.sculpts[data.meshID] != nil
             if entry.fits, !isSculpted {
                 let place = played.cache?.place(at: TimeClock.ticksToSeconds(tick)) ?? Self.place(of: tick, in: motion)
-                let key = Self.key(source: source, motion: motion, place: place)
-                if entry.key != key || entry.mesh == nil {
-                    let moved = SkinningEvaluator.moving(source, to: motion.positions(at: place), by: source.moving)
-                    (entry.key, entry.mesh, entry.isClone) = (key, moved.mesh, moved.positionClone)
-                }
+                // Only a point cache replaces all deformation. Solved physics can still
+                // have shape keys and skinning between playback and subdivision.
+                let keepsFolds = played.cache != nil && data.geometryGraph == nil &&
+                    ModifierStackEvaluator.keepsFoldsUntilSubdivision(data.modifiers, quality: .full)
+                let key = Self.key(source: source, motion: motion, place: place, keepsFolds: keepsFolds)
                 // Linked objects keep the authored mesh, so the moved one gets an address of its own.
                 let address = Self.address(for: id)
+                if entry.key != key || entry.mesh == nil {
+                    if keepsFolds, source.hasQuadSplits, entry.subdivisionCage == nil {
+                        // Select parents before moving the points. The transient ID keeps
+                        // static edits with identical positions out of this stack's cache.
+                        let rest = source.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+                        entry.subdivisionCage = source.deformedKeepingFolds(to: rest)?.clone(withNewID: address)
+                    }
+                    let cage = keepsFolds ? entry.subdivisionCage ?? source : source
+                    let moved = SkinningEvaluator.moving(cage, to: motion.positions(at: place)) { points in
+                        // Keep the ordinary transport of authored corner normals. If a quad
+                        // folds, try a certified moving surface before triangulating the cage.
+                        let ordinary = cage.moving(to: points)
+                        if keepsFolds, case .failure = ordinary, let folded = cage.deformedKeepingFolds(to: points) {
+                            return .success(folded)
+                        }
+                        return ordinary
+                    }
+                    (entry.key, entry.mesh, entry.isClone) = (key, moved.mesh, moved.positionClone)
+                }
                 result.snapshot.meshes[address] = entry.mesh
                 result.snapshot.geometrySources[address] = snapshot.geometrySources[data.meshID]
                 data.meshID = address
@@ -93,8 +115,8 @@ final class MeshMotionPlayback: Sendable {
         return max(Double(motion.startFrame), min(Double(motion.startFrame + motion.frameCount - 1), place))
     }
 
-    private static func key(source: MeshHandle, motion: MeshMotion, place: Double) -> String {
-        let text = "motion/" + source.contentHashHex + "/" + motion.digest + "/" + String(place.bitPattern)
+    private static func key(source: MeshHandle, motion: MeshMotion, place: Double, keepsFolds: Bool) -> String {
+        let text = (keepsFolds ? "motion/subdivide/" : "motion/") + source.contentHashHex + "/" + motion.digest + "/" + String(place.bitPattern)
         return EvaluatedRenderMesh.positionNamespace + Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
     }
 

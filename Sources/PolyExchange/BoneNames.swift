@@ -32,8 +32,10 @@ struct BoneNames {
 
     /// Says which object got another name. Call it for each name that an object wanted and got.
     mutating func gave(_ wanted: String, _ got: String) {
-        if got != Self.clean(wanted), taken.contains(Self.clean(wanted)) {
-            notes.append("The object “\(Self.clean(wanted))” is called “\(got)” in the file, because a bone has that name.")
-        }
+        let name = Self.clean(wanted)
+        guard !name.isEmpty, got != name else { return }
+        // A name allocated to an earlier object can displace a later one too.
+        let reason = taken.contains(name) ? "a bone has that name" : "its original name is already in use"
+        notes.append("The object “\(name)” is called “\(got)” in the file, because \(reason).")
     }
 }
