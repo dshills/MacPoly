@@ -144,7 +144,135 @@ extension MacPolyDocumentController {
         InterfaceSnapshots.isReady = { session.image != nil && !session.updating && session.error.isEmpty }
     }
 
-    private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState,
+    private func checkStep(_ tag: String, prior: StudioCharacter,
+                           press: @MainActor (String, Bool, Bool) async throws -> Void,
+                           picture: @MainActor (String) async throws -> Void,
+                           settle: @MainActor () async throws -> Void) async throws {
+        func expect(_ result: Bool, _ message: String) throws {
+            if !result { throw PolyCoreError.invalidOperation("Leg check failed at \(message)") }
+        }
+        func act(_ name: String) async throws { try await press(name, false, false) }
+        func adjust(_ name: String, _ amount: Int) async throws {
+            for _ in 0..<abs(amount) { try await press("control." + name, amount > 0, amount < 0) }
+        }
+        func pin(_ time: Int) async throws {
+            session.seekTimeline(time)
+            try await act("poseEdit")
+            try await act("poseZero")
+            try await act("poseApply")
+            try expect(session.poseKey?.cue.isSource == true, "source anchor")
+        }
+        let left = tag == "Mira", leg = left ? "leftLeg" : "rightLeg", foot = left ? "leftFoot" : "rightFoot"
+        if !session.poseRegion.lowerBody { try await act("posePage.Legs & feet") }
+        try await act("region." + leg)
+        try await settle()
+        let last = session.frameCount
+        try expect(session.poseKeys.isEmpty && prior.poseKeys(.rightWrist, last: last).count == 3
+                   && prior.poseKeys(.head, last: last).count == 2, "prior performance")
+        session.angle = left ? 48 : -48
+        session.seekTimeline(36)
+        try await picture(tag + "-before")
+        let source = session.image?.dataProvider?.data
+        try await act("poseEdit")
+        try await adjust("Step height", 3)
+        try await act("posePrev")
+        try expect(!session.save() && session.recipe == prior, "isolated trial")
+        try await act("poseCancel")
+        try expect(session.timelineFrame == 36 && !session.canUndo, "cancel")
+        try await pin(12)
+        try await pin(48)
+        session.seekTimeline(35)
+        try await act("poseEdit")
+        try await adjust("Step height", 6)
+        try await adjust("Forward", 3)
+        try await adjust("Outward", 2)
+        try await act("poseApply")
+        let early = session.recipe
+        try await act("poseEdit")
+        session.seekTimeline(48)
+        try expect(session.poseDestinationTaken, "collision")
+        session.applyPoseKey()
+        try expect(session.poseTrial != nil && session.recipe == early, "occupied destination")
+        try await act("poseCancel")
+        try await act("poseEdit")
+        try await act("poseNext")
+        try await picture(tag + "-step")
+        try expect(abs((session.footFrame?.delta.y ?? 0) - 0.18) < 0.00001, "preview travel")
+        try await act("poseApply")
+        let moved = session.recipe
+        try expect(session.poseKeys.map(\.frame) == [12,36,48], "retime")
+        try await act("undo")
+        try expect(session.recipe == early, "one retime undo")
+        try await act("redo")
+        try expect(session.recipe == moved, "redo")
+        try await settle()
+        guard let source, let after = session.image?.dataProvider?.data, !CFEqual(source, after) else {
+            throw PolyCoreError.invalidOperation("Leg did not change the displayed image.")
+        }
+        try await act("poseSource")
+        try await picture(tag + "-compare")
+        guard let image = session.image?.dataProvider?.data, CFEqual(source, image) else {
+            throw PolyCoreError.invalidOperation("Leg source comparison changed pixels.")
+        }
+        try await act("poseClear")
+        try expect(session.recipe == prior, "clear")
+        try await act("undo")
+        try await act("poseDelete")
+        try expect(session.poseKeys.map(\.frame) == [12,48], "delete")
+        try await act("undo")
+        try expect(session.recipe == moved, "restore")
+        try await act("region." + foot)
+        try await pin(12)
+        try await pin(48)
+        session.seekTimeline(36)
+        try await act("poseEdit")
+        try await adjust("Heel up", left ? -3 : 3)
+        try await adjust("Turn out", 2)
+        try await picture(tag + "-foot")
+        try await act("poseApply")
+        let both = session.recipe
+        var cleared = both
+        for region in StudioCharacter.PoseRegion.allCases where region.lowerBody {
+            try cleared.editPose(.clear, region: region, frame: 0, last: last)
+        }
+        try expect(cleared == prior, "clothing, pose, hands and face")
+        session.portrait = false
+        session.angle = left ? 28 : -28
+        session.refresh()
+        try await picture(tag + "-full")
+        try await act("clip")
+        try await act("motion.walk")
+        try await act("poseKeys")
+        try await act("region." + leg)
+        try await settle()
+        let track = session.footTrack
+        guard let free = track.lastIndex(where: { $0.influence == 1 }),
+              let held = track.firstIndex(where: { $0.protected && $0.influence == 0 }) else {
+            throw PolyCoreError.invalidOperation("Walk has no plant or swing.")
+        }
+        session.seekTimeline(free)
+        try await act("poseEdit")
+        try await adjust("Step height", 4)
+        try await act("poseApply")
+        try await picture(tag + "-swing")
+        try expect((session.footFrame?.delta.y ?? 0) > 0.119, "swing")
+        session.seekTimeline(held)
+        try await picture(tag + "-plant")
+        try expect(session.footFrame?.protected == true && session.footFrame?.delta == .zero, "plant")
+        print("STUDIO LEG \(tag) Walk swing F\(free) protected F\(held) count \(track.filter(\.protected).count)/\(track.count)")
+        try await act("undo")
+        try await act("undo")
+        try await settle()
+        try expect(session.recipe == both, "Wave restored")
+        try await act("save")
+        try await act("poseClear")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == both && !session.isEdited && !session.canUndo, "save and reopen")
+        print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
+    }
+
+    private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -176,131 +304,137 @@ extension MacPolyDocumentController {
             session.angle = -24
             try await act("Motion")
             try await act("poseKeys")
-            try await act("region.rightWrist")
-            try await settle()
-            let end = session.frameCount
-            try expect(session.poseTimeline && end >= 48 && session.timelineReady && session.poseKeys.isEmpty, "ready")
-            try await act("poseEnd")
-            try expect(session.timelineFrame == end, "playable endpoint")
-            try await act("poseStart")
-            try await press("poseScrub", true, false)
-            try expect(session.timelineFrame > 0, "scrub")
-            session.seekTimeline(36)
-            try await picture(tag + "-before")
-            let beforeImage = session.image?.dataProvider?.data
-            try await act("poseEdit")
-            try await adjust("Wrist roll", by: 2)
-            try await act("posePrev")
-            try expect(session.previewingKey && !session.save() && session.recipe == prior, "draft isolation")
-            try await act("poseCancel")
-            try expect(session.timelineFrame == 36 && session.recipe == prior && !session.canUndo, "cancel")
-            try await source(12)
-            try await source(48)
-            session.seekTimeline(35)
-            try await act("poseEdit")
-            try await adjust("Wrist roll", by: 2)
-            try await adjust("Wrist bend", by: 2)
-            try await act("poseApply")
-            let early = session.recipe
-            try await act("poseEdit")
-            session.seekTimeline(48)
-            try expect(session.poseDestinationTaken, "collision")
-            session.applyPoseKey()
-            try expect(session.poseTrial != nil && session.recipe == early, "protect occupied key")
-            try await act("poseCancel")
-            try await act("poseEdit")
-            try await act("poseNext")
-            try await picture(tag + "-retime")
-            try await act("poseApply")
-            let wrist = session.recipe
-            try expect(session.poseKeys.map(\.frame) == [12, 36, 48] && session.poseSample[.roll] > 30, "wrist move")
-            try await act("undo")
-            try expect(session.recipe == early, "one step retime undo")
-            try await act("redo")
-            try expect(session.recipe == wrist, "retime redo")
-            try await picture(tag + "-wrist")
-            guard let beforeImage, let afterImage = session.image?.dataProvider?.data, !CFEqual(beforeImage, afterImage) else {
-                throw PolyCoreError.invalidOperation("Wrist did not change the rendered frame.")
-            }
-            try await act("poseSource")
-            try await settle()
-            guard let comparing = session.image?.dataProvider?.data, CFEqual(beforeImage, comparing) else {
-                throw PolyCoreError.invalidOperation("Wrist comparison did not restore the source image.")
-            }
-            try await act("poseClear")
-            try expect(session.recipe == prior && !session.showingPoseSource, "restore region")
-            try await act("undo")
-            try await act("poseDelete")
-            try expect(session.poseKeys.map(\.frame) == [12, 48], "delete one")
-            try await act("undo")
-            try expect(session.recipe == wrist, "recover deleted key")
-            session.seekTimeline(24)
-            try expect(abs(session.poseSample[.roll] - 17) < 0.01, "halfway roll")
-            try await act("region.leftArm")
-            try await act("poseEdit")
-            try await adjust("Arm lift", by: 3)
-            try await adjust("Elbow bend", by: 2)
-            try await picture(tag + "-arm")
-            try await act("poseApply")
-            try await act("region.spine")
-            try await act("poseEdit")
-            try await adjust("Turn", by: 2)
-            try await act("poseApply")
-            try await settle()
-            try await act("undo")
-            try await act("undo")
-            try expect(session.recipe == wrist, "independent spine and arm")
-            try await act("region.head")
-            session.angle = 0
-            for (frame, steps) in [(18, 3), (36, -3)] {
-                session.seekTimeline(frame)
+            if lower {
+                try await checkStep(tag, prior: prior, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "preserve input recipe")
+            } else {
+                try await act("region.rightWrist")
+                try await settle()
+                let end = session.frameCount
+                try expect(session.poseTimeline && end >= 48 && session.timelineReady && session.poseKeys.isEmpty, "ready")
+                try await act("poseEnd")
+                try expect(session.timelineFrame == end, "playable endpoint")
+                try await act("poseStart")
+                try await press("poseScrub", true, false)
+                try expect(session.timelineFrame > 0, "scrub")
+                session.seekTimeline(36)
+                try await picture(tag + "-before")
+                let beforeImage = session.image?.dataProvider?.data
                 try await act("poseEdit")
-                try await act("poseZero")
-                try await adjust("Turn", by: steps)
+                try await adjust("Wrist roll", by: 2)
+                try await act("posePrev")
+                try expect(session.previewingKey && !session.save() && session.recipe == prior, "draft isolation")
+                try await act("poseCancel")
+                try expect(session.timelineFrame == 36 && session.recipe == prior && !session.canUndo, "cancel")
+                try await source(12)
+                try await source(48)
+                session.seekTimeline(35)
+                try await act("poseEdit")
+                try await adjust("Wrist roll", by: 2)
+                try await adjust("Wrist bend", by: 2)
                 try await act("poseApply")
-                try expect(abs(session.poseSample[.turn] - Double(steps) * 13) < 0.01, "opposite turns")
-                try await picture(tag + "-head-\(frame)")
+                let early = session.recipe
+                try await act("poseEdit")
+                session.seekTimeline(48)
+                try expect(session.poseDestinationTaken, "collision")
+                session.applyPoseKey()
+                try expect(session.poseTrial != nil && session.recipe == early, "protect occupied key")
+                try await act("poseCancel")
+                try await act("poseEdit")
+                try await act("poseNext")
+                try await picture(tag + "-retime")
+                try await act("poseApply")
+                let wrist = session.recipe
+                try expect(session.poseKeys.map(\.frame) == [12, 36, 48] && session.poseSample[.roll] > 30, "wrist move")
+                try await act("undo")
+                try expect(session.recipe == early, "one step retime undo")
+                try await act("redo")
+                try expect(session.recipe == wrist, "retime redo")
+                try await picture(tag + "-wrist")
+                guard let beforeImage, let afterImage = session.image?.dataProvider?.data, !CFEqual(beforeImage, afterImage) else {
+                    throw PolyCoreError.invalidOperation("Wrist did not change the rendered frame.")
+                }
+                try await act("poseSource")
+                try await settle()
+                guard let comparing = session.image?.dataProvider?.data, CFEqual(beforeImage, comparing) else {
+                    throw PolyCoreError.invalidOperation("Wrist comparison did not restore the source image.")
+                }
+                try await act("poseClear")
+                try expect(session.recipe == prior && !session.showingPoseSource, "restore region")
+                try await act("undo")
+                try await act("poseDelete")
+                try expect(session.poseKeys.map(\.frame) == [12, 48], "delete one")
+                try await act("undo")
+                try expect(session.recipe == wrist, "recover deleted key")
+                session.seekTimeline(24)
+                try expect(abs(session.poseSample[.roll] - 17) < 0.01, "halfway roll")
+                try await act("region.leftArm")
+                try await act("poseEdit")
+                try await adjust("Arm lift", by: 3)
+                try await adjust("Elbow bend", by: 2)
+                try await picture(tag + "-arm")
+                try await act("poseApply")
+                try await act("region.spine")
+                try await act("poseEdit")
+                try await adjust("Turn", by: 2)
+                try await act("poseApply")
+                try await settle()
+                try await act("undo")
+                try await act("undo")
+                try expect(session.recipe == wrist, "independent spine and arm")
+                try await act("region.head")
+                session.angle = 0
+                for (frame, steps) in [(18, 3), (36, -3)] {
+                    session.seekTimeline(frame)
+                    try await act("poseEdit")
+                    try await act("poseZero")
+                    try await adjust("Turn", by: steps)
+                    try await act("poseApply")
+                    try expect(abs(session.poseSample[.turn] - Double(steps) * 13) < 0.01, "opposite turns")
+                    try await picture(tag + "-head-\(frame)")
+                }
+                let both = session.recipe
+                try await act("poseCue.18")
+                try await act("posePlay")
+                let deadline = ContinuousClock.now + .seconds(8)
+                while session.timelineFrame == 18 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+                try await act("posePlay")
+                try expect(session.timelineFrame != 18 && !session.playing, "exact playback")
+                session.seekTimeline(17)
+                try await act("Hands")
+                try await act("handPage.Keys")
+                try await settle()
+                try expect(session.timelineFrame == 17 && session.handTimeline, "hand cursor")
+                try await act("Expression")
+                try await settle()
+                try expect(session.timelineFrame == 17 && session.performing, "face cursor")
+                try await act("Motion")
+                try await settle()
+                try expect(session.timelineFrame == 17 && session.poseTimeline, "pose cursor")
+                try await act("clip")
+                try await act("motion.idle")
+                try await act("poseKeys")
+                try await settle()
+                try expect(session.poseKeys.isEmpty && session.omittedPerformances != nil, "idle isolation")
+                try await act("clip")
+                try await act("motion.wave")
+                try await act("poseKeys")
+                try await settle()
+                try expect(session.recipe == both && session.poseKeys.map(\.frame) == [18, 36], "switch back")
+                var cleared = both
+                for region in StudioCharacter.PoseRegion.allCases {
+                    try cleared.editPose(.clear, region: region, frame: 0, last: end)
+                }
+                try expect(cleared == prior, "untouched hand, face, fit, posture")
+                try await act("save")
+                try await act("poseClear")
+                try await act("open")
+                try await settle()
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(session.recipe == both && unchanged && !session.isEdited && !session.canUndo, "save and reopen")
+                print("STUDIO POSE \(tag) Wave 0...\(end), right wrist 12/36/48, head 18/36")
             }
-            let both = session.recipe
-            try await act("poseCue.18")
-            try await act("posePlay")
-            let deadline = ContinuousClock.now + .seconds(8)
-            while session.timelineFrame == 18 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
-            try await act("posePlay")
-            try expect(session.timelineFrame != 18 && !session.playing, "exact playback")
-            session.seekTimeline(17)
-            try await act("Hands")
-            try await act("handPage.Keys")
-            try await settle()
-            try expect(session.timelineFrame == 17 && session.handTimeline, "hand cursor")
-            try await act("Expression")
-            try await settle()
-            try expect(session.timelineFrame == 17 && session.performing, "face cursor")
-            try await act("Motion")
-            try await settle()
-            try expect(session.timelineFrame == 17 && session.poseTimeline, "pose cursor")
-            try await act("clip")
-            try await act("motion.idle")
-            try await act("poseKeys")
-            try await settle()
-            try expect(session.poseKeys.isEmpty && session.omittedPerformances != nil, "idle isolation")
-            try await act("clip")
-            try await act("motion.wave")
-            try await act("poseKeys")
-            try await settle()
-            try expect(session.recipe == both && session.poseKeys.map(\.frame) == [18, 36], "switch back")
-            var cleared = both
-            for region in StudioCharacter.PoseRegion.allCases {
-                try cleared.editPose(.clear, region: region, frame: 0, last: end)
-            }
-            try expect(cleared == prior, "untouched hand, face, fit, posture")
-            try await act("save")
-            try await act("poseClear")
-            try await act("open")
-            try await settle()
-            let unchanged = try Data(contentsOf: url) == original
-            try expect(session.recipe == both && unchanged && !session.isEdited && !session.canUndo, "save and reopen")
-            print("STUDIO POSE \(tag) Wave 0...\(end), right wrist 12/36/48, head 18/36")
             let before = editor.committedSnapshot
             let adding = ContinuousClock.now
             try await act("insert")
@@ -321,7 +455,7 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
-        print("STUDIO PASS pose keys, source, collision, cancel, retime, undo/redo, clip switch, reopen, scene and GLB \(ContinuousClock.now - started)")
+        print("STUDIO PASS \(lower ? "leg and foot" : "pose") keys, source, collision, cancel, retime, undo/redo, clip switch, reopen, scene and GLB \(ContinuousClock.now - started)")
     }
 
     /// Dispatch to this process's native controls, with no system clicks or
@@ -398,8 +532,10 @@ extension MacPolyDocumentController {
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
-        if let input = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
-            try await checkTimedPoses(input, folder: folder, editor: editor, press: act, picture: picture, settle: settle)
+        let legs = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_LEG_INPUT"]
+        if let input = legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil,
+                                      press: act, picture: picture, settle: settle)
             return
         }
         if let input = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_HAND_INPUT"] {
@@ -1401,6 +1537,7 @@ private actor CharacterStudioPreview {
         var portrait: Bool
         var leftHand: Bool?
         var upperBody: Bool
+        var lowerBody: Bool
         var animated: Bool
         var zoom: Double
         var fitting: Bool
@@ -1411,6 +1548,7 @@ private actor CharacterStudioPreview {
         let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
+        let steps: [Bool: [StudioCharacter.FootFrame]]
         let dimensions: [StudioCharacter.BodyFeature: Double]
     }
     private var measure: BodyMeasure?
@@ -1418,8 +1556,9 @@ private actor CharacterStudioPreview {
 
     func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int, exactFrame: Int?) async throws -> Frame {
         try Task.checkCancellation()
-        if previous != recipe || lastView?.animated != view.animated || cached == nil {
-            let result = try model.prepare(recipe, animated: view.animated)
+        if previous != recipe || lastView?.animated != view.animated || cached == nil
+            || (view.lowerBody && cached?.steps.isEmpty == true) {
+            let result = try model.prepare(recipe, animated: view.animated, inspectLegs: view.lowerBody)
             try Task.checkCancellation()
             cached = result
             previous = recipe
@@ -1452,6 +1591,9 @@ private actor CharacterStudioPreview {
             } else if view.fitting && !view.portrait {
                 middle.y = h * (recipe.legs + (1 - recipe.head - recipe.legs) * 0.48)
                 radius = SIMD3(0.29, 0.265, 0.12) * h
+            } else if view.lowerBody && view.portrait {
+                middle.y = h * recipe.legs * 0.51
+                radius = SIMD3(0.26, max(0.27, recipe.legs * 0.56), 0.23) * h
             } else if view.upperBody && view.portrait {
                 middle.y = h * 0.74
                 radius = SIMD3(0.315, 0.31, 0.17) * h
@@ -1493,7 +1635,7 @@ private actor CharacterStudioPreview {
             .filter { !$0.name.hasSuffix(" · R") }
         return Frame(image: image, layers: layers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
-                     arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, dimensions: dimensions)
+                     arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
 }
 
@@ -1567,6 +1709,15 @@ private actor CharacterStudioPreview {
         return handKey != nil && (!trial.replacing || trial.start != timelineFrame)
     }
 
+    private var footFrames: [Bool: [StudioCharacter.FootFrame]] = [:]
+    var footTrack: [StudioCharacter.FootFrame] {
+        guard poseTimeline, poseRegion.lowerBody else { return [] }
+        return footFrames[poseRegion.leftLegSide] ?? []
+    }
+    var footFrame: StudioCharacter.FootFrame? {
+        let track = footTrack
+        return track.indices.contains(timelineFrame) ? track[timelineFrame] : nil
+    }
     private(set) var poseKeysOpen = false
     private(set) var poseRegion = StudioCharacter.PoseRegion.rightWrist
     private(set) var poseTrial: KeyTrial<StudioCharacter.PoseCue>?
@@ -2100,7 +2251,8 @@ private actor CharacterStudioPreview {
         drawing?.cancel()
         let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
-                                                    upperBody: poseTimeline, animated: animated, zoom: zoom, fitting: inspectionFrame != nil,
+                                                    upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
+                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil,
                                                     focus: focusPoint)
         updating = true
         error = ""
@@ -2131,6 +2283,7 @@ private actor CharacterStudioPreview {
                     if hairLayers != frame.layers { hairLayers = frame.layers }
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
+                    if footFrames != frame.steps { footFrames = frame.steps }
                     if recipe != value { continue }
                     if bodyDimensions != frame.dimensions { bodyDimensions = frame.dimensions }
                     if usingTimeline {

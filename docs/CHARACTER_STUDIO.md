@@ -32,7 +32,7 @@ The slider and the minus and plus buttons use the original recipe values. Each b
 
 ## Key the upper body
 
-Open **Motion → Pose keys**. Choose a clip, then select the character’s left or right arm, either wrist, the spine or the head. Switch between **Upper body** and **Full body** to check the edit in context. The orange line marks the current whole frame. A small diamond beside a region means it has keys. It fills at a keyed frame. Click a numbered button to inspect that region’s key.
+Open **Motion → Pose keys → Upper body**. Choose a clip, then select the character’s left or right arm, either wrist, the spine or the head. Switch between **Upper body** and **Full body** to check the edit in context. The orange line marks the current whole frame. A small diamond beside a region means it has keys. It fills at a keyed frame. Click a numbered button to inspect that region’s key.
 
 1. On Wave, select **Right wrist**. At frame 12 choose **Add key → Use source here → Apply key**. Repeat at 48 to mark the end of the edit.
 2. Add a key at 36. Set Wrist roll to +34° and Wrist bend to +22°. The preview follows the moving arm. **Apply key** records one edit. Finger keys authored in **Hands** continue to play relative to the wrist.
@@ -45,6 +45,20 @@ Each region has up to eight keys per motion. Values are signed offsets in degree
 Arm lift and swing rotate the upper arm in its parent’s coordinates. Elbow bends follow the moving arm plane and stop at straight or 150° of flexion. A deeper source bend is preserved. Wrist bend and roll use the same local axes as Standing. Turn and lean split between spine and chest. Head rotation splits between neck and head. Moving a parent moves its descendants in space without changing their local keys. The rig keeps its constraints and lengths. Arm keys move the wrist target and elbow guide with the edited arm. Spine keys carry both arms’ targets and guides. Wrist rotation also drives the existing forearm twist helper. Pose edits retain garment fittings. Recheck clearance after changing a motion. Keys do not pin hands to props or solve clothing collisions.
 
 **Pose keys**, **Hands → Keys** and **Expression → Performance** share an exact frame cursor. **Clip** keeps its 24-interval playback control. The recipe stores all motions. Scene insertion and GLB include Idle, the selected motion and any static Picture Pose. GLB carries sampled rotations. Keep the recipe for the editable region tracks.
+
+## Key legs and feet
+
+Choose **Motion → Pose keys → Legs & feet**. Select the character’s own left or right leg or foot. Check the close-up from the side, then switch to **Full body** to see the hands, torso and balance together.
+
+1. To make a step in Wave, select **Left leg** and add zero offsets at frames 12 and 48 using **Use source here**. These bracket the change. Add a key at 36 with Step height 18 cm, Forward 18 cm and Outward 6 cm. Negative Forward moves back. Negative Outward moves toward the other leg.
+2. Choose **Left foot**. Give it its own zero anchors at 12 and 48. At 36 set Heel up to −21° to lift the toes and Turn out to +14°. Positive pitch raises the heel. The leg and foot have separate keys, even on the same frame.
+3. **Compare source** temporarily mutes only the selected region. Clear a region to remove its offsets or delete a single frame. Move a key by editing it and scrubbing. Occupied destinations are protected. **Cancel** discards the trial and returns to its starting frame. Applying a change creates one undo step.
+
+The leg target uses centimeters along the figure’s up, forward and outward axes. The pelvis stays on the source path. The two-bone solver follows the original knee guide. The inspector reports the resolved change in ankle height relative to the source, including the effect of foot rotation. **Step limited** indicates a reduced horizontal offset or a reach limit. Step and foot tracks have the same eight-key limit and timing rules as the upper body.
+
+- On standing gestures and Idle, lift before moving sideways or forward. Horizontal travel blends in over the first 2 cm of clearance. Pitch pivots near the toe or heel while grounded. An intentional turn can swivel the shoe in place. Use zero anchors to mark where a planted interval must stay unchanged.
+- On Walk, Run, Dance and Jump, orange marks protect estimated source contacts. Three sole landmarks use the generated rig and measured shoe dimensions on a flat floor. At or below 2 mm of estimated clearance the original leg and foot motion plays intact. Offsets blend in over the next centimeter. A key over an orange interval can still affect nearby airborne frames. Scrub to a gap to see its effect.
+- The preview keeps the original motion’s travel, including any original sliding or intersections. This is a flat-floor estimate. There is no terrain tracking, balance correction, shoe collision test or automatic cloth refit. Check the feet and clothing after a large change. GLB stores the sampled motion. Save the recipe for editable keys.
 
 ## Animate hands
 
@@ -113,6 +127,8 @@ Both checks cover the fitted upper garment against the body. A reduction in tota
 Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its DerivedData directory, optionally set `MACPOLY_REPORTS_DIR`, and run `Scripts/check-character-studio.sh`. This compiles a small XCTest bundle against the built modules and runs the Studio checks, two GLB timing checks, two skinning checks and the MCP inventory assertion. Each run writes a fresh disposable fixture with the recipe, scene package and exported GLB under the report directory. Scene resource IDs are fresh on each run. Tests compare settings, geometry and relationships instead of requiring byte-identical exported scenes.
 
 Set `MACPOLY_STUDIO_CONTROLS=1` when running the focused script to also check the native workspace. The Debug app uses the software renderer, a private defaults and recovery directory, an offscreen window and in-process accessibility actions. It exercises individual fingers, both wrists, torso and foot controls, ease and local motion fitting, frame scrubbing, profile edits, independent guide handles, paused and cancelled drags, recipe undo and redo, save, reopening over a changed draft, insertion, scene undo and redo, and GLB export with reimport. The input and output file URLs replace the file panels in this check. It writes full-window and inspector-only PNGs, before and after Wave recipes, per-frame fabric and trim measurements in `Motion-clearance.csv`, the final recipe, a GLB and a reimport report under `controls` in the run directory.
+
+Set `MACPOLY_STUDIO_LEGS=1` for the lower-body, pose, hand and facial checks. For native verification set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_LEG_INPUT` to the prior upper-body run containing both Wave recipes. The check saves new copies, exports GLBs and verifies visible close-ups of the source, step, comparison, foot, full body, swing and protected plant for each character.
 
 Set `MACPOLY_STUDIO_POSES=1` for focused upper body, hand and facial animation checks. For the native controls, set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_POSE_INPUT` at a completed native hands run containing `Mira.mpcharacter` and `Theo.mpcharacter`. The harness edits disposable copies, checks source comparisons, cancellation, retiming, cross-panel scrubbing, save/reopen and scene history, then writes captures and audited rigged GLBs.
 

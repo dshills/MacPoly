@@ -198,6 +198,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
 
     public enum PoseRegion: String, CaseIterable, Sendable, Codable {
         case leftArm, rightArm, spine, leftWrist, rightWrist, head
+        case leftLeg, rightLeg, leftFoot, rightFoot
+
+        public var lowerBody: Bool { self == .leftLeg || self == .rightLeg || self == .leftFoot || self == .rightFoot }
+        public var leftLegSide: Bool { self == .leftLeg || self == .leftFoot }
 
         public var title: String {
             switch self {
@@ -205,6 +209,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             case .rightArm: "Right arm"
             case .leftWrist: "Left wrist"
             case .rightWrist: "Right wrist"
+            case .leftLeg: "Left leg"
+            case .rightLeg: "Right leg"
+            case .leftFoot: "Left foot"
+            case .rightFoot: "Right foot"
             case .spine: "Spine"
             case .head: "Head"
             }
@@ -216,6 +224,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             case .leftWrist, .rightWrist: [.bend, .roll]
             case .spine: [.turn, .lean]
             case .head: [.turn, .nod, .tilt]
+            case .leftLeg, .rightLeg: [.raise, .stride, .outward]
+            case .leftFoot, .rightFoot: [.pitch, .toeOut]
             }
         }
 
@@ -229,19 +239,29 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             case .nod: -30...35
             case .tilt: -18...18
             case .lean: -18...28
+            case .raise: 0...30
+            case .stride: -30...30
+            case .outward: -10...20
+            case .pitch, .toeOut: -35...35
             }
         }
 
         fileprivate func accepts(_ cue: PoseCue) -> Bool {
-            cue.degrees.allSatisfy { name, value in
-                guard let axis = PoseAxis(rawValue: name), axes.contains(axis) else { return false }
-                return limits(axis).contains(value)
+            func valid(_ values: [String: Double], length: Bool) -> Bool {
+                values.allSatisfy { name, value in
+                    guard let axis = PoseAxis(rawValue: name), axis.isLength == length, axes.contains(axis) else { return false }
+                    return limits(axis).contains(value)
+                }
             }
+            return valid(cue.degrees, length: false) && valid(cue.centimeters ?? [:], length: true)
         }
     }
 
     public enum PoseAxis: String, Codable, Sendable {
         case lift, swing, elbow, bend, roll, turn, nod, tilt, lean
+        case raise, stride, outward, pitch, toeOut
+
+        public var isLength: Bool { self == .raise || self == .stride || self == .outward }
 
         public var label: String {
             switch self {
@@ -254,6 +274,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             case .nod: "Nod"
             case .tilt: "Tilt"
             case .lean: "Forward lean"
+            case .raise: "Step height"
+            case .stride: "Forward"
+            case .outward: "Outward"
+            case .pitch: "Heel up"
+            case .toeOut: "Turn out"
             }
         }
     }
@@ -262,12 +287,19 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     /// at this frame. Angles never replace the underlying arm or hand pose.
     public struct PoseCue: Codable, Equatable, Sendable {
         fileprivate var degrees: [String: Double] = [:]
+        fileprivate var centimeters: [String: Double]?
         public init() {}
         public subscript(_ axis: PoseAxis) -> Double {
-            get { degrees[axis.rawValue] ?? 0 }
-            set { degrees[axis.rawValue] = newValue == 0 ? nil : newValue }
+            get { (axis.isLength ? centimeters?[axis.rawValue] : degrees[axis.rawValue]) ?? 0 }
+            set {
+                if axis.isLength {
+                    var lengths = centimeters ?? [:]
+                    lengths[axis.rawValue] = newValue == 0 ? nil : newValue
+                    centimeters = lengths.isEmpty ? nil : lengths
+                } else { degrees[axis.rawValue] = newValue == 0 ? nil : newValue }
+            }
         }
-        public var isSource: Bool { degrees.isEmpty }
+        public var isSource: Bool { degrees.isEmpty && (centimeters?.isEmpty ?? true) }
     }
 
     public typealias PoseKey = MotionKey<PoseCue>
@@ -692,7 +724,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                   clip.terminalKeyFrame == nil || clip.terminalKeyFrame == clip.endFrame + 1 else {
                 throw PolyCoreError.invalidOperation("Pose keys need a Studio motion starting at frame zero.")
             }
-            for region in PoseRegion.allCases {
+            for region in PoseRegion.allCases where !region.lowerBody {
                 guard let track = poseTracks[Self.poseTrack(move, region)] else { continue }
                 let keys = track.projected(clip.endFrame)
                 guard !keys.isEmpty else { throw PolyCoreError.invalidOperation("Too few frames for the pose keys.") }
@@ -725,6 +757,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 let left = region == .leftArm || region == .leftWrist
                 let side = body.side(isLeft: left), sign = left ? 1.0 : -1.0
                 switch region {
+                case .leftLeg, .rightLeg, .leftFoot, .rightFoot: continue
                 case .leftWrist, .rightWrist:
                     guard let hand = side.fullHand, let world = rest[side.hand] else {
                         throw PolyCoreError.invalidOperation("Wrist keys require articulated hands.")
@@ -784,6 +817,141 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let arms = [true, false].filter { keyed(.spine) || keyed($0 ? .leftArm : .rightArm) }
             if !arms.isEmpty { try alignArmGoals(&scene, clip: clip, body: body, sides: arms) }
         }
+    }
+
+    /// Source support and resolved ankle travel in the figure's own space.
+    /// The lowest of three sole landmarks estimates contact on a flat floor.
+    public struct FootFrame: Sendable, Equatable {
+        public let protected: Bool
+        public let influence: Double
+        public let limited: Bool
+        public let delta: SIMD3<Double>
+    }
+
+    /// Keep the source knee guides, pelvis, opposite leg and toe articulation.
+    /// Bake the forward pose as well as the goal so native IK, skinning and
+    /// interchange see the same ankle position and foot orientation.
+    private func animateLegs(_ scene: inout DocumentSnapshot, rig id: SkeletonID, motion move: HumanMove,
+                             clipID: ClipID, inspect: Bool) throws -> [Bool: [FootFrame]] {
+        let regions = PoseRegion.allCases.filter { $0.lowerBody }
+        let tracks = regions.compactMap { region -> (PoseRegion, MotionTrack<PoseCue>)? in
+            guard let track = poseTracks?[Self.poseTrack(move, region)] else { return nil }
+            return (region, track)
+        }
+        guard inspect || !tracks.isEmpty else { return [:] }
+        guard let rig = scene.skeletons[id], let clip = scene.clips[clipID], clip.startFrame == 0 else {
+            throw PolyCoreError.invalidOperation("Leg keys require a Studio motion.")
+        }
+        let body = try HumanBones(rig), rest = rig.restWorldMatrices()
+        let size = BodyMeasure(body, in: scene)
+        let order = Array(rig.joints.indices)
+        let joints = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
+        var points = [PoseRegion: [PoseKey]]()
+        for (region, track) in tracks {
+            let keys = track.projected(clip.endFrame)
+            guard !keys.isEmpty else { throw PolyCoreError.invalidOperation("Too few frames for the leg keys.") }
+            points[region] = Self.offsets(keys, last: clip.endFrame, looping: clip.terminalKeyFrame != nil)
+        }
+        let preserve = [.walk, .run, .dance, .jump].contains(move)
+        var frames = [Bool: [FootFrame]](), poses = [(frame: Int, change: PoseChange)]()
+        var changed = false
+        for f in 0...clip.endFrame {
+            try Task.checkCancellation()
+            let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: clipID, frame: f)
+            var locals = PoseDrag.locals(of: rig, pose: pose)
+            let worlds = SkinningEvaluator.computeWorldMatrices(orderedIndices: order, joints: rig.joints, localTransforms: locals)
+            var change = PoseChange()
+            for left in [true, false] {
+                let side = body.side(isLeft: left), sign = left ? 1.0 : -1.0
+                let leg: PoseRegion = left ? .leftLeg : .rightLeg
+                let foot: PoseRegion = left ? .leftFoot : .rightFoot
+                let toes = side.toes ?? side.foot
+                guard var goal = rig.ikConstraints.first(where: { $0.endEffectorJointID == side.foot }),
+                      goal.chainLength == 2, goal.weight == 1,
+                      let bind = rest[side.foot], let end = rest[toes], let toe = worlds[toes],
+                      let current = worlds[side.foot], let thigh = worlds[side.thigh], let shin = worlds[side.shin] else {
+                    throw PolyCoreError.invalidOperation("Leg keys need a two-bone Studio leg with full IK.")
+                }
+                let base = bind.transformPoint(.zero), ankle = current.transformPoint(.zero)
+                var heel = base - body.forward * size.heel, tip = base + body.forward * size.toe
+                var ball = end.transformPoint(.zero)
+                heel.y = size.floor; tip.y = size.floor; ball.y = size.floor
+                let shoe = current * bind.inverse, front = toe * end.inverse
+                let markers = [shoe.transformPoint(heel), front.transformPoint(ball), front.transformPoint(tip)]
+                let low = markers.map(\.y).min()! - size.floor
+                // Leave the source completely alone at contacts, including
+                // rolling toes. Ease the offset in over the next centimeter.
+                let gain = preserve ? min(1, max(0, (low - 0.002) / 0.01)) : 1.0
+                let step = Self.poseSample(points[leg] ?? [], region: leg, frame: f)
+                let tilt = Self.poseSample(points[foot] ?? [], region: foot, frame: f)
+                var delta = SIMD3<Double>.zero, limited = false
+                if gain > 0 && (!step.isSource || !tilt.isSource) {
+                    let height = step[.raise] * gain / 100
+                    // A stationary foot can pivot but must first lift to slide.
+                    let free = preserve ? 1 : min(1, max(0, (height + low) / 0.02))
+                    let slide = body.forward * step[.stride] + body.side * (sign * step[.outward])
+                    delta = body.up * height + slide * (gain * free / 100)
+                    limited = free < 0.999 && simd_length(slide) > 1e-7
+                    let pitch = tilt[.pitch] * gain
+                    let roll = Quatd(axis: body.side, angleDegrees: pitch)
+                    let turn = Quatd(axis: body.up, angleDegrees: sign * tilt[.toeOut] * gain)
+                    let rotate = turn * roll
+                    let pivot = (pitch > 0 ? markers[2] : markers[0]) - ankle
+                    delta += turn.rotate(pivot - roll.rotate(pivot)) * (1 - free)
+                    let lowest = markers.map { (ankle + delta + rotate.rotate($0 - ankle)).y }.min()!
+                    delta.y += max(0, size.floor - lowest)
+
+                    // Prefer the requested height. Shorten the horizontal step
+                    // at full extension rather than stretching bones or moving hips.
+                    let hip = thigh.transformPoint(.zero), knee = shin.transformPoint(.zero)
+                    let reach = simd_distance(hip, knee) + simd_distance(knee, ankle)
+                    if simd_distance(hip, ankle + delta) > reach + 1e-10 {
+                        let raised = body.up * delta.y, across = delta - raised
+                        var a = 0.0, b = 1.0
+                        for _ in 0..<24 {
+                            let t = (a + b) / 2
+                            if simd_distance(hip, ankle + raised + across * t) <= reach { a = t } else { b = t }
+                        }
+                        delta = raised + across * a
+                        limited = true
+                    }
+                    if let pole = goal.poleObjectID {
+                        let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+                        guard let world = objects[pole] else { throw PolyCoreError.invalidOperation("Missing knee guide.") }
+                        let own = rig.place(in: objects)?.inverse ?? matrix_identity_double4x4
+                        goal.poleTargetPosition = (own * world).transformPoint(.zero)
+                        goal.poleObjectID = nil
+                    }
+                    goal.targetObjectID = nil
+                    goal.targetWorldPosition = ankle + delta
+                    try SkinningEvaluator.solveIK(goal, skeleton: rig, jointByID: joints, objectWorldMatrices: [:],
+                                                   localTransforms: &locals, worldByID: worlds)
+                    let solved = SkinningEvaluator.computeWorldMatrices(orderedIndices: order, joints: rig.joints,
+                                                                        localTransforms: locals)
+                    guard let parent = solved[side.shin], let target = solved[side.foot] else {
+                        throw PolyCoreError.invalidOperation("Missing ankle after the leg solve.")
+                    }
+                    let actual = target.transformPoint(.zero) - ankle
+                    if simd_distance(delta, actual) > 1e-6 { limited = true }
+                    delta = actual
+                    let wanted = rotate * SkinningEvaluator.extractRotation(current)
+                    locals[side.foot]?.turn(to: wanted, below: parent, share: 1)
+                    changed = true
+                }
+                frames[left, default: []].append(FootFrame(protected: gain == 0, influence: gain, limited: limited, delta: delta))
+                if points[leg] != nil || points[foot] != nil {
+                    for bone in [side.thigh, side.shin, side.foot] { change.bones[bone] = locals[bone] }
+                    change.goals[goal.id] = ankle + delta
+                }
+            }
+            poses.append((f, change))
+        }
+        if changed {
+            let keys = PoseKeys(poses: poses, isSmooth: false, loopFrame: clip.terminalKeyFrame)
+            let command = try scene.poseKeysCommand(keys, skeletonID: id, clip: clip, label: "Key legs and feet")
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
+        }
+        return frames
     }
 
     /// Use the generated rig's forward pose to place its existing hand
@@ -991,6 +1159,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             clipID = clips.moves.first?.clipID
             madeClips = zip(moves, clips.moves).map { ($0, $1.clipID) }
             try animateUpperBody(&scene, rig: rig.id, clips: madeClips)
+            for (move, clip) in madeClips {
+                _ = try animateLegs(&scene, rig: rig.id, motion: move, clipID: clip, inspect: false)
+            }
             try animateFace(&scene, on: id, clips: madeClips)
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
@@ -1025,14 +1196,15 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             public let bodyID: ObjectID
             public let skeletonID: SkeletonID
             public var clipID: ClipID? { scene.renderSettings.activeClipID }
+            public fileprivate(set) var steps: [Bool: [FootFrame]] = [:]
         }
         private var geometry: StudioCharacter?
         private var standing: FrameSource?
         private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
-        private var posed: ([String: MotionTrack<PoseCue>]?, DocumentSnapshot)?
+        private var posed: ([String: MotionTrack<PoseCue>]?, DocumentSnapshot, [Bool: [FootFrame]])?
         public init() {}
 
-        public mutating func prepare(_ recipe: StudioCharacter, animated: Bool) throws -> FrameSource {
+        public mutating func prepare(_ recipe: StudioCharacter, animated: Bool, inspectLegs: Bool = false) throws -> FrameSource {
             try recipe.validate()
             try Task.checkCancellation()
             var key = recipe
@@ -1067,6 +1239,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 throw PolyCoreError.invalidOperation("Missing preview body.")
             }
             var scene = standing.scene
+            var steps = [Bool: [FootFrame]]()
             if animated {
                 if let (move, style, speed, cached) = performance,
                    move == recipe.motion, style == recipe.controls.style, speed == recipe.speed {
@@ -1079,14 +1252,17 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                     performance = (recipe.motion, recipe.controls.style, recipe.speed, scene)
                     posed = nil
                 }
-                if let (tracks, cached) = posed, tracks == recipe.poseTracks {
+                if let (tracks, cached, frames) = posed, tracks == recipe.poseTracks, !inspectLegs || !frames.isEmpty {
                     scene = cached
+                    steps = frames
                 } else {
                     if let clip = scene.renderSettings.activeClipID {
                         try recipe.animateUpperBody(&scene, rig: standing.skeletonID, clips: [(recipe.motion, clip)])
+                        steps = try recipe.animateLegs(&scene, rig: standing.skeletonID, motion: recipe.motion,
+                                                       clipID: clip, inspect: inspectLegs)
                     }
                     scene = try HairMotion.onNewFigure(standing.skeletonID, in: scene)
-                    posed = (recipe.poseTracks, scene)
+                    posed = (recipe.poseTracks, scene, steps)
                 }
             }
             if !animated, recipe.posture != nil, let rig = scene.skeletons[standing.skeletonID] {
@@ -1114,7 +1290,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
-            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID)
+            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, steps: steps)
         }
     }
 }

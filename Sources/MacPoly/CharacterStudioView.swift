@@ -159,7 +159,7 @@ struct CharacterStudioView: View {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
                             Text(session.inspectionFrame == nil ? "Full body" : "Garment").tag(false)
-                            Text(session.poseTimeline ? "Upper body" : session.section == .hands ? "Hand" : "Portrait").tag(true)
+                            Text(session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
                             .onChange(of: session.portrait) { session.refresh() }
                         Spacer()
@@ -289,12 +289,12 @@ struct CharacterStudioView: View {
         row(title, session.field(path), range)
     }
 
-    private func row(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>, degrees: Bool = false) -> some View {
+    private func row(_ title: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>, degrees: Bool = false, cm: Bool = false) -> some View {
         VStack(spacing: 3) {
             HStack {
                 Text(title)
                 Spacer()
-                Text(String(format: degrees ? "%.1f°" : "%.2f", binding.wrappedValue))
+                Text(String(format: cm ? "%.1f cm" : degrees ? "%.1f°" : "%.2f", binding.wrappedValue))
                     .monospacedDigit().foregroundStyle(accent)
             }
             Slider(value: binding, in: range, onEditingChanged: session.editing)
@@ -775,8 +775,19 @@ struct CharacterStudioView: View {
     }
 
     private var poseRegionGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 5) {
-            ForEach(StudioCharacter.PoseRegion.allCases, id: \.self) { part in
+        let lower = session.poseRegion.lowerBody
+        let parts = StudioCharacter.PoseRegion.allCases.filter { $0.lowerBody == lower }
+        return VStack(spacing: 7) {
+            tabs(["Upper body", "Legs & feet"], Binding(get: { lower ? "Legs & feet" : "Upper body" }, set: { page in
+                if lower != (page == "Legs & feet") { session.chooseRegion(lower ? .rightWrist : .leftLeg) }
+            }), "posePage")
+            poseButtons(parts, columns: lower ? 2 : 3)
+        }.disabled(session.editingKey)
+    }
+
+    private func poseButtons(_ parts: [StudioCharacter.PoseRegion], columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 5) {
+            ForEach(parts, id: \.self) { part in
                 let selected = session.poseRegion == part
                 let keys = draft.poseKeys(part, last: session.frameCount)
                 Button { session.chooseRegion(part) } label: {
@@ -794,7 +805,27 @@ struct CharacterStudioView: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("studio.region.\(part.rawValue)")
                     .accessibilityValue("\(keys.count) keys")
             }
-        }.disabled(session.editingKey)
+        }
+    }
+
+    @ViewBuilder private var stepReadout: some View {
+        if let foot = session.footFrame {
+            HStack {
+                if foot.protected {
+                    Label("Plant protected", systemImage: "lock.fill").foregroundStyle(.orange)
+                } else if foot.limited {
+                    Text("Step limited").foregroundStyle(.orange)
+                } else if foot.influence < 1 {
+                    Text(String(format: "%.0f%% blend", foot.influence * 100))
+                } else {
+                    Text("Ankle lift")
+                }
+                Spacer()
+                Text(String(format: "%+.1f cm", foot.delta.y * 100)).monospacedDigit().foregroundStyle(accent)
+            }
+            .font(.callout.weight(.medium))
+            .opacity(session.updating ? 0.6 : 1)
+        }
     }
 
     private var poseStrip: some View {
@@ -804,6 +835,14 @@ struct CharacterStudioView: View {
             let scale = (g.size.width - 20) / Double(last)
             ZStack {
                 Capsule().fill(.white.opacity(0.15)).frame(height: 3).padding(.horizontal, 10)
+                if session.poseRegion.lowerBody {
+                    Path { path in
+                        for (i, foot) in session.footTrack.enumerated() where foot.protected {
+                            let x = 10 + Double(i) * scale
+                            path.addRect(CGRect(x: x - scale * 0.5, y: 25, width: scale, height: 3))
+                        }
+                    }.fill(Color.orange.opacity(0.85))
+                }
                 ForEach(session.poseKeys, id: \.frame) { key in
                     Image(systemName: key.cue.isSource ? "diamond" : "diamond.fill")
                         .font(.system(size: 12, weight: .bold)).foregroundStyle(accent)
@@ -853,6 +892,7 @@ struct CharacterStudioView: View {
             }
             poseStrip
             timelineTransport("pose")
+            if region.lowerBody { stepReadout }
             if let trial = session.poseTrial {
                 HStack {
                     let move = trial.replacing && trial.start != frame
@@ -872,7 +912,7 @@ struct CharacterStudioView: View {
                     Button("Use source here", action: session.zeroPoseKey).accessibilityIdentifier("studio.poseZero")
                 }
                 ForEach(region.axes, id: \.self) { axis in
-                    row(axis.label, session.poseField(axis), region.limits(axis), degrees: true)
+                    row(axis.label, session.poseField(axis), region.limits(axis), degrees: !axis.isLength, cm: axis.isLength)
                 }
                 Text(session.poseDestinationTaken ? "Choose an empty frame to preview this edit." :
                      "Scrub to change the key’s time. Zero offsets follow the clip at that frame.")
@@ -917,7 +957,7 @@ struct CharacterStudioView: View {
                         Text(poseStatus).foregroundStyle(accent).font(.callout)
                     }
                     ForEach(region.axes, id: \.self) { axis in
-                        stat(axis.label, String(format: "%+.1f°", session.poseSample[axis]))
+                        stat(axis.label, String(format: axis.isLength ? "%+.1f cm" : "%+.1f°", session.poseSample[axis]))
                     }
                     Button("Compare source", systemImage: "eye", action: session.comparePoseSource)
                         .disabled(keys.isEmpty || !session.timelineReady).accessibilityIdentifier("studio.poseSource")
@@ -926,11 +966,23 @@ struct CharacterStudioView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if region == .leftArm || region == .rightArm {
+            if region.lowerBody {
+                Text(stepHelp).font(.callout).foregroundStyle(.secondary)
+            } else if region == .leftArm || region == .rightArm {
                 Text("Elbow bend stops at straight or 150°. Check clothing after moving an arm.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var stepHelp: String {
+        if session.footTrack.contains(where: { $0.protected }) {
+            return "Orange marks protect estimated contact. Edit in the gaps. Offsets fade near landing."
+        }
+        if session.poseRegion == .leftFoot || session.poseRegion == .rightFoot {
+            return "Raise the heel with positive pitch or the toes with negative pitch. Check the sole from the side."
+        }
+        return "Lift before moving forward or sideways. Travel fades below 2 cm of lift and stops at leg reach."
     }
 
     private var poseMode: some View {

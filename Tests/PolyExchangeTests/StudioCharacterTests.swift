@@ -382,6 +382,167 @@ final class StudioMotionRefinementTests: XCTestCase {
     }
 }
 
+final class StudioLowerBodyTests: XCTestCase {
+    typealias Cue = StudioCharacter.PoseCue
+    typealias Region = StudioCharacter.PoseRegion
+    typealias Frame = StudioCharacter.Preview.FrameSource
+    typealias Matrices = [JointID: simd_double4x4]
+
+    private func step(_ height: Double, forward: Double = 0, out: Double = 0) -> Cue {
+        var c = Cue()
+        c[.raise] = height; c[.stride] = forward; c[.outward] = out
+        return c
+    }
+
+    private func tilt(_ pitch: Double, turn: Double = 0) -> Cue {
+        var c = Cue()
+        c[.pitch] = pitch; c[.toeOut] = turn
+        return c
+    }
+
+    private func solved(_ scene: DocumentSnapshot, _ rig: SkeletonResource, _ clip: ClipID, _ frame: Int) throws -> Matrices {
+        let sample = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, frame: frame)
+        XCTAssertFalse(sample.hasErrors)
+        let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: sample.pose)
+        for constraint in rig.ikConstraints {
+            for object in constraint.objectIDs { XCTAssertNotNil(objects[object]) }
+        }
+        let result = SkinningEvaluator.evaluateSkeleton(rig, pose: sample.pose, objectWorldMatrices: objects,
+                                                        curves: scene.rigCurves, inOwnSpace: true)
+        XCTAssertEqual(result.jointWorldMatrices.count, rig.joints.count)
+        return result.jointWorldMatrices
+    }
+
+    private func at(_ source: Frame, _ f: Int) throws -> Matrices {
+        try solved(source.scene, XCTUnwrap(source.scene.skeletons[source.skeletonID]), XCTUnwrap(source.clipID), f)
+    }
+
+    private func check(_ actual: simd_double4x4?, _ expected: simd_double4x4?, _ label: String,
+                       accuracy: Double = 1e-7) throws {
+        let a = try XCTUnwrap(actual), b = try XCTUnwrap(expected)
+        for k in 0..<4 { XCTAssertLessThan(simd_distance(a[k], b[k]), accuracy, label) }
+    }
+
+    func testLowerTracksKeepUnitsRetimeAndRoundTripOldRecipe() throws {
+        var d = StudioCharacter(.mira)
+        d.motion = .wave
+        var head = Cue()
+        head[.turn] = -20
+        try d.editPose(.add(head), region: .head, frame: 30, last: 72)
+        let legacy = try d.encoded()
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("centimeters"))
+        d = try StudioCharacter.read(legacy)
+        try d.editPose(.add(step(18, forward: 12)), region: .leftLeg, frame: 20, last: 72)
+        try d.editPose(.add(.init()), region: .leftLeg, frame: 40, last: 72)
+        try d.editPose(.add(tilt(14)), region: .leftFoot, frame: 20, last: 72)
+        let saved = d
+        XCTAssertThrowsError(try d.editPose(.replace(frame: 20, with: step(10)), region: .leftLeg, frame: 40, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(tilt(20)), region: .rightLeg, frame: 8, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(step(-1)), region: .rightLeg, frame: 8, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(step(.nan)), region: .rightLeg, frame: 8, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(step(10)), region: .head, frame: 8, last: 72))
+        XCTAssertEqual(saved, d)
+        try d.editPose(.replace(frame: 20, with: step(22)), region: .leftLeg, frame: 30, last: 72)
+        XCTAssertEqual(d.poseOffset(.leftLeg, frame: 35, last: 72)[.raise], 11)
+        XCTAssertEqual(d.poseKeys(.leftFoot, last: 72).first?.frame, 20)
+        XCTAssertTrue(d.poseKeys(.rightLeg, last: 72).isEmpty)
+        XCTAssertEqual(try StudioCharacter.read(d.encoded()), d)
+        for part in [Region.leftLeg, .leftFoot] { try d.editPose(.clear, region: part, frame: 0, last: 72) }
+        XCTAssertEqual(try d.encoded(), legacy)
+    }
+
+    func testStandingFootPivotLegReachAndSourceRestoration() throws {
+        var d = StudioCharacter(.theo), preview = StudioCharacter.Preview()
+        d.motion = .idle
+        let source = try preview.prepare(d, animated: true)
+        let rig = try XCTUnwrap(source.scene.skeletons[source.skeletonID]), body = try HumanBones(rig)
+        let clip = try XCTUnwrap(source.scene.clips[try XCTUnwrap(source.clipID)])
+        let last = clip.endFrame, terminal = try XCTUnwrap(clip.terminalKeyFrame)
+        let size = BodyMeasure(body, in: source.scene)
+        let leg = body.right
+        let rest = try XCTUnwrap(rig.restWorldMatrices()[leg.foot])
+        var heel = rest.transformPoint(.zero) - body.forward * size.heel
+        heel.y = size.floor
+        let pivot = rest.inverse.transformPoint(heel)
+        try d.editPose(.add(tilt(-20)), region: .rightFoot, frame: 0, last: last)
+        try d.editPose(.add(Cue()), region: .rightFoot, frame: 12, last: last)
+        let pitched = try preview.prepare(d, animated: true)
+        let plain = try at(source, 0), posed = try at(pitched, 0)
+        let x = try XCTUnwrap(plain[leg.foot]), y = try XCTUnwrap(posed[leg.foot])
+        XCTAssertLessThan(simd_distance(x.transformPoint(pivot), y.transformPoint(pivot)), 1e-6)
+        XCTAssertGreaterThan(y.columns.3.y - x.columns.3.y, 0.01)
+        try check(try at(pitched, terminal)[leg.foot], y, "Idle closes at F0")
+        try check(try at(pitched, 12)[leg.foot], try at(source, 12)[leg.foot], "Source anchor")
+        try d.editPose(.add(step(0, forward: 25)), region: .rightLeg, frame: 12, last: last)
+        try d.editPose(.add(step(2, forward: 30, out: 20)), region: .rightLeg, frame: 30, last: last)
+        let limited = try preview.prepare(d, animated: true)
+        XCTAssertTrue(try XCTUnwrap(limited.steps[false]?[12].limited))
+        XCTAssertTrue(try XCTUnwrap(limited.steps[false]?[30].limited))
+        try check(try at(limited, 12)[leg.foot], try at(source, 12)[leg.foot], "Do not slide a planted foot")
+        let held = try at(limited, 30), original = try at(source, 30)
+        for (a,b) in [(leg.thigh,leg.shin),(leg.shin,leg.foot)] {
+            let length = simd_distance(try XCTUnwrap(held[a]).columns.3, try XCTUnwrap(held[b]).columns.3)
+            XCTAssertEqual(length, simd_distance(try XCTUnwrap(original[a]).columns.3, try XCTUnwrap(original[b]).columns.3), accuracy: 1e-7)
+        }
+    }
+
+    func testPlantedWalkAndAirborneLegThroughGLB() throws {
+        for left in [true, false] {
+            var d = StudioCharacter(left ? .mira : .theo), preview = StudioCharacter.Preview()
+            d.motion = .walk
+            let source = try preview.prepare(d, animated: true, inspectLegs: true)
+            let rig = try XCTUnwrap(source.scene.skeletons[source.skeletonID]), body = try HumanBones(rig)
+            let leg = body.side(isLeft: left)
+            let clip = try XCTUnwrap(source.scene.clips[try XCTUnwrap(source.clipID)])
+            let last = clip.endFrame, terminal = try XCTUnwrap(clip.terminalKeyFrame)
+            let frames = try XCTUnwrap(source.steps[left])
+            let swing = try XCTUnwrap(frames.lastIndex { $0.influence == 1 })
+            let contact = left ? 0 : terminal / 2
+            XCTAssertTrue(frames[contact].protected)
+            XCTAssertGreaterThan(frames.filter(\.protected).count, last / 3)
+            // Nonzero offsets span a stance, including the loop boundary.
+            for f in Set([0, swing]) {
+                try d.editPose(.add(step(12, forward: 7, out: 3)), region: left ? .leftLeg : .rightLeg, frame: f, last: last)
+                try d.editPose(.add(tilt(-12, turn: 16)), region: left ? .leftFoot : .rightFoot, frame: f, last: last)
+            }
+            let posed = try preview.prepare(d, animated: true)
+            let active = try XCTUnwrap(posed.scene.skeletons[posed.skeletonID])
+            XCTAssertEqual(active.ikConstraints.map(\.weight), rig.ikConstraints.map(\.weight))
+            XCTAssertEqual(active.ikConstraints.map(\.poleObjectID), rig.ikConstraints.map(\.poleObjectID))
+            let built = try StudioCharacter.read(d.encoded()).make()
+            let output = try StudioDelivery.export(built.scene, bodyID: built.bodyID)
+            let copy = try GLBImporter.importGLB(data: output.data).snapshot
+            let twin = try XCTUnwrap(copy.clips.values.first { $0.name.hasSuffix(" Walk") })
+            let imported = try XCTUnwrap(copy.skeletons.values.first)
+            XCTAssertEqual(twin.terminalKeyFrame, terminal)
+            XCTAssertEqual(rig.joints.map(\.name), imported.joints.map(\.name))
+            let moving = Set([leg.thigh, leg.shin, leg.foot, try XCTUnwrap(leg.toes)])
+            var maxError = 0.0
+            for f in 0...terminal {
+                let before = try at(source, f), after = try at(posed, f)
+                let glb = try solved(copy, imported, twin.id, f)
+                let protected = frames[f % terminal].protected
+                for (joint, other) in zip(rig.joints, imported.joints) {
+                    let key = joint.id
+                    if protected || !moving.contains(key) {
+                        try check(after[key], before[key], "\(joint.name) F\(f)")
+                    }
+                    let a = try XCTUnwrap(after[key]), b = try XCTUnwrap(glb[other.id])
+                    for k in 0...3 { maxError = max(maxError, simd_distance(a[k], b[k])) }
+                }
+                if f == swing {
+                    let v = try XCTUnwrap(after[leg.foot]).columns.3 - XCTUnwrap(before[leg.foot]).columns.3
+                    XCTAssertEqual(v.y, 0.12, accuracy: 1e-6)
+                    XCTAssertEqual(v.x, left ? 0.03 : -0.03, accuracy: 1e-6)
+                    XCTAssertEqual(v.z, 0.07, accuracy: 1e-6)
+                }
+            }
+            XCTAssertLessThan(maxError, 1e-6)
+            print("STUDIO WALK \(left ? "Mira" : "Theo") protected \(frames.filter(\.protected).count)/\(frames.count) full swing F\(swing) max GLB matrix column error \(maxError)")
+        }
+    }
+}
+
 final class StudioUpperBodyTests: XCTestCase {
     private typealias Region = StudioCharacter.PoseRegion
     private typealias Axis = StudioCharacter.PoseAxis
