@@ -551,6 +551,66 @@ extension BlendCharacterTests {
         }
     }
 
+    func testKeepPosesKeysStripOffsetsWithoutChangingSpareActionDefaults() throws {
+        for constant in [false,true] {
+            var doc = stripData(scalar:false)
+            let pulse = try XCTUnwrap(doc.clips.values.first { $0.name == "Pulse" })
+            let glow = try XCTUnwrap(doc.objects.values.first { $0.name == "Glow" })
+            // Start at the peak, then either hold it or play down to the next trough.
+            var strip = ActionStrip(clip:pulse,start:pulse.tick(atFrame:8),end:pulse.tick(atFrame:32))
+            strip.sourceStart = pulse.tick(atFrame:12)
+            strip.sourceEnd = pulse.tick(atFrame:constant ? 12 : 24)
+            let stack = AnimationClip(name:"Stack",startFrame:8,endFrame:32,action:.init(layers:[
+                .init(name:"Offset",strips:[strip])]))
+            let spare = AnimationClip(name:"Spare",startFrame:8,endFrame:32)
+            doc.clips = [pulse.id:pulse,stack.id:stack,spare.id:spare]
+            doc.renderSettings.activeClipID = stack.id
+            doc.propertyAnimation = .init(curves:[.init(clipID:spare.id,target:.init(glow.id.rawValue,.locationX),keys:[
+                .init(tick:spare.startTick,value:.scalar(0)),.init(tick:spare.endTick,value:.scalar(1))])])
+
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            let project = try BlendProject(from:url)
+            let copy = try project.convert(acceptLosses:true)
+            // The spare action keys only location. All other values come from the stored defaults.
+            let spareKeys = project.inventory.controls.filter { $0.path.hasPrefix("ACSpare ") }
+            XCTAssertEqual(Set(spareKeys.map(\.path)),["ACSpare Glow/location[0]@8.0","ACSpare Glow/location[0]@32.0"])
+            let lamp = try XCTUnwrap(copy.objects.values.first { $0.name == "Glow" })
+            let lens = try XCTUnwrap(copy.objects.values.first { $0.name == "Lens" })
+            let shape = try XCTUnwrap(copy.objects.values.first { $0.name == "Face" }?.kind.meshData?.shapeKeys.first)
+            let rig = try XCTUnwrap(copy.skeletons.values.first)
+            let root = rig.joints[0]
+            // Native import folds constant scale curves into pose overrides.
+            // Read the unanimated channel from disk before checking playback.
+            let archive = project.archive
+            let block = try XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == "bPose" })
+            let channels = try archive.record(block).list("chanbase",expected:"bPoseChannel")
+            let stored = try XCTUnwrap(channels.first { try $0.1.string("name") == root.name }).1.poseBasis()
+            XCTAssertEqual(lamp.kind.lightData?.intensity,16)
+            XCTAssertEqual(lens.kind.cameraData?.projection,.perspective(focalLengthMM:48))
+            XCTAssertEqual(shape.weight,0.125,accuracy:1e-6)
+            XCTAssertEqual(stored.translation.x,0,accuracy:1e-6)
+            XCTAssertLessThan(stored.rotation.angularDistanceRadians(to:.identity),1e-6)
+            XCTAssertEqual(stored.scale.x,1,accuracy:1e-6)
+
+            let active = try XCTUnwrap(copy.clips[try XCTUnwrap(copy.renderSettings.activeClipID)])
+            XCTAssertEqual([active.startFrame,active.endFrame,active.fps],[8,32,24])
+            for frame in 8...32 {
+                let t = constant ? 1 : Double(32-frame)/24
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:active.id,frame:frame)
+                XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]),100 + 400*t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]),36 + 36*t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(pose.shapeKeyWeights[shape.id]),0.25 + 0.5*t,accuracy:1e-6)
+                XCTAssertEqual(try XCTUnwrap(pose.jointTranslations[root.id]).x,0.25 + t,accuracy:1e-6)
+                let scale = pose.jointScales[root.id] ?? (rig.poseOverrides[root.id] ?? root.restLocalTransform).scale
+                XCTAssertEqual(scale.x,1 + 0.25*t,accuracy:1e-6)
+                let q = Quatd.fromEulerXYZDegrees([0,0,30*t])
+                XCTAssertLessThan(try XCTUnwrap(pose.jointRotations[root.id]).angularDistanceRadians(to:q),1e-5)
+            }
+        }
+    }
+
     func testKeepPosesRequiresTimingForPropertyOnlyLightStrip() throws {
         var source = stripData(scalar:true)
         source.propertyAnimation?.curves.removeAll { $0.target.channel != .lightIntensity }
