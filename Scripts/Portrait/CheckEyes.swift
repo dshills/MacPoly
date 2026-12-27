@@ -6,12 +6,31 @@ import simd
 
 @testable import PolyMCP
 
-let root = URL(fileURLWithPath: CommandLine.arguments[1])
-func read(_ name: String) throws -> DocumentSnapshot {
-    try PackageReader().read(at: root.appending(path: name + ".macpoly")).snapshot
+guard (2...3).contains(CommandLine.arguments.count) else {
+    throw PolyCoreError.invalidOperation("Expected eye study directory and optional Mira directory")
 }
-let scene = try read("Optical")
-let script = try read("Scripted")
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
+func read(_ name: String, in dir: URL = root) throws -> DocumentSnapshot {
+    try PackageReader().read(at: dir.appending(path: name + ".macpoly")).snapshot
+}
+let original = try read("Optical")
+let female = CommandLine.arguments.count == 3
+let variant = female ? URL(fileURLWithPath: CommandLine.arguments[2]) : root
+let scene = try female ? read("Mira", in: variant) : original
+let script = try read("Scripted", in: variant)
+if female {
+    precondition(scene.documentID != original.documentID)
+    precondition(scene.objects == original.objects && scene.renderSettings == original.renderSettings)
+    let changed = scene.meshes.filter { original.meshes[$0.key]?.contentHashHex != $0.value.contentHashHex }
+    precondition(changed.count == 1 && changed.values.first?.vertexCount == 7822)
+    let head = changed.values.first!
+    let before = original.meshes[head.meshID]!.vertices
+    let after = head.vertices
+    precondition(before.map(\.id) == after.map(\.id))
+    for (a, b) in zip(before.suffix(272), after.suffix(272)) {
+        precondition(SIMD3<Double>(pgVec3d: a.position) == SIMD3<Double>(pgVec3d: b.position))
+    }
+}
 let look = try read("Look")
 let softbox = try read("Softbox")
 let native = TransactionHistory(initialSnapshot: scene)

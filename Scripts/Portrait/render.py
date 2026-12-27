@@ -45,6 +45,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--runtime-revision", required=True)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mira", action="store_true", help="Render the separate Mira study")
     mode.add_argument("--eyes", action="store_true", help="Compare eye variants from study.sh eyes")
     mode.add_argument("--skin", action="store_true", help="Compare skin variants from study.sh skin")
     args = parser.parse_args()
@@ -53,6 +54,8 @@ def main():
     required = "Skin.macpoly" if args.skin else "Head-4096.macpoly"
     if args.eyes:
         required = "Optical.macpoly"
+    elif args.mira:
+        required = "Mira.macpoly"
     if not (args.study / required).is_dir():
         parser.error("The render suite requires the real scan study")
     output.mkdir()
@@ -68,6 +71,14 @@ def main():
         row = render(cli, args.study, output, *params, **options)
         data["renders"].append(row)
         print(row["name"], round(row["seconds"], 3), "s", row["peakRSSBytes"], "bytes RSS", flush=True)
+
+    if args.mira:
+        for camera in ("Front", "ThreeQuarter", "Profile"):
+            shot("Mira", camera, 240, 32, camera, denoise=True)
+        for variant in ("Mira", "Scripted"):
+            shot(variant, "Eyes", 480, 64, variant, height=195, bounces=8, denoise=True)
+        (output / "measurements.json").write_text(json.dumps(data, indent=2) + "\n")
+        return
 
     if args.eyes:
         for camera in ("Front", "ThreeQuarter", "Profile"):

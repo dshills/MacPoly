@@ -211,3 +211,22 @@ These six checks completed without warnings. At 720 × 292, 160 spp and
 eight bounces, the closed and moved-key shots each reported one recovered
 graphics reset. Both completed, as did the other four close-ups. The cause
 is unresolved. Keep warning checks enabled.
+
+## Mira
+
+Mira is an adult female character sculpted on the local optical study.
+She has a new document ID. The generator changes the head and neck
+shape, bakes skin pigment in the original UV layout and softens normal
+detail. It retains the 272 new lid vertices, eye components, lights and
+cameras. Use the same controls as above. This is a static portrait and
+uses the same licensed source, with no additional scan or hair assets.
+
+```sh
+bash Scripts/Portrait/study.sh mira .build/Eyes .build/Mira
+python3 Scripts/Portrait/render.py .build/Mira .build/MiraRenders --mira --runtime-revision "$CLI_REVISION"
+PRODUCTS="$PWD/.build/DerivedData/Build/Products/Debug" bash Scripts/Portrait/study.sh check-eyes .build/Eyes .build/Mira
+```
+
+Mira.macpoly opens with the original blue-green eyes. The separate
+Scripted.macpoly shows the amber side glance. Keep CREDIT.md and the
+license with the study.
