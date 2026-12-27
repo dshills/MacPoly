@@ -30,11 +30,27 @@ import simd
 
     static func main() throws {
         let arg = CommandLine.arguments
-        if arg[1] == "author" { try author(URL(fileURLWithPath:arg[2])) } else { try describe(URL(fileURLWithPath:arg[2])) }
+        let command = arg[1], url = URL(fileURLWithPath:arg[2])
+        switch command {
+        case "author": try author(url)
+        case "inventory", "copy":
+            do {
+                let project = try BlendProject(from:url)
+                let inventory: BlendInventory
+                if command == "copy" {
+                    let edits = try JSONDecoder().decode(BlendChanges.self,from:Data(arg[4].utf8))
+                    inventory = try project.writeCopy(edits,to:URL(fileURLWithPath:arg[3]))
+                } else { inventory = project.inventory }
+                print(String(decoding:try JSONEncoder().encode(inventory),as:UTF8.self))
+            } catch {
+                print(String(decoding:try JSONEncoder().encode(["error":error.localizedDescription]),as:UTF8.self))
+            }
+        default: try describe(url,shared:command == "shared")
+        }
     }
 
     /// Convert a .blend and print the native material terms.
-    static func describe(_ url: URL) throws {
+    static func describe(_ url: URL, shared: Bool) throws {
         let project = try BlendProject(from:url)
         let doc = try project.convert(acceptLosses:true)
         var result = [String:Any]()
@@ -57,7 +73,29 @@ import simd
                 "metallic":mat.metallicFactor,"roughness":mat.roughnessFactor,"normal":mat.normalScale,
                 "occlusion":mat.occlusionStrength,"coat":mat.clearcoatFactor,"transmission":mat.transmissionFactor,"ior":mat.ior]
         }
-        let report: [String:Any] = ["materials":result,"losses":project.inventory.conversionLosses,"images":doc.images.count]
+        var report: [String:Any] = ["materials":result,"losses":project.inventory.conversionLosses,"images":doc.images.count]
+        if shared {
+            guard result.count == doc.materials.count else {
+                throw ExchangeError.invalidInput("Ambiguous converted material identity.")
+            }
+            var users = [String:[String]]()
+            for object in doc.objects.values {
+                guard case .mesh(let mesh) = object.kind, mesh.materialSlots.count == 1,
+                      let id = mesh.materialSlots[0], let mat = doc.materials[id] else {
+                    throw ExchangeError.invalidInput("Expected one material per mesh.")
+                }
+                users[mat.name,default:[]].append(object.name)
+            }
+            report["users"] = users.mapValues { $0.sorted() }
+            report["graphs"] = doc.materials.values.filter { $0.shaderGraph != nil }.map(\.name)
+            report["inventory"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(project.inventory))
+            do {
+                _ = try project.convert()
+                report["strictRefused"] = false
+            } catch ExchangeError.unsupportedFeature(let reason) {
+                report["strictRefused"] = reason == project.inventory.conversionLosses.joined(separator:" ")
+            }
+        }
         print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:[.sortedKeys]),as:UTF8.self))
     }
 

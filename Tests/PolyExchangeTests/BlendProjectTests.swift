@@ -99,3 +99,27 @@ extension BlendProjectTests {
         }
     }
 }
+
+extension BlendProjectTests {
+    func testSharedRampPositionsAreValidatedAsOneEdit() throws {
+        let stops = BlendRampPositions(low:("low",0.125),high:("high",0.75))
+        for edits: [String:Double] in [[:], ["other":42], ["low":0], ["high":1],
+                                       ["low":0.8,"high":0.9], ["high":0.1,"low":0.05]] {
+            try stops.validate(edits)
+        }
+        for edits: [String:Double] in [["low":0.75], ["high":0.125], ["low":0.9,"high":0.8],
+                                       ["low":-0.01], ["high":1.01], ["high":.nan], ["low":.infinity]] {
+            XCTAssertThrowsError(try stops.validate(edits))
+        }
+    }
+
+    func testSharedRampPreservesStopIdentityAtBlenderPrecision() throws {
+        let stops = BlendRampPositions(low:("low",0.5),high:("high",0.75))
+        let next = Double(Float(0.5).nextUp)
+        try stops.validate(["high":next])
+        XCTAssertThrowsError(try stops.validate(["high":Double(0.5).nextUp])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("strictly ordered"))
+        }
+        XCTAssertThrowsError(try stops.validate(["low":0.25,"high":0.250000001]))
+    }
+}

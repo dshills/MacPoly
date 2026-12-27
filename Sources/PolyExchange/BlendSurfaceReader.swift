@@ -707,3 +707,236 @@ extension BlendRecord {
         }
     }
 }
+
+extension BlendArchive {
+    /// Blender clears ID.us on disk. Follow the actual mesh slots and object
+    /// overrides once, independently of how many procedural materials exist.
+    func sharedMaterialPairs() throws -> Set<UInt64> {
+        var objects = [UInt64:[BlendRecord]](), counts = [UInt64:Int](), excluded = Set<UInt64>()
+        func slots(_ owner: BlendRecord, _ key: String, _ count: Int) throws -> [UInt64] {
+            guard count != 0 else { return [] }
+            let data = try owner.target(key)
+            try BlendLimits.check((1...32767).contains(count) && data.schema == 0 && data.length == count*8,
+                                  "Invalid Blender material slot array.")
+            return try (0..<count).map { try value(data.start+8*$0,UInt64.self) }
+        }
+        // A curve, another data type or an object override can also reference
+        // the same material. None is an eligible third slot in this profile.
+        for block in blocks where block.code != "DATA" && block.schema > 0 && block.code != "ME" {
+            let layout = layouts[block.schema]
+            if layout.name == "GreasePencil" {
+                let item = try record(block)
+                excluded.formUnion(try slots(item,"material_array",item.short("material_array_size")))
+            } else if layout.fields["mat"]?.type == "Material" {
+                let item = try record(block)
+                if layout.name == "Object", try item.short("type") == 1 {
+                    objects[try item.pointer("data"),default:[]].append(item)
+                }
+                if try item.pointer("mat") != 0 {
+                    let n = try layout.name == "Object" ? item.int("totcol") : item.short("totcol")
+                    excluded.formUnion(try slots(item,"mat",n))
+                }
+            }
+        }
+        for block in blocks where block.code == "ME" {
+            let mesh = try record(block)
+            let materials = try slots(mesh,"mat",mesh.short("totcol"))
+            guard materials.count == 1, let material = materials.first, material != 0,
+                  let users = objects[block.address], users.count == 1, let object = users.first,
+                  try mesh.isLocalData(), try object.isLocalData(), try object.int("totcol") == 1,
+                  try object.usesMeshSlot(), try mesh.uvMapNames().contains("UVMap") else {
+                excluded.formUnion(materials)
+                continue
+            }
+            counts[material,default:0] += 1
+        }
+        return Set(counts.filter { $0.value == 2 }.keys).subtracting(excluded)
+    }
+}
+
+private extension BlendRecord {
+    func isLocalData() throws -> Bool {
+        let id = try nested("id")
+        return try id.pointer("lib") == 0 && id.pointer("override_library") == 0
+    }
+
+    func usesMeshSlot() throws -> Bool {
+        guard try pointer("matbits") != 0 else { return true }
+        let flags = try target("matbits")
+        return try flags.schema == 0 && flags.length == 1 && archive.value(flags.start,UInt8.self) == 0
+    }
+}
+
+/// Stop identities are their ordered indices. Validate the final pair at
+/// Blender precision, so both can move together without swapping or merging.
+struct BlendRampPositions {
+    let low, high: (path:String,value:Double)
+
+    func validate(_ edits: [String:Double]) throws {
+        let a = edits[low.path] ?? low.value, b = edits[high.path] ?? high.value
+        try BlendLimits.check(a >= 0 && b <= 1 && Float(a) < Float(b),
+                              "Color Ramp stops must stay strictly ordered in [0, 1] at Float precision.")
+    }
+}
+
+/// A patch plan for the original upstream bytes only. This deliberately does
+/// not synthesize a shader graph, approximate Noise or authorize native save.
+struct BlendSharedSurface {
+    let fields: [(path:String,offset:Int,maximum:Double)]
+    let positions: BlendRampPositions
+
+    init(_ material: BlendRecord, owner: String, address: UInt64) throws {
+        let archive = material.archive
+        func target(_ item: BlendRecord, _ key: String, _ type: String) throws -> BlendRecord {
+            let block = try item.target(key)
+            try BlendLimits.check(block.count == 1 && archive.layouts[block.schema].name == type,
+                                  "Expected one \(type) storage block.")
+            return try archive.record(block)
+        }
+        let tree = try target(material,"nodetree","bNodeTree")
+        // DATA addresses are local to this owner. Reject extra unlisted records
+        // that could carry another tree or alias an editable default.
+        var counts = [String:Int]()
+        for block in archive.blocks[material.scope...].prefix(while:{ $0.scope == material.scope }) {
+            counts[archive.layouts[block.schema].name,default:0] += block.count
+        }
+        try BlendLimits.check(counts["bNodeTree"] == 1,"Ambiguous embedded material tree.")
+        try BlendLimits.check(try material.byte("use_nodes") == 1 && tree.pointer("owner_id") == address &&
+                              tree.string("idname") == "ShaderNodeTree" && tree.isLocalData(),
+                              "Expected a local, embedded material shader tree.")
+        try BlendLimits.check(try material.pointer("adt") == 0 && tree.pointer("adt") == 0,
+                              "Material or shader animation and drivers are unsupported.")
+        let uv = "ShaderNodeUVMap", noise = "ShaderNodeTexNoise", ramp = "ShaderNodeValToRGB"
+        let mix = "ShaderNodeMix", surface = "ShaderNodeBsdfPrincipled", output = "ShaderNodeOutputMaterial"
+        // Legacy type code and socket counts in the qualified Blender 5.3 layout.
+        let types = [uv:(187,0,1),noise:(150,9,2),ramp:(104,1,2),mix:(713,10,4),
+                     surface:(193,34,1),output:(124,4,0)]
+        var nodes = [String:BlendRecord](), ids = Set<Int>(), names = Set<String>()
+        var sockets = [UInt64:(node:UInt64,key:String)](), defaults = Set<UInt64>()
+        var inputs = [String:BlendRecord](), outputs = [String:BlendRecord]()
+        func list(_ item: BlendRecord, _ key: String, _ type: String) throws -> [(UInt64,BlendRecord)] {
+            let items = try item.list(key,expected:type,limit:64)
+            var prior: UInt64 = 0
+            for (address,element) in items {
+                try BlendLimits.check(try element.pointer("prev") == prior && archive.target(address,scope:item.scope).count == 1,
+                                      "Malformed \(key) list.")
+                prior = address
+            }
+            try BlendLimits.check(try item.nested(key).pointer("last") == prior,"Malformed \(key) tail.")
+            return items
+        }
+        let items = try list(tree,"nodes","bNode")
+        try BlendLimits.check(items.count == types.count && counts["bNode"] == items.count,
+                              "Expected exactly six shader nodes.")
+        for (nodeAddress,node) in items {
+            let type = try node.string("idname"), id = try node.int("identifier")
+            guard let schema = types[type], try schema.0 == node.short("type"), nodes[type] == nil,
+                  try node.pointer("id") == 0, try node.pointer("parent") == 0 else {
+                throw ExchangeError.invalidInput("Unexpected shader node.")
+            }
+            try BlendLimits.check(try id > 0 && ids.insert(id).inserted && names.insert(node.string("name")).inserted,
+                                  "Missing or ambiguous shader node identifier or name.")
+            try BlendLimits.check(try node.int("flag") & 512 == 0,"Muted shader node.")
+            nodes[type] = node
+            for direction in ["inputs","outputs"] {
+                let input = direction == "inputs"
+                let ports = try list(node,direction,"bNodeSocket")
+                try BlendLimits.check(ports.count == (input ? schema.1 : schema.2),"Incomplete shader socket list.")
+                for (socketAddress,socket) in ports {
+                    let key = try type + "/" + socket.string("identifier")
+                    let value = try socket.pointer("default_value")
+                    try BlendLimits.check(try socket.short("in_out") == (input ? 1 : 2) && sockets[socketAddress] == nil &&
+                                          (value == 0 || defaults.insert(value).inserted) &&
+                                          (input ? inputs[key] : outputs[key]) == nil,
+                                          "Ambiguous socket, direction or default value.")
+                    sockets[socketAddress] = (nodeAddress,key)
+                    if input { inputs[key] = socket } else { outputs[key] = socket }
+                }
+            }
+        }
+        try BlendLimits.check(counts["bNodeSocket"] == sockets.count,"Ambiguous material socket records.")
+        // Only these six active edges are permitted, including both uses of Fac.
+        var edges = [uv+"/UV": [noise+"/Vector"], noise+"/Fac": [ramp+"/Fac",surface+"/Roughness"],
+                     ramp+"/Color": [mix+"/A_Color"], mix+"/Result_Color": [surface+"/Base Color"],
+                     surface+"/BSDF": [output+"/Surface"]]
+        let links = try list(tree,"links","bNodeLink")
+        try BlendLimits.check(links.count == 6 && counts["bNodeLink"] == links.count,"Expected exactly six shader links.")
+        let kinds = ["NodeSocketFloat":0,"NodeSocketFloatFactor":0,"NodeSocketVector":1,
+                     "NodeSocketColor":2,"NodeSocketShader":3]
+        for (address,link) in links {
+            // NODE_LINK_VALID without NODE_LINK_MUTED.
+            guard try link.int("flag") & 18 == 2,
+                  let from = try sockets[link.pointer("fromsock")], let to = try sockets[link.pointer("tosock")],
+                  try link.pointer("fromnode") == from.node, try link.pointer("tonode") == to.node,
+                  let source = outputs[from.key], let input = inputs[to.key],
+                  try input.pointer("link") == address, try input.short("flag") & 12 == 4,
+                  try source.short("flag") & 12 == 4, try source.short("type") == input.short("type"),
+                  try kinds[source.string("idname")] == source.short("type"),
+                  try kinds[input.string("idname")] == input.short("type"),
+                  let i = edges[from.key]?.firstIndex(of:to.key) else {
+                throw ExchangeError.invalidInput("Invalid, muted or unexpected shader link.")
+            }
+            edges[from.key]?.remove(at:i)
+        }
+        guard let coordinates = nodes[uv], let grain = nodes[noise], let palette = nodes[ramp],
+              let color = nodes[mix], let root = nodes[output] else {
+            throw ExchangeError.invalidInput("Missing shader nodes.")
+        }
+        try BlendLimits.check(try root.int("flag") & 64 != 0 && root.short("custom1") == 0,
+                              "Expected the active all-target material output.")
+        try BlendLimits.check(try target(coordinates,"storage","NodeShaderUVMap").string("uv_map") == "UVMap" &&
+                              coordinates.short("custom1") == 0,"Expected the mesh UVMap.")
+        let settings = try target(grain,"storage","NodeTexNoise")
+        try BlendLimits.check(try settings.int("dimensions") == 3 && settings.byte("type") == 1 &&
+                              settings.byte("normalize") == 1,"Expected normalized 3D fBM Noise.")
+        let mode = try target(color,"storage","NodeShaderMix")
+        try BlendLimits.check(try mode.short("data_type") == 2 && mode.byte("blend_type") == 0 &&
+                              mode.byte("factor_mode") == 0 && mode.byte("clamp_factor") == 1 &&
+                              mode.byte("clamp_result") == 0,"Expected RGBA Mix with only its factor clamped.")
+        let band = try target(palette,"storage","ColorBand")
+        guard try band.short("tot") == 2, try band.byte("ipotype") == 0, try band.byte("color_mode") == 0,
+              let index = archive.typeIndex["CBData"] else {
+            throw ExchangeError.invalidInput("Expected a linear two-stop RGB Color Ramp.")
+        }
+
+        var fields = [(path:String,offset:Int,maximum:Double)]()
+        @discardableResult
+        func field(_ node: BlendRecord, _ key: String, _ offset: Int, max: Double = 1) throws -> (String,Double) {
+            let path = try "\(owner)/node/\(node.int("identifier"))/\(key)"
+            let value = try archive.float(offset)
+            try BlendLimits.check((0...max).contains(value),"Out-of-range \(key) value.")
+            fields.append((path,offset,max))
+            return (path,value)
+        }
+        func input(_ type: String,_ key: String,_ kind: String) throws -> Int {
+            guard let socket = inputs[type+"/"+key], try socket.pointer("link") == 0,
+                  try socket.short("flag") & 12 == 0, try socket.string("idname") == kind,
+                  try socket.short("type") == kinds[kind] else {
+                throw ExchangeError.invalidInput("Expected an enabled, unlinked \(key) socket.")
+            }
+            let rgba = kind == "NodeSocketColor"
+            let item = try target(socket,"default_value",rgba ? "bNodeSocketValueRGBA" : "bNodeSocketValueFloat")
+            return try item.field("value",size:rgba ? 16 : 4)
+        }
+        // Check the other enabled Noise defaults, but leave them read-only.
+        for key in ["Detail","Lacunarity","Distortion"] {
+            _ = try archive.float(input(noise,key,"NodeSocketFloat"))
+        }
+        try field(grain,"Scale",input(noise,"Scale","NodeSocketFloat"),max:1000)
+        try field(grain,"Roughness",input(noise,"Roughness","NodeSocketFloatFactor"))
+        try field(color,"Factor_Float",input(mix,"Factor_Float","NodeSocketFloatFactor"))
+        let b = try input(mix,"B_Color","NodeSocketColor")
+        try BlendLimits.check(try archive.float(b+12) == 1,"Expected opaque Mix input B.")
+        for (i,c) in ["r","g","b"].enumerated() { try field(color,"B_Color."+c,b+i*4) }
+        let layout = archive.layouts[index], start = try band.field("data",size:32*layout.size)
+        func stop(_ i: Int) throws -> (String,Double) {
+            let s = BlendRecord(archive:archive,layout:layout,scope:band.scope,offset:start+i*layout.size)
+            try BlendLimits.check(try s.float("a") == 1,"Expected opaque Color Ramp stops.")
+            for c in ["r","g","b"] { try field(palette,"stop/\(i)/"+c,s.field(c,size:4)) }
+            return try field(palette,"stop/\(i)/position",s.field("pos",size:4))
+        }
+        positions = try BlendRampPositions(low:stop(0),high:stop(1))
+        try positions.validate([:])
+        self.fields = fields
+    }
+}

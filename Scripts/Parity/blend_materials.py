@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--products", type=Path, default=repo / ".build/dd/Build/Products/Debug")
     parser.add_argument("--blender", type=Path, default=Path("/Applications/Blender.app/Contents/MacOS/Blender"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--shared", action="store_true", help="Test shared source-copy edits without rendering or baking.")
     args = parser.parse_args()
     products = args.products.resolve()
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -36,10 +37,23 @@ def main():
                 raise RuntimeError(f"{command[0]} exited {result.returncode}\n{result.stdout[-900:]}\n{result.stderr[-900:]}")
             return result.stdout
 
-        run("xcrun", "swiftc", "-parse-as-library", "-target", "arm64-apple-macos15.0", "-swift-version", "6",
+        run("xcrun", "swiftc", "-j2", "-parse-as-library", "-target", "arm64-apple-macos15.0", "-swift-version", "6",
             "-module-cache-path", root / "cache", "-I", products, "-I", repo / "Sources/PolyGeometry/include",
             "-L", products, "-lPolyExchange", "-lPolyStorage", "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry",
             "-lc++", "-lz", scripts / "blend_materials.swift", "-o", probe)
+        if args.shared:
+            out = run(args.blender, "--background", "--factory-startup", "--disable-autoexec", "--threads", "1",
+                      "--python-exit-code", "1", "--python", scripts / "blend_shared_materials.py", "--", root,
+                      env=dict(os.environ, HOME=str(root), TMPDIR=str(root), OMP_NUM_THREADS="1",
+                               BLENDER_USER_CONFIG=str(root / "config"), BLENDER_USER_SCRIPTS=str(root / "scripts"),
+                               BLENDER_USER_DATAFILES=str(root / "data"), BLENDER_USER_EXTENSIONS=str(root / "extensions")))
+            if "SHARED OK" not in out:
+                raise RuntimeError(out[-900:])
+            report = json.loads((root / "shared.json").read_text())
+            args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+            print(f"Blender {report['version']} shared material. {report['controls']} controls, "
+                  f"{len(report['images'])} packed images, {len(report['refusals'])} refusals verified.")
+            return
         (root / "expected.json").write_text(run(probe, "author", root / "Materials.blend"))
         out = run(args.blender, "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
                   "--python", scripts / "blend_materials_blender.py", "--", root,
