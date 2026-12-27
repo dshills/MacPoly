@@ -407,3 +407,100 @@ extension ModifierResourceTests {
         }
     }
 }
+
+extension ModifierResourceTests {
+    private func arrayReachScene(inverted: Bool = false) throws -> (DocumentSnapshot, ObjectID, VertexGroup) {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.plane(id: data.meshID, segX: 9, segZ: 6)
+        let ramp: [Float] = [0, 0.125, 0.375, 0.75, 1]
+        func weights(_ shift: Int) -> VertexWeights {
+            VertexWeights(Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { index, vertex in
+                (vertex.id, ramp[(index + shift) % ramp.count])
+            }))
+        }
+        var group = VertexGroup(name: "Raised", weights: weights(0))
+        data.vertexGroups = [group, VertexGroup(name: "Other")]
+        data.modifiers = [
+            ModifierSpec(kind: .array(count: 3, offset: [8, 0.5, -2], rotationDegrees: [0, 31, 0], scale: .one)),
+            ModifierSpec(kind: .displace(strength: 0.45, scale: 2.7, octaves: 3, seed: 853),
+                         reach: .init(.group(group.id), inverted: inverted))
+        ]
+        scene.meshes[data.meshID] = mesh
+        scene.objects[id]?.kind = .mesh(data)
+        group.weights = weights(2)
+        return (scene, id, group)
+    }
+
+    private func arrayPositions(_ packet: RenderPacket, _ id: ObjectID) throws -> [SIMD3<Double>] {
+        let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+        let mesh = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
+        XCTAssertEqual(mesh.vertexCount, 210)
+        return mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+    }
+
+    func testArrayReachTracksWeightEditsAndHistory() throws {
+        for inverted in [false, true] {
+            let (scene, id, shifted) = try arrayReachScene(inverted: inverted)
+            let history = TransactionHistory(initialSnapshot: scene)
+            let evaluator = SceneEvaluator()
+            func check(_ step: String) throws -> [SIMD3<Double>] {
+                let current = history.currentSnapshot
+                let warm = evaluator.evaluate(snapshot: current, frame: 0, quality: .full)
+                let cold = SceneEvaluator().evaluate(snapshot: current, frame: 0, quality: .full)
+                XCTAssertFalse(warm.hasBlockingErrors || cold.hasBlockingErrors)
+                let expected = try arrayPositions(cold, id)
+                XCTAssertTrue(try arrayPositions(warm, id) == expected, "\(step), inverted \(inverted)")
+                return expected
+            }
+            let initial = try check("prime")
+            var groups = try XCTUnwrap(scene.objects[id]?.kind.meshData?.vertexGroups)
+            groups[0] = shifted
+            XCTAssertTrue(history.commit(command: .setVertexGroups(objectID: id, groups: groups)).isCommitted)
+            let edited = try check("edit")
+            XCTAssertNotEqual(initial[0], edited[0])
+            let repeated = evaluator.evaluate(snapshot: history.currentSnapshot, frame: 0, quality: .full)
+            XCTAssertEqual(repeated.stats.meshCacheHits, 1)
+            XCTAssertTrue(try arrayPositions(repeated, id) == edited)
+            _ = try history.undo().get()
+            XCTAssertTrue(try check("undo") == initial)
+            _ = try history.redo().get()
+            XCTAssertTrue(try check("redo") == edited)
+        }
+    }
+
+    func testArrayReachRejectsStaleFieldWhenGroupIsMissing() throws {
+        let (scene, id, _) = try arrayReachScene(inverted: true)
+        let evaluator = SceneEvaluator()
+        XCTAssertFalse(evaluator.evaluate(snapshot: scene, frame: 0, quality: .full).hasBlockingErrors)
+        // The reducer refuses to delete a group in use. Exercise a missing reference directly.
+        var missing = scene
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        data.vertexGroups.removeFirst()
+        missing.objects[id]?.kind = .mesh(data)
+        for reader in [evaluator, SceneEvaluator()] {
+            let packet = reader.evaluate(snapshot: missing, frame: 0, quality: .full)
+            XCTAssertTrue(packet.hasBlockingErrors)
+            XCTAssertTrue(packet.diagnostics.contains { $0.code == "MOD_REACH_MISSING" })
+            XCTAssertEqual(packet.instances.first { $0.objectID == id }?.firstFailingModifierID, data.modifiers[1].id)
+        }
+    }
+
+    func testArrayReachReusesUnchangedFieldAcrossInversionAndUnrelatedEdits() throws {
+        var (scene, id, shifted) = try arrayReachScene()
+        let evaluator = SceneEvaluator()
+        let initial = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        data.vertexGroups[1].weights = shifted.weights
+        data.modifiers[1].reach?.inverted = true
+        scene.objects[id]?.kind = .mesh(data)
+        let warm = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+        let cold = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+        XCTAssertEqual(warm.stats.reusedModifierStages, 1)
+        XCTAssertFalse(warm.hasBlockingErrors || cold.hasBlockingErrors)
+        let expected = try arrayPositions(cold, id)
+        XCTAssertTrue(try arrayPositions(initial, id) != expected)
+        XCTAssertTrue(try arrayPositions(warm, id) == expected)
+    }
+}
