@@ -1,6 +1,33 @@
 # Body Dynamics in Character Studio
 
-Studio uses ordinary skin weights and animation keys for secondary motion in the chest, glutes and upper thighs. The controls describe an artistic response.
+Studio uses ordinary skin weights and animation keys for secondary motion in the chest, glutes, upper thighs, abdomen, waist and upper arms. The controls describe an artistic response.
+
+## Add Natural v1
+
+Start with a medium or high detail adult wearing a fitted shirt. Choose **Body → Dynamics → Add Natural v1**, then preview Jump. Look at the landing and recovery, or choose Idle to review breathing. Use Undo to compare with the original draft and Redo to restore the edit. To adjust one area, expand its controls and change the response or garment support.
+
+Natural v1 fills missing chest, lower and upper groups in one edit. It keeps existing groups exactly as authored, including disabled motion, zero values, asymmetric settings and painted masks. Once all groups exist the button becomes unavailable. To turn an existing group back on, use its own switch. A low-poly character needs a higher detail level first.
+
+Save the recipe to keep the explicit settings. The shortcut itself is never stored. Adding movement can require a new motion fit. Review clothing at the most extreme pose, and rerun motion fitting if needed. A neutral chest does not change the static cut. A rest-shape change still requires refitting.
+
+For MCP, call `character_studio_recipe` with the following input. Replace `preset` with `recipe` and the complete current draft to edit an existing character.
+
+```json
+{"preset":"Theo","changes":{"dynamicsPreset":"natural-v1"}}
+```
+
+The same edit from a Python script with the `tools.run` permission looks like this.
+
+```python
+import macpoly
+
+with macpoly.script("Natural movement", needs=["tools.run"]) as scene:
+    draft = scene.tools.character_studio_recipe(
+        preset="Theo", changes={"dynamicsPreset": "natural-v1"}
+    ).result["recipe"]
+```
+
+Explicit group edits win in the same request. For example, adding `"lowerBodyDynamics": null` inside `changes` leaves that group absent. The result is an editable draft. Use the usual preview and reviewed insertion steps to place it in the scene.
 
 ## Comparing a fitted character
 
