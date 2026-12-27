@@ -1,6 +1,6 @@
 # Photorealistic portraits in MacPoly
 
-Proposed implementation plan · Source review at `dab0db41f` · No runtime measurements yet
+The [first portrait study](../Scripts/Portrait/README.md) records the setup and timings for 14 hardware renders on an M4 Pro. Its [licensed head scan](../Scripts/Portrait/CREDIT.md) has closed eyes. It provides a baseline for skin and lighting. The open eyes, hair and translucent ears below remain targets for later work.
 
 **First deliverable** — Open a saved head study, light it with one command and render the same person from the front, three-quarter view and profile. At full size the viewer should see pores through a broad highlight, depth behind a corneal reflection, fine hairs catching the rim light and a translucent ear with no glow through the skull.
 
