@@ -146,7 +146,7 @@ final class ViewLightTests: XCTestCase {
         XCTAssertTrue(ViewLight.suits(scene), "Animation on the cube leaves the starter alone")
     }
 
-    func testStripsCanPlayAnotherLampsKeysOnTheStarter() throws {
+    private func lampsForStrip() throws -> (DocumentSnapshot, ObjectID, ObjectID, ObjectID) {
         var scene = DocumentSnapshot.makeDefault().asNewScene()
         scene.renderSettings.viewLight = true
         let key = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil }?.id)
@@ -159,6 +159,12 @@ final class ViewLightTests: XCTestCase {
             return lamp.id
         }
         let source = hiddenLamp("Source"), spare = hiddenLamp("Spare")
+        return (scene, key, source, spare)
+    }
+
+    func testStripsCanPlayAnotherLampsKeysOnTheStarter() throws {
+        let (start, key, source, spare) = try lampsForStrip()
+        var scene = start
         let tracks = [
             AnimationTrack(target: .objectRotation(source), keyframes: [.init(tick: 0, value: .quat(.identity))]),
             AnimationTrack(target: .lightIntensity(source), keyframes: [.init(tick: 0, value: .scalar(17))])
@@ -190,6 +196,48 @@ final class ViewLightTests: XCTestCase {
                 XCTAssertEqual(lamp.worldDirection, [0, 0, -1])
             } else {
                 XCTAssertEqual(lamp.intensity, 17)
+            }
+        }
+    }
+
+    func testStripRemapsPropertyCurvesWithoutTracks() throws {
+        let (start, key, source, spare) = try lampsForStrip()
+        let action = AnimationClip(name: "Properties", endFrame: 24)
+        let other = AnimationClip(name: "Unrelated")
+        let channels: [(AnimatedChannel, Double, Double)] = [
+            (.lightRed, 1, 0.1), (.lightGreen, 0.98, 0.1), (.lightBlue, 0.95, 0.1), (.lightIntensity, 5, 17)
+        ]
+        for (channel, rest, end) in channels {
+            func bound(_ from: ObjectID, to target: ObjectID, playing clip: AnimationClip, muted: Bool = false) throws -> DocumentSnapshot {
+                var scene = start
+                let strip = ActionStrip(clip: clip, muted: muted, slot: .init(source: from, target: target))
+                let shot = AnimationClip(name: "Shot", action: .init(layers: [.init(name: "Layer", strips: [strip])]))
+                scene.clips = [action.id: action, other.id: other, shot.id: shot]
+                scene.renderSettings.activeClipID = shot.id
+                scene.propertyAnimation = PropertyAnimation(curves: [
+                    .init(clipID: action.id, target: .init(source.rawValue, channel), keys: [
+                        .init(tick: 0, value: .scalar(rest)), .init(tick: action.endTick, value: .scalar(end))
+                    ])
+                ])
+                try scene.validateActions()
+                try scene.propertyAnimation?.validate(in: scene)
+                return scene
+            }
+
+            XCTAssertTrue(ViewLight.suits(try bound(source, to: spare, playing: action)))
+            XCTAssertTrue(ViewLight.suits(try bound(spare, to: key, playing: action)))
+            XCTAssertTrue(ViewLight.suits(try bound(source, to: key, playing: other)))
+            try assertKeepsLamp(bound(source, to: key, playing: action, muted: true), "Muted \(channel)")
+            let scene = try bound(source, to: key, playing: action)
+            try assertKeepsLamp(scene, "Retargeted \(channel)")
+            let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+            for (frame, expected) in [(0, rest), (12, (rest + end) / 2)] {
+                let packet = SceneEvaluator().evaluate(snapshot: lit, frame: frame, quality: .full)
+                let visible = packet.lights.filter(\.renderVisible)
+                XCTAssertEqual(visible.map(\.objectID), [key])
+                let lamp = try XCTUnwrap(visible.first)
+                let value = channel == .lightIntensity ? lamp.intensity : lamp.linearColor[channel.component]
+                XCTAssertEqual(value, expected, accuracy: 1e-12, "\(channel) at frame \(frame)")
             }
         }
     }

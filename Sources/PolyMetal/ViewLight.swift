@@ -51,6 +51,16 @@ public enum ViewLight {
 
         // A lamp can have the starter's rest values and still change during the shot.
         if let id = fallback.replacing {
+            // PropertyDriverEvaluator rebinds object curves independently of ordinary tracks.
+            // Index them once, only if a strip targets the starter.
+            struct CurveSource: Hashable {
+                let clip: ClipID
+                let owner: UUID
+            }
+            lazy var curveSources = Set((scene.propertyAnimation?.curves ?? []).lazy
+                .filter { $0.target.channel.isObjectProperty }
+                .map { CurveSource(clip: $0.clipID, owner: $0.target.owner) })
+
             for clip in scene.clips.values {
                 if clip.tracks.contains(where: { $0.target.objectID == id }) { return nil }
                 // A strip can play another object's keys on this lamp. Include muted strips as
@@ -59,6 +69,7 @@ public enum ViewLight {
                     for strip in layer.strips {
                         guard let slot = strip.slot, slot.target == id, let source = scene.clips[strip.clipID] else { continue }
                         if source.tracks.contains(where: { !$0.keyframes.isEmpty && slot.remap($0.target) != nil }) { return nil }
+                        if curveSources.contains(CurveSource(clip: strip.clipID, owner: slot.source.rawValue)) { return nil }
                     }
                 }
             }
