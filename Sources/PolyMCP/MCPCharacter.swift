@@ -739,7 +739,21 @@ extension MCPToolRegistry {
             }
         } catch let error as PolyCoreError {
             throw MCPToolError(code: "CHARACTER_REFUSED", message: error.localizedDescription + " Nothing was changed.")
+        } catch let error as DecodingError {
+            throw Self.invalidStudioField(error)
         } catch is CancellationError { throw ServedCall.stopped }
+    }
+
+    private static func invalidStudioField(_ error: DecodingError, prefix: [String] = []) -> MCPToolError {
+        let path: [any CodingKey]
+        switch error {
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            path = context.codingPath
+        case .keyNotFound(let key, let context): path = context.codingPath + [key]
+        @unknown default: path = []
+        }
+        let field = (prefix + path.map(\.stringValue)).joined(separator: ".")
+        return refused(field.isEmpty ? "Check the Studio document format." : "Check the type and size of \(field).")
     }
 
     private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
@@ -1028,15 +1042,7 @@ extension MCPToolRegistry {
             do {
                 draft = try draft.applyingBreastDynamicsPatch(JSONEncoder().encode(patch))
             } catch let error as DecodingError {
-                let path: [any CodingKey]
-                switch error {
-                case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
-                    path = context.codingPath
-                case .keyNotFound(let key, let context): path = context.codingPath + [key]
-                @unknown default: path = []
-                }
-                let field = (["breastDynamics"] + path.map(\.stringValue)).joined(separator: ".")
-                throw refused("Check the type and size of \(field).")
+                throw invalidStudioField(error, prefix: ["breastDynamics"])
             }
         }
         // Optional sections are omitted from an untouched native recipe. Start
@@ -1047,6 +1053,13 @@ extension MCPToolRegistry {
             fields[key] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
         }
         try seed("posture", draft.stance)
+        // A plain standing pose omits its entire joint articulation. An edit
+        // to one ankle or wrist still needs the other native defaults.
+        if changes["posture"]?["offsets"]?.objectValue != nil,
+           var pose = fields["posture"]?.objectValue, pose["offsets"] == nil {
+            pose["offsets"] = try studioJSON(draft.stance.joints)
+            fields["posture"] = .object(pose)
+        }
         try seed("customization", draft.fittings)
         try seed("adjustments", draft.controls)
         try seed("tiers", draft.skirt)
