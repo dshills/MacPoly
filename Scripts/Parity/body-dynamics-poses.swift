@@ -136,7 +136,14 @@ for support in cuts {
         }
     }
 }
-#if VOLUME_STUDY
+#if PRESSURE_STUDY
+for (k, support) in cuts.enumerated() where support >= 0 {
+    let folder = out.appendingPathComponent(String(Int(support * 100)))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try volumeStudy(reference: scenes[0], moving: scenes[k], bodyID: made.bodyID, rigID: made.skeletonID,
+                    output: folder, study: .lean, support: support)
+}
+#elseif VOLUME_STUDY
 try volumeStudy(reference: scenes[0], moving: scenes[1], bodyID: made.bodyID, rigID: made.skeletonID,
                 output: out, study: .lean)
 #else
