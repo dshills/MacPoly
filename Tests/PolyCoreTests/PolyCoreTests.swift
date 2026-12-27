@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 
 final class PolyCoreTests: XCTestCase {
 

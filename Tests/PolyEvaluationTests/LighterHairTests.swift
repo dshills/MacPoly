@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 /// Hair that was made lighter for a game stays so when it changes.

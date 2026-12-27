@@ -1,5 +1,6 @@
 import XCTest
 import PolyCore
+import PolyAutomation
 import simd
 
 /// The drawing pad, the curve commands and the guide line, without a window.

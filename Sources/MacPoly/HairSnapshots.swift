@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyAutomation
 import SwiftUI
 import simd
 

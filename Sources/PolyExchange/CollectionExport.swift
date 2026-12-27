@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import os
 import PolyCore
+import PolyAutomation
 
 /// A portable recipe deliberately has no destination or permission to accept loss.
 /// A name must match exactly once. The editor saves stable collection UUIDs.

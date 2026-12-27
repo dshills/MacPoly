@@ -13,7 +13,7 @@ mkdir "$run/profile" "$run/tmp"
 export TMPDIR="$run/tmp/" PYTHONDONTWRITEBYTECODE=1
 xcrun swiftc -swift-version 6 -target arm64-apple-macos15.0 -module-cache-path "$run/cache" \
     -I "$products" -L "$products" -I Sources/PolyGeometry/include \
-    -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ -lz \
+    -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
     Scripts/Parity/walk_rotation.swift -o "$run/sample"
 
 compare() { # folder: leaves consumer.json also when the comparison fails

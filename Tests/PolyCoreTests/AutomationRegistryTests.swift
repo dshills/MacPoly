@@ -2,6 +2,7 @@ import Foundation
 import simd
 import XCTest
 @testable import PolyCore
+@testable import PolyAutomation
 
 final class AutomationRegistryTests: XCTestCase {
     typealias Action = [String:Any]

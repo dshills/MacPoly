@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class StrapScriptTests: XCTestCase {
     private func change(_ json: String) throws -> StrapEdit { try JSONDecoder().decode(StrapEdit.self, from: Data(json.utf8)) }

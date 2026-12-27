@@ -31,7 +31,7 @@ def run(derived):
             "-parse-as-library", "-module-name", "KeyboardSmoke", "-I", products, "-L", products,
             "-I", ROOT / "Sources/PolyGeometry/include", "-Xlinker", "-filelist", "-Xlinker", inputs,
             "-lPolyMCP", "-lPolyJobs", "-lPolyMetal", "-lPolyExchange", "-lPolyEvaluation", "-lPolyStorage",
-            "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz", "-framework", "SceneKit", "-framework",
+            "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz", "-framework", "SceneKit", "-framework",
             "ModelIO", "-framework", "ImageIO", "-framework", "Security", Path(__file__).with_suffix(".swift"),
             "-o", exe,
         ], check=True, timeout=120)

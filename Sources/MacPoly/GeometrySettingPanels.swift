@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 import SwiftUI
 
 /// Which headings are closed, for as long as the app runs.

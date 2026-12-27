@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 
 public extension AutomationServices {
     /// Lets a client apply modifiers and match IK with the evaluator the editor uses, at the

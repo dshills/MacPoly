@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyAutomation
 import PolyExchange
 
 // MARK: - Studio Window Controller (PLAT-02 / UI-01 / UI-02 Menu Action Routing)

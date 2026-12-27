@@ -42,10 +42,16 @@ public enum QuadDrawAction: Sendable, Equatable {
         case .extend(let from, let to, let ends):
             guard ends.count == 2 else { throw PolyCoreError.invalidOperation("Extending an edge needs two end points.") }
             var points: [SIMD3<Double>] = [], face = [from, to]
+            var nextID = mesh.nextElementID
             for end in [ends[1], ends[0]] {
                 switch end {
                 case .new(let point):
-                    face.append(mesh.nextElementID + UInt64(points.count))
+                    // The last usable ID must still leave room for the next-ID counter.
+                    guard nextID < UInt64.max else {
+                        throw PolyCoreError.invalidOperation("The mesh has no room for another point.")
+                    }
+                    face.append(nextID)
+                    nextID += 1
                     points.append(point)
                 case .weld(let id): face.append(id)
                 }

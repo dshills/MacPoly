@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 /// Smoke, fire and fog through the commands that scripts and agents share.
 final class AutomationVolumeTests: XCTestCase {

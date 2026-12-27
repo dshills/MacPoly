@@ -1,5 +1,6 @@
 import SwiftUI
 import PolyCore
+import PolyAutomation
 
 // MARK: - Searchable Command Palette (Cmd-Shift-P, UI-02)
 

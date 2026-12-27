@@ -5,6 +5,7 @@ import ImageIO
 import Metal
 import simd
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyExchange
 import PolyGeometry

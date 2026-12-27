@@ -15,7 +15,7 @@ extension DocumentSnapshot {
     }
 
     /// The material of the painted scalp of a ready character.
-    func paintedHair(of wearer: ObjectID) -> MaterialResource? {
+    @_spi(Automation) public func paintedHair(of wearer: ObjectID) -> MaterialResource? {
         let slots = objects[wearer]?.kind.meshData?.materialSlots.compactMap { $0.flatMap { materials[$0] } } ?? []
         return slots.first { $0.name.lowercased().hasSuffix("hair") && $0.baseColorTexture == nil }
     }

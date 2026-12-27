@@ -6,6 +6,7 @@ import os
 import simd
 import UniformTypeIdentifiers
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyExchange
 import PolyGeometry

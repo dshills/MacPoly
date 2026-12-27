@@ -272,7 +272,7 @@ type GeoNodesSpreadsheetTool struct {
 	CheckpointJson *string `json:"checkpointJSON,omitempty"`
 	// Domain, default face. One of: vertex, edge, face, corner, point, instance.
 	Domain *string `json:"domain,omitempty"`
-	// Simulation frame starting at zero.
+	// Nonnegative frame for active clip inputs and simulation, default zero.
 	Frame *int `json:"frame,omitempty"`
 	// Include a resumable checkpoint for the field domain.
 	IncludeCheckpoint *bool `json:"includeCheckpoint,omitempty"`

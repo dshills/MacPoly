@@ -16,6 +16,19 @@ public struct BoneAttachmentRequest: Sendable {
     public var movesIntoHand = false
     public var clipID: ClipID?
     public var frame: Int
+
+    @_spi(Automation) public init(action: Action, objectIDs: [ObjectID], skeletonID: SkeletonID? = nil,
+                                  jointID: JointID? = nil, movesOntoBone: Bool, movesIntoHand: Bool = false,
+                                  clipID: ClipID? = nil, frame: Int) {
+        self.action = action
+        self.objectIDs = objectIDs
+        self.skeletonID = skeletonID
+        self.jointID = jointID
+        self.movesOntoBone = movesOntoBone
+        self.movesIntoHand = movesIntoHand
+        self.clipID = clipID
+        self.frame = frame
+    }
 }
 
 /// The finished result of attaching, detaching, picking up or letting go: everything that changes on the objects, in one step.
