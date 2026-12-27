@@ -518,3 +518,57 @@ requires the same scene outside the selected grooms, including identical
 mesh, image, material and render files. These are static, head-local
 adjustments for Lee and Mira. No new guides, simulation or Studio rig
 changes are involved.
+
+## Moving Studio eyes and lash verification
+
+This independent comparison uses the **pre-lash** Studio libraries. The v7
+baseline is `f78172192` (same product sources as `0d2690f66`). Set
+`PRODUCTS` to a matching Apple silicon Build/Products/Debug or Release folder.
+Use an unmodified, detailed natural v7 portrait recipe with portrait materials
+on. Theo and Robin below denote the shared, locally staged v7 derivatives.
+No character data is bundled with this study.
+
+```sh
+review=Scripts/Portrait/optics.sh
+"$review" build
+"$review" /tmp/theo-check "$THEO" check 7.5 8 8.5 21
+"$review" /tmp/robin-check "$ROBIN" check 16 34 38 48 62
+"$review" /tmp/robin-edit "$ROBIN" edit 16 62
+"$review" /tmp/theo-edit "$THEO" edit 8 21
+"$review" /tmp/theo-delivery "$THEO" export
+"$review" /tmp/robin-delivery "$ROBIN" export
+"$review" /tmp/theo-lids "$THEO" coverage 8 18 19 20 21 22 23 24
+"$review" /tmp/robin-lids "$ROBIN" coverage 16 59 60 61 62 63 64 65 66 67 68 69
+"$review" /tmp/theo-metal "$THEO" metal 8 21
+"$review" /tmp/robin-metal "$ROBIN" metal 16 62
+```
+
+Each run needs a new directory. The script never edits the input. For the
+earlier v5 controls with libraries from `46514bb4b`, append `--legacy` to
+`check` or a render action to compare the whole optical treatment. The
+native v7 preview already includes the surface work. The review adds only
+`StudioOptics.applyLashes(to:bodyID:)` and stops if the source already has
+the generated lash material. Do not run the study pass on top of the
+integrated product. The product owns its own generation and face editing.
+
+- `check` reopens a native package, compares original geometry, UVs, paint,
+  modifiers, rig, controls, morphs and visible vertex positions, then checks
+  every lash root against its animated skin triangle. It includes the peak
+  left blink. An existing groom on the body is preserved and the adapter skips
+  fitting. The lash sampler requires a shared head influence at each root.
+- `edit` inserts the character and changes eye spacing and height using the
+  native face command. The script applies the extra refit step and measures
+  attachment after saving and reopening. The product hook belongs inside
+  `FigureShape.faceCommand` after dentition, before applying position and
+  expression changes. Identify generated geometry independently of user
+  material names. The helper assumes the original triangular rings.
+- `export` exercises Studio delivery and its GLB reimport audit. The lash
+  triangles carry weights and morphs. Scalp strand instances, the skin profile
+  and the exact wet-eye highlights remain renderer dependent.
+- `coverage` isolates lash visibility by comparing software renders with the
+  same face shading. It counts pixels differing by at least eight intensity
+  levels on each side. `stills` accepts integer frames and `motion` writes
+  every software frame. `metal` requires hardware ray tracing and renders
+  sequential 576 × 288 pairs with 32 samples per pixel. The tracking camera
+  and two area lights are review settings. Only the documented strand
+  lighting approximation is expected.
