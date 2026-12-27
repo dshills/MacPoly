@@ -13,6 +13,7 @@ This is a local character and lighting fixture. Start from the v7 Headland draft
 * Open `Eyes/Iona.macpoly` for the eye-depth study. Check **07 Silhouette** at frame 0 for the new side view with the hair visible. Switch to **05 Arc** for playback. Both irises and pupils sit 4.05 mm farther forward. The lid margins and lash roots follow the new curve. The same 3,780 hair ribbons sweep away from the cheek and fall forward again over the sweater.
 * Open `Gossamer/Iona.macpoly` to work with the finer roots and layered waves. Select **01 Centre part • Flax** for the hair mesh. The face, expression shapes, clothes, lighting, cameras and clip come directly from the saved eye study.
 * Open `Cascade/Iona.macpoly` for the exposed profile with swept hair. Select **Iona** and adjust the **Jaw contour** and **Nose projection** shape keys independently. Each runs from 0 (original) to 1 (sculpted). Setting both to zero retains the hair and cleaned skin pigment. Camera **07   Silhouette** shows the side at frame 0.
+* Open `Petal/Iona.macpoly` to adjust **Lip projection** on the same face. Its saved value of 0.8 moves the upper lip forward up to 2 mm and the lower lip about 1.56 mm at center. Set this key to zero to recover Cascade.
 * The hair-free three-view comparison uses identical cameras, samples and lights before and after the study. The styled scene changes these settings and is an art-direction reference only. The skin pigment step uses a local frontal portrait. Only the resulting texture travels with the styled scene. The input photo is separate and is not tracked.
 
 ## Rebuild locally
@@ -43,6 +44,7 @@ SAVE=1 WIDTH=1024 SAMPLES=112 .build/eyepass "$out" "$out/Eyes"
 BASE=1 WIDTH=1024 SAMPLES=112 .build/eyepass "$out" "$out/Eyes/Previous"
 SAVE=1 WIDTH=1024 SAMPLES=112 SHOTS=Front,Turn,Side,Portrait .build/gossamerpass "$out/Eyes" "$out/Gossamer"
 CASCADE=1 CONTOUR=1 SAVE=1 WIDTH=1024 SAMPLES=112 SHOTS=Front,Turn,Side,Portrait .build/gossamerpass "$out/Eyes" "$out/Cascade"
+LIPS=1 SAVE=1 WIDTH=1024 SAMPLES=112 SHOTS=Front,Turn,Side,SideSmile .build/gossamerpass "$out/Cascade" "$out/Petal"
 MOVIE=1 WIDTH=576 SAMPLES=24 .build/iona "$out" "$out/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Pearl" "$out/Pearl/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Lips" "$out/Lips/frames"
@@ -72,5 +74,7 @@ The `eyes` build produces `.build/eyepass`. It reads the base draft and saved Si
 By default the `gossamer` build replaces only the hairstyle and its surface treatment on a copy of the eye study. It fits the forehead and drape to Iona’s specific proportions. The hair has 11,084 tapered mesh ribbons with UVs running along the strands. Short tufts follow the part and the front edge. Longer locks separate at the temple and curve behind the collar. Each ribbon retains more samples at bends than on straight runs to stay within the scene file budget. This study uses skull and chest skinning. It has no independent wind or collision simulation. To render the original for comparison, set `BASE=1` and pass a separate output folder. The saved scene can be edited independently of the draft.
 
 Set `CASCADE=1` to sweep one side behind the shoulder. Add `CONTOUR=1` to append the two profile keys and clean the projected hair from the complexion beside the jaw. This variant retains the original figure mesh, expression keys and animation. For a matched control run the same command without `CONTOUR` into a different output folder.
+
+The `LIPS=1` pass uses Cascade as input and skips hair fitting. It adds a single depth-only offset field to the lips and their supporting loops. The mouth corners taper into the cheek, with the existing smile curves intact. Camera 07 shows both `Side` at frame 0 and `SideSmile` at frame 78.
 
 The review checks source and package rest vertices by stable ID and compares evaluated meshes at 0, 36, 37, 78 and 119. Set `CHECK_ONLY=1` for the comparison without additional renders. For the native replay and MCP/script coverage see [Character Studio parity](../../docs/CHARACTER_STUDIO_PARITY.md).

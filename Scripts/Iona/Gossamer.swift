@@ -85,28 +85,64 @@ import simd
         scene.materials[slot]!.baseColorTexture?.imageID = result.id
     }
 
+    // Move the vermilion and its supporting loops together along head Z.
+    // A continuous falloff across the mouth seam keeps the existing smile.
+    static func lipProjection(_ scene: inout DocumentSnapshot) throws {
+        guard var actor = scene.objects.values.first(where: { $0.figure != nil }),
+            var body = actor.kind.meshData, let mesh = scene.meshes[body.meshID],
+            body.shapeKeys.suffix(2).map(\.name) == ["Jaw contour", "Nose projection"]
+        else { throw PolyCoreError.invalidOperation("Expected the Cascade profile study.") }
+        var surface = Set<UInt64>()
+        let corners = mesh.corners
+        for face in mesh.faces where [0, 6, 11].contains(face.materialSlot) {
+            for j in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) {
+                surface.insert(corners[j].vertexID)
+            }
+        }
+        let unit = 0.2408 / 1000
+        var offsets = [UInt64: V]()
+        for v in mesh.vertices where surface.contains(v.id) {
+            let p = (V(pgVec3d: v.position) - V(0, 1.4792, 0)) / unit
+            let width = ease(102, 25, abs(p.x))
+            let roll = ease(142, 186, p.y) * ease(286, 240, p.y)
+            let depth = ease(319, 374, p.z)
+            let weight = width * roll * depth
+            guard weight > 0 else { continue }
+            let travel = 1.95 + 0.55 * ease(194, 235, p.y)
+            offsets[v.id] = V(0, 0, 0.001 * travel * weight)
+        }
+        precondition(!offsets.isEmpty)
+        body.shapeKeys.append(ShapeKey(name: "Lip projection", weight: 0.8, vertexDeltas: offsets))
+        actor.kind = .mesh(body)
+        scene.objects[actor.id] = actor
+        print("Lip projection", offsets.count, "vertices")
+    }
+
     static func main() throws {
         guard CommandLine.arguments.count == 3 else {
-            throw PolyCoreError.invalidOperation("Usage: gossamerpass <Eyes folder> <output folder>")
+            throw PolyCoreError.invalidOperation("Usage: gossamerpass <source folder> <output folder>")
         }
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let dir = URL(fileURLWithPath: CommandLine.arguments[2])
         let env = ProcessInfo.processInfo.environment
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let lips = env["LIPS"] == "1"
         let before = try PackageReader().read(at: root.appendingPathComponent("Iona.macpoly")).snapshot
         guard let old = before.objects.values.first(where: { $0.name.hasSuffix("• Flax") }),
-            let hair = old.kind.meshData, hair.skinBinding?.vertexWeights.count == 603104,
+            let hair = old.kind.meshData, hair.skinBinding?.vertexWeights.count == (lips ? 791996 : 603104),
             let face = before.objects.values.first(where: { $0.figure != nil }),
             let body = face.kind.meshData, before.meshes[body.meshID]?.vertexCount == 39170,
             body.shapeKeys.contains(where: { $0.name == "Lid clearance" })
         else { throw PolyCoreError.invalidOperation("Expected the fitted Iona eye study.") }
         var scene = before
-        if env["BASE"] == nil {
+        if lips {
+            try lipProjection(&scene)
+        } else if env["BASE"] == nil {
             var hairBuilder = Flax(unit: 0.2408, origin: V(0, 1.4792, 0), swept: true, fine: true,
                 asymmetrical: env["CASCADE"] == "1")
             try hairBuilder.style(&scene)
         }
-        if env["CONTOUR"] == "1" {
+        if !lips && env["CONTOUR"] == "1" {
             try contours(&scene)
             try jawSurface(&scene, body)
         }
@@ -129,7 +165,12 @@ import simd
         }
         var restored = scene.objects[face.id]!
         var figure = restored.kind.meshData!
-        if env["CONTOUR"] == "1" { figure.shapeKeys.removeLast(2) }
+        if !lips && env["CONTOUR"] == "1" { figure.shapeKeys.removeLast(2) }
+        if lips {
+            figure.shapeKeys.removeLast()
+            precondition(scene.objects[old.id] == old && scene.materials == before.materials)
+            precondition(scene.meshes[hair.meshID]?.contentHashHex == before.meshes[hair.meshID]?.contentHashHex)
+        }
         restored.kind = .mesh(figure)
         precondition(restored == face)
         for (id, mesh) in before.meshes where id != hair.meshID {
@@ -168,13 +209,14 @@ import simd
             print(name, p.diagnostics.map(\.code))
             fflush(stdout)
         }
-        if env["CASCADE"] == "1" { try take("07 ", 0, "Side") }
+        if lips || env["CASCADE"] == "1" { try take("07 ", 0, "Side") }
         try take("01 ", 0, "Front")
         try take("02 ", 0, "Turn")
-        if env["CASCADE"] != "1" { try take("07 ", 0, "Side") }
+        if !lips && env["CASCADE"] != "1" { try take("07 ", 0, "Side") }
         try take("06 ", 0, "Portrait")
         try take("04 ", 0, "Detail")
         try take("05 ", 36, "Blink")
         try take("05 ", 78, "Smile")
+        try take("07 ", 78, "SideSmile")
     }
 }
