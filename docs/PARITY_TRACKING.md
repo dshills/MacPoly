@@ -10,6 +10,14 @@ In the Render workspace, choose **Track or Steady a Video…** and open a local 
 4. Enter focal length in pixels, principal point and radial coefficients. **Use Scene Camera** copies the pose and focal length of the active top-level perspective camera. **Fit Lens at Reference** is available only for **Surveyed Camera** and requires surveyed points and an accurate reference pose. Reserve additional markers with **Hold out** to check accuracy. They stay out of calibration and motion fitting. Use **File** → **Import Survey…** or **Export Survey…** for `.tracking.json` files, including tracks without positions.
 5. Choose **Solve Motion** and inspect the errors. **Stop** cancels the operation. **Save Tracks** stores the draft alone. **Apply Motion** adds a camera or keys the active mesh, creates a motion clip at the plate rate and updates the render settings and tracking data in one undoable edit. Changes to the solve mode, range, draft, target or document invalidate the result. Solve again after a change.
 
+## When the document’s tracks change
+
+The workspace keeps your draft separate from the document until you save or apply. If another edit replaces or removes the document’s tracking data, for example through **Match Video**, a warning appears. **Solve Motion**, **Save Tracks** and **Apply Motion** stay unavailable while the draft is out of date.
+
+Choose **Export Draft…** to keep a separate copy of local edits. **Reload Tracks…** asks before replacing the draft. **Keep Draft** cancels the reload. **Discard Draft and Reload** takes the latest document tracks, or starts an empty draft if they were removed. It clears the current solution and disconnects the plate. Check the range and reconnect the matching plate before working with images again.
+
+An unrelated document edit invalidates the motion result but leaves your draft available. You can save the draft or solve again without reloading.
+
 ## Unsurveyed Camera
 
 Use a short shot of a static scene with a known, fixed lens. The camera must change position enough to see landmarks shift against one another. A pan from a tripod or a view of a single flat wall cannot establish reliable depth.
@@ -25,7 +33,9 @@ Use a short shot of a static scene with a known, fixed lens. The camera must cha
 
 The plate has square pixels and an upper-left origin. Pixel centers are at half-integers. The camera looks along local negative Z with Y up. For normalized image point `q`, the distorted image is `principal + focal × q × (1 + k1 × r² + k2 × r⁴)`. Focal length is converted to a 36 mm horizontal sensor. The native scene camera renders in centered, rectified coordinates. Composite against the **Rectified** plate, or use `TrackingFilm.distortRender` to match a rendered film to the original plate.
 
-**Stabilized** samples the current plate in reference coordinates. The fit uses enabled, visible, non-held-out markers. One drives translation, two similarity, three affine and four or more a planar homography. Choose points on a common physical plane. **Draw Key** creates a polygon on the plate. With tracking enabled the reference polygon follows its source markers. Later keys interpolate the corresponding vertices, feather and opacity in reference space. **Matte** exposes coverage as premultiplied RGBA and a linear mask pass. Export the selected view as EXR or PNG. **Draw Overlay** supplies the original plate, matte and projection in that coordinate system.
+**Stabilized** samples the current plate in reference coordinates. The fit uses enabled, visible, non-held-out markers. One drives translation, two similarity, three affine and four or more a planar homography. Choose points on a common physical plane. **Draw Key** creates a polygon on the plate. With tracking enabled the reference polygon follows its source markers. Later keys interpolate the corresponding vertices, feather and opacity in reference space. **Matte** exposes coverage as premultiplied RGBA and a linear mask pass. Export the selected view as EXR or PNG.
+
+**Draw Overlay** keeps the plate frame, matte, lens and camera pose from the moment you open it. A document edit can invalidate the workspace solve while the drawing is open. World-space clicks and strokes in that drawing still use the captured pose. Close the drawing, solve again and reopen the overlay to use a new pose.
 
 Surveyed camera and mesh solves need measured correspondences and a reasonable initial pose. Unsurveyed camera motion uses the endpoint views to reconstruct fitting landmarks. The fixed patch tracker assumes limited change in scale, appearance and rotation per shot. Large viewpoint changes may need a new reference. The camera model handles two radial coefficients and a common focal length. Rolling shutter, tangential distortion and automatic lens zoom fitting remain outside this model.
 
