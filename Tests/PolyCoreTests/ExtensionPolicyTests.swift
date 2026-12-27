@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import XCTest
 @testable import PolyCore
+@testable import PolyAutomation
 
 final class ExtensionPolicyTests: XCTestCase {
     private typealias Command = [String: Any]

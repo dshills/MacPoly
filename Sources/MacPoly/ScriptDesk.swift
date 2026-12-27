@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 
 /// The script a window is working on, and its latest run.

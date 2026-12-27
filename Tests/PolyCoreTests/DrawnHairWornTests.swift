@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 
 /// Drawn hair with a hat and clothes.
 final class DrawnHairWornTests: XCTestCase {

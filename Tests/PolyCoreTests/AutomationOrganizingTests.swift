@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class AutomationOrganizingTests: XCTestCase {
     private let scene = DocumentSnapshot.makeDefault()

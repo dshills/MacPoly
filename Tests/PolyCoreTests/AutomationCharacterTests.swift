@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class AutomationCharacterTests: XCTestCase {
     private func run(_ commands: [[String: Any]], on scene: DocumentSnapshot, services: AutomationServices = .init()) throws -> (scene: DocumentSnapshot, results: [[String: Any]]) {

@@ -59,6 +59,19 @@ targets:
         PRODUCT_NAME: PolyCore
         DEFINES_MODULE: YES
 
+  PolyAutomation:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyAutomation
+    dependencies:
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyAutomation
+        DEFINES_MODULE: YES
+
   PolyEvaluation:
     type: library.static
     platform: macOS
@@ -66,6 +79,7 @@ targets:
       - path: Sources/PolyEvaluation
     dependencies:
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
     settings:
       base:
@@ -92,6 +106,7 @@ targets:
       - path: Sources/PolyExchange
     dependencies:
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyEvaluation
       - target: PolyGeometry
     settings:
@@ -110,6 +125,7 @@ targets:
         buildPhase: none
     dependencies:
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyEvaluation
       - target: PolyGeometry
       - sdk: Metal.framework
@@ -157,6 +173,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - sdk: Metal.framework
       - sdk: CoreGraphics.framework
@@ -174,7 +191,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources/MacPolyExtensionWorker
-      - path: Sources/PolyCore/ExtensionRequest.swift
+      - path: Sources/PolyAutomation/ExtensionRequest.swift
     dependencies:
       - sdk: JavaScriptCore.framework
       - sdk: Security.framework
@@ -209,6 +226,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - sdk: Metal.framework
       - sdk: MetalKit.framework
@@ -283,6 +301,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - target: MacPolyCLI
         embed: false
@@ -425,6 +444,7 @@ targets:
       - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
     settings:
       base:
@@ -438,6 +458,7 @@ targets:
     dependencies:
       - target: PolyStorage
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
     settings:
       base:
@@ -476,6 +497,7 @@ targets:
       - target: PolyEvaluation
       - target: PolyStorage
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
     settings:
       base:
@@ -491,6 +513,7 @@ targets:
       - target: PolyEvaluation
       - target: PolyStorage
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
     settings:
       base:
@@ -516,6 +539,7 @@ targets:
       - target: PolyMetal
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - sdk: Metal.framework
       - sdk: MetalKit.framework
@@ -537,6 +561,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - sdk: Metal.framework
       - sdk: CoreGraphics.framework
@@ -565,6 +590,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - sdk: Metal.framework
       - sdk: CoreGraphics.framework
@@ -588,6 +614,7 @@ targets:
       - target: PolyStorage
       - target: PolyEvaluation
       - target: PolyCore
+      - target: PolyAutomation
       - target: PolyGeometry
       - target: MacPolyCLI
         embed: false
@@ -657,6 +684,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
         PolyStorage: all
         PolyEvaluation: all
         PolyExchange: all
@@ -673,6 +701,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
     test:
       config: Debug
       targets:
@@ -691,6 +720,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
         PolyStorage: all
     test:
       config: Debug
@@ -701,6 +731,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
         PolyStorage: all
         PolyEvaluation: all
     test:
@@ -712,6 +743,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
         PolyStorage: all
         PolyEvaluation: all
         PolyExchange: all
@@ -724,6 +756,7 @@ schemes:
       targets:
         PolyGeometry: all
         PolyCore: all
+        PolyAutomation: all
         PolyEvaluation: all
         PolyMetal: all
     test:

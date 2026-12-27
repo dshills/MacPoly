@@ -2,11 +2,11 @@ import Foundation
 
 extension PrimitiveKind {
     /// The shapes a script can add, by the names it uses.
-    static let scriptNames: Set<String> = ["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]
+    @_spi(Automation) public static let scriptNames: Set<String> = ["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]
 
     /// A shape with this width, height and depth in meters. Without a size it is the shape the Add menu makes.
     /// The size goes into the shape itself, so that its scale stays 1 and bevels and insets come out even.
-    init(_ name: String, size: SIMD3<Double>?) throws {
+    @_spi(Automation) public init(_ name: String, size: SIMD3<Double>?) throws {
         func refuse(_ reason: String) -> PolyCoreError { .invalidOperation("'size' \(reason)") }
         guard let size else {
             self = switch name {

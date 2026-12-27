@@ -19,13 +19,13 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    static var known: String { allCases.map(\.rawValue).joined(separator: ", ") }
+    @_spi(Automation) public static var known: String { allCases.map(\.rawValue).joined(separator: ", ") }
 
     /// The place that settings with a look belong to.
     public static func place(of name: String?) -> Ruffle.Place? { name.flatMap(Self.init)?.ruffle.place }
 
     /// The look on a ruffle that is there already. How it moves, whether it has bloomers and its limit stay.
-    func laid(on old: Ruffle) -> Ruffle {
+    @_spi(Automation) public func laid(on old: Ruffle) -> Ruffle {
         var next = ruffle
         (next.swing, next.stiffness, next.hasBloomers, next.triangles) = (old.swing, old.stiffness, old.hasBloomers, old.triangles)
         return next

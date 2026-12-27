@@ -16,6 +16,20 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "779E913B9ED70336B1275E5A"
+               BuildableName = "libPolyAutomation.a"
+               BlueprintName = "PolyAutomation"
+               ReferencedContainer = "container:MacPoly.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "29B952E2185D563C730B4460"
                BuildableName = "libPolyCore.a"
                BlueprintName = "PolyCore"
@@ -75,9 +89,9 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "29B952E2185D563C730B4460"
-            BuildableName = "libPolyCore.a"
-            BlueprintName = "PolyCore"
+            BlueprintIdentifier = "779E913B9ED70336B1275E5A"
+            BuildableName = "libPolyAutomation.a"
+            BlueprintName = "PolyAutomation"
             ReferencedContainer = "container:MacPoly.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
@@ -110,9 +124,9 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "29B952E2185D563C730B4460"
-            BuildableName = "libPolyCore.a"
-            BlueprintName = "PolyCore"
+            BlueprintIdentifier = "779E913B9ED70336B1275E5A"
+            BuildableName = "libPolyAutomation.a"
+            BlueprintName = "PolyAutomation"
             ReferencedContainer = "container:MacPoly.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
@@ -126,9 +140,9 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "29B952E2185D563C730B4460"
-            BuildableName = "libPolyCore.a"
-            BlueprintName = "PolyCore"
+            BlueprintIdentifier = "779E913B9ED70336B1275E5A"
+            BuildableName = "libPolyAutomation.a"
+            BlueprintName = "PolyAutomation"
             ReferencedContainer = "container:MacPoly.xcodeproj">
          </BuildableReference>
       </MacroExpansion>

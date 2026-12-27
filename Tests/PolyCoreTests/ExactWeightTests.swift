@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class ExactWeightTests: XCTestCase {
     private func run(_ commands: [[String: Any]], on scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, results: [[String: Any]]) {

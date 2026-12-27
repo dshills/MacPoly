@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 
 struct Reference: Codable {
     let version: String

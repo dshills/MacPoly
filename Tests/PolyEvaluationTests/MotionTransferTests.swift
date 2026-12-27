@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 /// A move made for one figure plays well on another: other proportions, other names, another rest pose.

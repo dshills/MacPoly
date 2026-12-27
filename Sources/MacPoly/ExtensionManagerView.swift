@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyExchange
 import PolyMetal

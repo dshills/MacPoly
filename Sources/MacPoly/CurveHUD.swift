@@ -1,5 +1,6 @@
 import SwiftUI
 import PolyCore
+import PolyAutomation
 
 /// The controls at the top of the canvas while a curve is drawn or its points are edited.
 struct CurveHUD: View {

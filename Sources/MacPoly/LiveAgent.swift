@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import simd
 import PolyCore
+import PolyAutomation
 import PolyMCP
 import PolyMetal
 import PolyStorage

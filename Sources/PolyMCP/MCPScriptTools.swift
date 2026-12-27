@@ -1,6 +1,7 @@
 import Foundation
 import os
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyStorage
 
