@@ -471,3 +471,124 @@ extension BlendSaveTests {
         }
     }
 }
+
+extension BlendSaveTests {
+    private func cageScene(_ mesh: MeshHandle, _ stacks: [[ModifierSpec]]) -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty()
+        doc.meshes[mesh.meshID] = mesh
+        doc.meshNames[mesh.meshID] = "Cage"
+        for (i, stack) in stacks.enumerated() {
+            let object = SceneObject(name:"Sheet \(i)", collectionID:doc.rootCollectionID,
+                                     kind:.mesh(.init(meshID:mesh.meshID, modifiers:stack)))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        return doc
+    }
+
+    private func liftedPlane() throws -> (mesh: MeshHandle, diagonal: UInt64) {
+        let plane = MeshHandle.plane(width:2, depth:2)
+        let move = Transform(translation:[0,0.25,0]).matrix
+        let mesh = try plane.transformVertices(vertexIDs:[plane.vertices[0].id], transform:move, pivot:.zero).get().mesh
+        let diagonal = try XCTUnwrap(mesh.edges.first { edge in !plane.edges.contains { $0.id == edge.id } })
+        XCTAssertEqual(mesh.preflightSubdivide(levels:1).estimatedFaces, 4)
+        XCTAssertEqual(mesh.preflightSubdivide(levels:1, useSplitHistory:false).estimatedFaces, 6)
+        return (mesh, diagonal.id)
+    }
+
+    private func expectSplitRefusal(_ scene: DocumentSnapshot, object: String, editable: Bool = false) throws {
+        let file = try scratch().appendingPathComponent("Cage.blend")
+        let hash = scene.semanticHash()
+        let mesh = try XCTUnwrap(scene.meshes.values.first)
+        let original = try mesh.encodeMPMesh().get()
+        let errors = BlendSave.preflight(snapshot:scene, editableMotion:editable).errors
+        XCTAssertEqual(errors.count, 1, errors.description)
+        let message = try XCTUnwrap(errors.first)
+        for phrase in [object, "quads", "triangles", "Apply “Smooth”"] {
+            XCTAssertTrue(message.contains(phrase), message)
+        }
+        for existing in [false, true] {
+            let sentinel = Data("Existing project".utf8)
+            if existing { try sentinel.write(to:file) }
+            XCTAssertThrowsError(try BlendSave.write(snapshot:scene, to:file, acceptLosses:true, editableMotion:editable)) {
+                XCTAssertEqual($0 as? ExchangeError, .unsupportedFeature(message))
+            }
+            if existing { XCTAssertEqual(try Data(contentsOf:file), sentinel) }
+            else { XCTAssertFalse(FileManager.default.fileExists(atPath:file.path)) }
+        }
+        XCTAssertEqual(try mesh.encodeMPMesh().get(), original)
+        XCTAssertEqual(scene.semanticHash(), hash)
+    }
+
+    func testSplitSubdivisionRefusalChecksBothLevelsAndEachUser() throws {
+        let mesh = try liftedPlane().mesh
+        let array = ModifierSpec(kind:.array(count:2, offset:[5,0,0], rotationDegrees:.zero, scale:.one))
+        let mirror = ModifierSpec(kind:.mirror(axis:.x, weldCenter:false, weldTolerance:0, bisect:false))
+        let zero = ModifierSpec(name:"Pass", kind:.subdivide(levels:0, viewportLevels:0, preserveBoundaries:true))
+        let hiddenWeld = ModifierSpec(kind:.mirror(axis:.x, weldCenter:true, weldTolerance:0.125, bisect:false),
+                                      hiddenIn:.canvas)
+        let smooth = ModifierSpec(name:"Smooth", kind:.subdivide(levels:1, viewportLevels:nil, preserveBoundaries:true))
+        try expectSplitRefusal(cageScene(mesh, [[hiddenWeld,smooth]]), object:"Sheet 0")
+        for (final, canvas) in [(1,1), (1,0), (0,1)] {
+            let live = ModifierSpec(name:"Smooth", kind:.subdivide(levels:final, viewportLevels:canvas, preserveBoundaries:true))
+            try expectSplitRefusal(cageScene(mesh, [[live]]), object:"Sheet 0")
+            let shared = cageScene(mesh, [[], [zero,array,mirror,live]])
+            try expectSplitRefusal(shared, object:"Sheet 1")
+        }
+    }
+
+    func testSplitSubdivisionAllowsUnchangedStacksAndAuthoredTriangles() throws {
+        let (mesh, diagonal) = try liftedPlane()
+        let seam = try mesh.setEdgeFlags(edgeIDs:[diagonal], setFlags:UInt32(PG_EDGE_SEAM.rawValue)).get().mesh
+        XCTAssertTrue(seam.hasQuadSplits)
+        let explicit = try mesh.commitTriangulate().get().mesh
+        let applied = try mesh.applySubdivide(levels:1, preserveBoundaries:true).get().mesh
+        XCTAssertFalse(explicit.hasQuadSplits)
+        XCTAssertFalse(applied.hasQuadSplits)
+        let live = ModifierSpec(name:"Smooth", kind:.subdivide(levels:1, viewportLevels:1, preserveBoundaries:true))
+        var off = live
+        off.enabled = false
+        let zero = ModifierSpec(kind:.subdivide(levels:0, viewportLevels:0, preserveBoundaries:true))
+        let weld = ModifierSpec(kind:.mirror(axis:.x, weldCenter:true, weldTolerance:0.125, bisect:false))
+        for scene in [cageScene(MeshHandle.plane(), [[live]]), cageScene(explicit, [[live]]),
+                      cageScene(applied, [[], [live]]), cageScene(seam, [[live]]),
+                      cageScene(mesh, [[], [off], [zero], [weld,live]])] {
+            let url = try scratch().appendingPathComponent("Allowed.blend")
+            let report = BlendSave.preflight(snapshot:scene)
+            XCTAssertFalse(report.isBlocked, report.errors.description)
+            try BlendSave.write(snapshot:scene, to:url, acceptLosses:true)
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            XCTAssertEqual(copy.meshes.count, 1)
+            for source in scene.objects.values {
+                let saved = try XCTUnwrap(copy.objects.values.first { $0.name == source.name }?.kind.meshData)
+                XCTAssertEqual(saved.modifiers.map(\.kind), source.kind.meshData?.modifiers.map(\.kind))
+                XCTAssertEqual(saved.modifiers.map(\.enabled), source.kind.meshData?.modifiers.map(\.enabled))
+            }
+        }
+    }
+
+    func testSplitSubdivisionCanBecomeActiveBetweenPoses() throws {
+        let (mesh, diagonal) = try liftedPlane()
+        let endpoint = try XCTUnwrap(mesh.edges.first { $0.id == diagonal }?.v0)
+        let point = try XCTUnwrap(mesh.vertices.first { $0.id == endpoint }).position
+        let move = SIMD3(-1.25 * point.x, 0, -1.25 * point.z)
+        let bent = try mesh.transformVertices(vertexIDs:[endpoint], transform:Transform(translation:move).matrix, pivot:.zero).get().mesh
+        XCTAssertEqual(bent.preflightSubdivide(levels:1).estimatedFaces, 6)
+        let live = ModifierSpec(name:"Smooth", kind:.subdivide(levels:1, viewportLevels:nil, preserveBoundaries:true))
+        var doc = cageScene(bent, [[live]])
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc).isBlocked)
+        let id = doc.objectOrder[0]
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let key = ShapeKey(name:"Straighten", vertexDeltas:[endpoint:-move])
+        data.shapeKeys = [key]
+        doc.objects[id]?.kind = .mesh(data)
+        var clip = AnimationClip(name:"Bend", fps:24, startFrame:0, endFrame:4)
+        clip.tracks = [.init(target:.shapeKeyWeight(id,key.id), keyframes:[0,2,4].map { frame in
+            .init(tick:clip.tick(atFrame:frame), value:.scalar(frame == 2 ? 1 : 0), interpolation:.linear)
+        })]
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = clip.id
+        for editable in [false, true] { try expectSplitRefusal(doc, object:"Sheet 0", editable:editable) }
+    }
+}
