@@ -559,6 +559,95 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    // MARK: Shelves and ledges
+
+    private let cube = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5])
+
+    /// The least push that wakes a thing on fixed supports is `expected`, wherever it is in the list. Awake, a tenth less leaves
+    /// it where it is, and a tenth more moves it.
+    private func checkShelf(_ name: String, _ thing: Thing, on supports: [Thing], along way: SIMD3<Double> = [1, 0, 0], least expected: Double, margin: Double = 0.09, file: StaticString = #filePath, line: UInt = #line) throws {
+        func world(supportsFirst: Bool, asleep: Bool) throws -> RigidWorld {
+            func body(_ item: Thing, mass: Double) -> (PhysicsBody, PhysicsBodyState) {
+                var body = PhysicsBody.test(.floor, mass: mass, friction: 0.75, asleep: asleep && mass > 0)
+                body.collider = item.shape
+                return (body, item.state)
+            }
+            let fixed = supports.map { body($0, mass: 0) }, loose = [body(thing, mass: 1)]
+            return try RigidWorld.test(supportsFirst ? fixed + loose : loose + fixed)
+        }
+        for first in [false, true] {
+            let me = first ? supports.count : 0, start = try world(supportsFirst: first, asleep: true)
+            func wakes(_ push: Double) -> Bool {
+                var world = start
+                world.feel { _ in (air: .zero, push: way * push) }
+                return !world.states[me].isAsleep
+            }
+            var low = 0.0, high = 7.4
+            XCTAssertFalse(wakes(0), "\(name), no push", file: file, line: line)
+            XCTAssertFalse(wakes(0.055), "\(name), breeze", file: file, line: line)
+            if expected.isInfinite {
+                XCTAssertFalse(wakes(7.3), "\(name), \(first)", file: file, line: line)
+            } else {
+                while high - low > 1e-4 { let middle = (low + high) / 2; if wakes(middle) { high = middle } else { low = middle } }
+                // The limit of rest comes on top.
+                XCTAssertGreaterThan(high, expected, "\(name), \(first)", file: file, line: line)
+                XCTAssertLessThan(high, expected * 1.01 + margin, "\(name), \(first)", file: file, line: line)
+            }
+            for (push, moves) in expected.isInfinite ? [(7.0, false)] : [(0.9 * expected, false), (1.1 * expected + 0.05, true)] {
+                var awake = try world(supportsFirst: first, asleep: false)
+                for _ in 0..<576 {
+                    awake.feel { _ in (air: .zero, push: way * push) }
+                    try awake.step(step)
+                }
+                XCTAssertEqual(simd_distance(awake.states[me].pose.position, thing.state.pose.position) > 0.05, moves, "\(name), \(first), \(push), awake", file: file, line: line)
+            }
+        }
+    }
+
+    func testAThingAtAnEdgeTipsOverTheEdge() throws {
+        // The edge of the shelf is at x = 0 and its top at y = 1. The middle of the cube is half a metre above that.
+        let shelf: Thing = (PhysicsConvexCollider.box(half: [2, 0.5, 2]), .at(-2, 0.5))
+        for inside in [0.1, 0.02] {
+            let thing: Thing = (cube, .at(-inside, 1.5)), limit = inside * 9.81 / 0.5
+            try checkShelf("out \(inside)", thing, on: [shelf], least: limit)
+            try checkShelf("back \(inside)", thing, on: [shelf], along: [-1, 0, 0], least: .infinity)
+            try checkShelf("along \(inside)", thing, on: [shelf], along: [0, 0, 1], least: .infinity)
+        }
+        try checkShelf("far inside", (cube, .at(-1, 1.5)), on: [shelf], least: .infinity)
+        try checkShelf("cylinder", (PhysicsConvexCollider.cylinder(radius: 0.2, half: 0.5), .at(-0.05, 1.5)), on: [shelf], least: 0.05 * 9.81 / 0.5)
+        // Another way round everything is the same.
+        for degrees in [20.0, 45, 110] {
+            let q = turn(degrees), place = q.act([-0.1, 1.5, 0]), under = q.act([-2, 0.5, 0]), way = q.act([1, 0, 0])
+            try checkShelf("turned \(degrees)", (cube, .at(place.x, 1.5, place.z, turn: q)), on: [(shelf.shape, .at(under.x, 0.5, under.z, turn: q))], along: way, least: 0.1 * 9.81 / 0.5)
+        }
+        // Past the edge nothing but its sleep keeps it there: any push that counts at all wakes it.
+        XCTAssertFalse(wakes(try standing([(cube, .at(0.05, 1.5))], on: [shelf]), [0.055, 0, 0]))
+        for degrees in stride(from: 0.0, to: 360, by: 15) { XCTAssertTrue(wakes(try standing([(cube, .at(0.05, 1.5))], on: [shelf]), turn(degrees).act([0.065, 0, 0])), "\(degrees)") }
+    }
+
+    func testANarrowLedgeCarriesOnlyWhereItIs() throws {
+        let ledge: Thing = (PhysicsConvexCollider.box(half: [0.05, 0.5, 2]), .at(0, 0.5)), limit = 0.05 * 9.81 / 0.5
+        try checkShelf("across", (cube, .at(0, 1.5)), on: [ledge], least: limit)
+        try checkShelf("across, back", (cube, .at(0, 1.5)), on: [ledge], along: [-1, 0, 0], least: limit)
+        try checkShelf("along", (cube, .at(0, 1.5)), on: [ledge], along: [0, 0, 1], least: .infinity)
+        try checkShelf("turned cube", (cube, .at(0, 1.5, turn: turn(20))), on: [ledge], least: limit)
+        // Only the part of the push across the ledge counts, for the edge and for the limit of rest.
+        let part = cos(70 * Double.pi / 180)
+        try checkShelf("askew", (cube, .at(0, 1.5)), on: [ledge], along: turn(-70).act([1, 0, 0]), least: limit / part, margin: RigidWorld.leastPull / part)
+        try checkShelf("pedestal", (cube, .at(0, 1.5)), on: [(PhysicsConvexCollider.box(half: [0.2, 0.5, 0.2]), .at(0, 0.5))], least: 0.2 * 9.81 / 0.5)
+    }
+
+    func testSeveralSupportsCarryTogether() throws {
+        let block = PhysicsConvexCollider.box(half: [0.05, 0.5, 0.25]), tall = PhysicsConvexCollider.box(half: [0.5, 1, 0.25])
+        try checkShelf("bridge", (PhysicsConvexCollider.box(half: [1, 0.1, 0.25]), .at(0, 1.1)), on: [(block, .at(-0.8, 0.5)), (block, .at(0.8, 0.5))], least: .infinity)
+        for x in [0.1, 0.3] { try checkShelf("tall \(x)", (tall, .at(0, 2)), on: [(block, .at(-x, 0.5)), (block, .at(x, 0.5))], least: (x + 0.05) * 9.81) }
+        try checkShelf("two tiles", (cube, .at(-0.1, 1.5)), on: [(PhysicsConvexCollider.box(half: [0.1, 0.5, 2]), .at(-0.1, 0.5)), (PhysicsConvexCollider.box(half: [1, 0.5, 2]), .at(-1.2, 0.5))], least: 0.1 * 9.81 / 0.5)
+        // Four tiles below, each much smaller than the cube, are a floor. Over them in the air it waits as before.
+        let tiles = [-0.25, 0.25].flatMap { x in [-0.25, 0.25].map { z -> Thing in (PhysicsConvexCollider.box(half: [0.25, 0.5, 0.25]), .at(x, 0.5, z)) } }
+        try checkShelf("tiles", (cube, .at(0, 1.5)), on: tiles, least: .infinity)
+        XCTAssertFalse(wakes(try standing([(cube, .at(0, 1.505))], on: tiles), [3, 0, 0]))
+    }
+
     // MARK: Shattered objects
 
     private struct Wall {
