@@ -100,20 +100,27 @@ public extension StudioCharacter.Preview.FrameSource {
         // The fitted locks have stable topology and their own skin binding.
         // Hidden body faces can change when clothing is fitted, so never bind there.
         for id in result.hair(on: bodyID) where result.grooms[id] == nil {
-            guard let hair = result.objects[id], let style = hair.hair,
+            guard var hair = result.objects[id], let style = hair.hair,
                   style.layers == nil, style.finish == .locks,
                   [.short, .swept, .curly].contains(style.cut),
-                  let hairData = hair.kind.meshData, let cap = result.meshes[hairData.meshID],
+                  var hairData = hair.kind.meshData, let cap = result.meshes[hairData.meshID],
                   hairData.materialSlots.count == 1, let slot = hairData.materialSlots[0],
-                  var finish = result.materials[slot], finish.baseColorTexture == nil else { continue }
+                  let finish = result.materials[slot], finish.baseColorTexture == nil else { continue }
             try Task.checkCancellation()
-            let locks = try cap.weightedNormals(.init(mode: .cornerAngle)).get().mesh
-            result.meshes[hairData.meshID] = locks
-            let lines = try StudioFibers.grain.get()
-            result.images[lines.id] = lines
-            finish.baseColorTexture = TextureBinding(imageID: lines.id, wrapT: .clampToEdge)
-            result.materials[slot] = finish
-            result.grooms[id] = try StudioFibers.comb(locks, style: style, unit: figure.height * figure.head)
+            let groom = try StudioFibers.comb(cap, style: style, head: scene.dressedHead(of: bodyID))
+            // Keep the fitted mesh as a skinned emitter. The painted scalp shares
+            // its old material, so neither of these finishes may change that slot.
+            var emitter = MaterialResource(name: "Studio strand emitter", baseColorFactor: .zero)
+            emitter.alphaMode = .mask(cutoff: 0.5)
+            var fibers = MaterialResource(name: "Studio fibers", baseColorFactor: finish.baseColorFactor,
+                metallicFactor: 0, roughnessFactor: finish.roughnessFactor, ior: finish.ior)
+            fibers.hairRoughness = 0.34
+            result.materials[emitter.id] = emitter
+            result.materials[fibers.id] = fibers
+            hairData.materialSlots = [emitter.id, fibers.id]
+            hair.kind = .mesh(hairData)
+            result.objects[id] = hair
+            result.grooms[id] = groom
         }
         return result
     }
@@ -290,74 +297,40 @@ private enum StudioSclera {
 private enum StudioFibers {
     typealias V = SIMD3<Double>
 
-    // HairMesh lays out U around each lock and V from root to tip. Fade at
-    // both ends to keep the cap and the converging tip corners continuous.
-    static let grain = Result { () throws -> ImageResource in
-        let width = 512, height = 128
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(width * height * 4)
-        for row in 0..<height {
-            let v = (Double(row) + 0.5) / Double(height)
-            for col in 0..<width {
-                let a = (Double(col) + 0.5) * 2 * .pi / Double(width)
-                let u = a + 0.030 * sin(4 * v + 3 * a) + 0.009 * sin(13 * a - 2 * v)
-                let bundles = 0.17 * cos(13 * u) + 0.14 * sin(31 * u + 3 * v)
-                let fine = 0.15 * cos(89 * u + sin(27 * a)) + 0.09 * sin(147 * u - 4 * v)
-                let value = 0.92 + sin(.pi * v) * (0.55 * (bundles + fine) - 0.10)
-                let c = ColorService.linearToSRGB8(Float(max(0.12, min(1, value))), shift: 0)
-                bytes += [c, c, c, 255]
+    // A strand cut supplies the artist's part, curl and silhouette, but its own
+    // cap has different vertices. Transfer the paths, never its skin binding.
+    static func comb(_ mesh: MeshHandle, style: HairStyle, head: HairHead) throws -> GroomResource {
+        var fine = style
+        fine.finish = .strands
+        let donor = try fine.make(on: head)
+        guard let growth = donor.groom else { throw GroomError.noGuides }
+        let paths = try growth.deformed(on: donor.mesh, includeChildren: false)
+        let index = try mesh.makeSurfaceIndex().get()
+        let count = min(3600, paths.count)
+        let segments = 8
+        var hits = [SurfaceHit](), points = [V]()
+        hits.reserveCapacity(count)
+        points.reserveCapacity(count * (segments + 1))
+        let size = simd_length(head.place.transformDirection([0, 1, 0]))
+        for i in 0..<count {
+            if i.isMultiple(of: 256) { try Task.checkCancellation() }
+            let path = paths[i * paths.count / count].points
+            let p = path[0]
+            guard let hit = index.nearest(to: p) else { throw GroomError.noSurface }
+            hits.append(hit)
+            points.append(hit.point)
+            // Fade the surface projection out over the first quarter. Follow the
+            // donor through the rest of the lock, including the curled ends.
+            for step in 1...segments {
+                let t = Double(step) / Double(segments)
+                let u = t * Double(path.count - 1)
+                let a = min(Int(u), path.count - 2)
+                let point = path[a] + (path[a+1] - path[a]) * (u - Double(a))
+                points.append(point + (hit.point - p) * max(0, 1 - 4 * t))
             }
         }
-        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: width, height: height, isSRGB: true).get()
-        return ImageResource(name: "Studio hair fibers", format: .png, width: width, height: height, encodedBytes: png)
-    }
-
-    // A bounded finishing pass over solid locks. Roots are area-stratified on
-    // the fitted cut and the combed offsets follow the triangle tangent frames.
-    static func comb(_ mesh: MeshHandle, style: HairStyle, unit: Double) throws -> GroomResource {
-        let length = unit * 0.074 * min(1.3, style.length)
-        let base = try GroomResource.bind(to: mesh, count: 1200, length: length,
-            radius: unit * 0.00078, segments: 3, seed: style.seed)
-        var points = [V]()
-        points.reserveCapacity(base.guides.count * 4)
-        let strands = try base.deformed(on: mesh, includeChildren: false)
-        let crown = mesh.vertices.map { $0.position.y }.max() ?? 0
-        let positions = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, V(pgVec3d: $0.position)) })
-        let uv = Dictionary(uniqueKeysWithValues: mesh.corners.map { ($0.id, SIMD2<Double>(Double($0.uv.x), Double($0.uv.y))) })
-        // Follow the lock's increasing V, including around a curl. Closed ends
-        // have a collapsed UV triangle, so use the part and crown direction there.
-        func direction(_ root: GroomRoot) -> V? {
-            let ids = root.vertexIDs, corners = root.cornerIDs
-            guard let a = positions[ids.x], let b = positions[ids.y], let c = positions[ids.z],
-                  let t = uv[corners.x], let u = uv[corners.y], let v = uv[corners.z] else { return nil }
-            let ab = u - t, ac = v - t
-            let det = ab.x * ac.y - ac.x * ab.y
-            guard abs(det) > 1e-10 else { return nil }
-            return ((c - a) * ab.x - (b - a) * ac.x) / det
-        }
-        for (guide, strand) in zip(base.guides, strands) {
-            let p = strand.points[0]
-            let normal = simd_normalize(strand.points[1] - p)
-            let phase = Double(strand.guideID) * 2.39996323
-            let drop = min(1, (crown - p.y) / (unit * 0.34))
-            let sweep = tanh((p.x / unit - style.part * 0.21) * 7)
-            let comb = direction(guide.root) ?? V(sweep * 0.80, -0.16 - drop, drop - 1.15)
-            let tangent = comb - normal * simd_dot(normal, comb)
-            let along = simd_length_squared(tangent) > 1e-10 ? simd_normalize(tangent) :
-                simd_normalize(simd_cross(normal, abs(normal.x) < 0.9 ? V(1, 0, 0) : V(0, 0, 1)))
-            let across = simd_cross(normal, along)
-            let span = length * (0.89 + 0.24 * sin(phase))
-            let lift = 0.12 + style.mess * (0.14 + 0.12 * cos(phase))
-            points.append(p)
-            for step in 1...3 {
-                let t = Double(step) / 3
-                let arc = sin(2.65 * t)
-                let bend = style.curl * 0.33 * (sin(phase + 4 * t) - sin(phase))
-                let lateral = bend + t * style.mess * 0.4 * cos(phase)
-                let outward = arc * lift + t * 0.065
-                points.append(p + span * (along * t + across * lateral + normal * outward))
-            }
-        }
+        let base = try GroomResource.empty(on: mesh, children: 1, clump: 0.18, materialSlot: 1)
+            .planting(on: mesh, hits: hits, length: 0.01, radius: 0.00165 * size, segments: segments)
         return try base.applyingSolvedGuides(points, on: mesh)
     }
 }

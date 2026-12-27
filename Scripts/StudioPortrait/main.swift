@@ -39,7 +39,7 @@ let source = try model.prepare(reopened, animated: true)
 let paired = CommandLine.arguments.contains("--paired")
 let scene = paired || CommandLine.arguments.contains("--portrait") ? try source.portraitScene() : source.scene
 guard let id = source.clipID, let clip = scene.clips[id],
-      let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == (draft.lowerBodyDynamics == nil ? 2 : 4),
+      let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == (draft.upperBodyDynamics != nil ? 10 : draft.lowerBodyDynamics == nil ? 2 : 4),
       scene.objects.values.contains(where: { $0.garment?.kind == .shirt }),
       let keys = scene.objects[source.bodyID]?.kind.meshData?.shapeKeys,
       let wink = keys.first(where: { $0.name == "eyeBlinkLeft" }),

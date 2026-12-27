@@ -1,0 +1,293 @@
+{
+  "autoBlink" : true,
+  "blink" : 0,
+  "bottom" : [
+    0.17,
+    0.24,
+    0.38
+  ],
+  "brows" : 0,
+  "curl" : 0.18,
+  "customization" : {
+    "asymmetricSmile" : 0,
+    "boots" : false,
+    "chest" : 0,
+    "ease" : 0.16,
+    "gloves" : false,
+    "hips" : 0,
+    "lookUp" : 0,
+    "outerwear" : "shirt",
+    "shoulders" : 0,
+    "sleeves" : 0.72,
+    "squint" : 0,
+    "tones" : {
+      "darkness" : 0.55,
+      "shineHeight" : 0.25,
+      "shineStrength" : 0.65
+    },
+    "trim" : [
+      0.37,
+      0.17,
+      0.072
+    ],
+    "waist" : 0,
+    "wink" : 0
+  },
+  "cut" : "short",
+  "detail" : "medium",
+  "drape" : 0.64,
+  "eyes" : [
+    0.24,
+    0.118,
+    0.028
+  ],
+  "face" : {
+    "settings" : {
+      "cheeks" : -0.18,
+      "jaw" : 0.35,
+      "noseSize" : 0.22
+    },
+    "style" : "natural"
+  },
+  "flare" : 0.48,
+  "fringe" : 0.18,
+  "gaze" : 0,
+  "hair" : [
+    0.036,
+    0.017,
+    0.012
+  ],
+  "hand" : {
+    "fingerLength" : 1,
+    "fingerThickness" : 1,
+    "knuckles" : 1,
+    "nails" : 1,
+    "size" : 1
+  },
+  "head" : 0.135,
+  "height" : 1.84,
+  "hem" : 0.52,
+  "jaw" : 0,
+  "legs" : 0.5,
+  "length" : 1,
+  "lowerBodyDynamics" : {
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "glutes" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 4.2,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.01,
+          0.014,
+          0.012
+        ]
+      }
+    },
+    "thighs" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.008,
+          0.01,
+          0.009
+        ]
+      }
+    }
+  },
+  "motion" : "idle",
+  "name" : "Robin",
+  "outfit" : "fitted",
+  "part" : 0,
+  "poseTracks" : {
+    "idle.leftArm" : {
+      "keys" : [
+        {
+          "cue" : {
+            "degrees" : {
+
+            }
+          },
+          "frame" : 0
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "elbow" : 26,
+              "lift" : 32,
+              "swing" : 26
+            }
+          },
+          "frame" : 16
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "elbow" : 32,
+              "lift" : -15,
+              "swing" : 32
+            }
+          },
+          "frame" : 34
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "elbow" : 14,
+              "lift" : -10,
+              "swing" : 14
+            }
+          },
+          "frame" : 48
+        },
+        {
+          "cue" : {
+            "degrees" : {
+
+            }
+          },
+          "frame" : 72
+        }
+      ],
+      "last" : 72
+    },
+    "idle.spine" : {
+      "keys" : [
+        {
+          "cue" : {
+            "degrees" : {
+
+            }
+          },
+          "frame" : 0
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "turn" : -24
+            }
+          },
+          "frame" : 16
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "turn" : 25
+            }
+          },
+          "frame" : 34
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "turn" : 12
+            }
+          },
+          "frame" : 48
+        },
+        {
+          "cue" : {
+            "degrees" : {
+
+            }
+          },
+          "frame" : 72
+        }
+      ],
+      "last" : 72
+    }
+  },
+  "roughness" : 0.52,
+  "scatter" : 0.09,
+  "shoes" : [
+    0.105,
+    0.058,
+    0.042
+  ],
+  "skin" : [
+    0.42,
+    0.19,
+    0.108
+  ],
+  "smile" : 0.18,
+  "speed" : 1,
+  "stiffness" : 0.35,
+  "swing" : 0,
+  "teeth" : false,
+  "tone" : 0,
+  "top" : [
+    0.045,
+    0.31,
+    0.36
+  ],
+  "upperBodyDynamics" : {
+    "abdomen" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 4.8,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.007,
+          0.009,
+          0.01
+        ]
+      }
+    },
+    "armContact" : true,
+    "breathAmount" : 0.55,
+    "breathing" : "followPose",
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "upperArms" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5.8,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.005,
+          0.008,
+          0.007
+        ]
+      }
+    },
+    "waist" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5.2,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.008,
+          0.007,
+          0.006
+        ]
+      }
+    }
+  },
+  "version" : 5,
+  "volume" : 1,
+  "wearsHair" : true,
+  "width" : 1.04
+}

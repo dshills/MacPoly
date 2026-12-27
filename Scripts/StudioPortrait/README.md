@@ -42,6 +42,15 @@ performance at frames 0, 7.5, 8, 8.5, 9, 21, 37 and the last frame.
 Portrait skin uses a separate rest-pose UV layer for complexion and pore
 normals. The recipe skin color remains the underlying tint.
 
-Short, swept and curly single-material locks get 1,200 tapered fibers in
-the portrait preview. Existing grooms and layered hairstyles stay intact.
+Contact.mpcharacter is the clothed M8 reach and torso turn with lower- and
+upper-body dynamics. Use --check for frames 0, 16, 34, 38, 48 and 71.
+
+For short, swept and curly single-material locks, the portrait preview uses
+the fitted mesh as an invisible emitter. It carries up to 3,600 guides with
+one child per guide. The paths follow Studio's strand cut. The MetaHuman
+study's strand lighting applies in the Metal path tracer. Other renderers can
+show simpler highlights and report MATERIAL_APPROXIMATION. The native
+scratch package retains these fibers. The GLB material check restores the
+original locks and their material slots. Existing grooms and layered
+hairstyles stay intact.
 The lash line and wet lower edge move with the original eyelid surfaces.

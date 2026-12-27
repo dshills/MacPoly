@@ -16,9 +16,18 @@ let oldHash = original.semanticHash()
 let portrait = try source.portraitScene()
 precondition(oldHash == original.semanticHash())
 precondition(original.clips == portrait.clips && original.skeletons == portrait.skeletons)
-precondition(original.objects == portrait.objects)
+var restored = portrait
+for id in portrait.grooms.keys where original.grooms[id] == nil {
+    var data = restored.objects[id]!.kind.meshData!
+    for case let material? in data.materialSlots where original.materials[material] == nil {
+        restored.materials.removeValue(forKey: material)
+    }
+    data.materialSlots = original.objects[id]!.kind.meshData!.materialSlots
+    restored.objects[id]?.kind = .mesh(data)
+}
+precondition(restored.objects == original.objects)
 let clip = original.clips[source.clipID!]!
-precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.lowerBodyDynamics == nil ? 2 : 4))
+precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.upperBodyDynamics != nil ? 10 : recipe.lowerBodyDynamics == nil ? 2 : 4))
 let shirt = original.objects.values.first { $0.garment?.kind == .shirt }!
 let hair = original.hair(on: source.bodyID)
 let pair = [source.bodyID, shirt.id] + hair
@@ -33,7 +42,9 @@ for id in pair {
     precondition(old.corners.map(\.vertexID) == new.corners.map(\.vertexID))
     if id == shirt.id { precondition(old === new) }
 }
-for half in [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] {
+let samples = recipe.upperBodyDynamics == nil ? [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] :
+    [0, 32, 68, 76, 96, 2 * clip.endFrame]
+for half in samples {
     let frame = half / 2
     let tick = clip.tick(atFrame: frame) + (half % 2 == 0 ? 0 : (clip.tick(atFrame: frame + 1) - clip.tick(atFrame: frame)) / 2)
     let a = SceneEvaluator().evaluate(snapshot: original, clipID: clip.id, tick: tick, quality: .full)
@@ -80,6 +91,8 @@ try delivery.data.write(to: out.appendingPathComponent("Performer.glb"))
 print(delivery.report)
 var materials = saved
 materials.grooms = original.grooms
+materials.objects = restored.objects
+materials.materials = materials.materials.filter { restored.materials[$0.key] != nil }
 let file = try StudioDelivery.export(materials, bodyID: source.bodyID)
 try file.data.write(to: out.appendingPathComponent("Portrait.glb"))
 let copy = try GLBImporter.importGLB(data: file.data).snapshot
