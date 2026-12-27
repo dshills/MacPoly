@@ -357,29 +357,37 @@ struct USDSceneBuilder {
         }
     }
 
+    private static let plainOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+    /// Placement and clip timing must use the same operations. The last reset
+    /// discards everything before it, including any motion on those properties.
+    func transformOrder(_ node: Node) -> (resets: Bool, entries: ArraySlice<String>) {
+        let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? Self.plainOrder
+        if let reset = order.lastIndex(of: "!resetXformStack!") { return (true, order[(reset + 1)...]) }
+        return (false, order[...])
+    }
+
+    func transformOp(_ entry: String, on node: Node) -> (key: String, inverted: Bool, property: USDPrim.Property)? {
+        let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
+        guard key.hasPrefix("xformOp:"), let property = node.property(key) else { return nil }
+        return (key, inverted, property)
+    }
+
     /// Where a prim stands below its parent, at a time or without motion.
     func placement(_ node: Node, at time: Double? = nil) -> Placement {
-        let plain = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-        var result = Placement()
-        let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? plain
+        let order = transformOrder(node)
+        var result = Placement(resets: order.resets)
         var parts = Transform.identity, isPlain = true, previous = -1
         var sawScale = false
-        for entry in order {
-            if entry == "!resetXformStack!" {
-                result.resets = true
-                result.matrix = matrix_identity_double4x4
-                result.authoredScale = nil
-                sawScale = false
-                continue
-            }
-            let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
-            guard let property = node.property(key), let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
-            if samples.varies(property) { result.moves = true }
+        for entry in order.entries {
+            guard let (key, inverted, property) = transformOp(entry, on: node),
+                  let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
+            if !result.moves && samples.needsTransformSampling(property) { result.moves = true }
             guard n.count <= 16, n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
             // Decomposing a rotated column can round its length below the legal
             // minimum. Adjacent orient and rotateXYZ ops still form one TRS rotation.
             let xyz = key == "xformOp:rotateXYZ" && n.count == 3
-            let step = xyz ? 1 : (plain.firstIndex(of: key) ?? -1)
+            let step = xyz ? 1 : (Self.plainOrder.firstIndex(of: key) ?? -1)
             let combined = step == 1 && previous == 1
             isPlain = isPlain && !inverted && (step > previous || combined)
             previous = step

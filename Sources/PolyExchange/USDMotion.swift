@@ -32,6 +32,15 @@ final class USDSamples {
         return result
     }
 
+    /// A constant sample can override the untimed pose at every numeric time.
+    /// Compare numbers when the default and sample have different spellings.
+    func needsTransformSampling(_ property: Property) -> Bool {
+        guard property.samples != nil else { return false }
+        if varies(property) { return true }
+        guard let value = property.value, let first = list(property).first else { return false }
+        return !layer.same(value, first.value) && numbers(value) != numbers(first.value)
+    }
+
     private func numbers(_ range: Range<Int>) -> [Double] {
         if let known = parsed[range.lowerBound] { return known }
         let result = layer.numbers(range, limit: .max)
@@ -473,7 +482,14 @@ extension USDSceneBuilder {
         func collect(_ node: Node, _ wanted: (String) -> Bool) {
             for prim in node.prims { for (key, property) in prim.properties where wanted(key) && samples.varies(property) { keys.formUnion(samples.list(property).map(\.time)) } }
         }
-        for place in places { collect(place.node) { $0.hasPrefix("xformOp:") } }
+        for place in places {
+            var collected = Set<String>()
+            for entry in transformOrder(place.node).entries {
+                guard let op = transformOp(entry, on: place.node), op.property.samples != nil,
+                      collected.insert(op.key).inserted, samples.needsTransformSampling(op.property) else { continue }
+                keys.formUnion(samples.list(op.property).lazy.map(\.time))
+            }
+        }
         for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
         for item in lenses { collect(item.content) { !$0.hasPrefix("xformOp") } }
         for item in weights { collect(item.animation) { $0 == "blendShapeWeights" } }

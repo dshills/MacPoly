@@ -111,6 +111,117 @@ final class USDMotionTests: XCTestCase {
         }
     }
 
+    func testConstantOrientOverridesOnlyNumericTimes() throws {
+        for (times, frameCount) in [("11: (1, 0, 0, 0)", 1), ("10: (1, 0, 0, 0), 12: (1, 0, 0, 0)", 3)] {
+            for first in [true, false] {
+                let ops = first ? ["xformOp:orient", "xformOp:rotateXYZ"] : ["xformOp:rotateXYZ", "xformOp:orient"]
+                let text = """
+                #usda 1.0
+                def RectLight "Lamp" {
+                    quatd xformOp:orient = (0, 0, 0, 1)
+                    quatd xformOp:orient.timeSamples = { \(times) }
+                    double3 xformOp:rotateXYZ = (0, 90, 0)
+                    uniform token[] xformOpOrder = \(ops)
+                }
+                """
+                let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+                let lamp = try XCTUnwrap(doc.objects.values.first)
+                let turn = Quatd(axis: [0, 1, 0], angleDegrees: 90), z = Quatd(x: 0, y: 0, z: 1, w: 0)
+                let rest = Transform(rotation: first ? z * turn : turn * z).matrix
+                for i in 0..<3 { XCTAssertLessThan(simd_distance(lamp.transform.matrix[i], rest[i]), 1e-12) }
+                let clip = try XCTUnwrap(doc.clips.values.first)
+                XCTAssertEqual(clip.tracks.count, 1)
+                XCTAssertEqual(clip.tracks.first?.keyframes.count, 1)
+                XCTAssertEqual(clip.frameCount, frameCount)
+                let expected = Transform(rotation: turn).matrix
+                for time in [-1.0, 0, 10, 10.5, 11, 12, 30] {
+                    let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(time / 24), quality: .full)
+                    let actual = try XCTUnwrap(packet.worldMatrices[lamp.id])
+                    for i in 0..<3 { XCTAssertLessThan(simd_distance(actual[i], expected[i]), 1e-12, "Time \(time)") }
+                }
+            }
+        }
+    }
+
+    func testConstantSampleOnParentOrChildKeepsSeparateLight() throws {
+        for movingParent in [true, false] {
+            let parentTimes = movingParent ? "10: (1, 2, 3), 12: (5, 2, 3)" : "11: (-3, 2, 3)"
+            let childTimes = movingParent ? "11: (0, 8, 0)" : "10: (0, 0, 0), 12: (0, 8, 0)"
+            let text = """
+            #usda 1.0
+            def Xform "Parent" {
+                double3 xformOp:translate = (1, 2, 3)
+                double3 xformOp:translate.timeSamples = { \(parentTimes) }
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+                def RectLight "Child" {
+                    double3 xformOp:translate = (0, 0, 0)
+                    double3 xformOp:translate.timeSamples = { \(childTimes) }
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+            """
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let parent = try XCTUnwrap(doc.objects.values.first { $0.name == "Parent" })
+            let child = try XCTUnwrap(doc.objects.values.first { $0.name == "Child" })
+            XCTAssertEqual(child.parentID, parent.id)
+            XCTAssertNotNil(child.kind.lightData)
+            XCTAssertEqual(parent.transform.translation, [1, 2, 3])
+            XCTAssertEqual(child.transform.translation, .zero)
+            let clip = try XCTUnwrap(doc.clips.values.first)
+            XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+            let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: 11, quality: .full)
+            let base = try XCTUnwrap(packet.worldMatrices[parent.id])
+            let lamp = try XCTUnwrap(packet.worldMatrices[child.id])
+            XCTAssertEqual(base.transformPoint(.zero), movingParent ? [3, 2, 3] : [-3, 2, 3])
+            XCTAssertEqual(lamp.transformPoint(.zero), movingParent ? [3, 10, 3] : [-3, 6, 3])
+        }
+    }
+
+    func testOnlyActiveTransformOpsSetUnspecifiedClipRange() throws {
+        let text = """
+        #usda 1.0
+        def RectLight "Lamp" {
+            double3 xformOp:translate:unused = (0, 0, 0)
+            double3 xformOp:translate:unused.timeSamples = { 200000: (0, 0, 9) }
+            double3 xformOp:translate:discarded.timeSamples = { -20: (1, 0, 0), 0: (2, 0, 0) }
+            double3 xformOp:translate = (0, 0, 0)
+            double3 xformOp:translate.timeSamples = { 10: (1, 0, 0), 12: (5, 0, 0) }
+            double3 xformOp:translate:offset = (0, 0, 0)
+            double3 xformOp:translate:offset.timeSamples = { 40: (0, 3, 0) }
+            uniform token[] xformOpOrder = ["xformOp:translate:discarded", "!resetXformStack!", "xformOp:translate", "!invert!xformOp:translate:offset"]
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let lamp = try XCTUnwrap(doc.objects.values.first)
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 40])
+        let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: clip.tick(atFrame: 11))
+        XCTAssertEqual(try XCTUnwrap(pose.objectTransforms[lamp.id]).translation, [3, -3, 0])
+
+        // The same large timestamp on an active operation must still hit the frame limit.
+        let long = text.replacingOccurrences(of: "40: (0, 3, 0)", with: "200000: (0, 3, 0)")
+        let limited = try USDImporter.importUSD(data: Data(long.utf8))
+        XCTAssertTrue(limited.snapshot.clips.isEmpty)
+        XCTAssertTrue(limited.warnings.contains { $0.contains("100,000 frames") })
+    }
+
+    func testEquivalentDefaultAndSampleKeepStaticLightFolded() throws {
+        let text = """
+        #usda 1.0
+        def Xform "Parent" {
+            def RectLight "Child" {
+                double3 xformOp:translate = (0, 0, 0)
+                double3 xformOp:translate.timeSamples = { 11: (0.0,0.0,0.0) }
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        XCTAssertTrue(doc.clips.isEmpty)
+        XCTAssertEqual(doc.objects.count, 1)
+        XCTAssertNotNil(doc.objects.values.first?.kind.lightData)
+    }
+
     func testGapsAndDamageAreReported() throws {
         let text = """
         #usda 1.0
