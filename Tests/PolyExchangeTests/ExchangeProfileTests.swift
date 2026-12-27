@@ -1,6 +1,8 @@
 import Foundation
 import XCTest
 import PolyCore
+import PolyGeometry
+import PolyStorage
 @testable import PolyExchange
 
 final class ExchangeProfileTests: XCTestCase {
@@ -84,6 +86,126 @@ final class ExchangeProfileTests: XCTestCase {
             XCTAssertThrowsError(try root.read(name, relativeTo: file))
         }
         XCTAssertThrowsError(try root.read("triangle.bin", relativeTo: file, maximumBytes: 1))
+    }
+
+    func testOBJMaterialIdentityUsesExactUTF8OnEachFace() throws {
+        let folder = try sandbox(), file = folder.appendingPathComponent("Pair.obj")
+        let library = folder.appendingPathComponent("colors.mtl")
+        let gray = SIMD4<Double>(0.5, 0.5, 0.5, 1), red = SIMD4<Double>(1, 0, 0, 1), blue = SIMD4<Double>(0, 0, 1, 1)
+        let header = """
+        mtllib colors.mtl
+        v 0 0 0
+        v 1 0 0
+        v 0 1 0
+        v 10 0 0
+        v 12 0 0
+        v 10 1 0
+        o Pair
+        """
+        for (a, b) in [("Caf\u{E9}", "Cafe\u{301}"), ("Red", "Blue")] {
+            let first = "usemtl \(a)\nf 1 2 3", second = "usemtl \(b)\nf 4 5 6"
+            let aDef = "newmtl \(a)\nKd 1 0 0\n", bDef = "newmtl \(b)\nKd 0 0 1\n"
+            func check(_ result: ExchangeImportResult, _ left: SIMD4<Double>, _ right: SIMD4<Double>) throws {
+                let doc = result.snapshot
+                let data = try XCTUnwrap(doc.objects.values.first?.kind.meshData)
+                let mesh = try XCTUnwrap(doc.meshes[data.meshID])
+                XCTAssertEqual(mesh.faceCount, 2)
+                XCTAssertEqual(doc.materials.count, 2)
+                XCTAssertEqual(data.materialSlots.count, 2)
+                XCTAssertEqual(Set(data.materialSlots.compactMap { $0 }).count, 2)
+                for face in mesh.faces {
+                    let corner = mesh.corners[Int(face.cornerStart)]
+                    let x = try XCTUnwrap(mesh.findVertex(id: corner.vertexID)).position.x
+                    let id = try XCTUnwrap(data.materialSlots[Int(face.materialSlot)])
+                    let material = try XCTUnwrap(doc.materials[id])
+                    XCTAssertEqual(Data(material.name.utf8), Data((x < 10 ? a : b).utf8))
+                    XCTAssertEqual(material.baseColorFactor, x < 10 ? left : right)
+                }
+            }
+            for faces in [[first, second], [second, first]] {
+                let bytes = Data(([header] + faces).joined(separator: "\n").utf8)
+                try bytes.write(to: file)
+                let plain = try OBJExchange.importOBJ(data: bytes)
+                try check(plain, gray, gray)
+                XCTAssertEqual(plain.report.warnings.map(\.code), ["OBJ_MTLLIB_IGNORED"])
+                let cases: [(String, SIMD4<Double>, SIMD4<Double>, [String])] = [
+                    (aDef + bDef, red, blue, []), (bDef + aDef, red, blue, []),
+                    (aDef, red, gray, [b]), (bDef, gray, blue, [a]), ("newmtl Other\n", gray, gray, [a, b])
+                ]
+                for (definitions, left, right, missing) in cases {
+                    try Data(definitions.utf8).write(to: library)
+                    let loaded = try OBJMaterials.read(from: file, authorizedRoot: folder)
+                    try check(loaded, left, right)
+                    XCTAssertEqual(loaded.report.warnings.map(\.code), Array(repeating: "OBJ_MATERIAL_MISSING", count: missing.count))
+                    XCTAssertEqual(Set(loaded.report.warnings.map { Data($0.message.utf8) }),
+                                   Set(missing.map { Data("No MTL definition for \($0). Used a default material.".utf8) }))
+                }
+            }
+            try Data((aDef + aDef).utf8).write(to: library)
+            XCTAssertThrowsError(try OBJMaterials.read(from: file, authorizedRoot: folder)) {
+                XCTAssertTrue($0.localizedDescription.contains("repeated MTL material name"))
+            }
+        }
+    }
+
+    func testOBJSectionNamesSurviveDisplaySuffixesReopenAndReordering() throws {
+        let folder = try sandbox(), file = folder.appendingPathComponent("Sections.obj")
+        let a = "Caf\u{E9}", b = "Cafe\u{301}"
+        try Data("newmtl \(a)\nKd 1 0 0\nnewmtl \(b)\nKd 0 0 1\n".utf8).write(to: folder.appendingPathComponent("colors.mtl"))
+        for directive in ["o", "g"] {
+            func read(reversed: Bool, paired: Bool) throws -> ExchangeImportResult {
+                let left = "\(directive) \(a)\nusemtl \(a)\nf 1 2 3"
+                let right = "\(directive) \(b)\nusemtl \(b)\nf 4 5 6"
+                let text = """
+                mtllib colors.mtl
+                v 0 0 0
+                v 1 0 0
+                v 0 1 0
+                v 10 0 0
+                v \(reversed ? 13 : 12) 0 0
+                v 10 1 0
+                v 20 0 0
+                v \(reversed ? 24 : 23) 0 0
+                v 20 1 0
+                \(reversed ? right : left)
+                \(reversed ? left : right)
+                \(directive == "o" ? "g" : "o") \(a)
+                usemtl \(b)
+                f 7 8 9
+                """
+                try Data(text.utf8).write(to: file)
+                return try SceneImportSettings().read(file, folder: paired ? folder : nil)
+            }
+            for paired in [false, true] {
+                let original = try read(reversed: false, paired: paired).snapshot
+                XCTAssertEqual(original.objects.count, 2)
+                XCTAssertEqual(Set(original.objects.values.map(\.name)).count, 2)
+                let url = folder.appendingPathComponent(UUID().uuidString + ".macpoly")
+                _ = try PackageWriter().write(snapshot: original, to: url)
+                let saved = try PackageReader().read(at: url).snapshot
+                XCTAssertEqual(saved.semanticHash(), original.semanticHash())
+                func object(_ name: String) throws -> SceneObject {
+                    try XCTUnwrap(saved.objects.values.first { $0.importSource?.part.utf8.elementsEqual(name.utf8) == true })
+                }
+                let left = try object(a), right = try object(b)
+                let one = try XCTUnwrap(left.kind.meshData), two = try XCTUnwrap(right.kind.meshData)
+                XCTAssertEqual(saved.meshes[one.meshID]?.faceCount, 2)
+                XCTAssertEqual(saved.meshes[two.meshID]?.faceCount, 1)
+                XCTAssertEqual(saved.materials.count, 2)
+                let shared = try XCTUnwrap(two.materialSlots.compactMap { $0 }.first)
+                XCTAssertEqual(one.materialSlots.compactMap { $0 }.last, shared)
+                let incoming = try read(reversed: true, paired: paired)
+                let plan = try XCTUnwrap(incoming.replacement(in: saved))
+                XCTAssertTrue(plan.missing.isEmpty && plan.added.isEmpty)
+                let applied = try DocumentReducer.apply(command: plan.command(), to: saved, selection: .init()).get().snapshot
+                for scene in [plan.snapshot, applied] {
+                    let leftID = try XCTUnwrap(scene.objects[left.id]?.kind.meshData?.meshID)
+                    let rightID = try XCTUnwrap(scene.objects[right.id]?.kind.meshData?.meshID)
+                    XCTAssertEqual(scene.meshes[leftID]?.bounds.extents.x, 24)
+                    XCTAssertEqual(scene.meshes[rightID]?.bounds.extents.x, 3)
+                }
+            }
+        }
     }
 
     func testSidecarsAndAtomicCommit() throws {
