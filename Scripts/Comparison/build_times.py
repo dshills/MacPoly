@@ -4,8 +4,12 @@
 --name creates a private APFS copy under .build/build-times. --reuse-dir and
 --interleave require completed runs with matching checkout and build inputs.
 Interrupted runs retain their logs but cannot be reused. Reports are create-only.
+Each run owns its materials cache. Debug helpers come from .build/ReferenceFigure/Generate.
+Unset XCODE_XCCONFIG_FILE and MACPOLY_VEYRA_HELPER before benchmarking.
 Use trusted local project files and patches. This is not a sandbox for build code.
 """
+from __future__ import annotations
+
 import argparse
 from dataclasses import dataclass, field
 import hashlib
@@ -26,6 +30,10 @@ BUILD_ROOT = ROOT / ".build"
 BENCH_ROOT = BUILD_ROOT / "build-times"
 MARKER_NAME = ".macpoly-bench-isolated.json"
 TOOL_ID = "Scripts/Comparison/build_times.py"
+PREPARED_HELPER = Path(".build/ReferenceFigure/Generate")
+MATERIALS_CACHE = Path("Library/Caches/MacPoly/Materials")
+EXTERNAL_OVERRIDES = ("XCODE_XCCONFIG_FILE", "MACPOLY_VEYRA_HELPER")
+PHASE_SETTINGS = ("HOME", "PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")
 
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 APP_TARGET_REL = Path("Sources/MacPoly/BatchRename.swift")
@@ -160,6 +168,21 @@ def edit_source(repo: Path, scenario: str, old: str | None, new: str) -> None:
         stream.truncate()
 
 
+def root_inputs(root: Path):
+    """Use the same allowlist for the copy and its digest, including the optional Debug helper."""
+    for path in sorted(root.iterdir()):
+        if root == ROOT and path.name == ".git":
+            continue
+        if path.name == ".build":
+            # Embed macpoly CLI and Resources reads this file despite .build being ignored.
+            # Include a non-executable copy too, so adding execute permission invalidates reuse.
+            helper = checked(root / PREPARED_HELPER)
+            if helper.exists():
+                yield regular(helper)
+        else:
+            yield path
+
+
 def tree_digest(root: Path, markers: dict | None = None) -> str:
     """Fingerprint actual copied inputs, including dirty/untracked files, outside timing.
 
@@ -170,21 +193,24 @@ def tree_digest(root: Path, markers: dict | None = None) -> str:
     marked = {path: key for key, path in EDITS.items() if key in (markers or {})}
 
     def visit(folder):
-        for path in sorted(folder.iterdir()):
-            if folder == ROOT and path.name == ".git":
-                continue
+        entries = root_inputs(root) if folder == root else sorted(folder.iterdir())
+        for path in entries:
             if path.is_symlink() or path.name.lower() == ".git":
                 raise ValueError(f"Linked input or nested Git checkout: {path}")
-            if (folder == root and path.name == ".build") or path.name == ".DS_Store":
+            if path.name == ".DS_Store":
                 continue
             if path.is_dir():
                 visit(path)
                 continue
             rel = path.relative_to(root)
-            digest.update(os.fsencode(rel) + b"\0")
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or (root != ROOT and info.st_nlink != 1):
                 raise ValueError(f"Unsafe input: {path}")
+            # Importing Scripts.build_identity from the embed phase can leave bytecode.
+            # Keep link checks above, and hash real sources and bundled resources as usual.
+            if rel.parent == Path("Scripts/__pycache__") and path.suffix == ".pyc":
+                continue
+            digest.update(os.fsencode(rel) + b"\0")
             digest.update(f"f{info.st_mode & 0o111}\0".encode())
             content = hashlib.sha256()
             with path.open("rb") as stream:
@@ -203,16 +229,28 @@ def tree_digest(root: Path, markers: dict | None = None) -> str:
 
 def clone_repo(src: Path, dst: Path) -> None:
     checked(dst, BENCH_ROOT).mkdir(exist_ok=False)
-    for entry in sorted(src.iterdir()):
-        if entry.name not in {".git", ".build"}:
-            subprocess.run(["/bin/cp", "-cR", str(entry), str(dst / entry.name)], check=True)
+    for entry in root_inputs(src):
+        target = checked(dst / entry.relative_to(src), dst)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["/bin/cp", "-cR", str(entry), str(target)], check=True)
+
+
+def clean_environment() -> dict[str, str]:
+    # XCODE_XCCONFIG_FILE can override even command-line settings, including output paths.
+    # An explicit Veyra helper would bypass the fingerprinted, private copy.
+    env = os.environ.copy()
+    for name in EXTERNAL_OVERRIDES:
+        if env.pop(name, ""):
+            raise ValueError(f"Unset {name} before benchmarking")
+    return env
 
 
 def build_inputs(args) -> dict:
+    env = clean_environment()
     return {
         "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "sourceSHA256": tree_digest(ROOT),
-        "xcode": subprocess.check_output(["xcodebuild", "-version"], cwd=ROOT, text=True).strip(),
+        "xcode": subprocess.check_output(["xcodebuild", "-version"], cwd=ROOT, text=True, env=env).strip(),
         "scheme": args.scheme, "configuration": args.configuration,
         "jobs": args.jobs, "xcodebuildArgs": args.xcodebuild_arg,
     }
@@ -234,9 +272,26 @@ class Run:
     def derived(self):
         return self.directory / "DerivedData"
 
+    @property
+    def home(self):
+        return checked(self.directory / "home", BENCH_ROOT)
+
+    def environment(self) -> dict[str, str]:
+        # make_materials.sh populates AND prunes this cache. Do not let a run reach
+        # the developer's library or share a warm cache with another variant.
+        home = self.home
+        for folder in (home / MATERIALS_CACHE, home / "tmp", home / "pycache"):
+            if not checked(folder).is_dir():
+                raise ValueError(f"Missing private build directory: {folder}")
+        env = clean_environment()
+        env.update(HOME=str(home), TMPDIR=str(home / "tmp") + "/",
+                   PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=str(home / "pycache"))
+        return env
+
     def verify(self):
         return verify_products(self.repo, self.derived, self.provenance["inputs"]["configuration"],
-                               self.markers.get("appEdit"), self.markers.get("polyCoreEdit"))
+                               self.markers.get("appEdit"), self.markers.get("polyCoreEdit"),
+                               env=self.environment())
 
     def check_snapshot(self):
         if tree_digest(checked(self.repo), self.markers) != self.provenance["preparedSHA256"]:
@@ -255,7 +310,7 @@ class Run:
         write_json(self.logs / "inputs.json", self.state())
 
     def state(self):
-        return {"version": 2, "tool": TOOL_ID, "checkoutRoot": str(ROOT),
+        return {"version": 3, "tool": TOOL_ID, "checkoutRoot": str(ROOT),
                 "runInode": self.directory.stat().st_ino,
                 "runDir": str(self.directory), "provenance": self.provenance, "markers": self.markers}
 
@@ -272,6 +327,10 @@ def fresh_run(args, inputs: dict) -> Run:
         "regenerated": args.regen_xcodegen,
     })
     print(f"Fresh run: {directory}", flush=True)
+    (run.home / MATERIALS_CACHE).mkdir(parents=True)
+    (run.home / "tmp").mkdir()
+    (run.home / "pycache").mkdir()
+    run.provenance["materialsCache"] = str(run.home / MATERIALS_CACHE)
     clone_repo(ROOT, run.repo)
     if tree_digest(run.repo) != inputs["sourceSHA256"]:
         raise ValueError("Source changed during clone")
@@ -286,7 +345,8 @@ def fresh_run(args, inputs: dict) -> Run:
             tree_digest(run.repo)  # Reject a newly linked project before regeneration.
             audit_generated(run.repo / ".build")
     if args.regen_xcodegen:
-        subprocess.run(["xcodegen", "generate", "--spec", "project.yml"], cwd=run.repo, check=True)
+        subprocess.run(["xcodegen", "generate", "--spec", "project.yml"], cwd=run.repo,
+                       env=run.environment(), check=True)
     run.provenance["preparedSHA256"] = tree_digest(run.repo)
     audit_generated(run.repo / ".build")
     run.derived.mkdir(exist_ok=False)
@@ -303,7 +363,7 @@ def warmed_run(raw: str, inputs: dict) -> Run:
     if checked(directory / ".git").exists():
         raise ValueError(f"Refusing a Git worktree: {directory}")
     state = json.loads(regular(directory / MARKER_NAME).read_text(encoding="utf-8"))
-    if (not isinstance(state, dict) or state.get("version") != 2
+    if (not isinstance(state, dict) or state.get("version") != 3
             or not isinstance(state.get("markers"), dict) or not isinstance(state.get("provenance"), dict)):
         raise ValueError(f"Unsupported or incomplete run: {directory}")
     run = Run(directory, state["provenance"], state["markers"])
@@ -323,6 +383,7 @@ def warmed_run(raw: str, inputs: dict) -> Run:
         if not checked(child).is_dir():
             raise ValueError(f"Missing run directory: {child}")
     run.check_snapshot()
+    audit_generated(run.home)
     audit_generated(run.derived)
     audit_generated(run.repo / ".build")
     run.verify()
@@ -371,15 +432,18 @@ def target_events(log_text: str) -> dict:
 def run_xcodebuild(run: Run, scenario: str, index: int, position: int = 1) -> dict:
     inputs = run.provenance["inputs"]
     log_path = checked(run.logs / f"{scenario}-{index}.log", BENCH_ROOT)
+    env = run.environment()
     cmd = [
         "xcodebuild", "-project", str(checked(run.repo / "MacPoly.xcodeproj")),
         "-scheme", inputs["scheme"], "-configuration", inputs["configuration"],
         "-derivedDataPath", str(checked(run.derived)), "-jobs", str(inputs["jobs"]),
         "-showBuildTimingSummary", "build", *inputs["xcodebuildArgs"],
+        # Xcode constructs a separate environment for shell phases from build settings.
+        *(f"{name}={env[name]}" for name in PHASE_SETTINGS), "MACPOLY_VEYRA_HELPER=",
     ]
     load_before = os.getloadavg()[0]
     t0 = time.perf_counter()
-    proc = subprocess.run(cmd, cwd=run.repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = subprocess.run(cmd, cwd=run.repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     elapsed = time.perf_counter() - t0
     load_after = os.getloadavg()[0]
     new_file(log_path, proc.stdout)
@@ -417,12 +481,12 @@ def binary_contains(path: Path, marker: bytes) -> bool:
 
 
 def verify_products(repo: Path, derived_data: Path, config: str,
-                    expected_app_marker: str | None = None,
-                    expected_core_marker: str | None = None) -> dict:
+                    expected_app_marker: str | None, expected_core_marker: str | None,
+                    *, env: dict[str, str]) -> dict:
     products = checked(derived_data / "Build/Products" / config, derived_data)
     identity_proc = subprocess.run(
         [sys.executable, str(regular(repo / "Scripts/build_identity.py")), str(products)],
-        cwd=repo, capture_output=True, text=True, check=True,
+        cwd=repo, env=env, capture_output=True, text=True, check=True,
     )
     identity = json.loads(identity_proc.stdout)
 
@@ -432,7 +496,8 @@ def verify_products(repo: Path, derived_data: Path, config: str,
     cli_exec = products / "macpoly"
     embedded_cli = app_dir / "Contents/Helpers/macpoly"
 
-    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(app_dir)], check=True, capture_output=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(app_dir)],
+                   env=env, check=True, capture_output=True)
 
     app_binaries = [p for p in (app_exec, debug_dylib) if p.is_file()]
     result = {
@@ -581,6 +646,9 @@ def main(argv=None) -> None:
         parser.error("--interleave requires at least two runs")
     if any(not re.fullmatch(r"[A-Z][A-Z0-9_]*=(YES|NO)", arg) for arg in args.xcodebuild_arg):
         parser.error("Extra arguments must be boolean settings. Use a patch for other experiments.")
+    reserved = {*EXTERNAL_OVERRIDES, *PHASE_SETTINGS, "TMPDIR"}
+    if any(arg.partition("=")[0] in reserved for arg in args.xcodebuild_arg):
+        parser.error("The benchmark owns its build environment and helper paths")
     if args.name is not None:
         validate_slug(args.name)
     validate_slug(args.configuration)

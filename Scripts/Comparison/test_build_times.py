@@ -78,6 +78,11 @@ class Harness(unittest.TestCase):
             path.write_text(text + "\n")
         self.bad_build = None
         self.build_count = 0
+        self.build_environments = []
+        # Never use ambient build overrides in a fixture, including on CI.
+        environment = patch.dict(os.environ, {"XCODE_XCCONFIG_FILE": "", "MACPOLY_VEYRA_HELPER": ""})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.revision = "a" * 40
         self.toolchain = "fixture"
         self.real_run = subprocess.run
@@ -95,7 +100,8 @@ class Harness(unittest.TestCase):
             output = self.toolchain
         elif cmd[0] == "/bin/cp":
             src, dst = map(Path, cmd[-2:])
-            self.assertEqual(src.parent, self.root)
+            if src != self.root / ".build/ReferenceFigure/Generate":
+                self.assertEqual(src.parent, self.root)
             self.assertTrue(dst.resolve().is_relative_to(self.runs))
             if sys.platform == "darwin":
                 return self.real_run(cmd, **kwargs)
@@ -110,6 +116,7 @@ class Harness(unittest.TestCase):
         elif cmd[0] == "xcodebuild":
             self.assertEqual(cwd.parent / "DerivedData", Path(cmd[cmd.index("-derivedDataPath") + 1]))
             self.assertTrue(cwd.is_relative_to(self.runs))
+            self.build_environments.append((cwd.parent, kwargs.get("env", {}), cmd))
             return self.fake_build(cmd, cwd)
         elif cmd[0] == sys.executable and cmd[1].endswith("/Scripts/build_identity.py"):
             output = json.dumps({"productVersion": "fixture", "executableDigestsSHA256": {
@@ -324,6 +331,128 @@ class Harness(unittest.TestCase):
         helper.write_bytes(b"stale")
         with self.assertRaisesRegex(AssertionError, "embedded=False"):
             self.invoke("--reuse-dir", directory)
+        self.assertEqual(self.build_count, 4)
+
+    def test_external_overrides_are_rejected_before_xcode_or_mutation(self):
+        for name in ("XCODE_XCCONFIG_FILE", "MACPOLY_VEYRA_HELPER"):
+            with self.subTest(name=name), patch.dict(os.environ, {name: str(self.patch)}):
+                with patch.object(subprocess, "run", side_effect=AssertionError("unexpected subprocess")):
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.invoke("--name", "blocked")
+        for name in ("XCODE_XCCONFIG_FILE", "MACPOLY_VEYRA_HELPER", "HOME", "PYTHONPYCACHEPREFIX",
+                     "PYTHONDONTWRITEBYTECODE"):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                self.invoke("--name", "blocked", "--xcodebuild-arg", name + "=YES")
+        self.assertFalse(self.runs.exists())
+        directory = self.fresh()
+        ready = directory / bench.MARKER_NAME
+        prior = ready.read_bytes()
+        with patch.dict(os.environ, {"XCODE_XCCONFIG_FILE": str(self.patch)}):
+            with self.assertRaisesRegex(ValueError, "XCODE_XCCONFIG_FILE"):
+                self.invoke("--reuse-dir", directory)
+        self.assertEqual(ready.read_bytes(), prior)
+        self.assertEqual(self.build_count, 4)
+
+    def test_phase_environment_and_materials_are_private_per_run(self):
+        outer_home = self.build / "outside"
+        outer_home.mkdir()
+        with patch.dict(os.environ, {"HOME": str(outer_home), "PYTHONPYCACHEPREFIX": str(outer_home)}):
+            a = self.fresh("a")
+            b = self.fresh("b")
+            self.invoke("--interleave", a, b)
+            self.assertEqual(os.environ["HOME"], str(outer_home))
+        self.assertEqual(len(self.build_environments), 14)
+        for directory, env, cmd in self.build_environments:
+            self.assertNotIn("XCODE_XCCONFIG_FILE", env)
+            self.assertFalse(env.get("MACPOLY_VEYRA_HELPER"))
+            self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
+            for name in ("HOME", "PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"):
+                self.assertIn(name + "=" + env[name], cmd)
+            for name in ("HOME", "PYTHONPYCACHEPREFIX", "TMPDIR"):
+                self.assertTrue(Path(env[name]).resolve().is_relative_to(directory))
+            home = Path(env["HOME"])
+            self.assertEqual(home, directory / "home")
+            cache = home / "Library/Caches/MacPoly/Materials"
+            self.assertTrue(cache.is_dir())
+        self.assertFalse(list(outer_home.iterdir()))
+        cache = a / "home/Library/Caches/MacPoly/Materials"
+        cache.rename(cache.with_name("saved"))
+        cache.symlink_to(outer_home)
+        with self.assertRaises(ValueError):
+            self.invoke("--reuse-dir", a)
+        self.assertEqual(self.build_count, 14)
+
+    def test_embed_bytecode_does_not_mask_input_changes(self):
+        original_build = self.fake_build
+
+        def embedding(cmd, repo):
+            cache = repo / "Scripts/__pycache__"
+            cache.mkdir(exist_ok=True)
+            (cache / "build_identity.cpython-39.pyc").write_text(str(self.build_count))
+            return original_build(cmd, repo)
+
+        with patch.object(self, "fake_build", side_effect=embedding):
+            directory = self.fresh()
+            self.invoke("--reuse-dir", directory)
+        repo = directory / "repo"
+        cache = repo / "Scripts/__pycache__"
+        bytecode = cache / "build_identity.cpython-39.pyc"
+        bytecode.unlink()
+        bytecode.symlink_to(self.patch)
+        with self.assertRaises(ValueError):
+            self.invoke("--reuse-dir", directory)
+        bytecode.unlink()
+        for path in (cache / "input.py", repo / "Scripts/build_identity.py"):
+            with self.subTest(path=path):
+                path.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "clone changed"):
+                    self.invoke("--reuse-dir", directory)
+                path.unlink()
+        self.assertEqual(self.build_count, 7)
+
+    def test_prepared_helper_is_the_only_copied_build_input(self):
+        helper = self.build / "ReferenceFigure/Generate"
+        helper.parent.mkdir()
+        helper.write_bytes(b"fixture")
+        helper.chmod(0o755)
+        (self.build / "Libraries").mkdir()
+        (self.build / "Libraries/ignored").write_text("generated")
+        directory = self.fresh()
+        clone = directory / "repo/.build/ReferenceFigure/Generate"
+        self.assertEqual(clone.read_bytes(), b"fixture")
+        self.assertTrue(os.access(clone, os.X_OK))
+        self.assertFalse(clone.samefile(helper))
+        self.assertFalse((directory / "repo/.build/Libraries/ignored").exists())
+        for target in (clone, helper):
+            with self.subTest(target=target):
+                target.write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    self.invoke("--reuse-dir", directory)
+                target.write_bytes(b"fixture")
+                target.chmod(0o644)
+                with self.assertRaises(ValueError):
+                    self.invoke("--reuse-dir", directory)
+                target.unlink()
+                with self.assertRaises(ValueError):
+                    self.invoke("--reuse-dir", directory)
+                target.write_bytes(b"fixture")
+                target.chmod(0o755)
+        self.assertEqual(self.build_count, 4)
+        self.invoke("--reuse-dir", directory)
+        self.assertEqual(self.build_count, 7)
+
+    def test_new_or_linked_debug_helper_blocks_reuse(self):
+        run = self.fresh()
+        helper = run / "repo/.build/ReferenceFigure/Generate"
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        helper.write_bytes(b"unrecorded")
+        helper.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "clone changed"):
+            self.invoke("--reuse-dir", run)
+        outside = self.build / "ReferenceFigure"
+        outside.symlink_to(helper.parent)
+        with self.assertRaisesRegex(ValueError, "Linked"):
+            self.invoke("--name", "other")
         self.assertEqual(self.build_count, 4)
 
     def test_incomplete_cold_build_is_not_warm(self):
