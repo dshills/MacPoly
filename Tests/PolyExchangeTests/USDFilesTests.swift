@@ -1492,6 +1492,153 @@ final class USDFilesTests: XCTestCase {
         return try SceneImportSettings().read(url)
     }
 
+    func testUSDReplacementOmitsNewOwnerAfterAllSiblingsFold() throws {
+        let url = try sandbox().appendingPathComponent("Lights.usda")
+        let key = #"def RectLight "Key" {}"#, fill = #"def RectLight "Fill" {}"#
+        for (first, second) in [(key, fill), (fill, key)] {
+            let start = try readAssembly(url, x: 3, parts: first, anchor: true)
+            let only = try readAssembly(url, x: 8, parts: second, anchor: true)
+            let pair = try SceneImportPlan.add([only], to: start.snapshot, replacing: [.init()])
+            let saved = try reopen(pair.snapshot)
+            let ids = saved.objectOrder.filter { saved.objects[$0]?.kind.lightData != nil }
+            XCTAssertEqual(ids.count, 2)
+            XCTAssertEqual(saved.objects.count, 3) // Two folded lights and the common shape.
+            XCTAssertEqual(ids.map { saved.worldMatrix(objectID: $0)[3].x }, [3, 8])
+            for add in [true, false] {
+                var scene = saved
+                for (x, parts) in [(12, first + "\n" + second), (15, second + "\n" + first)] {
+                    let both = try readAssembly(url, x: x, parts: parts, anchor: true)
+                    XCTAssertEqual(both.snapshot.objects.values.filter { $0.parentID != nil }.count, 2)
+                    let plan = try SceneImportPlan.add([both], to: scene, replacing: [.init(addsNew: add)])
+                    let report = try XCTUnwrap(plan.replacements.first)
+                    XCTAssertTrue(report.added.isEmpty && report.missing.isEmpty)
+                    XCTAssertEqual(Set(report.matched), Set(saved.objectOrder))
+                    scene = try reopen(plan.snapshot)
+                    XCTAssertEqual(scene.objectOrder, saved.objectOrder)
+                    let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+                    XCTAssertEqual(Set(packet.lights.map(\.objectID)), Set(ids))
+                    for id in ids {
+                        XCTAssertNil(scene.objects[id]?.parentID)
+                        XCTAssertEqual(scene.objects[id]?.importSource?.part, saved.objects[id]?.importSource?.part)
+                        XCTAssertEqual(packet.worldMatrices[id]?[3].x, Double(x))
+                    }
+                }
+            }
+        }
+    }
+
+    func testUSDReplacementKeepsAnOwnerOnlyForTheRemainingHiddenMesh() throws {
+        let url = try sandbox().appendingPathComponent("Hidden.usda")
+        let mesh = """
+        def Mesh "Badge" {
+            point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+        }
+        """
+        let hidden = mesh.replacingOccurrences(of: "{", with: "{\n    token visibility = \"invisible\"")
+        let single = try readAssembly(url, x: 3, parts: mesh)
+        let id = try XCTUnwrap(single.snapshot.objectOrder.first)
+        var scene = try reopen(single.snapshot)
+        for (x, parts) in [(8, hidden), (12, mesh), (15, hidden)] {
+            let file = try readAssembly(url, x: x, parts: parts)
+            XCTAssertEqual(file.snapshot.objects.count, parts == hidden ? 2 : 1)
+            let plan = try SceneImportPlan.add([file], to: scene, replacing: [.init()])
+            XCTAssertTrue(try XCTUnwrap(plan.replacements.first).added.isEmpty)
+            scene = try reopen(plan.snapshot)
+            XCTAssertEqual(scene.objectOrder, [id])
+            XCTAssertEqual(scene.worldMatrix(objectID: id)[3].x, Double(x))
+        }
+
+        let key = #"def RectLight "Key" {}"#
+        let first = try readAssembly(url, x: 3, parts: key, anchor: true)
+        let light = try XCTUnwrap(first.snapshot.objects.values.first { $0.kind.lightData != nil })
+        scene = try reopen(first.snapshot)
+        var parent: ObjectID?
+        for (x, parts) in [(8, key + "\n" + hidden), (12, hidden + "\n" + key)] {
+            let file = try readAssembly(url, x: x, parts: parts, anchor: true)
+            let plan = try SceneImportPlan.add([file], to: scene, replacing: [.init()])
+            XCTAssertEqual(plan.replacements.first?.added.count, parent == nil ? 2 : 0)
+            scene = try reopen(plan.snapshot)
+            let badge = try XCTUnwrap(scene.objects.values.first { $0.name == "Badge" })
+            XCTAssertFalse(badge.renderVisible)
+            if let parent { XCTAssertEqual(badge.parentID, parent) }
+            parent = try XCTUnwrap(badge.parentID)
+            XCTAssertNil(scene.objects[light.id]?.parentID)
+            XCTAssertEqual([badge.id, light.id].map { scene.worldMatrix(objectID: $0)[3].x }, [Double(x), Double(x)])
+        }
+    }
+
+    private func assertRefusedPlacement(_ file: ExchangeImportResult, in scene: DocumentSnapshot) throws {
+        let before = scene.semanticHash(), incoming = file.snapshot.semanticHash()
+        for add in [false, true] {
+            for edited in [ImportReplacement.Edited.keep, .replace] {
+                let choice = SceneImportReplace(edited: edited, addsNew: add)
+                XCTAssertThrowsError(try file.replacement(in: scene, choice))
+                XCTAssertThrowsError(try SceneImportPlan.add([file], to: scene, replacing: [choice]))
+                XCTAssertEqual(scene.semanticHash(), before)
+                XCTAssertEqual(file.snapshot.semanticHash(), incoming)
+            }
+        }
+    }
+
+    func testUSDReplacementRefusesFoldedLightBesideDrivenOwner() throws {
+        let url = try sandbox().appendingPathComponent("Driven.usda")
+        let single = try readPanel(url, scaled: false)
+        let split = try readPanel(url, scaled: true, x: 0, camera: true)
+        let expanded = try SceneImportPlan.add([split], to: single.snapshot, replacing: [.init()]).snapshot
+        let moved = try readPanel(url, scaled: false, x: 12, camera: true)
+        let folded = try readPanel(url, scaled: false, x: 15)
+        for (channel, value) in [(AnimatedChannel.locationX, "0"), (.scaleZ, "-1.25")] {
+            for original in [expanded, split.snapshot] {
+                let owner = try XCTUnwrap(original.objects.values.first { $0.kind.cameraData != nil }?.parentID)
+                let light = try XCTUnwrap(original.objects.values.first { $0.kind.lightData != nil })
+                let driver = PropertyDriver(target: .init(owner.rawValue, channel), expression: value)
+                let command = DocumentCommand.setPropertyAnimation(.init(drivers: [driver]))
+                let saved = try reopen(DocumentReducer.apply(command: command, to: original, selection: .init()).get().snapshot)
+                try assertRefusedPlacement(folded, in: saved)
+                if light.parentID == nil {
+                    try assertRefusedPlacement(moved, in: saved)
+                } else {
+                    let result = try SceneImportPlan.add([moved], to: saved, replacing: [.init()])
+                    let after = try reopen(result.snapshot)
+                    let packet = SceneEvaluator().evaluate(snapshot: after, frame: 0, quality: .full)
+                    let lamp = try XCTUnwrap(packet.lights.first)
+                    XCTAssertEqual(lamp.objectID, light.id)
+                    XCTAssertEqual(lamp.worldPosition.x, channel == .locationX ? 0 : 12)
+                    XCTAssertEqual(lamp.worldDirection.z, channel == .scaleZ ? 1 : -1)
+                }
+            }
+        }
+    }
+
+    func testUSDReplacementProtectsLockedAndDrivenChildCopiesFromParentMoves() throws {
+        let url = try sandbox().appendingPathComponent("Copies.usda")
+        let original = try readPanel(url, scaled: false, camera: true).snapshot
+        let light = try XCTUnwrap(original.objects.values.first { $0.kind.lightData != nil })
+        let duplicate = DocumentCommand.duplicateObjects(objectIDs: [light.id], linked: false, offset: [0, 0, 4])
+        let copies = try DocumentReducer.apply(command: duplicate, to: original, selection: .init()).get().snapshot
+        let copy = try XCTUnwrap(copies.objectOrder.last)
+        XCTAssertNotEqual(copy, light.id)
+        XCTAssertNotNil(light.parentID)
+        XCTAssertEqual(copies.objects[copy]?.parentID, light.parentID)
+        let stationary = try readPanel(url, scaled: false)
+        let driver = PropertyDriver(target: .init(copy.rawValue, .locationX), expression: "0")
+        for command in [DocumentCommand.setLocked(objectIDs: [copy], locked: true),
+                        .setPropertyAnimation(.init(drivers: [driver]))] {
+            let saved = try reopen(DocumentReducer.apply(command: command, to: copies, selection: .init()).get().snapshot)
+            for marker in [false, true] {
+                try assertRefusedPlacement(readPanel(url, scaled: false, x: 12, camera: marker), in: saved)
+            }
+            if saved.effectiveLocked(objectID: copy) {
+                let result = try SceneImportPlan.add([stationary], to: saved, replacing: [.init()])
+                let after = try reopen(result.snapshot)
+                XCTAssertEqual(after.worldMatrix(objectID: copy), saved.worldMatrix(objectID: copy))
+                XCTAssertEqual(after.objects[copy]?.parentID, light.parentID)
+            }
+        }
+    }
+
     func testUSDReplacementKeepsAreaLightIdentityAcrossChildScaleBothWays() throws {
         let url = try sandbox().appendingPathComponent("Area.usda")
         for start in [false, true] {
@@ -1654,7 +1801,14 @@ final class USDFilesTests: XCTestCase {
         }
     }
 
-    private func readSkin(_ url: URL, moving: Bool, child: Bool, still: Bool, x: Int = 10, width: Int = 1) throws -> ExchangeImportResult {
+    private func readSkin(_ url: URL, moving: Bool, child: Bool, still: Bool, x: Int = 10, width: Int = 1,
+                          withLight: Bool = false) throws -> ExchangeImportResult {
+        let prop = withLight ? #"def RectLight "Key" {}"# : """
+        def Cube "Prop" {
+            double3 xformOp:translate = (3,0,0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+        """
         let placement = moving ? "double3 xformOp:translate.timeSamples = {0: (\(x),0,0), 24: (\(x+1),0,0)}" : "double3 xformOp:translate = (\(x),0,0)"
         let unit = "((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))"
         let text = """
@@ -1679,16 +1833,47 @@ final class USDFilesTests: XCTestCase {
                 rel skel:skeleton = </Rig/Bones>
                 \(child ? "def Xform \"Tag\" {}" : "")
             }
-            def Cube "Prop" {
-                double3 xformOp:translate = (3,0,0)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-            }
+            \(prop)
         }
+        \(withLight ? "def Cube \"Anchor\" {}" : "")
         """
         try Data(text.utf8).write(to: url)
         var settings = SceneImportSettings()
         settings.staticOnly = still
         return try settings.read(url)
+    }
+
+    func testUSDReplacementKeepsRigWhenItsLightFoldsAndItsSkinDetaches() throws {
+        let url = try sandbox().appendingPathComponent("Rig.usda")
+        let first = """
+        #usda 1.0
+        (metersPerUnit = 1)
+        def Cube "Anchor" {}
+        def SkelRoot "Rig" { def RectLight "Key" {} }
+        """
+        try Data(first.utf8).write(to: url)
+        let start = try SceneImportSettings().read(url).snapshot
+        let light = try XCTUnwrap(start.objects.values.first { $0.kind.lightData != nil })
+        for detached in [true, false] {
+            var scene = try reopen(start)
+            for x in [12, 15] {
+                let file = try readSkin(url, moving: detached, child: false, still: detached, x: x, withLight: true)
+                let body = try XCTUnwrap(file.snapshot.objects.values.first { $0.name == "Body" })
+                XCTAssertEqual(file.authoredParents[body.id] != nil, detached)
+                let plan = try SceneImportPlan.add([file], to: scene, replacing: [.init()])
+                XCTAssertEqual(plan.replacements.first?.added.count, x == 12 ? 2 : 0)
+                scene = try reopen(plan.snapshot)
+                let owner = try XCTUnwrap(scene.objects.values.first { $0.importSource?.part == #""Rig""# })
+                let mesh = try XCTUnwrap(scene.objects.values.first { $0.name == "Body" })
+                XCTAssertEqual(scene.objects.count, 4)
+                XCTAssertEqual(mesh.parentID, detached ? nil : owner.id)
+                XCTAssertNil(scene.objects[light.id]?.parentID)
+                if !detached { XCTAssertEqual(scene.skeletons.values.first?.carrier?.objectID, mesh.id) }
+                for id in [owner.id, mesh.id, light.id] {
+                    XCTAssertEqual(scene.worldMatrix(objectID: id)[3].x, Double(x), accuracy: 1e-6)
+                }
+            }
+        }
     }
 
     func testUSDReplacementKeepsTheAuthoredSkinParentAndRefusesSpaceChanges() throws {
