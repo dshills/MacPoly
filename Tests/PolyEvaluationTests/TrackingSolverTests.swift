@@ -258,6 +258,93 @@ extension TrackingSolverTests {
         XCTAssertEqual(try TrackingSolver.solveUnsurveyed(valid,frames:Self.window).poses.count,12)
     }
 
+    func testUnsurveyedSignalPlaneAfterDisablingOneMarker() throws {
+        struct Scene: Decodable { let tracking: TrackingProject }
+        let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("docs/milestones/P13-Signal/Signal.macpoly/scene.json")
+        var project = try JSONDecoder().decode(Scene.self,from:Data(contentsOf:file)).tracking
+        for i in project.markers.indices {
+            project.markers[i].position = nil
+            project.markers[i].heldOut = project.markers[i].name == "Star 13"
+        }
+        let saved = project.markers
+        var orders = [saved]
+        for i in [9,15] {
+            var swapped = saved
+            swapped.swapAt(i-1,i)
+            orders.append(swapped)
+        }
+        orders.append(Array(saved.reversed()))
+        for seed in [UInt64(17),42,271828,271829] {
+            var state = seed, shuffled = saved
+            for i in (1..<shuffled.count).reversed() {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                shuffled.swapAt(i,Int((state >> 32) % UInt64(i+1)))
+            }
+            orders.append(shuffled)
+        }
+
+        // With Star 7 enabled, Stars 1, 3, 8, 14 seed 13 matches that
+        // refine to 14/18. Without it, Stars 1, 3, 15, 19 give 13/17.
+        // Both clear the three-quarter gate, even in the saved order.
+        for (index,order) in orders.enumerated() {
+            project.markers = order
+            let star = try XCTUnwrap(order.firstIndex { $0.name == "Star 7" })
+            for enabled in [true,false] {
+                project.markers[star].enabled = enabled
+                XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(project,frames:19...86),
+                                     "order \(index), Star 7 enabled \(enabled)") { error in
+                    XCTAssertTrue(error is TrackingError && error.localizedDescription.contains("plane"),"\(error)")
+                }
+            }
+        }
+    }
+
+    func testUnsurveyedPlaneSupportBoundary() throws {
+        let lens = TrackingCamera(width:1280,height:720,focal:960)
+        // Include the first size above the bounded quartet search.
+        for count in 16...20 {
+            let threshold = (3*count + 3)/4
+            for onPlane in [threshold,threshold-1] {
+                var project = try TrackingProject(camera:lens,rate:RationalRate(24))
+                for i in 0..<count {
+                    let depth = i < onPlane ? 6.0 : [3.5,9.0,4.5,8.0,3.0,10.0][i-onPlane]
+                    let x = Double(i*7%23-11)*0.036, y = Double((i*i*5+3*i)%23-11)*0.023
+                    let point = SIMD3(x*depth,y*depth,-depth)
+                    var marker = TrackingMarker(name:"P\(i)")
+                    for frame in 0...2 {
+                        let pose = Transform(translation:[0.4*Double(frame),0,0])
+                        let p = try lens.project(point,pose:pose)
+                        marker.put(.init(frame:frame,pixel:[p.x,p.y]))
+                    }
+                    project.markers.append(marker)
+                }
+                if onPlane == threshold {
+                    XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(project,frames:0...2)) { error in
+                        XCTAssertTrue(error is TrackingError && error.localizedDescription.contains("plane"),"\(error)")
+                    }
+                } else {
+                    let fit = try TrackingSolver.solveUnsurveyed(project,frames:0...2)
+                    XCTAssertEqual(fit.points.count,count)
+                    XCTAssertGreaterThan(fit.medianParallaxDegrees,5)
+                    let end = try XCTUnwrap(fit.poses.last?.transform.translation)
+                    XCTAssertLessThan(simd_distance(end,[1,0,0]),1e-6)
+                    if count == 18 {
+                        // The same 13 planar tracks are enough after removing
+                        // one off-plane track. Re-enabling it restores the fit.
+                        project.markers[17].enabled = false
+                        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(project,frames:0...2)) { error in
+                            XCTAssertTrue(error.localizedDescription.contains("plane"))
+                        }
+                        project.markers[17].enabled = true
+                        XCTAssertEqual(try TrackingSolver.solveUnsurveyed(project,frames:0...2),fit)
+                    }
+                }
+            }
+        }
+    }
+
     func testUnsurveyedLimitsAndCancellation() async throws {
         let p = try handheld()
         for range in [Int.min...Int.max,0...120,12...12] {

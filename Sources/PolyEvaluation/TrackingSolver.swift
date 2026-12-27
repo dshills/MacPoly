@@ -372,6 +372,10 @@ private enum TrackingSeed {
             return basis.u * Matrix(diagonal:basis.values) * basis.v.transpose
         }
 
+        func limit(focal: Double) -> Double {
+            (self == .epipolar ? 1.25 : 2.0) / focal
+        }
+
         func residual(_ m: Matrix, _ pair: Pair) -> Double {
             let h = m*pair.a
             if self != .epipolar {
@@ -389,11 +393,10 @@ private enum TrackingSeed {
     /// without replacement. Neither Dictionary order nor held-out IDs enter it.
     private static func consensus(_ model: Model, _ pairs: [Pair], focal: Double,
                                   size: Int, trials: Int) throws -> (matrix: Matrix, support: [Pair])? {
-        let limit = (model == .epipolar ? 1.25 : 2.0) / focal
+        let limit = model.limit(focal:focal)
         var state: UInt64 = 0xa3e4_3f17_7a6c_82b9
         var pool = pairs
         var best = [Pair](), bestCost = Double.infinity
-        var estimate: Matrix?
         func score(_ m: Matrix) -> (support: [Pair], cost: Double) {
             var support = [Pair](), cost = 0.0
             for pair in pairs {
@@ -415,21 +418,85 @@ private enum TrackingSeed {
             if result.support.count > best.count || (result.support.count == best.count && result.cost < bestCost) {
                 best = result.support
                 bestCost = result.cost
-                estimate = m
                 if best.count == pairs.count { break }
             }
         }
-        guard var matrix = estimate, best.count >= size else { return nil }
-        for _ in 0..<3 {
-            guard let fit = model.fit(best) else { return nil }
-            let revised = score(fit).support
+        return try refine(model,pairs,support:best,size:size,limit:limit)
+    }
+
+    private static func refine(_ model: Model, _ pairs: [Pair], support: [Pair], size: Int,
+                               limit: Double) throws -> (matrix: Matrix, support: [Pair])? {
+        guard support.count >= size else { return nil }
+        var current = support
+        for pass in 1...3 {
+            try Task.checkCancellation()
+            guard let fit = model.fit(current) else { return nil }
+            let revised = pairs.filter { model.residual(fit,$0) <= limit }
             guard revised.count >= size else { return nil }
-            matrix = fit
-            let converged = revised.elementsEqual(best) { $0.id == $1.id }
-            best = revised
-            if converged { break }
+            if pass == 3 || revised.elementsEqual(current,by:{ $0.id == $1.id }) { return (fit,revised) }
+            current = revised
         }
-        return (matrix,best)
+        return nil
+    }
+
+    /// At 16…19 pairs the plane test allows just four outliers. A random
+    /// sample can miss the few seeds whose refit reaches three quarters.
+    /// Keep the sampled veto, then screen every small-set quartet (at
+    /// most 3,876) in a fixed geometric order, independent of marker IDs.
+    private static func hasDominantPlane(_ input: [Pair], focal: Double) throws -> Bool {
+        let n = input.count, required = (3*n+3)/4
+        if let plane = try consensus(.homography,input,focal:focal,size:4,trials:160),
+           plane.support.count >= required { return true }
+        guard n <= 19 else { return false }
+
+        let pairs = input.sorted { ($0.a.x,$0.a.y,$0.b.x,$0.b.y) < ($1.a.x,$1.a.y,$1.b.x,$1.b.y) }
+        let limit = Model.homography.limit(focal:focal)
+        // A refit can bring a borderline observation back in. Discard a
+        // seed as soon as it cannot get within one match of the cutoff.
+        let maxMisses = n - required + 1
+        func screen(_ h: Matrix) -> Int? {
+            var mask = 0, misses = 0
+            for i in pairs.indices {
+                if Model.homography.residual(h,pairs[i]) <= limit {
+                    mask |= 1 << i
+                } else {
+                    misses += 1
+                    if misses > maxMisses { return nil }
+                }
+            }
+            return mask
+        }
+
+        var masks = Set<Int>()
+        for i in 0..<(n-3) {
+            for j in (i+1)..<(n-2) {
+                for k in (j+1)..<(n-1) {
+                    try Task.checkCancellation()
+                    // The first three rays form a projective basis in each
+                    // view. The fourth fixes the relative column scales.
+                    let a = Matrix(columns:(pairs[i].a,pairs[j].a,pairs[k].a))
+                    let b = Matrix(columns:(pairs[i].b,pairs[j].b,pairs[k].b))
+                    guard abs(simd_determinant(a)) > 1e-12, abs(simd_determinant(b)) > 1e-12 else { continue }
+                    let left = a.inverse, right = b.inverse
+                    for l in (k+1)..<n {
+                        let u = left*pairs[l].a, v = right*pairs[l].b
+                        guard simd_reduce_min(simd_abs(u)) > 1e-12, simd_reduce_min(simd_abs(v)) > 1e-12 else { continue }
+                        let h = b * Matrix(diagonal:v/u) * left
+                        if let mask = screen(h) { masks.insert(mask) }
+                    }
+                }
+            }
+        }
+        // Only the usual SVD refit can veto a solve. Bound it even when
+        // noisy seeds produce many different near-threshold support sets.
+        try Task.checkCancellation()
+        let ranked = masks.sorted { ($0.nonzeroBitCount,$0) > ($1.nonzeroBitCount,$1) }
+        for mask in ranked.prefix(16) {
+            let support = pairs.indices.compactMap { mask & (1 << $0) != 0 ? pairs[$0] : nil }
+            if let plane = try refine(.homography,pairs,support:support,size:4,limit:limit),
+               plane.support.count >= required { return true }
+        }
+        return false
     }
 
     struct Reconstruction {
@@ -446,8 +513,7 @@ private enum TrackingSeed {
            rotation.support.count*4 >= pairs.count*3 {
             throw TrackingError("Rotation or too little parallax. Choose endpoints with more camera translation.")
         }
-        if let plane = try consensus(.homography,pairs,focal:focal,size:4,trials:160),
-           plane.support.count*4 >= pairs.count*3 {
+        if try hasDominantPlane(pairs,focal:focal) {
             throw TrackingError("A single plane explains the tracks. Include landmarks at different depths.")
         }
         guard let fit = try consensus(.epipolar,pairs,focal:focal,size:8,trials:768),
