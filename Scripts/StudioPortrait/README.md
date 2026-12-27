@@ -9,7 +9,7 @@ bash Scripts/StudioPortrait/replay.sh Scripts/StudioPortrait/Theo.mpcharacter
 ```
 
 The review reopens a copy of the recipe and calls Character Studio's animated
-preview. Use a natural character with a shirt, both body motion helpers and an
+preview. Use a natural character with a shirt, body motion helpers and an
 active motion. The supplied Jump includes keyed gaze, a left wink and a raised
 arm. Compare the eyes at frame 21 and the fitted shirt across takeoff and
 landing. All frames are native software captures. If ffmpeg is available the
@@ -18,13 +18,17 @@ script also makes a silent H.264 movie with a plain background at the clip rate.
 For a matched review, build Debug PolyExchange and PolyMetal in the same
 private products directory. Pass a second argument to the command above.
 
-* --portrait renders the same software movie with iris fibers. The software
-  renderer cannot reproduce all of the skin and coat lighting in Metal.
-* --check compares joint tracks, skinning, face keys and fitted vertices
-  at the start, during takeoff, at frame 21 and at the end. It explicitly
-  writes the temporary preview copy to a scratch package and GLB and checks
-  reimport. Studio's normal insert, save and GLB actions still use the recipe.
-* --metal renders the original and portrait versions of frames 8 and 21
+* `--portrait` renders the same software movie with the portrait materials.
+  The software renderer cannot reproduce all of the skin and coat lighting in Metal.
+* `--paired` places the full performance beside a head-tracked close-up at
+  the same frame and rate. Both views use the portrait option.
+* `--check` compares joint tracks, skinning, face keys and fitted vertices.
+  It checks strand anchors on the moving locks and reopens a native scratch
+  package with its guides intact. It verifies ordinary Studio GLB delivery
+  from the original recipe and separately checks a copy with the portrait
+  materials. The latter omits the preview fibers because GLB cannot transfer
+  skinned groom instances. Studio insert, save and export still use the recipe.
+* `--metal` renders the original and portrait versions of frames 8 and 21
   under matched lights with Metal ray tracing. Run serially on a free GPU.
 
 Use Morgan.mpcharacter to exercise the asymmetric support mask on Jump.
@@ -37,3 +41,7 @@ Run the same --check to compare the face and shirt against the original
 performance at frames 0, 7.5, 8, 8.5, 9, 21, 37 and the last frame.
 Portrait skin uses a separate rest-pose UV layer for complexion and pore
 normals. The recipe skin color remains the underlying tint.
+
+Short, swept and curly single-material locks get 1,200 tapered fibers in
+the portrait preview. Existing grooms and layered hairstyles stay intact.
+The lash line and wet lower edge move with the original eyelid surfaces.
