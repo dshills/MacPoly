@@ -778,7 +778,7 @@ extension BlendCharacterTests {
         }
     }
 
-    func testKeepPosesReportsUnusedDialAndUnchangedRoughnessButRefusesActiveChanges() throws {
+    private func paintStrip() -> (DocumentSnapshot,ObjectID,AnimatedPath,AnimationClip,AnimationClip) {
         var doc = empty()
         let mesh = MeshHandle.cube()
         doc.meshes[mesh.meshID] = mesh
@@ -786,13 +786,79 @@ extension BlendCharacterTests {
         let paint = MaterialResource(name:"Paint",baseColorFactor:[0.5,0.5,0.5,1],metallicFactor:0,roughnessFactor:0.9)
         doc.materials[paint.id] = paint
         let subject = add(&doc,"Subject",kind:.mesh(.init(meshID:mesh.meshID,materialSlots:[paint.id])))
-        let dial = CustomProperty(objectID:subject,key:"dial",value:0)
         let pulse = AnimationClip(name:"Pulse",endFrame:24)
         let stack = AnimationClip(name:"Stack",endFrame:24,action:.init(layers:[
             .init(name:"Layer",strips:[.init(clip:pulse)])]))
         doc.clips = [pulse.id:pulse,stack.id:stack]
         doc.renderSettings.activeClipID = stack.id
         let roughness = AnimatedPath(paint.id.rawValue,.roughness)
+        return (doc,subject,roughness,pulse,stack)
+    }
+
+    func testKeepPosesChecksChainedDriverResultsInActiveAndSpareClips() throws {
+        enum Mode { case cancel, changing, spare, muted, mutedOffset }
+        let (source,subject,roughness,pulse,stack) = paintStrip()
+        let dial = CustomProperty(objectID:subject,key:"dial",value:0)
+        let mix = CustomProperty(objectID:subject,key:"mix",value:0)
+        for input in [dial.path,AnimatedPath(subject.rawValue,.locationX)] {
+            for mode in [Mode.cancel,.changing,.spare,.muted,.mutedOffset] {
+                var doc = source
+                let lamp = add(&doc,"Lamp",kind:.light(.init(kind:.point,intensity:100)))
+                doc.clips[stack.id]?.action?.layers[0].muted = mode == .muted || mode == .mutedOffset
+                let keys = [Keyframe(tick:0,value:.scalar(0),interpolation:.linear),.init(tick:pulse.endTick,value:.scalar(2))]
+                doc.propertyAnimation = .init(curves:[.init(clipID:pulse.id,target:input,keys:keys)],drivers:[
+                    .init(target:mix.path,expression:mode == .mutedOffset ? "x * 0.5 + 0.1" : "x * 0.5",variables:["x":input]),
+                    .init(target:.init(lamp.rawValue,.lightIntensity),expression:"100 + m * 200",variables:["m":mix.path]),
+                    .init(target:roughness,expression:mode == .cancel ? "0.9 - (m - m)" : "0.9 - m * 0.5",
+                          variables:["m":mix.path])],custom:[dial,mix])
+                if mode == .spare {
+                    let plain = AnimationClip(name:"Plain",endFrame:24)
+                    doc.clips[plain.id] = plain
+                    doc.renderSettings.activeClipID = plain.id
+                    doc.propertyAnimation?.curves.append(.init(clipID:plain.id,target:.init(subject.rawValue,.locationY),keys:keys))
+                }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+                defer { try? FileManager.default.removeItem(at:url) }
+                let report = BlendSave.preflight(snapshot:doc,editableMotion:false)
+                if mode == .changing || mode == .mutedOffset {
+                    let first = mode == .changing ? 1 : 0
+                    XCTAssertTrue(report.errors.contains { $0.contains("Paint") && $0.contains("roughness")
+                        && $0.contains("Stack") && $0.contains("frame \(first)") })
+                    XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)) {
+                        XCTAssertEqual($0.localizedDescription,"Unsupported feature: " + report.errors.joined(separator:" "))
+                        XCTAssertFalse($0.localizedDescription.contains("Unsupported feature: Unsupported feature:"))
+                    }
+                    XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+                    continue
+                }
+                XCTAssertFalse(report.isBlocked,report.errors.description)
+                XCTAssertTrue(report.losses.contains { $0.contains("Paint") && $0.contains("roughness") })
+                XCTAssertEqual(report.losses.contains { $0.contains("Stack") && $0.contains("roughness") },mode != .muted)
+                XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:false,editableMotion:false))
+                XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+                try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+                let project = try BlendProject(from:url)
+                let copy = try project.convert(acceptLosses:true)
+                let id = try XCTUnwrap(copy.objects.values.first { $0.name == "Lamp" }?.id)
+                let material = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+                XCTAssertEqual(material.roughnessFactor,0.9,accuracy:1e-6)
+                for frame in 0...24 {
+                    let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:copy.renderSettings.activeClipID,frame:frame)
+                    let power = mode == .cancel ? 100 + Double(frame)*200/24 : 100
+                    XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[id]),power,accuracy:1e-5)
+                }
+                if mode == .spare {
+                    let stored = project.inventory.controls.filter { $0.path.hasPrefix("ACStack Lamp/energy") }
+                    XCTAssertEqual(stored.map(\.value),[100,300])
+                }
+            }
+        }
+    }
+
+    func testKeepPosesReportsUnusedDialAndUnchangedRoughnessButRefusesActiveChanges() throws {
+        let (source,subject,roughness,pulse,stack) = paintStrip()
+        var doc = source
+        let dial = CustomProperty(objectID:subject,key:"dial",value:0)
         func key(_ frame: Int, _ value: Double) -> Keyframe {
             .init(tick:pulse.tick(atFrame:frame),value:.scalar(value),interpolation:.step)
         }
