@@ -5839,7 +5839,10 @@ inline float3 postReconstructViewPos(float2 uv, float depth, float4x4 invProj) {
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
     // Perspective/orthographic projection inverse has columns 0/1 diagonal in xy and w in col2/col3.
     float4 viewH = invProj[0] * ndc.x + invProj[1] * ndc.y + invProj[2] * depth + invProj[3];
-    float invW = (abs(viewH.w) > 1e-6f) ? (1.0f / viewH.w) : 1.0f;
+    // A clear depth neighbor still participates in the normal estimate. Its reciprocal
+    // distance can round to zero. Bound it well beyond SSAO range instead of putting
+    // the background one metre from the camera.
+    float invW = 1.0f / max(viewH.w, 1e-9f);
     return viewH.xyz * invW;
 }
 

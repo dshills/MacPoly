@@ -31,7 +31,7 @@ final class DeliveryTests: XCTestCase {
         var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
                                 shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
         let backend = MockFrameRenderBackend()
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v7/\(backend.engineName)/delivery-1"
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v8/\(backend.engineName)/delivery-1"
         func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
         XCTAssertEqual(identity(), previous)
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
@@ -58,6 +58,8 @@ final class DeliveryTests: XCTestCase {
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v5",
                                 current: RenderJobRequest.defaultRendererBuild)
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v6",
+                                current: RenderJobRequest.defaultRendererBuild)
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v7",
                                 current: RenderJobRequest.defaultRendererBuild)
         // Traced frames also need the revised cloth sheen fit.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild

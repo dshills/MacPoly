@@ -8,13 +8,13 @@ import XCTest
 final class FarShadingTests: XCTestCase {
     /// Everything glows evenly, so that only the shade can make a pixel darker.
     private func picture(_ meshes: [(MeshHandle, SIMD3<Double>)], eye: SIMD3<Double>, target: SIMD3<Double>, shade: Bool, width: Int, height: Int,
-                         lens: Double = 30, strength: Double = 0.9, reach: Double = 0.45) throws -> [UInt8] {
+                         lens: Double = 30, strength: Double = 0.9, reach: Double = 0.45, farClip: Double = 1000) throws -> [UInt8] {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         var scene = DocumentSnapshot.makeEmpty(name: "Far")
         let glow = MaterialResource(name: "Glow", baseColorFactor: SIMD4(0, 0, 0, 1), roughnessFactor: 1, emissiveFactor: SIMD3(repeating: 0.4), doubleSided: true)
         scene.materials[glow.id] = glow
         let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: eye, target: target),
-                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: lens))))
+                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: lens), farClip: farClip)))
         var objects = [camera]
         for (mesh, place) in meshes {
             scene.meshes[mesh.meshID] = mesh
@@ -31,6 +31,25 @@ final class FarShadingTests: XCTestCase {
         scene.environment.postProcess = PostProcessSettings(ssaoEnabled: shade, ssaoIntensity: strength, ssaoRadius: reach, ssaoSurroundingsOnly: false)
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
         return try OffscreenRenderer(device: device).renderRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: 1, shadingMode: .sceneLit)
+    }
+
+    func testDistantClipPlaneDoesNotShadeANearSilhouette() throws {
+        // Column 48 ends the sloping panel exactly one metre away. Its right
+        // neighbor is empty and must never beat the left one as a depth match.
+        let panel = try MeshHandle.buildFromRaw(
+            positions: [[-0.4, -0.6, -0.72], [0.003, -0.6, -1.0021], [0.003, 0.6, -1.0021], [-0.4, 0.6, -0.72]],
+            faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3], cornerUVs: [[0, 0], [1, 0], [1, 1], [0, 1]]
+        ).get().mesh
+        func edge(_ far: Double, shade: Bool) throws -> [Int] {
+            let pixels = try picture([(panel, .zero)], eye: .zero, target: [0, 0, -1], shade: shade, width: 97, height: 63, farClip: far)
+            return (2..<61).map { Int(pixels[($0 * 97 + 48) * 4]) }
+        }
+        let plain = try edge(1000, shade: false)
+        XCTAssertTrue(plain.allSatisfy { $0 > 100 })
+        for far in [1000.0, 2_000_000, 100_000_000] {
+            let shaded = try edge(far, shade: true)
+            XCTAssertTrue(zip(plain, shaded).allSatisfy { abs($0 - $1) <= 1 }, "False silhouette shading at far clip \(far)")
+        }
     }
 
     func testAFarCoarseDomeStaysClean() throws {
