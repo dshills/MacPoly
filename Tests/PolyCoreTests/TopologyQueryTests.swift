@@ -219,3 +219,47 @@ final class AxisSelectionTests: XCTestCase {
         XCTAssertEqual(history.currentSelection, s)
     }
 }
+
+extension TopologyQueryTests {
+    func testShrinkLooseVerticesAcrossDenseThreshold() throws {
+        let points = (0..<65).map { SIMD3<Double>(Double($0), 0, 0) } + [[0,1,0], [1,1,0], [0,2,0]]
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3],
+                                               faceVertexIndices: [65,66,67]).get().mesh
+        for count in [1, 63, 64, 65] {
+            let ids = mesh.vertices.prefix(count).map(\.id)
+            XCTAssertEqual(try mesh.selectShrink(domain: .vertex, ids: ids).get(), ids.sorted())
+        }
+        let repeated = Array(repeating: mesh.vertices[0].id, count: 64)
+        XCTAssertEqual(try mesh.selectShrink(domain: .vertex, ids: repeated).get(), [mesh.vertices[0].id])
+    }
+
+    func testShrinkPreservesOnlyCompleteCornerLoopsAndInteriorFans() throws {
+        let mesh = MeshHandle.plane(segX: 2, segZ: 2)
+        let corners = mesh.corners.map(\.id)
+        let shrunk = try mesh.selectShrink(domain: .corner, ids: Array(corners.dropLast())).get()
+        XCTAssertEqual(shrunk, corners.dropLast(4).sorted())
+        let faces = mesh.faces.map(\.id)
+        XCTAssertEqual(try mesh.selectShrink(domain: .face, ids: faces).get(), faces.sorted())
+        XCTAssertTrue(try mesh.selectShrink(domain: .face, ids: Array(faces.dropLast())).get().isEmpty)
+        let edges = mesh.edges.map(\.id)
+        XCTAssertEqual(try mesh.selectShrink(domain: .edge, ids: edges).get(), edges.sorted())
+        let missing = mesh.edges[0]
+        let expected = mesh.edges.filter { e in
+            ![e.v0, e.v1].contains { $0 == missing.v0 || $0 == missing.v1 }
+        }.map(\.id)
+        XCTAssertEqual(try mesh.selectShrink(domain: .edge, ids: Array(edges.dropFirst())).get(), expected.sorted())
+    }
+
+    func testCheckerCannotBridgeHiddenQuad() throws {
+        let strip = try MeshHandle.buildFromRaw(positions: (0..<8).map { [Double($0 % 4), Double($0 / 4), 0] },
+            faceCornerCounts: [4,4,4], faceVertexIndices: [0,1,5,4, 1,2,6,5, 2,3,7,6]).get().mesh
+        let mesh = try strip.hidingParts([strip.faces[1].id], in: .face)
+        let v = mesh.vertices.map(\.id)
+        let ring = try (0..<4).map { i in
+            try XCTUnwrap(mesh.edges.first { Set([$0.v0, $0.v1]) == Set([v[i], v[i + 4]]) }).id
+        }
+        XCTAssertEqual(try mesh.checkerDeselect(in: .edge, selected: Set(ring), active: ring[0]), Set(ring.dropFirst()))
+        XCTAssertEqual(try mesh.checkerDeselect(in: .vertex, selected: Set(v), active: v[0]),
+                       Set([v[1],v[4],v[2],v[3],v[6],v[7]]))
+    }
+}

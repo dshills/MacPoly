@@ -338,8 +338,9 @@ public extension MeshHandle {
         let scratch = selected.count * 384 + (domain == .face ? cornerCount : edgeCount) * 96
         let lease = try broker.acquire(.init(cpuScratchBytes: scratch))
         defer { lease.release() }
+        let visible = visibleComponents()
         guard domain == .face || selected.allSatisfy({ containsComponent($0, in: domain) }),
-              visibleComponents()?[domain].isSuperset(of: selected) != false else {
+              visible?[domain].isSuperset(of: selected) != false else {
             throw PolyCoreError.invalidOperation("Select visible elements of the current mesh.")
         }
 
@@ -409,7 +410,7 @@ public extension MeshHandle {
         var fans = [UInt64:[UInt64]]()
         let loops = corners
         if domain == .vertex {
-            for e in edges where selected.contains(e.v0) && selected.contains(e.v1) {
+            for e in edges where selected.contains(e.v0) && selected.contains(e.v1) && visible?.edges.contains(e.id) != false {
                 connect(e.v0, e.v1)
             }
         } else {
@@ -420,7 +421,7 @@ public extension MeshHandle {
             if let edge = findEdge(id: seed), fans[edge.v0]?.count == 1, fans[edge.v1]?.count == 1 {
                 // A seed without a selected neighbor can start a parallel ring.
                 fans.removeAll()
-                for f in faces where f.cornerCount == 4 {
+                for f in faces where f.cornerCount == 4 && f.flags & Self.hiddenBit == 0 {
                     for i in Int(f.cornerStart)..<(Int(f.cornerStart)+2) {
                         let a = loops[i].edgeID, b = loops[i+2].edgeID
                         if selected.contains(a), selected.contains(b) { connect(a,b) }
