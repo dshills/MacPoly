@@ -32,8 +32,27 @@ from the lead. For a standalone session, follow the user's task directly.
   work when asked for a commit. Leave review-only tasks read-only.
 - The lead reviews diffs against the agreed base and checks for overlapping files.
   Integrate only reviewed work on the lead branch. Preserve unrelated edits,
-  worktrees, assets and saves. Publishing, pushing, merging into main or
-  installing a build requires a user request covering that action.
+  worktrees, assets and saves.
+
+## Keeping main current
+
+The Codex coordinator in the user's session owns T3 merges and pushes to
+`origin/main`. Delegated agents, including the T3 coding lead, hand off local
+commits and test results. Leave releases and app installations to a separate
+user request.
+
+- Start each independent assignment from the latest integrated revision.
+  Land each reviewed, tested change as soon as its dependencies are ready.
+  Other assignments and checks on older revisions can continue in parallel.
+- Fetch `origin/main` before integrating. Check the exact diff, build, and run
+  relevant tests on the combined tree. Resolve failures affecting the change
+  before merging. Identify the revision for any broader checks still running.
+- Use a PR when required or a clean local merge and ordinary push. If main
+  advances, reconcile the changes and rerun affected checks. Never force-push
+  main or bypass required reviews.
+- Verify the published SHA on GitHub, check triggered workflows and report
+  the result. Fast-forward clean T3 integration and lead worktrees to the
+  published commit. Coordinate with owners of active or diverged branches.
 
 ## Checks
 
