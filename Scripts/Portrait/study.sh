@@ -12,17 +12,49 @@ case "${1:-}" in
       -module-cache-path "$work/cache" -I "$products" -L "$products" \
       -I Sources/PolyGeometry/include -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
       Scripts/Portrait/Study.swift -o "$work/study" ;;
-  skin)
-    sourceDir=${2:?Expected a scan study directory}
+  skin|eyes|mira)
+    mode=$1
+    sourceDir=${2:?Expected a source study directory}
+    if [[ $mode == mira ]]; then
+      author=Mira
+      package=Optical
+    elif [[ $mode == eyes ]]; then
+      author=Eyes
+      package=Skin
+    else
+      author=Skin
+      package=Head-4096
+    fi
     out=${3:?Expected a new output directory}
     [[ ! -e $out ]] || { echo 'Output already exists' >&2; exit 1; }
     xcrun swiftc -O -j 2 -swift-version 6 -target arm64-apple-macos15.0 \
       -module-cache-path "$work/cache" -I "$products" -L "$products" \
       -I Sources/PolyGeometry/include -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
-      Scripts/Portrait/Skin.swift -o "$work/skin"
+      "Scripts/Portrait/$author.swift" -o "$work/$mode"
     mkdir "$out"
     cp "$sourceDir/CREDIT.md" "$sourceDir/Infinite-Scan_License.txt" "$out/"
-    "$work/skin" "$sourceDir/Head-4096.macpoly" "$out" ;;
+    "$work/$mode" "$sourceDir/$package.macpoly" "$out"
+    if [[ $mode == mira ]]; then
+      echo 'Mira is a new sculpt with modified skin pigment on the fitted mesh.' >> "$out/CREDIT.md"
+      portrait=Mira
+    elif [[ $mode == eyes ]]; then
+      portrait=Optical
+      echo 'Modified the eyelids and added original optical eye geometry and textures.' >> "$out/CREDIT.md"
+    fi
+    if [[ $mode != skin ]]; then
+      "$products/macpoly" script run Scripts/Portrait/aim.py --project "$out/$portrait.macpoly" \
+        --output "$out/Scripted.macpoly" --libraries "$PWD/Scripts" \
+        --allow document.edit,document.read,material.edit,material.read --json
+    fi ;;
+  check-eyes)
+    # The internal MCP registry needs a Debug build with testing enabled.
+    xcrun swiftc -Onone -j 2 -swift-version 6 -target arm64-apple-macos15.0 \
+      -module-cache-path "$work/cache" -I "$products" -L "$products" \
+      -I Sources/PolyGeometry/include -lPolyMCP -lPolyJobs -lPolyMetal -lPolyExchange \
+      -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
+      Scripts/Portrait/CheckEyes.swift -o "$work/check-eyes"
+    shift
+    "$work/check-eyes" "$@" ;;
   synthetic|scan)
     mode=$1
     out=${2:?Expected a new output directory}
@@ -58,5 +90,5 @@ case "${1:-}" in
     shift
     python3 Scripts/Portrait/render.py "$@" ;;
   verify) "$work/study" verify "$2" ;;
-  *) echo 'Expected build, synthetic, scan, skin, render or verify' >&2; exit 2 ;;
+  *) echo 'Expected build, synthetic, scan, skin, eyes, mira, check-eyes, render or verify' >&2; exit 2 ;;
 esac
