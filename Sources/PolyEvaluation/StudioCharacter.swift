@@ -59,6 +59,133 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
     }
 
+    // The same timing rule is used for hand and expression keys. Reserve
+    // distinct frames when a faster motion rounds several adjacent times.
+    private static func projectedFrames(_ frames: [Int], from last: Int, to end: Int) -> [Int] {
+        guard (1...10_000).contains(end), end >= frames.count - 1 else { return [] }
+        if last == end { return frames }
+        var next = 0
+        return frames.enumerated().map { i, time in
+            let ideal = Int((Double(time) / Double(last) * Double(end)).rounded())
+            let frame = min(end - frames.count + 1 + i, max(next, ideal))
+            next = frame + 1
+            return frame
+        }
+    }
+
+    /// A nil gesture samples the unmodified motion, even over a static hand.
+    /// A digit restriction affects only that chain, leaving the others live.
+    public struct HandCue: Codable, Equatable, Sendable {
+        public var gesture: HandPose.Ready?
+        public var fingers: Fingers
+        public var only: HandModel.Finger?
+
+        public init(_ gesture: HandPose.Ready?, fingers: Fingers = .init(), only: HandModel.Finger? = nil) {
+            self.gesture = gesture
+            self.fingers = fingers
+            self.only = only
+        }
+
+        fileprivate var valid: Bool {
+            gesture != .hip && fingers.valid && (gesture != nil || fingers == Fingers())
+                && [fingers.curl, fingers.spread, fingers.thumb].allSatisfy { (-1...1).contains($0) }
+        }
+
+        var articulated: HandPose? {
+            gesture.map { fingers.articulated($0.pose.adjusted(curl: fingers.curl, spread: fingers.spread, thumb: fingers.thumb)) }
+        }
+    }
+
+    public struct HandKey: Codable, Equatable, Sendable {
+        public let frame: Int
+        public var cue: HandCue
+    }
+
+    private struct HandTrack: Codable, Equatable, Sendable {
+        let last: Int
+        var keys: [HandKey]
+        var valid: Bool {
+            (1...10_000).contains(last) && (1...StudioCharacter.maxHandKeys).contains(keys.count)
+                && keys.allSatisfy { (0...last).contains($0.frame) && $0.cue.valid }
+                && zip(keys, keys.dropFirst()).allSatisfy { $0.frame < $1.frame }
+        }
+
+        func projected(_ end: Int) -> [HandKey] {
+            guard valid else { return [] }
+            let frames = StudioCharacter.projectedFrames(keys.map(\.frame), from: last, to: end)
+            return zip(frames, keys).map { HandKey(frame: $0, cue: $1.cue) }
+        }
+    }
+
+    public static let maxHandKeys = 8
+    private var handTracks: [String: HandTrack]?
+
+    private static func handTrack(_ move: HumanMove, left: Bool) -> String {
+        move.rawValue + (left ? ".left" : ".right")
+    }
+
+    public func keyedHands(left: Bool) -> [HumanMove] {
+        Self.motions.filter { handTracks?[Self.handTrack($0, left: left)] != nil }
+    }
+
+    public func handKeys(left: Bool, last: Int) -> [HandKey] {
+        handTracks?[Self.handTrack(motion, left: left)]?.projected(last) ?? []
+    }
+
+    public enum HandEdit: Sendable {
+        case add(HandCue)
+        case replace(frame: Int, with: HandCue)
+        case delete
+        case clear
+    }
+
+    /// For replacement, frame is the destination. A move and a pose change
+    /// are one edit. Never silently overwrite another key on the same side.
+    public mutating func editHand(_ edit: HandEdit, left: Bool, frame: Int, last: Int) throws {
+        let id = Self.handTrack(motion, left: left)
+        var tracks = handTracks ?? [:]
+        if case .clear = edit {
+            tracks[id] = nil
+            handTracks = tracks.isEmpty ? nil : tracks
+            return
+        }
+        guard (1...10_000).contains(last), (0...last).contains(frame) else {
+            throw PolyCoreError.invalidOperation("Choose a playable hand frame.")
+        }
+        var keys = handKeys(left: left, last: last)
+        guard keys.count == (tracks[id]?.keys.count ?? 0) else {
+            throw PolyCoreError.invalidOperation("This clip is too short for the saved hand keys.")
+        }
+        let taken = keys.firstIndex { $0.frame == frame }
+        switch edit {
+        case .add(let cue):
+            guard taken == nil else { throw PolyCoreError.invalidOperation("A hand key already exists here. Choose Edit.") }
+            guard keys.count < Self.maxHandKeys else { throw PolyCoreError.invalidOperation("Delete a key before adding another.") }
+            keys.append(.init(frame: frame, cue: cue))
+        case .replace(let time, let cue):
+            guard let i = keys.firstIndex(where: { $0.frame == time }) else {
+                throw PolyCoreError.invalidOperation("Choose an existing hand key.")
+            }
+            guard taken == nil || taken == i else { throw PolyCoreError.invalidOperation("Move to an empty frame.") }
+            keys[i] = .init(frame: frame, cue: cue)
+        case .delete:
+            guard let taken else { throw PolyCoreError.invalidOperation("No hand key at this frame.") }
+            tracks[id]?.keys.remove(at: taken)
+            if tracks[id]?.keys.isEmpty == true { tracks[id] = nil }
+            handTracks = tracks.isEmpty ? nil : tracks
+            return
+        case .clear: return
+        }
+        guard keys.allSatisfy({ $0.cue.valid }) else { throw PolyCoreError.invalidOperation("Check the finger angles and gesture.") }
+        if case .replace(let old, _) = edit, old == frame, let taken {
+            // Editing a gesture at a different speed must not shift its neighbors.
+            tracks[id]?.keys[taken].cue = keys[taken].cue
+        } else {
+            tracks[id] = HandTrack(last: last, keys: keys.sorted { $0.frame < $1.frame })
+        }
+        handTracks = tracks
+    }
+
     public struct FaceKey: Equatable, Codable, Sendable {
         public let frame: Int
         public var pose: FacePose
@@ -78,15 +205,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         /// frame per pose even if several keys round to the same frame.
         func projected(_ end: Int) -> [FaceKey] {
             guard valid else { return [] }
-            guard last != end else { return keys }
-            guard end >= keys.count - 1 else { return [] }
-            var next = 0
-            return keys.enumerated().map { i, key in
-                let ideal = Int((Double(key.frame) / Double(last) * Double(end)).rounded())
-                let frame = min(end - keys.count + 1 + i, max(next, ideal))
-                next = frame + 1
-                return FaceKey(frame: frame, pose: key.pose)
-            }
+            let frames = StudioCharacter.projectedFrames(keys.map(\.frame), from: last, to: end)
+            return zip(frames, keys).map { FaceKey(frame: $0, pose: $1.pose) }
         }
     }
 
@@ -369,6 +489,12 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             template.layers = style.validationLayers
             _ = try grooming(template, edits: edits)
         }
+        if let tracks = handTracks {
+            let names = Set(Self.motions.flatMap { move in [true, false].map { Self.handTrack(move, left: $0) } })
+            guard !tracks.isEmpty, tracks.allSatisfy({ names.contains($0.key) && $0.value.valid }) else {
+                throw PolyCoreError.invalidOperation("Invalid gesture, motion or finger timing.")
+            }
+        }
         if let tracks = faceTracks {
             guard !tracks.isEmpty, tracks.count <= Self.motions.count, tracks.allSatisfy({ name, track in
                 Self.motions.contains { $0.rawValue == name } && track.valid
@@ -410,6 +536,79 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         public let skeletonID: SkeletonID
         public let clipID: ClipID?
         public let command: DocumentCommand
+    }
+
+    /// Layer hand cues over the same motions used by the preview and
+    /// insertion. Keep both the generated tracks and the user's static pose
+    /// available while resolving an explicit return to the source motion.
+    private func withHandKeys(_ source: DocumentSnapshot, rig id: SkeletonID,
+                              clips: [(HumanMove, ClipID)]) throws -> DocumentSnapshot {
+        var scene = try posingHands(source, rig: id)
+        guard let handTracks, !clips.isEmpty, let skeleton = source.skeletons[id] else { return scene }
+        let bones = try HumanBones(skeleton)
+        for (move, clipID) in clips {
+            for left in [true, false] {
+                guard let track = handTracks[Self.handTrack(move, left: left)] else { continue }
+                guard let hand = bones.side(isLeft: left).fullHand, hand.digits.count == 5,
+                      let original = source.clips[clipID], var clip = scene.clips[clipID],
+                      clip.startFrame == 0, clip.terminalKeyFrame == nil || clip.terminalKeyFrame == clip.endFrame + 1 else {
+                    throw PolyCoreError.invalidOperation("This motion needs a complete hand rig and a supported frame range.")
+                }
+                let keys = track.projected(clip.endFrame)
+                guard !keys.isEmpty else { throw PolyCoreError.invalidOperation("The clip is too short for the saved hand keys.") }
+                let base = left ? fittings.leftHand : fittings.rightHand
+                let fingers = left ? controls.left : controls.right
+                let still = HandCue(base, fingers: fingers).articulated.map { hand.locals($0, in: skeleton) }
+                let authored = keys.map { key in key.cue.articulated.map { hand.locals($0, in: skeleton) } }
+                let final = clip.terminalKeyFrame ?? clip.endFrame
+                for digit in HandModel.Finger.allCases {
+                    try Task.checkCancellation()
+                    let indices = keys.indices.filter { keys[$0].cue.only == nil || keys[$0].cue.only == digit }
+                    guard !indices.isEmpty else { continue }
+                    // A return to source over an unposed hand needs no bake.
+                    if still == nil && indices.allSatisfy({ authored[$0] == nil }) { continue }
+                    for joint in hand.digits[digit.rawValue] {
+                        let target = TrackTarget.jointRotation(id, joint)
+                        let raw = original.tracks.first { $0.target == target }
+                        guard let rest = skeleton.joints.first(where: { $0.id == joint }) else {
+                            throw PolyCoreError.invalidOperation("A finger joint is missing.")
+                        }
+                        let fallback = skeleton.poseOverrides[joint]?.rotation ?? rest.restLocalTransform.rotation
+                        var anchors: [(time: Int, turn: Quatd?)] = indices.map { (keys[$0].frame, authored[$0]?[joint]?.rotation) }
+                        if anchors.first?.time != 0 { anchors.insert((0, still?[joint]?.rotation), at: 0) }
+                        if clip.terminalKeyFrame != nil { anchors.append((final, anchors[0].turn)) }
+                        else if anchors.last?.time != final { anchors.append((final, still?[joint]?.rotation)) }
+
+                        // Sample the moving source at each frame of a blend.
+                        // Two source anchors reproduce the source between them.
+                        var values = [Keyframe](), previous: Quatd?
+                        var right = 1
+                        for frame in 0...final {
+                            while frame > anchors[right].time { right += 1 }
+                            let a = anchors[right - 1], b = anchors[right]
+                            let t = Double(frame - a.time) / Double(b.time - a.time)
+                            let tick = clip.tick(atFrame: frame)
+                            var live = fallback
+                            if let raw, a.turn == nil || b.turn == nil {
+                                let sourceTick = frame == clip.terminalKeyFrame ? clip.tick(atFrame: 0) : tick
+                                live = AnimationEvaluator.sampleQuaternion(track: raw, at: sourceTick, defaultValue: fallback)
+                            }
+                            let turn = Quatd.slerp(a.turn ?? live, b.turn ?? live, t: t)
+                            let q = previous.map { turn.ensuredSignContinuity(relativeTo: $0) } ?? turn
+                            values.append(Keyframe(tick: tick, value: .quat(q), interpolation: .linear))
+                            previous = q
+                        }
+                        if let i = clip.tracks.firstIndex(where: { $0.target == target }) {
+                            clip.tracks[i].keyframes = values
+                        } else {
+                            clip.tracks.append(AnimationTrack(target: target, keyframes: values))
+                        }
+                    }
+                }
+                scene.clips[clipID] = clip
+            }
+        }
+        return scene
     }
 
     public func sceneName(in scene: DocumentSnapshot) -> String {
@@ -500,19 +699,21 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try apply(.updateMaterial(material: material))
         }
         var clipID: ClipID?
+        var madeClips = [(HumanMove, ClipID)]()
         if animated {
             let moves = motion == .idle ? [motion] : [motion, .idle]
             let clips = try scene.humanMovesCommand(.init(moves: moves, style: controls.style, speed: speed), skeletonID: rig.id, name: label)
             try apply(clips.command)
             clipID = clips.moves.first?.clipID
-            try animateFace(&scene, on: id, clips: zip(moves, clips.moves).map { ($0, $1.clipID) })
+            madeClips = zip(moves, clips.moves).map { ($0, $1.clipID) }
+            try animateFace(&scene, on: id, clips: madeClips)
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
                 try apply(pose.command)
             }
             scene = try HairMotion.onNewFigure(rig.id, in: scene)
         }
-        scene = try posingHands(scene, rig: rig.id)
+        scene = try withHandKeys(scene, rig: rig.id, clips: madeClips)
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -552,7 +753,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.motion = .idle; key.speed = 1
             key.posture = nil
-            key.faceTracks = nil
+            key.faceTracks = nil; key.handTracks = nil
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
             key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
             key.fittings.squint = 0
@@ -615,7 +816,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if animated, let clip = scene.renderSettings.activeClipID {
                 try recipe.animateFace(&scene, on: standing.bodyID, clips: [(recipe.motion, clip)])
             }
-            scene = try recipe.posingHands(scene, rig: standing.skeletonID)
+            let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
+            scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
             return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID)
         }
     }

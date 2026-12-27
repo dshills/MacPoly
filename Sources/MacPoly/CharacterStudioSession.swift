@@ -65,7 +65,7 @@ extension MacPolyDocumentController {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !session.busy else { return false }
         if item.action == #selector(saveDocument(_:)) || item.action == #selector(saveDocumentAs(_:)) {
-            return session.motionReview == nil
+            return session.motionReview == nil && !session.previewingHand
         }
         if item.action == #selector(performStudioUndo(_:)) { item.title = "Undo Studio Edit"; return session.canUndo }
         if item.action == #selector(performStudioRedo(_:)) { item.title = "Redo Studio Edit"; return session.canRedo }
@@ -217,6 +217,172 @@ extension MacPolyDocumentController {
                 print("STUDIO PANEL \(label) rejected attempt \(attempt)")
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
+        }
+        if let input = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_HAND_INPUT"] {
+            let root = URL(fileURLWithPath: input)
+            let started = ContinuousClock.now
+            func key(_ action: String, at time: Int) async throws {
+                session.seekTimeline(time)
+                try await act("editKey")
+                try await act(action)
+                try await act("applyKey")
+                try expect(session.handKey?.frame == time && session.handTrial == nil, "apply hand key F\(time)")
+            }
+            for tag in ["Mira", "Theo"] {
+                let mira = tag == "Mira"
+                let source = root.appendingPathComponent(tag + ".mpcharacter")
+                let original = try Data(contentsOf: source)
+                try session.open(from: source)
+                let prior = session.recipe
+                try expect(prior.motionFit != nil && prior.motion == .wave && prior.posture != nil &&
+                           prior.keyedMotions.contains(.wave), "saved Wave with facial performance")
+                session.testURL = folder.appendingPathComponent(tag + ".mpcharacter")
+                try await act("Hands")
+                try await act("handPage.Keys")
+                try await act("left")
+                try await settle()
+                let end = session.frameCount
+                try expect(session.handTimeline && session.timelineReady && end >= 48, "hand timeline ready")
+                try await act("handEnd")
+                try expect(session.timelineFrame == end, "last playable frame")
+                try await act("handStart")
+                try await act("handScrub", increment: true)
+                try expect(session.timelineFrame > 0, "native scrub")
+                try await act("handStart")
+                try await act("editKey")
+                try await act("key.fist")
+                try await act("handNext")
+                try expect(session.recipe == prior && !session.save() && !session.isEdited, "trial isolation")
+                try await act("cancelKey")
+                try expect(!session.canUndo && session.timelineFrame == 0 && session.recipe == prior, "cancel trial")
+                try await key("key.fist", at: 0)
+                session.angle = 45
+                session.refresh()
+                try await picture(tag + "-fist")
+                try await key("key.open", at: 23)
+                let early = session.recipe
+                try await act("editKey")
+                try await act("handStart")
+                try expect(session.destinationTaken, "occupied destination")
+                session.applyHandKey()
+                try expect(session.handTrial != nil && session.recipe == early, "refuse collision")
+                try await act("cancelKey")
+                try expect(session.timelineFrame == 23, "cancel retime")
+                try await act("editKey")
+                try await act("handNext")
+                try await picture(tag + "-retime")
+                try await act("applyKey")
+                try expect(session.handKeys.map(\.frame) == [0, 24], "retime")
+                try await act("undo")
+                try expect(session.recipe == early, "undo only retime")
+                try await act("redo")
+                try await key("keySource", at: 48)
+                let left = session.recipe
+                try await act("right")
+                try expect(session.handKeys.isEmpty, "independent sides")
+                try await key("key.point", at: 24)
+                try await key("keySource", at: 48)
+                session.seekTimeline(36)
+                session.angle = -45
+                try await act("editKey")
+                try await act("key.point")
+                try await act("keyPage.Fingers")
+                try await act("digit.Index")
+                try await act("oneFinger")
+                try await act("control.Middle bend", increment: true)
+                guard let first = session.handTrial?.cue.fingers[.index, axis: 1], first > 0 else {
+                    throw PolyCoreError.invalidOperation("Missing keyed index bend.")
+                }
+                for _ in 0..<5 { try await act("control.Middle bend", increment: true) }
+                let bend = session.handTrial?.cue.fingers[.index, axis: 1] ?? 0
+                try expect(abs(bend - 71) < 0.01, "native index bend")
+                try await picture(tag + "-digit")
+                try await act("applyKey")
+                let both = session.recipe
+                try expect(session.handKey?.cue.only == .index && session.handKey?.cue.fingers[.index, axis: 1] == bend,
+                           "one finger keyed")
+                try await act("deleteKey")
+                try expect(session.handKeys.map(\.frame) == [24, 48], "delete one")
+                try await act("undo")
+                try await act("clearKeys")
+                try expect(session.recipe == left, "clear this side only")
+                try await act("undo")
+                try expect(session.recipe == both, "restore all right keys")
+                try await act("cue.24")
+                try await picture(tag + "-right")
+                try await act("left")
+                session.angle = 45
+                session.refresh()
+                try await picture(tag + "-left")
+                try await act("handSource")
+                try expect(session.showingHandSource && session.recipe == both, "inspect raw hand")
+                try await picture(tag + "-source")
+                try await act("handSource")
+                try expect(!session.showingHandSource && session.recipe == both, "leave comparison untouched")
+                try await act("handSource")
+                try await act("useSource")
+                try expect(session.handKeys.map(\.frame) == [0, end] && session.handKeys.allSatisfy { $0.cue.gesture == nil }
+                           && session.recipe.fittings == both.fittings, "return this side to the clip")
+                try await act("undo")
+                try expect(session.recipe == both, "undo complete source return")
+                session.seekTimeline(12)
+                try await picture(tag + "-middle")
+                try await act("handPlay")
+                let deadline = ContinuousClock.now + .seconds(10)
+                while session.timelineFrame == 12 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+                try await act("handPlay")
+                try expect(!session.playing && session.timelineFrame != 12, "playback")
+                session.seekTimeline(17)
+                try await act("Motion")
+                try await settle()
+                try expect(session.bodySample == 17, "off-grid hand to motion")
+                try await act("Hands")
+                try await settle()
+                try expect(session.timelineFrame == 17, "motion to hand")
+                try await act("Expression")
+                try await settle()
+                try expect(session.timelineFrame == 17 && session.performing, "hand to face")
+                try await act("Hands")
+                try await settle()
+                try expect(session.timelineFrame == 17 && session.handTimeline, "face to hand")
+                session.field(\.motion).wrappedValue = .idle
+                try await settle()
+                try expect(session.handKeys.isEmpty && session.omittedPerformances != nil, "switch to Idle")
+                session.field(\.motion).wrappedValue = .wave
+                try await settle()
+                try expect(session.recipe == both && session.handKeys.map(\.frame) == [0, 24, 48], "return to Wave")
+                var cleared = both
+                for side in [true, false] { try cleared.editHand(.clear, left: side, frame: 0, last: end) }
+                try expect(cleared == prior, "preserve both static hands, fit, posture and expression")
+                try await act("save")
+                try await act("clearKeys")
+                try await act("open")
+                try await settle()
+                let unchanged = try Data(contentsOf: source) == original
+                try expect(unchanged && session.recipe == both && !session.isEdited && !session.canUndo, "save and reopen")
+                print("STUDIO HANDS \(tag) Wave 0...\(end), L 0/24/48 R 24/36/48, index AX \(first)° → \(bend)°")
+                let before = editor.committedSnapshot
+                let adding = ContinuousClock.now
+                try await act("insert")
+                try await settle()
+                let inserted = editor.committedSnapshot
+                guard let id = editor.selection.activeObjectID, before.objects[id] == nil, !inserted.garments(on: id).isEmpty,
+                      inserted.clips.count == before.clips.count + 3 else {
+                    throw PolyCoreError.invalidOperation("Missing garment, Wave, Idle or standing pose.")
+                }
+                let removed = try editor.performUndoThrowing().snapshot
+                try expect(removed.semanticHash() == before.semanticHash(), "undo fitted insertion")
+                let restored = try editor.performRedoThrowing().snapshot
+                try expect(restored.semanticHash() == inserted.semanticHash(), "redo fitted insertion")
+                let exporting = ContinuousClock.now
+                let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+                try output.data.write(to: folder.appendingPathComponent(tag + ".glb"), options: .atomic)
+                try output.report.write(to: folder.appendingPathComponent(tag + "-audit.txt"), atomically: true, encoding: .utf8)
+                print("STUDIO HANDS \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
+                if mira { _ = try editor.performUndoThrowing() }
+            }
+            print("STUDIO PASS hand keys, retime, cancel, isolated digit, playback, source, switching, undo/redo, reopen, insertion and GLB \(ContinuousClock.now - started)")
+            return
         }
         if let input = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_REFINE_INPUT"] {
             let root = URL(fileURLWithPath: input)
@@ -556,16 +722,16 @@ extension MacPolyDocumentController {
             try await act("faceMode.Performance")
             try await act("faceTeeth")
             try await settle()
-            try expect(session.faceReady && session.frameCount == 72, "exact Wave range")
+            try expect(session.timelineReady && session.frameCount == 72, "exact Wave range")
             try expect(session.recipe.teeth, "live fitted teeth")
             try await act("faceEnd")
-            try expect(session.faceFrame == 72, "playable endpoint")
+            try expect(session.timelineFrame == 72, "playable endpoint")
             try await act("faceStart")
             try await act("faceScrub", increment: true)
-            try expect(session.faceFrame > 0, "scrub forward")
-            session.seekFace(14)
+            try expect(session.timelineFrame > 0, "scrub forward")
+            session.seekTimeline(14)
             try await act("faceNext")
-            try expect(session.faceFrame == 15, "exact face step, got \(session.faceFrame)")
+            try expect(session.timelineFrame == 15, "exact face step, got \(session.timelineFrame)")
             try await picture("performance-before")
             let baseImage = session.image?.dataProvider?.data
             try await act("faceAdd")
@@ -588,23 +754,23 @@ extension MacPolyDocumentController {
             let pose = session.faceSample
             try expect(session.recipe == peak && pose.lidL == 1 && pose.lidR < 1 && pose.browL > 0 && pose.browR < 0
                        && pose.jaw > 0.55 && pose.smileR == 0.45, "independent keyed features")
-            session.seekFace(17)
+            session.seekTimeline(17)
             try await act("Motion")
             try await settle()
             try expect(session.bodySample == 17 && (0...24).contains(session.step), "off-grid motion handoff")
             try await act("Hands")
             try await act("Expression")
             try await settle()
-            try expect(session.faceFrame == 17 && session.performing, "exact cursor through hands")
+            try expect(session.timelineFrame == 17 && session.performing, "exact cursor through hands")
             try await act("faceKey.15")
             try await act("facePrev")
-            print("STUDIO PERFORMANCE stepped to frame \(session.faceFrame)")
-            try expect(session.faceFrame == 14 && session.faceKey == nil, "previous exact frame")
-            session.seekFace(9)
+            print("STUDIO PERFORMANCE stepped to frame \(session.timelineFrame)")
+            try expect(session.timelineFrame == 14 && session.faceKey == nil, "previous exact frame")
+            session.seekTimeline(9)
             try await act("faceAdd")
             try await act("faceBase")
             try await act("faceCopy")
-            session.seekFace(21)
+            session.seekTimeline(21)
             try await act("facePaste")
             let three = session.recipe
             try expect(session.faceSample == legacy.baseFacePose && session.faceKeys.map(\.frame) == [9, 15, 21], "add and paste")
@@ -624,16 +790,16 @@ extension MacPolyDocumentController {
             guard let baseImage, let changed = session.image?.dataProvider?.data, !CFEqual(baseImage, changed) else {
                 throw PolyCoreError.invalidOperation("The authored face did not change on frame 15.")
             }
-            session.seekFace(12)
+            session.seekTimeline(12)
             try await picture("performance-between")
             try expect(session.faceSample.lidL == 0.5 && session.faceKey == nil, "intermediate blink")
             try await act("facePlay")
             let deadline = ContinuousClock.now + .seconds(60)
-            while session.faceFrame == 12 && ContinuousClock.now < deadline {
+            while session.timelineFrame == 12 && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(60))
             }
             try await act("facePlay")
-            try expect(!session.playing && session.faceFrame != 12 && session.recipe == three, "play, pause without edits")
+            try expect(!session.playing && session.timelineFrame != 12 && session.recipe == three, "play, pause without edits")
             try await act("faceMode.Base")
             try await settle()
             try expect(!session.animated && session.recipe.baseFacePose == legacy.baseFacePose, "standing base unchanged")
@@ -1188,17 +1354,165 @@ private actor CharacterStudioPreview {
     var frameCount = 0
     // A performance uses a real clip frame. The 24-stop body preview and
     // the separate garment comparison keep their own cursors.
-    private(set) var faceFrame = 0
-    private(set) var faceReady = false
+    private(set) var timelineFrame = 0
+    private(set) var timelineReady = false
     private(set) var copiedFace: (motion: HumanMove, frame: Int, pose: StudioCharacter.FacePose)?
     var performing: Bool { section == .expression && animated }
+    /// Key trials are separate from both the saved recipe and its undo stack.
+    /// Only the preview sees the trial until the user commits it.
+    struct HandTrial {
+        let start: Int
+        let replacing: Bool
+        var cue: StudioCharacter.HandCue
+    }
+    private(set) var handPage = "Gesture"
+    private(set) var handTrial: HandTrial?
+    private(set) var showingHandSource = false
+    var handTimeline: Bool { section == .hands && handPage == "Keys" }
+    var usingTimeline: Bool { performing || handTimeline }
+    var previewingHand: Bool { handTrial != nil || showingHandSource }
+    var handKeys: [StudioCharacter.HandKey] { timelineReady ? recipe.handKeys(left: leftHand, last: frameCount) : [] }
+    var handKey: StudioCharacter.HandKey? { handKeys.first { $0.frame == timelineFrame } }
+    var destinationTaken: Bool {
+        guard let trial = handTrial else { return false }
+        return handKey != nil && (!trial.replacing || trial.start != timelineFrame)
+    }
+
+    func switchHandPage(_ page: String) {
+        guard handTrial == nil, handPage != page else { return }
+        editing(false)
+        playing = false
+        showingHandSource = false
+        if handTimeline { returnToSamples() }
+        if page == "Keys" {
+            enterFromBody = animated && exactBodyFrame == nil
+            timelineFrame = animated ? (exactBodyFrame ?? 0) : 0
+            animated = true
+            portrait = true
+            zoom = 1
+        }
+        handPage = page
+        timelineReady = false
+        refresh()
+    }
+
+    func chooseHand(left: Bool) {
+        guard handTrial == nil else { return }
+        showingHandSource = false
+        leftHand = left
+        refresh()
+    }
+
+    func compareHandSource() {
+        guard handTimeline, handTrial == nil, timelineReady else { return }
+        playing = false
+        showingHandSource.toggle()
+        refresh()
+    }
+
+    /// Source comparison is temporary. Committing it replaces only this
+    /// track, leaving the static pose available on the other motions.
+    func useHandSource() {
+        guard showingHandSource, handTimeline, timelineReady else { return }
+        do {
+            var copy = recipe
+            try copy.editHand(.clear, left: leftHand, frame: 0, last: frameCount)
+            for time in [0, frameCount] {
+                try copy.editHand(.add(.init(nil)), left: leftHand, frame: time, last: frameCount)
+            }
+            _ = try copy.encoded()
+            showingHandSource = false
+            playing = false
+            if copy == recipe { refresh() } else { edit(copy) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func beginHandKey() {
+        guard handTimeline, timelineReady, !playing, !previewingHand,
+              handKey != nil || handKeys.count < StudioCharacter.maxHandKeys else { return }
+        let pose = leftHand ? recipe.fittings.leftHand : recipe.fittings.rightHand
+        let tune = leftHand ? recipe.controls.left : recipe.controls.right
+        let cue = handKey?.cue ?? StudioCharacter.HandCue(pose ?? .relaxed, fingers: pose == nil ? .init() : tune)
+        handTrial = .init(start: timelineFrame, replacing: handKey != nil, cue: cue)
+        refresh()
+    }
+
+    func trialField<T>(_ path: WritableKeyPath<StudioCharacter.HandCue, T>, fallback: T) -> Binding<T> {
+        Binding(get: { self.handTrial?.cue[keyPath: path] ?? fallback }, set: { value in
+            guard var trial = self.handTrial else { return }
+            trial.cue[keyPath: path] = value
+            self.handTrial = trial
+            self.refresh(debounce: self.dragOrigin != nil)
+        })
+    }
+
+    func chooseKeyGesture(_ gesture: HandPose.Ready?) {
+        guard var trial = handTrial else { return }
+        // Selecting a preset starts from its actual angles. Custom controls
+        // then override just the edited axes, like the static hand controls.
+        trial.cue = .init(gesture, only: trial.cue.only)
+        handTrial = trial
+        refresh()
+    }
+
+    func cancelHandKey() {
+        guard let trial = handTrial else { return }
+        editing(false)
+        handTrial = nil
+        timelineFrame = trial.start
+        refresh()
+    }
+
+    private func previewHandRecipe() throws -> StudioCharacter {
+        var copy = recipe
+        if showingHandSource {
+            try copy.editHand(.clear, left: leftHand, frame: timelineFrame, last: frameCount)
+            if leftHand { copy.fittings.leftHand = nil } else { copy.fittings.rightHand = nil }
+        } else if let trial = handTrial, !destinationTaken {
+            try copy.editHand(trial.replacing ? .replace(frame: trial.start, with: trial.cue) : .add(trial.cue),
+                              left: leftHand, frame: timelineFrame, last: frameCount)
+        }
+        return copy
+    }
+
+    func applyHandKey() {
+        guard handTrial != nil, !destinationTaken, timelineReady else { return }
+        editing(false)
+        do {
+            let next = try previewHandRecipe()
+            _ = try next.encoded()
+            handTrial = nil
+            if next == recipe { refresh() } else { edit(next) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func removeHandKeys(all: Bool) {
+        guard handTimeline, timelineReady, !playing, !previewingHand else { return }
+        do {
+            var copy = recipe
+            try copy.editHand(all ? .clear : .delete, left: leftHand, frame: timelineFrame, last: frameCount)
+            edit(copy)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func returnToSamples() {
+        if !enterFromBody {
+            if timelineReady, frameCount > 0 {
+                step = min(24, max(0, Int((Double(timelineFrame * 24) / Double(frameCount)).rounded())))
+            }
+            exactBodyFrame = timelineFrame
+        }
+        enterFromBody = false
+    }
+
     var omittedPerformances: String? {
-        let names = recipe.keyedMotions.filter { $0 != recipe.motion && $0 != .idle }.map(\.title)
+        let animatedClips = Set(recipe.keyedMotions + recipe.keyedHands(left: true) + recipe.keyedHands(left: false))
+        let names = StudioCharacter.motions.filter { animatedClips.contains($0) && $0 != recipe.motion && $0 != .idle }.map(\.title)
         return names.isEmpty ? nil : "Recipe only · " + names.joined(separator: ", ")
     }
-    var faceKeys: [StudioCharacter.FaceKey] { faceReady ? recipe.faceKeys(last: frameCount) : [] }
-    var faceKey: StudioCharacter.FaceKey? { faceKeys.first { $0.frame == faceFrame } }
-    var faceSample: StudioCharacter.FacePose { recipe.facePose(frame: faceFrame, last: frameCount) }
+    var faceKeys: [StudioCharacter.FaceKey] { timelineReady ? recipe.faceKeys(last: frameCount) : [] }
+    var faceKey: StudioCharacter.FaceKey? { faceKeys.first { $0.frame == timelineFrame } }
+    var faceSample: StudioCharacter.FacePose { recipe.facePose(frame: timelineFrame, last: frameCount) }
 
     func faceMode(_ active: Bool) {
         editing(false)
@@ -1206,28 +1520,28 @@ private actor CharacterStudioPreview {
         guard performing != active else { refresh(); return }
         animated = active
         enterFromBody = false
-        faceReady = false
+        timelineReady = false
         refresh()
     }
 
-    func seekFace(_ frame: Int) {
-        guard performing, faceReady else { return }
+    func seekTimeline(_ frame: Int) {
+        guard usingTimeline, timelineReady else { return }
         editing(false)
         playing = false
-        faceFrame = min(frameCount, max(0, frame))
+        timelineFrame = min(frameCount, max(0, frame))
         refresh()
     }
 
     func copyFace() {
-        guard performing, faceReady, !playing else { return }
-        copiedFace = (recipe.motion, faceFrame, faceSample)
+        guard performing, timelineReady, !playing else { return }
+        copiedFace = (recipe.motion, timelineFrame, faceSample)
     }
 
     func changeFace(_ change: StudioCharacter.FaceEdit) {
-        guard performing, faceReady, !playing else { return }
+        guard performing, timelineReady, !playing else { return }
         do {
             var copy = recipe
-            try copy.editFace(change, frame: faceFrame, last: frameCount)
+            try copy.editFace(change, frame: timelineFrame, last: frameCount)
             edit(copy)
         } catch { self.error = error.localizedDescription }
     }
@@ -1242,10 +1556,11 @@ private actor CharacterStudioPreview {
 
     private func checkTiming(_ next: StudioCharacter) {
         if next.motion != recipe.motion || next.speed != recipe.speed || next.controls.style != recipe.controls.style {
-            faceReady = false
+            showingHandSource = false
+            timelineReady = false
             exactBodyFrame = nil
             enterFromBody = false
-            faceFrame = 0
+            timelineFrame = 0
         }
     }
 
@@ -1330,8 +1645,8 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var delivery: Task<Void, Never>?
     @ObservationIgnored private var fitting: Task<Void, Never>?
-    var canUndo: Bool { !previous.isEmpty }
-    var canRedo: Bool { !next.isEmpty }
+    var canUndo: Bool { !previewingHand && !previous.isEmpty }
+    var canRedo: Bool { !previewingHand && !next.isEmpty }
 
     func choosePreset(_ preset: StudioCharacter.Preset) {
         editing(false)
@@ -1340,30 +1655,30 @@ private actor CharacterStudioPreview {
     }
 
     func select(_ target: Section) {
+        guard handTrial == nil else { return }
         editing(false)
-        if section == .outfit && target == .outfit && motionReview != nil { return }
+        if section == target && (usingTimeline || motionReview != nil) { return }
         if section == .outfit && target != .outfit { clearFit() }
-        if target == .expression && performing { return }
-        let enterTimeline = target == .expression && animated && (section == .pose || section == .hands)
-        let leaveTimeline = performing && (target == .pose || target == .hands)
-        // Preserve off-grid frames such as 17/72 through Hands and Motion.
-        // A body preview still loading may not know the new clip's length.
-        let pendingHandoff = enterFromBody
-        enterFromBody = enterTimeline && exactBodyFrame == nil
-        if enterTimeline, let exactBodyFrame { faceFrame = exactBodyFrame }
-        if leaveTimeline && !pendingHandoff {
-            if faceReady, frameCount > 0 {
-                step = min(24, max(0, Int((Double(faceFrame * 24) / Double(frameCount)).rounded())))
-            }
-            exactBodyFrame = faceFrame
+        showingHandSource = false
+        let fromTimeline = usingTimeline
+        let intoHands = target == .hands && handPage == "Keys"
+        let intoFace = target == .expression && animated && (section == .pose || section == .hands)
+        let intoTimeline = intoHands || intoFace
+        let leaveTimeline = fromTimeline && !intoTimeline && (target == .pose || target == .hands)
+        if leaveTimeline { returnToSamples() }
+        if intoTimeline && !fromTimeline {
+            enterFromBody = animated && exactBodyFrame == nil && (section == .pose || section == .hands)
+            timelineFrame = animated ? (exactBodyFrame ?? 0) : 0
         }
-        faceReady = false
-        let keepSample = enterTimeline || leaveTimeline || (target == .hands && section == .pose)
+        if !intoTimeline { enterFromBody = false }
+        timelineReady = false
+        let keepSample = intoTimeline || leaveTimeline || (target == .hands && section == .pose)
             || (target == .pose && section == .hands && animated)
         section = target
         portrait = target.closeUp
         zoom = 1
         playing = false
+        if intoTimeline { animated = true }
         if !keepSample {
             animated = target == .pose
             step = animated && recipe.motion != .idle ? 10 : 0
@@ -1411,7 +1726,7 @@ private actor CharacterStudioPreview {
     }
 
     func edit(_ value: StudioCharacter, key: AnyKeyPath? = nil) {
-        guard !busy, value != recipe else { return }
+        guard !busy, !previewingHand, value != recipe else { return }
         var value = value
         // Diagram displacements are absolute from mouse-down. A later event
         // can still carry the old offsets even after the first event cleared
@@ -1446,7 +1761,7 @@ private actor CharacterStudioPreview {
     }
 
     func undo() {
-        guard !busy else { return }
+        guard !previewingHand, !busy else { return }
         editing(false)
         guard let old = previous.popLast() else { return }
         next.append(recipe)
@@ -1454,7 +1769,7 @@ private actor CharacterStudioPreview {
     }
 
     func redo() {
-        guard !busy else { return }
+        guard !previewingHand, !busy else { return }
         editing(false)
         guard let new = next.popLast() else { return }
         previous.append(recipe)
@@ -1462,6 +1777,7 @@ private actor CharacterStudioPreview {
     }
 
     private func restore(_ value: StudioCharacter) {
+        showingHandSource = false
         clearFit()
         dragOrigin = nil
         draggingBody = nil
@@ -1494,13 +1810,13 @@ private actor CharacterStudioPreview {
                     guard let value = self?.recipe else { return }
                     attempted = value
                     let index = self?.step ?? 0
-                    var previewValue = value
+                    var previewValue = try self?.previewHandRecipe() ?? value
                     if let review = self?.motionReview {
                         previewValue.motionFit = self?.showingFit == true ? review.fit : review.sourceFit
                     }
                     let exact: Int?
-                    if self?.performing == true {
-                        exact = self?.enterFromBody == true ? nil : (nextFrame ?? self?.faceFrame)
+                    if self?.usingTimeline == true {
+                        exact = self?.enterFromBody == true ? nil : (nextFrame ?? self?.timelineFrame)
                     } else {
                         exact = self?.inspectionFrame ?? (view.animated ? self?.exactBodyFrame : nil)
                     }
@@ -1513,16 +1829,16 @@ private actor CharacterStudioPreview {
                     arm = frame.arm; leg = frame.leg
                     if recipe != value { continue }
                     if bodyDimensions != frame.dimensions { bodyDimensions = frame.dimensions }
-                    if performing {
-                        faceReady = frame.last > 0
-                        faceFrame = min(exact ?? (index * frame.last / 24), frame.last)
+                    if usingTimeline {
+                        timelineReady = frame.last > 0
+                        timelineFrame = min(exact ?? (index * frame.last / 24), frame.last)
                         enterFromBody = false
                     }
                     updating = false
                     guard playing else { return }
-                    if performing {
+                    if usingTimeline {
                         try await Task.sleep(until: start + .milliseconds(33), clock: .continuous)
-                        nextFrame = (faceFrame + 1) % (frame.last + 1)
+                        nextFrame = (timelineFrame + 1) % (frame.last + 1)
                     } else {
                         try await Task.sleep(until: start + .milliseconds(max(42, frame.last * 1000 / (30 * 24))), clock: .continuous)
                         step = (index + 1) % 24
@@ -1680,6 +1996,7 @@ private actor CharacterStudioPreview {
     }
 
     func mayDiscard() -> Bool {
+        guard handTrial == nil else { return false }
         guard isEdited else { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to \(recipe.name)?"
@@ -1693,6 +2010,7 @@ private actor CharacterStudioPreview {
     }
 
     @discardableResult func save(asCopy: Bool = false) -> Bool {
+        guard !previewingHand else { return false }
         guard motionReview == nil else {
             notice = "Close the fit comparison before saving."
             return false
@@ -1728,6 +2046,7 @@ private actor CharacterStudioPreview {
     }
 
     func open() {
+        guard !previewingHand else { return }
         #if DEBUG
         if InterfaceSnapshots.isRunning, let testURL {
             do { try open(from: testURL) } catch { self.error = error.localizedDescription }
@@ -1744,11 +2063,12 @@ private actor CharacterStudioPreview {
         let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
         previous.removeAll(); next.removeAll()
         bodyLocks.removeAll()
-        faceFrame = 0
+        timelineFrame = 0
         enterFromBody = false
         exactBodyFrame = nil
         copiedFace = nil
-        faceReady = false
+        timelineReady = false
+        if handTimeline { animated = true }
         if section == .expression { animated = value.keyedMotions.contains(value.motion) }
         restore(value)
         recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
@@ -1757,6 +2077,7 @@ private actor CharacterStudioPreview {
     }
 
     func exportGLB() {
+        guard !previewingHand else { return }
         guard !busy, motionReview == nil else { return }
         let value = recipe
         busy = true
@@ -1791,6 +2112,7 @@ private actor CharacterStudioPreview {
     }
 
     func insert() {
+        guard !previewingHand else { return }
         guard motionReview == nil else { return }
         guard !busy, let editor = owner?.state, editor.personMayEdit(), !editor.hasActivePreview else {
             error = "Finish the current scene edit before adding a character."

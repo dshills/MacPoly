@@ -14,7 +14,8 @@ struct CharacterStudioView: View {
     @State private var handle = "Tip"
     @State private var guide = 0
     @State private var fitSurface = "Fabric"
-    @State private var handPage = "Gesture"
+    private var handPage: String { session.handPage }
+    @State private var keyPage = "Gesture"
     @State private var jointPage = "Arms"
     @State private var digit = HandModel.Finger.index
     private var left: Bool { session.leftHand }
@@ -25,10 +26,10 @@ struct CharacterStudioView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            header.disabled(session.previewingHand)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172)
+                rail.frame(width: 172).disabled(session.handTrial != nil)
                 Divider()
                 stage
                 Divider()
@@ -176,6 +177,11 @@ struct CharacterStudioView: View {
                         Text(region.rawValue + "  ·  " + fitSurface.lowercased() + " gap this frame" + gap)
                             .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.black.opacity(0.6), in: Capsule())
+                    }
+                    if session.handTimeline && session.timelineReady {
+                        Text("\(left ? "Left" : "Right") · \(draft.motion.title) · F\(session.timelineFrame) · \(handStatus)")
+                            .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(.black.opacity(0.55), in: Capsule())
                     }
                     if let frame = session.inspectionFrame {
                         Text("\(draft.motion.title) · Frame \(frame) · \(session.showingFit ? "After" : "Before")")
@@ -428,21 +434,23 @@ struct CharacterStudioView: View {
         HStack {
             ForEach([true, false], id: \.self) { side in
                 Button {
-                    session.leftHand = side
-                    session.refresh()
+                    session.chooseHand(left: side)
                 } label: {
                     Text(side ? "Left hand" : "Right hand").frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                         .background(left == side ? accent.opacity(0.18) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
                         .foregroundStyle(left == side ? accent : .white)
-                }.buttonStyle(.plain).accessibilityIdentifier(side ? "studio.left" : "studio.right")
+                }.buttonStyle(.plain).disabled(session.handTrial != nil).accessibilityIdentifier(side ? "studio.left" : "studio.right")
             }
         }
         let pose: WritableKeyPath<StudioCharacter, HandPose.Ready?> = left ? \.fittings.leftHand : \.fittings.rightHand
         let fingers: WritableKeyPath<StudioCharacter, StudioCharacter.Fingers> = left ? \.controls.left : \.controls.right
-        poseMode
-        tabs(["Gesture", "Fingers", "Shape"], $handPage, "handPage")
-        if handPage == "Shape" {
+        if handPage != "Keys" { poseMode }
+        tabs(["Gesture", "Fingers", "Keys", "Shape"], Binding(get: { handPage }, set: session.switchHandPage), "handPage")
+            .disabled(session.handTrial != nil)
+        if handPage == "Keys" {
+            handKeysPanel
+        } else if handPage == "Shape" {
             handShape
         } else {
             handControls(pose, fingers)
@@ -498,11 +506,220 @@ struct CharacterStudioView: View {
             .font(.callout).foregroundStyle(.secondary)
     }
 
-    @ViewBuilder private func fingerControls(_ settings: Binding<StudioCharacter.Fingers>, _ choice: HandPose.Ready) -> some View {
+    private func timelineTransport(_ prefix: String) -> some View {
+        let frame = session.timelineReady ? session.timelineFrame : 0
+        let last = max(1, session.frameCount)
+        return HStack(spacing: 6) {
+            Button { session.seekTimeline(0) } label: { Image(systemName: "backward.end.fill") }
+                .accessibilityLabel("First frame").accessibilityIdentifier("studio.\(prefix)Start")
+            Button { session.seekTimeline(session.timelineFrame - 1) } label: { Image(systemName: "chevron.left") }
+                .disabled(frame == 0).accessibilityLabel("Previous frame").accessibilityIdentifier("studio.\(prefix)Prev")
+            Slider(value: Binding(get: { Double(session.timelineReady ? session.timelineFrame : 0) }, set: { session.seekTimeline(Int($0.rounded())) }),
+                   in: 0...Double(last), step: 1)
+                .accessibilityLabel(prefix == "face" ? "Expression frame" : "Hand frame").accessibilityIdentifier("studio.\(prefix)Scrub")
+            Button { session.seekTimeline(session.timelineFrame + 1) } label: { Image(systemName: "chevron.right") }
+                .disabled(frame >= last).accessibilityLabel("Next frame").accessibilityIdentifier("studio.\(prefix)Next")
+            Button { session.seekTimeline(last) } label: { Image(systemName: "forward.end.fill") }
+                .accessibilityLabel("Last frame").accessibilityIdentifier("studio.\(prefix)End")
+        }.controlSize(.small).disabled(!session.timelineReady)
+    }
+
+    private func cueTitle(_ cue: StudioCharacter.HandCue) -> String {
+        (cue.gesture?.title ?? "Source") + (cue.only.map { " · \($0.bone) only" } ?? "")
+    }
+
+    private var handStatus: String {
+        if session.showingHandSource { return "Source clip" }
+        if session.destinationTaken { return "Occupied · saved pose" }
+        if let trial = session.handTrial { return "Preview · " + cueTitle(trial.cue) }
+        if let key = session.handKey { return cueTitle(key.cue) }
+        if session.handKeys.isEmpty || session.timelineFrame == 0 {
+            return (left ? draft.fittings.leftHand : draft.fittings.rightHand)?.title ?? "From clip"
+        }
+        return "Playback"
+    }
+
+    private var handStrip: some View {
+        let last = max(1, session.frameCount)
+        let frame = session.timelineFrame
+        return VStack(spacing: 5) {
+            ForEach([true, false], id: \.self) { side in
+                let points = draft.handKeys(left: side, last: last)
+                let color = side == left ? accent : Color.white.opacity(0.6)
+                HStack(spacing: 7) {
+                    Text(side ? "L" : "R").font(.caption.bold()).foregroundStyle(color)
+                        .frame(width: 12)
+                    GeometryReader { g in
+                        let scale = (g.size.width - 12) / Double(last)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.14)).frame(height: 3)
+                            ForEach(points, id: \.frame) { point in
+                                Image(systemName: point.cue.gesture == nil ? "diamond" : "diamond.fill")
+                                    .font(.system(size: 10, weight: .bold)).foregroundStyle(color)
+                                    .opacity(session.handTrial?.start == point.frame && left == side ? 0.35 : 1)
+                                    .position(x: 6 + Double(point.frame) * scale, y: 8)
+                            }
+                            if session.handTrial != nil && side == left && !session.destinationTaken {
+                                Image(systemName: "diamond.fill").font(.system(size: 12)).foregroundStyle(.orange)
+                                    .position(x: 6 + Double(frame) * scale, y: 8)
+                            }
+                            Rectangle().fill(.orange).frame(width: 2, height: 16)
+                                .position(x: 6 + Double(frame) * scale, y: 8)
+                        }.frame(height: 16)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                            if session.handTrial == nil && left != side { session.chooseHand(left: side) }
+                            let target = Int(((drag.location.x - 6) / max(scale, 0.1)).rounded())
+                            if frame != target { session.seekTimeline(target) }
+                        })
+                    }.frame(height: 16)
+                }
+            }
+        }.padding(8).background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var handKeysPanel: some View {
+        let keys = session.handKeys
+        let trial = session.handTrial
+        let frame = session.timelineFrame
+        let selected = session.handKey != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Motion", selection: session.field(\.motion)) {
+                    ForEach(StudioCharacter.motions) { move in
+                        let marked = draft.keyedHands(left: left).contains(move)
+                        Text(move.title + (marked ? " ◆" : "")).tag(move)
+                    }
+                }.labelsHidden().fixedSize().disabled(session.previewingHand)
+                Spacer()
+                Text(session.timelineReady ? "Frame \(frame) / \(session.frameCount)" : "Preparing…")
+                    .fontWeight(.medium).monospacedDigit()
+                Button { session.playing.toggle(); session.refresh() } label: {
+                    Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 15)
+                }.disabled(!session.timelineReady || trial != nil).accessibilityLabel(session.playing ? "Pause" : "Play")
+                    .accessibilityIdentifier("studio.handPlay")
+            }
+            handStrip
+            timelineTransport("hand")
+            if let trial {
+                HStack {
+                    let moving = trial.replacing && trial.start != frame
+                    Text(session.destinationTaken ? "Frame occupied" :
+                         moving ? "F\(trial.start) → F\(frame)" : (trial.replacing ? "Edit" : "New") + " · F\(frame)")
+                        .foregroundStyle(session.destinationTaken ? Color.orange : accent).fontWeight(.medium)
+                    Spacer()
+                    Button("Cancel", action: session.cancelHandKey).keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("studio.cancelKey")
+                    Button(moving ? "Move key" : "Apply key", action: session.applyHandKey)
+                        .buttonStyle(.borderedProminent).disabled(session.destinationTaken)
+                        .accessibilityIdentifier("studio.applyKey")
+                }
+                handKeyEditor(trial.cue)
+            } else if session.showingHandSource {
+                Label("Original \(left ? "left" : "right") hand", systemImage: "eye")
+                    .font(.headline).foregroundStyle(accent)
+                Text("Use source replaces this hand’s keys on \(draft.motion.title) with two source keys. Your static gesture and other motions stay intact.")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("Back to my keys", action: session.compareHandSource).accessibilityIdentifier("studio.handSource")
+                    Button("Use source", action: session.useHandSource).accessibilityIdentifier("studio.useSource")
+                }
+            } else {
+                HStack {
+                    Text(handStatus).font(.headline).foregroundStyle(accent)
+                    Spacer()
+                    Text("\(keys.count) / \(StudioCharacter.maxHandKeys) keys").font(.callout).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 4) {
+                    ForEach(keys, id: \.frame) { point in
+                        Button { session.seekTimeline(point.frame) } label: {
+                            Text("\(point.frame)").font(.callout.monospacedDigit().bold())
+                                .frame(maxWidth: .infinity).padding(.vertical, 7)
+                                .background(point.frame == frame ? accent : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                                .foregroundStyle(point.frame == frame ? Color.black : .white)
+                        }.buttonStyle(.plain).help(cueTitle(point.cue))
+                            .accessibilityLabel("Frame \(point.frame), " + cueTitle(point.cue))
+                            .accessibilityIdentifier("studio.cue.\(point.frame)")
+                    }
+                }
+                HStack {
+                    Button(selected ? "Edit key" : "Add key") {
+                        digit = session.handKey?.cue.only ?? .index
+                        keyPage = session.handKey?.cue.only == nil ? "Gesture" : "Fingers"
+                        session.beginHandKey()
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(!selected && keys.count == StudioCharacter.maxHandKeys)
+                        .accessibilityIdentifier("studio.editKey")
+                    Button("Delete") { session.removeHandKeys(all: false) }
+                        .disabled(!selected).accessibilityIdentifier("studio.deleteKey")
+                    Button(left ? "Clear left" : "Clear right") { session.removeHandKeys(all: true) }
+                        .disabled(keys.isEmpty).accessibilityIdentifier("studio.clearKeys")
+                }.disabled(session.playing || !session.timelineReady)
+                Divider()
+                Button("Compare source clip", systemImage: "eye", action: session.compareHandSource)
+                    .disabled(!session.timelineReady).accessibilityIdentifier("studio.handSource")
+                Text("Select a frame to add a gesture. To retime a key, edit it and scrub to an empty frame.")
+                Text("Hollow diamonds follow the clip. Clearing this side restores its static gesture or original motion. GLB saves baked joint motion. Keep the recipe to edit keys.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func handKeyEditor(_ cue: StudioCharacter.HandCue) -> some View {
+        let settings = session.trialField(\.fingers, fallback: StudioCharacter.Fingers())
+        let scope = session.trialField(\.only, fallback: HandModel.Finger?.none)
+        HStack(spacing: 5) {
+            ForEach([HandPose.Ready.fist, .point, .open], id: \.self) { choice in
+                Button(choice.title) { session.chooseKeyGesture(choice) }
+                    .accessibilityIdentifier("studio.key.\(choice.rawValue)")
+            }
+            Button("Source") { session.chooseKeyGesture(nil) }.accessibilityIdentifier("studio.keySource")
+        }
+        HStack {
+            Picker("Gesture", selection: Binding(get: { cue.gesture }, set: session.chooseKeyGesture)) {
+                Text("Source clip").tag(HandPose.Ready?.none)
+                ForEach(HandPose.Ready.allCases.filter { $0 != .hip }, id: \.self) { pose in
+                    Text(pose.title).tag(Optional(pose))
+                }
+            }.labelsHidden().fixedSize()
+            Spacer()
+            Toggle("\(digit.bone) only", isOn: Binding(get: { scope.wrappedValue != nil }, set: { flag in
+                scope.wrappedValue = flag ? digit : nil
+            })).accessibilityIdentifier("studio.oneFinger")
+        }
+        if let choice = cue.gesture {
+            if cue.only == nil {
+                tabs(["Gesture", "Fingers"], $keyPage, "keyPage")
+            } else {
+                Text("Only the selected digit changes. Other fingers keep their motion.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if keyPage == "Fingers" || cue.only != nil {
+                fingerControls(settings, choice)
+            } else {
+                row("Finger curl", settings.curl, -1...1)
+                row("Spread", settings.spread, -1...1)
+                row("Thumb", settings.thumb, -1...1)
+                Text("Choosing a gesture resets this key’s angles. Use Fingers to fine-tune a joint.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        } else {
+            fingerSelector(settings)
+            Text("Samples the original motion at this frame, even if you set a static gesture.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func fingerSelector(_ settings: Binding<StudioCharacter.Fingers>) -> some View {
         let selected = digit
-        HStack(spacing: 2) {
+        return HStack(spacing: 2) {
             ForEach(HandModel.Finger.allCases, id: \.self) { finger in
-                Button { digit = finger } label: {
+                Button {
+                    digit = finger
+                    if session.handTrial?.cue.only != nil {
+                        session.trialField(\.only, fallback: HandModel.Finger?.none).wrappedValue = finger
+                    }
+                } label: {
                     VStack(spacing: 4) {
                         Text(finger.bone).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                         Capsule().fill(settings.wrappedValue.customized(finger) ? accent : .white.opacity(0.12)).frame(height: 2)
@@ -512,6 +729,11 @@ struct CharacterStudioView: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("studio.digit.\(finger.bone)")
             }
         }
+    }
+
+    @ViewBuilder private func fingerControls(_ settings: Binding<StudioCharacter.Fingers>, _ choice: HandPose.Ready) -> some View {
+        let selected = digit
+        fingerSelector(settings)
         HStack {
             heading((left ? "Left " : "Right ") + selected.bone)
             Spacer()
@@ -652,7 +874,7 @@ struct CharacterStudioView: View {
 
     private var faceTimeline: some View {
         let keys = session.faceKeys
-        let frame = session.faceReady ? session.faceFrame : 0
+        let frame = session.timelineReady ? session.timelineFrame : 0
         let selected = session.faceKey != nil
         let last = max(1, session.frameCount)
         let editable = selected && !session.playing
@@ -664,36 +886,24 @@ struct CharacterStudioView: View {
                     }
                 }.labelsHidden().fixedSize()
                 Spacer()
-                if session.faceReady {
+                if session.timelineReady {
                     Text("Frame \(frame) / \(last)").fontWeight(.medium).monospacedDigit()
                 } else {
                     Text("Preparing…").foregroundStyle(.secondary)
                 }
                 Button { session.playing.toggle(); session.refresh() } label: {
                     Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 15)
-                }.disabled(!session.faceReady).accessibilityLabel(session.playing ? "Pause" : "Play")
+                }.disabled(!session.timelineReady).accessibilityLabel(session.playing ? "Pause" : "Play")
                     .accessibilityIdentifier("studio.facePlay")
             }
             faceGraph(keys, frame: frame, last: last)
-            HStack(spacing: 6) {
-                Button { session.seekFace(0) } label: { Image(systemName: "backward.end.fill") }
-                    .accessibilityLabel("First frame").accessibilityIdentifier("studio.faceStart")
-                Button { session.seekFace(session.faceFrame - 1) } label: { Image(systemName: "chevron.left") }
-                    .disabled(frame == 0).accessibilityLabel("Previous frame").accessibilityIdentifier("studio.facePrev")
-                Slider(value: Binding(get: { Double(session.faceReady ? session.faceFrame : 0) }, set: { session.seekFace(Int($0.rounded())) }),
-                       in: 0...Double(last), step: 1)
-                    .accessibilityLabel("Expression frame").accessibilityIdentifier("studio.faceScrub")
-                Button { session.seekFace(session.faceFrame + 1) } label: { Image(systemName: "chevron.right") }
-                    .disabled(frame >= last).accessibilityLabel("Next frame").accessibilityIdentifier("studio.faceNext")
-                Button { session.seekFace(last) } label: { Image(systemName: "forward.end.fill") }
-                    .accessibilityLabel("Last frame").accessibilityIdentifier("studio.faceEnd")
-            }.controlSize(.small).disabled(!session.faceReady)
+            timelineTransport("face")
             HStack(spacing: 5) {
                 if keys.isEmpty {
                     Text("No poses yet · \(StudioCharacter.maxFaceKeys) available").font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(keys, id: \.frame) { point in
-                    Button { session.seekFace(point.frame) } label: {
+                    Button { session.seekTimeline(point.frame) } label: {
                         Text("\(point.frame)").monospacedDigit().frame(minWidth: 22).padding(4)
                             .background(point.frame == frame ? accent : .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
                             .foregroundStyle(point.frame == frame ? .black : .white)
@@ -714,7 +924,7 @@ struct CharacterStudioView: View {
                     .accessibilityIdentifier(selected ? "studio.faceReplace" : "studio.facePaste")
                 Button("Delete") { session.changeFace(.delete) }.disabled(!selected)
                     .accessibilityIdentifier("studio.faceDelete")
-            }.controlSize(.small).disabled(!session.faceReady || session.playing)
+            }.controlSize(.small).disabled(!session.timelineReady || session.playing)
             if let source = session.copiedFace {
                 Text("\(selected ? "Replace with" : "Paste from") \(source.motion.title) frame \(source.frame)")
                     .font(.callout).foregroundStyle(.secondary)
@@ -813,7 +1023,7 @@ struct CharacterStudioView: View {
                 }.background(.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                         let index = Int(((event.location.x - 8) / max(1, bounds.size.width - 16) * Double(last)).rounded())
-                        if index != session.faceFrame { session.seekFace(index) }
+                        if index != session.timelineFrame { session.seekTimeline(index) }
                     })
             }.frame(height: 62)
         }
