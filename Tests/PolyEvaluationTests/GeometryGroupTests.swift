@@ -127,6 +127,85 @@ final class GeometryGroupTests: XCTestCase {
         return (doc, doc.objectOrder)
     }
 
+    func testSimulationCacheFollowsFrameThroughGroups() throws {
+        for depth in 0...2 {
+            try checkFrameCache(depth: depth, simulation: true, animated: false)
+            try checkFrameCache(depth: depth, simulation: true, animated: true)
+        }
+    }
+
+    func testGroupsWithoutSimulationReuseEqualInputsAcrossFrames() throws {
+        try checkFrameCache(depth: 2, simulation: false, animated: false)
+        try checkFrameCache(depth: 2, simulation: false, animated: true)
+    }
+
+    private func checkFrameCache(depth: Int, simulation: Bool, animated: Bool) throws {
+        // The field starts with the cube's vertices and lifts them one unit per step.
+        var field = GeometryFieldProgram(nodes: [.init("p", .position)], outputs: ["position": "p"])
+        if simulation {
+            field.groups = [.init(id: "lift", name: "Lift", sockets: [
+                .init(id: "state", name: "Last position", value: .vec3(.zero))
+            ], nodes: [
+                .init("last", .input, key: "state"), .init("up", .constant, value: .vec3([0, 1, 0])),
+                .init("next", .addVectors, inputs: ["a": "last", "b": "up"])
+            ], output: "next")]
+            field.nodes.append(.init("rise", .simulationZone, inputs: ["initial": "p"], key: "lift"))
+            field.outputs["position"] = "rise"
+        }
+        var graph = GraphSketch(nodes: [("Box", .primitiveCube, ["size": .float(2)], nil),
+                                        ("Move", .setPosition, [:], field), ("Out", .groupOutput, [:], nil)],
+                                links: ["Box.Geometry > Move.Geometry", "Move.Geometry > Out.Geometry"]).graph()
+        let move = graph.nodes[1].id
+        try graph.expose(.init(graph.nodes[0].id, key: "size"), name: "Size")
+        for level in 0..<depth {
+            try graph.makeGroup(of: Set(graph.nodes.map(\.id)), name: "Level \(level)")
+        }
+        try graph.validateForEvaluation()
+        XCTAssertEqual(graph.groups.count, depth)
+        XCTAssertEqual(graph.usesSimulation, simulation)
+        var (doc, ids) = try scene([graph])
+        let id = ids[0]
+        let clip = AnimationClip(name: "Pulse", endFrame: 10)
+        if animated {
+            // Same sampled size at 2 and 10, with real motion in between.
+            let path = AnimatedPath(id.rawValue, .geometryInput, element: graph.id.rawValue, key: "size")
+            let curve = PropertyCurve(clipID: clip.id, target: path, keys: [
+                .init(tick: clip.tick(atFrame: 2), value: .scalar(4), interpolation: .linear),
+                .init(tick: clip.tick(atFrame: 6), value: .scalar(6), interpolation: .linear),
+                .init(tick: clip.tick(atFrame: 10), value: .scalar(4), interpolation: .linear)
+            ])
+            doc = try DocumentReducer.apply(command: .batch(commands: [.createClip(clip: clip),
+                .setPropertyAnimation(.init(curves: [curve]))], label: "Pulse"), to: doc, selection: .init()).get().snapshot
+        }
+
+        func vertices(_ packet: RenderPacket) throws -> [SIMD3<Double>] {
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+            let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            return try XCTUnwrap(packet.meshes[instance.contentKey]).meshHandle.places
+        }
+        let clipID = animated ? clip.id : nil
+        let evaluator = SceneEvaluator()
+        // Scrub back, repeat the same frame, then check the distinct keyed size.
+        let visits = [(2, 0), (10, simulation ? 0 : 1), (2, 1), (2, 1)] + (animated ? [(6, 0)] : [])
+        for (frame, hits) in visits {
+            let context = "depth \(depth), simulation \(simulation), animated \(animated), frame \(frame)"
+            let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clipID, frame: frame)
+            let data = try XCTUnwrap(pose.projectedSnapshot(from: doc).objects[id]?.kind.meshData)
+            let page = try GeometrySpreadsheet.inspect(graph: XCTUnwrap(data.geometryGraph), input: XCTUnwrap(doc.meshes[data.meshID]),
+                                                        nodeID: move, domain: .vertex, frame: frame)
+            let expected = try page.rows.map { try XCTUnwrap($0.values["position"]?.vec3Value) }
+            let halfSize = animated ? (frame == 6 ? 3.0 : 2.0) : 1.0
+            XCTAssertEqual(expected.count, 8, context)
+            XCTAssertEqual(expected.map(\.y).max(), halfSize + (simulation ? Double(frame) : 0), context)
+
+            let cold = try vertices(SceneEvaluator().evaluate(snapshot: doc, clipID: clipID, frame: frame))
+            XCTAssertEqual(Set(cold), Set(expected), context)
+            let reused = evaluator.evaluate(snapshot: doc, clipID: clipID, frame: frame)
+            XCTAssertEqual(try vertices(reused), cold, context)
+            XCTAssertEqual(reused.stats.meshCacheHits, hits, context)
+        }
+    }
+
     private func height(_ doc: DocumentSnapshot, _ id: ObjectID) throws -> Double {
         let graph = try XCTUnwrap(doc.objects[id]?.kind.meshData?.geometryGraph)
         let mesh = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: .one)).get().mesh

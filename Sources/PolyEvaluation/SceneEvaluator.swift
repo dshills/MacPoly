@@ -1614,7 +1614,7 @@ public final class SceneEvaluator: Sendable {
         var nodeScene: Result<GeometryNodeScene, PolyCoreError>?
         if let geoGraph = meshData.geometryGraph {
             let graphHash = GeometryNodeEvaluator.graphContentHash(geoGraph)
-            let tickKey = geoGraph.nodes.contains(where: { $0.fields?.usesSimulation == true }) ? ":frame=\(frame)" : ""
+            let tickKey = geoGraph.usesSimulation ? ":frame=\(frame)" : ""
             var sceneKey = ""
             if geoGraph.readsScene {
                 let resolved = resolveScene(geoGraph, host: oid, snapshot: snapshot, matrices: worldMatrices, scope: scope, epoch: epoch,

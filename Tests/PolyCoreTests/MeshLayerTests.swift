@@ -583,3 +583,166 @@ extension MeshLayerTests {
         XCTAssertThrowsError(try full.join(secondary: right, secondaryToPrimary: reflection).get())
     }
 }
+
+extension MeshLayerTests {
+    // A rigid move cannot bend a flat selected face. Start just inside the
+    // planarity tolerance and scale the height of one corner about y = 0.
+    private func bentStrip(lifted: Int, hideNeighbor: Bool = false) throws -> (DocumentSnapshot, MeshHandle, SelectionState) {
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.meshes.keys.first)
+        let grid = MeshHandle.plane(id: id, segX: 2, segZ: 1)
+        var points = grid.vertices.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        points[lifted].y = 2e-7
+        let uv = (0..<8).map { SIMD2<Float>(Float($0) / 8, Float($0 % 3) / 4) }
+        let mesh = try grid.rebuildingWithPositions(points).get()
+            .setEdgeFlags(edgeIDs: [grid.corners[2].edgeID], setFlags: 1).get().mesh
+            .replacingUVLayer(0, coordinates: uv)
+            .uvSetPins(cornerIDs: [grid.corners[1].id], pinned: true).get().mesh
+            .addingUVLayer(name: "Decal", coordinates: uv.map { $0 + SIMD2<Float>(2, 1) })
+            .activatingUVLayer(1)
+            .uvSetPins(cornerIDs: [grid.corners[3].id], pinned: true).get().mesh
+            .activatingUVLayer(0).settingRenderUVLayer(1)
+            .addingColorLayer(name: "Tint", colors: uv.map { [$0.x, $0.y, 1, 0.75] })
+        let source = hideNeighbor ? try mesh.hidingParts([mesh.faces[1].id], in: .face) : mesh
+        doc.meshes[id] = source
+        var selection = doc.defaultInitialSelection
+        selection.mode = .edit
+        selection.domain = .face
+        selection.selectedFaceIDs = [source.faces[0].id]
+        selection.activeElementID = source.faces[0].id
+        selection.selectedCornerIDs = [source.corners[3].id]
+        return (doc, source, selection)
+    }
+
+    @MainActor func testWarpedFaceSelectionAcrossThresholdAndHistory() throws {
+        let (doc, source, before) = try bentStrip(lifted: 0)
+        let object = try XCTUnwrap(before.activeObjectID)
+        let parent = source.faces[0].id, neighbor = source.faces[1].id
+        let history = TransactionHistory(initialSnapshot: doc, initialSelection: before)
+        try history.beginPreview(label: "Lift").get()
+        for scale in [1.995, 2, 2.005, 1.995, 2.005] {
+            let edit = MeshEditOperation.transform(.init(.scale([1, scale, 1]), pivot: .zero))
+            let output = try edit.preview(in: history)
+            let map = try XCTUnwrap(output.remaps[object])
+            let mesh = try XCTUnwrap(history.effectiveSnapshot.meshes[source.meshID])
+            XCTAssertEqual(output.selection, history.effectiveSelection)
+            if scale <= 2 {
+                XCTAssertEqual(mesh.faceCount, 2)
+                XCTAssertTrue(map.faceDescendants.isEmpty)
+                XCTAssertEqual(output.selection, before)
+                continue
+            }
+            let children = try XCTUnwrap(map.faceDescendants[parent])
+            XCTAssertEqual(children.count, 2)
+            XCTAssertEqual(children, map.createdFaces)
+            XCTAssertEqual(map.faceRemaps[parent], children.last)
+            XCTAssertEqual(output.selection.selectedFaceIDs, Set(children))
+            XCTAssertEqual(output.selection.activeElementID, children.first)
+            XCTAssertNil(mesh.findFace(id: parent))
+            XCTAssertNotNil(mesh.findFace(id: neighbor))
+
+            // Identify each original corner by its face and vertex, including both sides of the seam.
+            var order = [Int]()
+            for face in mesh.faces {
+                let range = face.id == neighbor ? 4..<8 : 0..<4
+                let start = Int(face.cornerStart)
+                for corner in mesh.corners[start..<(start + Int(face.cornerCount))] {
+                    order.append(try XCTUnwrap(range.first { source.corners[$0].vertexID == corner.vertexID }))
+                }
+            }
+            let selected = order.indices.filter { order[$0] == 3 }.map { mesh.corners[$0].id }
+            XCTAssertEqual(selected.count, 2)
+            XCTAssertEqual(output.selection.selectedCornerIDs, Set(selected))
+            XCTAssertEqual(mesh.uvLayers, source.uvLayers)
+            for layer in source.uvLayers {
+                let original = try source.activatingUVLayer(layer.id)
+                let result = try mesh.activatingUVLayer(layer.id)
+                let uv = try XCTUnwrap(source.uvCoordinates(layerID: layer.id))
+                XCTAssertEqual(result.uvCoordinates(layerID: layer.id), order.map { uv[$0] })
+                XCTAssertEqual(result.corners.map(\.flags), order.map { original.corners[$0].flags })
+            }
+            let colors = try XCTUnwrap(source.cornerColors())
+            XCTAssertEqual(mesh.cornerColors(), order.map { colors[$0] })
+        }
+        let after = history.effectiveSelection
+        let hash = history.effectiveSnapshot.meshes[source.meshID]?.contentHashHex
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        XCTAssertEqual(history.currentSelection, after)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSelection, before)
+        XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], source)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSelection, after)
+        XCTAssertEqual(history.currentSnapshot.meshes[source.meshID]?.contentHashHex, hash)
+        try history.beginPreview(label: "Move again").get()
+        try MeshEditOperation.transform(.init(.move([0, 0.01, 0]), pivot: .zero)).preview(in: history)
+        history.cancelPreview()
+        XCTAssertEqual(history.currentSelection, after)
+        XCTAssertEqual(history.currentSnapshot.meshes[source.meshID]?.contentHashHex, hash)
+        XCTAssertEqual(history.undoCount, 1)
+    }
+
+    @MainActor func testSplitNeighborKeepsItsOwnVisibilityAndSeamSelection() throws {
+        for hidden in [false, true] {
+            let (doc, source, before) = try bentStrip(lifted: 1, hideNeighbor: hidden)
+            let history = TransactionHistory(initialSnapshot: doc, initialSelection: before)
+            try history.beginPreview(label: "Shared lift").get()
+            let output = try MeshEditOperation.transform(.init(.scale([1, 10, 1]), pivot: .zero)).preview(in: history)
+            let split = try XCTUnwrap(output.remaps.values.first).faceDescendants
+            let left = try XCTUnwrap(split[source.faces[0].id]), right = try XCTUnwrap(split[source.faces[1].id])
+            let mesh = try XCTUnwrap(history.effectiveSnapshot.meshes[source.meshID])
+            XCTAssertEqual(mesh.hiddenComponents(in: .face), hidden ? Set(right) : [])
+            XCTAssertEqual(history.effectiveSelection.selectedFaceIDs, Set(left))
+            XCTAssertEqual(history.effectiveSelection.activeElementID, left.first)
+            let seamVertex = source.corners[3].vertexID
+            let ids = try left.map { id in
+                let face = try XCTUnwrap(mesh.findFace(id: id))
+                let start = Int(face.cornerStart)
+                let ring = mesh.corners[start..<(start + Int(face.cornerCount))]
+                return try XCTUnwrap(ring.first { $0.vertexID == seamVertex }).id
+            }
+            XCTAssertEqual(ids.count, 2)
+            XCTAssertEqual(history.effectiveSelection.selectedCornerIDs, Set(ids))
+            XCTAssertEqual(output.selection, history.effectiveSelection)
+            XCTAssertTrue(history.commitPreview().isCommitted)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSelection, before)
+            XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], source)
+            _ = try history.redo().get()
+            XCTAssertEqual(history.currentSelection, output.selection)
+            XCTAssertEqual(history.currentSnapshot.meshes[source.meshID], mesh)
+        }
+    }
+
+    func testTransformPreservesSurvivingActiveFaceAndVertexSelection() throws {
+        let (doc, mesh, before) = try bentStrip(lifted: 0)
+        var both = before
+        both.selectedFaceIDs.insert(mesh.faces[1].id)
+        both.selectedCornerIDs.insert(mesh.corners[4].id)
+        both.activeElementID = mesh.faces[1].id
+        let rigid = MeshEditOperation.transform(.init(.move([1, 0, 0]), pivot: .zero))
+        XCTAssertEqual(try rigid.prepare(label: "Rigid", snapshot: doc, selection: both).selection, both)
+        let scale = MeshEditOperation.transform(.init(.scale([1, 10, 1]), pivot: .zero))
+        let output = try scale.prepare(label: "Scale", snapshot: doc, selection: both)
+        let created = try XCTUnwrap(output.remaps.values.first).createdFaces
+        XCTAssertEqual(output.selection.selectedFaceIDs, Set(created + [mesh.faces[1].id]))
+        XCTAssertEqual(output.selection.activeElementID, both.activeElementID)
+        XCTAssertTrue(output.selection.selectedCornerIDs.contains(mesh.corners[4].id))
+
+        var vertex = before
+        vertex.clearComponentSelection()
+        vertex.domain = .vertex
+        vertex.selectedVertexIDs = [mesh.vertices[0].id]
+        vertex.activeElementID = mesh.vertices[0].id
+        let moved = try scale.prepare(label: "Vertex", snapshot: doc, selection: vertex)
+        XCTAssertEqual(moved.remaps.values.first?.createdFaces.count, 2)
+        XCTAssertEqual(moved.selection, vertex)
+
+        vertex.selectedCornerIDs = before.selectedCornerIDs
+        let uv = try scale.prepare(label: "Vertex with UV selection", snapshot: doc, selection: vertex)
+        XCTAssertTrue(uv.selection.selectedFaceIDs.isEmpty)
+        XCTAssertEqual(uv.selection.activeElementID, vertex.activeElementID)
+        XCTAssertEqual(uv.selection.selectedCornerIDs.count, 2)
+        XCTAssertTrue(uv.selection.selectedCornerIDs.isDisjoint(with: vertex.selectedCornerIDs))
+    }
+}

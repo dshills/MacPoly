@@ -245,6 +245,9 @@ public struct MeshRemapTable: Sendable, Hashable {
     public let vertexRemaps: [UInt64: UInt64]
     public let edgeRemaps: [UInt64: UInt64]
     public let faceRemaps: [UInt64: UInt64]
+    /// For vertex transforms, every child of each split face in emission order.
+    /// The single-target map above still reports the last child.
+    public internal(set) var faceDescendants: [UInt64: [UInt64]] = [:]
     public let createdVertices: [UInt64]
     public let createdEdges: [UInt64]
     public let createdFaces: [UInt64]
@@ -325,7 +328,7 @@ func extractDiagnostics(_ list: PGDiagnosticList) -> [DiagnosticItem] {
     }
 }
 
-func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
+func extractRemap(_ table: PGRemapTable, includeFaceDescendants: Bool = false) -> MeshRemapTable {
     var vMap: [UInt64: UInt64] = [:]
     if let p = table.vertexRemaps, table.vertexRemapCount > 0 {
         for e in UnsafeBufferPointer(start: p, count: table.vertexRemapCount) {
@@ -339,15 +342,18 @@ func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
         }
     }
     var fMap: [UInt64: UInt64] = [:]
+    var descendants: [UInt64: [UInt64]] = [:]
     if let p = table.faceRemaps, table.faceRemapCount > 0 {
         for e in UnsafeBufferPointer(start: p, count: table.faceRemapCount) {
             fMap[e.sourceID] = e.targetID
+            if includeFaceDescendants { descendants[e.sourceID, default: []].append(e.targetID) }
         }
     }
     return MeshRemapTable(
         vertexRemaps: vMap,
         edgeRemaps: eMap,
         faceRemaps: fMap,
+        faceDescendants: descendants,
         createdVertices: extractIDs(table.createdVertices),
         createdEdges: extractIDs(table.createdEdges),
         createdFaces: extractIDs(table.createdFaces),
@@ -1134,7 +1140,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Transform vertices failed"))
         }
-        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap, includeFaceDescendants: true), diagnostics: diags))
     }
 
     public func applyTransform(_ matrix: simd_double4x4) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
