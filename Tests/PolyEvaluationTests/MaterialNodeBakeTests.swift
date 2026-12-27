@@ -91,6 +91,131 @@ final class MaterialNodeBakeTests: XCTestCase {
         }
     }
 
+    // Blender 5.3.0 (02f0899d78e3), CPU Noise Texture, Color Ramp and Mix
+    // measured on Geometry Nodes fields. All goldens are in scene-linear space.
+    func testBlenderNoiseFacSignedVectorsAndCellEdges() throws {
+        let samples: [(scale: Float, roughness: Float, point: SIMD3<Float>, fac: Float)] = [
+            (3.25, 0.375, [-0.125, 0.375, -0.625], 0.436695844),
+            (3.25, 0.375, [-0.3, -0.7, -0.9], 0.394422144),
+            (3.25, 0.375, [-1.5, -1.75, 0], 0.353441864),
+            (9.5, 0.6875, [0, 0, -0.001], 0.50920856),
+            (9.5, 0.6875, [0, 0, 0.001], 0.490857065),
+            (17.625, 0.4375, [-3.17483115, 1.83899283, -1.40449893], 0.556254506),
+            (1.125, 0, [-0.125, 0.375, -0.625], 0.682640195),
+            (0, 0.5, [-0.125, 0.375, -0.625], 0.5),
+            // Either side of the x = -3 lattice plane, and on it.
+            (1000, 1, [-0.00300002983, -0.2142, 0.5555], 0.433124602),
+            (1000, 1, [-0.003, -0.2142, 0.5555], 0.433128506),
+            (1000, 1, [-0.00299997022, -0.2142, 0.5555], 0.43313238),
+            (1000, 1, [-3.94938517, 1.55432153, 3.46869922], 0.493793488)
+        ]
+        for sample in samples {
+            let field = try NodePattern.BlenderNoiseFac(scale: sample.scale, roughness: sample.roughness)
+            XCTAssertEqual(try field.sample(at: sample.point), sample.fac, accuracy: 1e-6, "\(sample)")
+        }
+    }
+
+    func testBlenderNoiseFacRejectsUnsupportedInputs() throws {
+        typealias Field = NodePattern.BlenderNoiseFac
+        func reject<T>(_ reason: Field.Failure, _ value: @autoclosure () throws -> T, line: UInt = #line) {
+            XCTAssertThrowsError(try value(), line: line) { XCTAssertEqual($0 as? Field.Failure, reason, line: line) }
+        }
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, detail: 1.5))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, detail: 3))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, lacunarity: 2.02))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, distortion: 0.01))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, dimensions: 4))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, normalized: false))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, mode: "RIDGED_MULTIFRACTAL"))
+        reject(.unsupportedSettings, try Field(scale: 1, roughness: 0.5, output: "Color"))
+        for scale: Float in [-1, Float(1000).nextUp, .nan, .infinity] {
+            reject(.invalidScale, try Field(scale: scale, roughness: 0.5))
+        }
+        for roughness: Float in [-0.01, Float(1).nextUp, .nan, .infinity] {
+            reject(.invalidRoughness, try Field(scale: 1, roughness: roughness))
+        }
+        let field = try Field(scale: 2, roughness: 1)
+        XCTAssertEqual(try field.sample(at: [2048, -2048, 2048]), 0.5)
+        for axis in 0..<3 {
+            for bad: Float in [Float(2048).nextUp, -Float(2048).nextUp, .nan, .infinity, .greatestFiniteMagnitude] {
+                var p = SIMD3<Float>.zero
+                p[axis] = bad
+                reject(.invalidCoordinate, try field.sample(at: p))
+            }
+        }
+    }
+
+    func testBlenderNoiseFacSharedMaterialBeforeAndAfterEdit() throws {
+        // Left and Right gave identical readings at all 12 UVs in each file.
+        // Keep one copy per state and interleave the two fields to check isolation.
+        let shared = try NodePattern.BlenderNoiseFac(scale: 3.25, roughness: 0.375)
+        let edited = try NodePattern.BlenderNoiseFac(scale: 9.5, roughness: 0.6875)
+        let readings: [(Float, Float, Float, Float)] = [
+            (0, 0, 0.5, 0.5), (1, 0, 0.464408815, 0.5),
+            (1, 1, 0.557574272, 0.471587718), (0, 1, 0.482916236, 0.613649189),
+            (0.125, 0.25, 0.541768074, 0.602634013), (0.125, 0.75, 0.437167674, 0.605117917),
+            (0.5, 0.5, 0.538564861, 0.389128506), (0.6875, 0.1875, 0.384722888, 0.463199615),
+            (0.03125, 0.84375, 0.513813794, 0.619509041), (0.03125, 0.15625, 0.450120896, 0.516127288),
+            (0.25, 0.375, 0.425041795, 0.303894818), (0.25, 0.625, 0.500480473, 0.526965618)
+        ]
+        for (u, v, before, after) in readings {
+            let point = SIMD3<Float>(u, v, 0)
+            XCTAssertEqual(try shared.sample(at: point), before, accuracy: 1e-6, "\(point)")
+            XCTAssertEqual(try edited.sample(at: point), after, accuracy: 1e-6, "\(point)")
+        }
+        // Existing procedural nodes still use value noise even at matching settings.
+        XCTAssertEqual(NodePattern.clouds(.zero, detail: 2, roughness: 0.375, lacunarity: 2), 0)
+    }
+
+    func testBlenderNoiseFacDrivesRoughnessLinearRampAndMix() throws {
+        // Feed the measured profile's Fac into the existing CPU nodes at UV (0.125, 0.25).
+        // Noise Roughness controls octave weights. The surface Roughness wire carries Fac.
+        func check(_ field: NodePattern.BlenderNoiseFac, end: ShaderColorRamp.Stop, tint: SIMD4<Double>, factor: Double,
+                   roughness: Float, palette: SIMD4<Float>, mixed: SIMD4<Float>) throws {
+            let fac = try field.sample(at: [0.125, 0.25, 0])
+            let value = node(.value, ["value": .float(Double(fac))]), surface = node(.principledOutput)
+            var ramp = node(.colorRamp, ["interpolation": .string("linear")])
+            ramp.ramp = ShaderColorRamp(stops: [.init(0.125, [0.03125, 0.125, 0.25, 1]), end])
+            let mix = node(.mixColor, ["mode": .string("mix"), "fac": .float(factor), "colorB": .color(tint)])
+            let graph = ShaderNodeGraph(name: "Shared", nodes: [value, ramp, mix, surface], links: [
+                wire(value, "Value", ramp, "Fac"), wire(value, "Value", surface, "Roughness"),
+                wire(ramp, "Color", mix, "ColorA"), wire(mix, "Color", surface, "BaseColor")
+            ])
+            let program = try MaterialNodeProgram(graph, roots: [
+                .input(surface.id, "Roughness"), .output(ramp.id), .input(surface.id, "BaseColor")
+            ])
+            let finish = try XCTUnwrap(program.roots[.input(surface.id, "Roughness")]?.constant)
+            let colors = try XCTUnwrap(program.roots[.output(ramp.id)]?.constant)
+            let base = try XCTUnwrap(program.roots[.input(surface.id, "BaseColor")]?.constant)
+            XCTAssertEqual(finish.x, roughness, accuracy: 1e-6)
+            for i in 0..<4 {
+                XCTAssertEqual(colors[i], palette[i], accuracy: 1e-6)
+                XCTAssertEqual(base[i], mixed[i], accuracy: 1e-6)
+            }
+        }
+        try check(.init(scale: 3.25, roughness: 0.375), end: .init(0.75, [0.875, 0.5, 0.125, 1]),
+                  tint: [0.75, 0.5, 0.25, 1], factor: 0.25, roughness: 0.541768074,
+                  palette: [0.593886912, 0.375060856, 0.166646391, 1], mixed: [0.632915199, 0.406295657, 0.187484801, 1])
+        try check(.init(scale: 9.5, roughness: 0.6875), end: .init(0.875, [0.25, 0.75, 0.375, 1]),
+                  tint: [0.125, 0.5, 0.875, 1], factor: 0.625, roughness: 0.602634013,
+                  palette: [0.170559913, 0.523028374, 0.329605669, 1], mixed: [0.142084971, 0.50863564, 0.670477152, 1])
+    }
+
+    func testBlenderNoiseFacDistinguishesFloat32UVLoss() throws {
+        // Blender measured both inputs independently. Storage can lose one bit
+        // of V in 1 - V. An exact import would need the original UV or a refusal.
+        let field = try NodePattern.BlenderNoiseFac(scale: 1000, roughness: 1)
+        let source = SIMD3<Float>(0.538826108, 0.264856726, 0)
+        let nativeV = 1 - source.y
+        let recovered = SIMD3<Float>(source.x, 1 - nativeV, 0)
+        XCTAssertEqual(recovered.y, source.y.nextDown)
+        let direct = try field.sample(at: source)
+        let rounded = try field.sample(at: recovered)
+        XCTAssertEqual(direct, 0.488012016, accuracy: 1e-6)
+        XCTAssertEqual(rounded, 0.487969816, accuracy: 1e-6)
+        XCTAssertGreaterThan(abs(direct - rounded), 1e-6)
+    }
+
     func testBlenderVoronoiMatchesCycles() throws {
         // First texel in the 128² Cycles references in Scripts/Parity/voronoi_blender.py.
         let p = SIMD3<Float>(-0.49609375, -0.49609375, 0.17) * 3.7
