@@ -31,7 +31,7 @@ extension MacPolyDocumentController {
     }
 }
 
-@MainActor final class CharacterStudioWindow: NSWindowController, NSWindowDelegate {
+@MainActor final class CharacterStudioWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session = CharacterStudioSession()
     weak var host: StudioWindowController?
 
@@ -56,6 +56,18 @@ extension MacPolyDocumentController {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { !session.busy && session.mayDiscard() }
+
+    @objc func saveDocument(_ sender: Any?) { session.save() }
+    @objc func saveDocumentAs(_ sender: Any?) { session.save(asCopy: true) }
+    @objc func performStudioUndo(_ sender: Any?) { session.undo() }
+    @objc func performStudioRedo(_ sender: Any?) { session.redo() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard !session.busy else { return false }
+        if item.action == #selector(performStudioUndo(_:)) { item.title = "Undo Studio Edit"; return session.canUndo }
+        if item.action == #selector(performStudioRedo(_:)) { item.title = "Redo Studio Edit"; return session.canRedo }
+        return true
+    }
 
     func windowWillClose(_ notification: Notification) {
         session.stop()
@@ -84,14 +96,16 @@ extension MacPolyDocumentController {
         session.field(\.height).wrappedValue = 1.79
         try await settle()
         try InterfaceSnapshots.save(window, as: "character-studio-body")
-        let initial = session.image
         session.select(.face)
+        try await settle()
+        let initial = session.image?.dataProvider?.data
         var face = session.recipe.face
         face[.jaw] = -0.15
         face[.eyeSpacing] = 0.12
         session.field(\.face).wrappedValue = face
         try await settle()
-        guard initial !== session.image, session.recipe.face == face else {
+        guard let initial, let changed = session.image?.dataProvider?.data,
+              !CFEqual(initial, changed), session.recipe.face == face else {
             throw PolyCoreError.invalidOperation("The face edit did not refresh.")
         }
         try InterfaceSnapshots.save(window, as: "character-studio-face")
@@ -242,6 +256,7 @@ private actor CharacterStudioPreview {
     var arm = 0.0
     var leg = 0.0
     private var saved = StudioCharacter()
+    private var recipeURL: URL?
     var isEdited: Bool { recipe != saved }
     private var previous = [StudioCharacter]()
     private var next = [StudioCharacter]()
@@ -360,14 +375,22 @@ private actor CharacterStudioPreview {
         }
     }
 
-    @discardableResult func save() -> Bool {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "mpcharacter") ?? .json]
-        panel.nameFieldStringValue = recipe.name + ".mpcharacter"
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+    @discardableResult func save(asCopy: Bool = false) -> Bool {
+        let url: URL
+        if !asCopy, let recipeURL, FileManager.default.fileExists(atPath: recipeURL.path) {
+            url = recipeURL
+        } else {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [UTType(filenameExtension: "mpcharacter") ?? .json]
+            panel.nameFieldStringValue = recipe.name + ".mpcharacter"
+            guard panel.runModal() == .OK, let destination = panel.url else { return false }
+            url = destination
+        }
         do {
             try recipe.encoded().write(to: url, options: .atomic)
+            recipeURL = url
             saved = recipe
+            changeKey = nil
             notice = "Saved \(url.lastPathComponent)"
             return true
         } catch { self.error = error.localizedDescription; return false }
@@ -381,6 +404,7 @@ private actor CharacterStudioPreview {
             let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
             previous.removeAll(); next.removeAll()
             restore(value)
+            recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
             saved = value
             notice = "Opened \(url.lastPathComponent)"
         } catch { self.error = error.localizedDescription }

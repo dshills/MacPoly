@@ -55,13 +55,28 @@ public enum GLBExporter {
         snapshot: DocumentSnapshot,
         options: GLBExportOptions = GLBExportOptions()
     ) throws -> (data: Data, report: ExchangeConversionReport) {
-        let plan = prepareExportPlan(snapshot: snapshot, options: options)
+        try write(prepareExportPlan(snapshot: snapshot, options: options))
+    }
+
+    /// Keep the exact bind surfaces used for this conversion. A fitted coat or
+    /// glove can hide entire material slots and the skin underneath them.
+    static func studioExport(_ snapshot: DocumentSnapshot, options: GLBExportOptions) throws
+        -> (data: Data, report: ExchangeConversionReport, surfaces: [ObjectID: MeshHandle]) {
+        let plan = prepareExportPlan(snapshot: snapshot, options: options, preservePlayback: true)
+        let result = try write(plan)
+        let surfaces = plan.nodes.compactMapValues { node in
+            node.meshContentKey.flatMap { plan.packet.meshes[$0]?.meshHandle }
+        }
+        return (result.data, result.report, surfaces)
+    }
+
+    private static func write(_ plan: ExportPlan) throws -> (data: Data, report: ExchangeConversionReport) {
         var report = plan.report
 
         if report.isBlocked {
             throw ExchangeError.blocked(report)
         }
-        let unapproved = report.requiredLossCodes.subtracting(options.approvedLosses)
+        let unapproved = report.requiredLossCodes.subtracting(plan.options.approvedLosses)
         if !unapproved.isEmpty {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
@@ -170,11 +185,12 @@ public enum GLBExporter {
 
     private static func prepareExportPlan(
         snapshot: DocumentSnapshot,
-        options: GLBExportOptions
+        options: GLBExportOptions,
+        preservePlayback: Bool = false
     ) -> ExportPlan {
         // Evaluating needs most of a worker's stack in debug builds, so it
         // returns before the large frame that plans the file is entered.
-        plan(from: evaluatedScene(snapshot: snapshot, options: options))
+        plan(from: evaluatedScene(snapshot: snapshot, options: options), preservePlayback: preservePlayback)
     }
 
     private struct EvaluatedScene {
@@ -284,7 +300,7 @@ public enum GLBExporter {
                               gameAssets: gameAssets, prepared: prepared, packet: packet)
     }
 
-    private static func plan(from scene: EvaluatedScene) -> ExportPlan {
+    private static func plan(from scene: EvaluatedScene, preservePlayback: Bool) -> ExportPlan {
         var lensCameras: [String] = []
         var informationalNotes: [String] = []
         var losses = scene.losses
@@ -1207,7 +1223,8 @@ public enum GLBExporter {
 
                 if !bakedTracks.isEmpty {
                     let uniqueClipName = clipNameAllocator.allocate(clip.name, fallback: "Clip")
-                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks, extras: GLBFrameRate.extras(clip)))
+                    let extras = GLBFrameRate.extras(clip, preservePlayback: preservePlayback)
+                    bakedClips.append(BakedClipPlan(name: uniqueClipName, tracks: bakedTracks, extras: extras))
                 }
             }
         }

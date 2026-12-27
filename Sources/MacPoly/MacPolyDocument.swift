@@ -447,10 +447,6 @@ public final class MacPolyDocument: NSDocument {
                 return refuseToClose(delegate, shouldCloseSelector, contextInfo)
             }
         }
-        if !hasUnsavedChanges, !editorState.hasActivePreview, !editorState.materialNodes.hasUnfinished,
-           editorState.volumes.loss(in: editorState.committedSnapshot) == nil, !characterDrafts.isEmpty {
-            return answerClose(true, delegate, shouldCloseSelector, contextInfo)
-        }
         // Resolve any pending live preview BEFORE the dirty-document prompt (UI-01)!
         if editorState.hasActivePreview {
             let alert = NSAlert()
@@ -496,6 +492,10 @@ public final class MacPolyDocument: NSDocument {
             alert.addButton(withTitle: "Close Without It")
             guard ask(alert) == .alertSecondButtonReturn else { return refuseToClose(delegate, shouldCloseSelector, contextInfo) }
             editorState.materialNodes.discardAll()
+        }
+        // The draft already had its own prompt. Saving the scene cannot save it.
+        if !hasUnsavedChanges, !characterDrafts.isEmpty {
+            return answerClose(true, delegate, shouldCloseSelector, contextInfo)
         }
         super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
     }

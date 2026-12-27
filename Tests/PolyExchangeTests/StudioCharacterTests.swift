@@ -6,6 +6,77 @@ import PolyStorage
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testTailoringChangesOnlyTheTrunkAndPreservesBinding() throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        let original = try draft.make(animated: false)
+        draft.fittings.waist = 0.9
+        let changed = try draft.make(animated: false)
+        func points(_ result: StudioCharacter.Result) throws -> [SIMD3<Double>] {
+            let data = try XCTUnwrap(result.scene.objects[result.bodyID]?.kind.meshData)
+            let mesh = try XCTUnwrap(result.scene.meshes[data.meshID])
+            XCTAssertEqual(data.skinBinding?.skeletonID, result.skeletonID)
+            return mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
+        }
+        let a = try points(original), b = try points(changed)
+        XCTAssertEqual(a.count, b.count)
+        let moved = zip(a, b).filter { $0 != $1 }
+        XCTAssertGreaterThan(moved.count, 50)
+        for (old, new) in moved {
+            XCTAssertEqual(old.y, new.y)
+            XCTAssertGreaterThan(old.y, draft.height * draft.legs)
+            XCTAssertLessThan(old.y, draft.height * 0.8)
+            XCTAssertGreaterThanOrEqual(abs(new.x), abs(old.x))
+        }
+        draft.fittings.waist = 1.01
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
+    func testFittedClothesAndPosedGlovesSurviveDelivery() throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        draft.fittings.shoulders = 0.3
+        draft.fittings.chest = 0.45
+        draft.fittings.hips = -0.35
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.fittings.wink = -0.5
+        draft.fittings.leftHand = .fist
+        draft.fittings.rightHand = .point
+        draft.motion = .wave
+        let read = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(read, draft)
+        let result = try read.make()
+        let layers = result.scene.garments(on: result.bodyID)
+        XCTAssertEqual(layers.count, 3)
+        for id in layers {
+            XCTAssertEqual(result.scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID, result.skeletonID)
+        }
+        let controls = try XCTUnwrap(result.scene.objects[result.bodyID]?.kind.meshData?.faceControls)
+        XCTAssertEqual(controls.first { $0.name == "Blink" }?.value.x, -0.5)
+        let output = try StudioDelivery.export(result.scene, bodyID: result.bodyID)
+        let roundTrip = try GLBImporter.importGLB(data: output.data).snapshot
+        XCTAssertEqual(roundTrip.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.count, 4)
+        XCTAssertEqual(roundTrip.clips.count, 2)
+        print(output.report)
+    }
+
+    func testHandPoseCanBeClearedWithoutChangingTheCachedRig() throws {
+        var draft = StudioCharacter(.kai)
+        var preview = StudioCharacter.Preview()
+        let initial = try preview.prepare(draft, animated: true)
+        draft.fittings.leftHand = .fist
+        let fist = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(initial.skeletonID, fist.skeletonID)
+        let rigID = initial.skeletonID
+        XCTAssertNotEqual(initial.scene.skeletons[rigID]?.poseOverrides, fist.scene.skeletons[rigID]?.poseOverrides)
+        draft.fittings.leftHand = nil
+        let restored = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(initial.scene.skeletons[rigID], restored.scene.skeletons[rigID])
+        XCTAssertEqual(initial.scene.clips, restored.scene.clips)
+    }
+
     func testPreviewReusesOnlyCompatibleGeometry() throws {
         var draft = StudioCharacter()
         var cache = StudioCharacter.Preview()

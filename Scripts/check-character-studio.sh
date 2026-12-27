@@ -33,10 +33,12 @@ xcrun swiftc -swift-version 6 -enable-upcoming-feature ExistentialAny -target ar
     -lPolyMCP -lPolyJobs -lPolyMetal -lPolyExchange -lPolyEvaluation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ \
     -framework XCTest -Xlinker -rpath -Xlinker "$dev/Library/Frameworks" -Xlinker -rpath -Xlinker "$dev/usr/lib" \
     Tests/PolyEvaluationTests/Studio*Tests.swift Tests/PolyExchangeTests/Studio*Tests.swift \
+    Tests/PolyExchangeTests/GLBCharacterTests.swift Tests/PolyExchangeTests/FBXFixture.swift \
     Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
     -o "$bundle/Contents/MacOS/StudioChecks"
 
 suites=(StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+suites+=(GLBCharacterTests/testTheRateComesFromTheFile GLBCharacterTests/testRunsComeBackOnTheirOwnFrames)
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)

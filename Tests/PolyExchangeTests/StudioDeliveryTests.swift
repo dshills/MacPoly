@@ -3,8 +3,22 @@ import PolyCore
 import PolyEvaluation
 @testable import PolyExchange
 import XCTest
+import simd
 
 final class StudioDeliveryTests: XCTestCase {
+    func testOnlyMatchingStudioTimingOverridesAnEndBoundary() {
+        let clip = AnimationClip(name: "Gesture", fps: 30, startFrame: 10, endFrame: 89)
+        let tags = ["extras": GLBFrameRate.extras(clip, preservePlayback: true)]
+        XCTAssertTrue(GLBFrameRate.includesLastFrame(tags, fps: 30, last: 79))
+        XCTAssertFalse(GLBFrameRate.includesLastFrame(tags, fps: 24, last: 79))
+        XCTAssertFalse(GLBFrameRate.includesLastFrame(tags, fps: 30, last: 80))
+        XCTAssertFalse(GLBFrameRate.includesLastFrame(["extras": GLBFrameRate.extras(clip)], fps: 30, last: 79))
+        var loop = clip
+        loop.terminalKeyFrame = 90
+        let loopTags = ["extras": GLBFrameRate.extras(loop, preservePlayback: true)]
+        XCTAssertFalse(GLBFrameRate.includesLastFrame(loopTags, fps: 30, last: 80))
+    }
+
     private func adding(_ figure: NewFigure.Made, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
         try DocumentReducer.apply(command: figure.command, to: scene, selection: .init()).get().snapshot
     }
@@ -57,6 +71,9 @@ final class StudioDeliveryTests: XCTestCase {
         })
         XCTAssertEqual(Set(copy.clips.values.map(\.name)), Set(made.moves.map(\.name)))
         for clip in copy.clips.values {
+            let original = try XCTUnwrap(first.clips.values.first { $0.name == clip.name })
+            XCTAssertEqual(clip.endFrame - clip.startFrame, original.endFrame - original.startFrame, clip.name)
+            XCTAssertEqual(clip.terminalKeyFrame != nil, original.terminalKeyFrame != nil, clip.name)
             XCTAssertTrue(clip.moves(rig.id, in: copy))
             XCTAssertTrue(clip.tracks.contains { track in
                 guard case .jointRotation(rig.id, _) = track.target, let first = track.keyframes.first else { return false }
@@ -109,8 +126,33 @@ final class StudioDeliveryTests: XCTestCase {
         rigid.skinBinding?.vertexWeights = data.skinBinding?.vertexWeights.mapValues { _ in VertexSkinInfluence() } ?? [:]
         damaged.objects[hero.id]?.kind = .mesh(rigid)
         XCTAssertThrowsError(try check(damaged), "Normalized weights all on the root lose the body's other influences.")
+        damaged = copy
+        let points = try XCTUnwrap(copy.meshes[data.meshID])
+        let high = try XCTUnwrap(points.vertices.max { $0.position.y < $1.position.y })
+        let low = try XCTUnwrap(points.vertices.min { $0.position.y < $1.position.y })
+        var mixed = data
+        let highWeights = try XCTUnwrap(data.skinBinding?.vertexWeights[high.id])
+        let lowWeights = try XCTUnwrap(data.skinBinding?.vertexWeights[low.id])
+        XCTAssertNotEqual(highWeights, lowWeights)
+        mixed.skinBinding?.vertexWeights[low.id] = highWeights
+        mixed.skinBinding?.vertexWeights[high.id] = lowWeights
+        damaged.objects[hero.id]?.kind = .mesh(mixed)
+        XCTAssertThrowsError(try check(damaged), "Swapping head and foot weights preserves the sum and the set of joints.")
+        damaged = copy
+        let rig = try XCTUnwrap(copy.skeletons.values.first)
+        let hips = try HumanBones(rig).hips
+        let idle = try XCTUnwrap(copy.clips.values.first)
+        let target = TrackTarget.jointRotation(rig.id, hips)
+        XCTAssertTrue(idle.tracks.contains { $0.target == target })
+        damaged.clips[idle.id]?.tracks.removeAll { $0.target == target }
+        XCTAssertThrowsError(try check(damaged), "Idle hip motion peaks between the midpoint and endpoints.")
+        damaged = copy
         var still = data
         let key = try XCTUnwrap(still.shapeKeys.firstIndex { !$0.vertexDeltas.isEmpty })
+        let peak = try XCTUnwrap(still.shapeKeys[key].vertexDeltas.max { simd_length_squared($0.value) < simd_length_squared($1.value) })
+        still.shapeKeys[key].vertexDeltas[peak.key] = -peak.value
+        damaged.objects[hero.id]?.kind = .mesh(still)
+        XCTAssertThrowsError(try check(damaged), "Reversing a morph offset preserves its magnitude.")
         still.shapeKeys[key].vertexDeltas.removeAll()
         damaged.objects[hero.id]?.kind = .mesh(still)
         XCTAssertThrowsError(try check(damaged))

@@ -2862,7 +2862,11 @@ public enum GLBImporter {
 
             let endFrame: Int
             let terminalKeyFrame: Int?
-            if landsOnFrameBoundary && nearestFrame >= 1 {
+            if landsOnFrameBoundary && nearestFrame >= 1,
+               GLBFrameRate.includesLastFrame(animObj, fps: fps, last: nearestFrame) {
+                endFrame = nearestFrame
+                terminalKeyFrame = nil
+            } else if landsOnFrameBoundary && nearestFrame >= 1 {
                 endFrame = nearestFrame - 1
                 terminalKeyFrame = nearestFrame
             } else {

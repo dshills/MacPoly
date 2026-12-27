@@ -19,7 +19,7 @@ public enum StudioDelivery {
         // This is an in-memory conversion. Return its losses with the bytes so
         // the caller can present them before saving. Bake the actions just once.
         options.approvedLosses = Set(ExchangeLossCode.allCases)
-        let result = try GLBExporter.exportGLB(snapshot: scene, options: options)
+        let result = try GLBExporter.studioExport(scene, options: options)
         let imported = try GLBImporter.importGLB(data: result.data)
         guard !imported.isPartialPreview, !imported.report.isBlocked, imported.report.errors.isEmpty else {
             throw failure(imported.report.errors.first?.message ?? "Only a partial preview could be opened.")
@@ -29,7 +29,7 @@ public enum StudioDelivery {
         if let repair = imported.report.warnings.first(where: { $0.code == "GLB_LOOSE_VERTICES" || $0.code == "GLB_EXTRA_INFLUENCES" }) {
             throw failure(repair.message)
         }
-        let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot)
+        let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot, surfaces: result.surfaces)
         var lines = [summary], seen = Set<String>()
         if ids.contains(where: { id in
             snapshot.objects[id]?.kind.meshData?.materialSlots.contains { slot in
@@ -81,7 +81,7 @@ public enum StudioDelivery {
     }
 
     static func audit(_ source: DocumentSnapshot, ids: Set<ObjectID>, rigID: SkeletonID,
-                      reimported copy: DocumentSnapshot) throws -> String {
+                      reimported copy: DocumentSnapshot, surfaces: [ObjectID: MeshHandle] = [:]) throws -> String {
         let expected = try source.deliveringShapeKeys().settlingRigs()
         guard let rig = expected.skeletons[rigID], !rig.joints.isEmpty,
               copy.skeletons.count == 1, let other = copy.skeletons.values.first,
@@ -111,20 +111,21 @@ public enum StudioDelivery {
                 continue
             }
             let name = names.allocate(object.name, fallback: "Node")
-            guard let before = object.kind.meshData else { continue }
-            guard let original = expected.meshes[before.meshID], let part = parts.removeValue(forKey: name)?.first,
+            guard let base = object.kind.meshData else { continue }
+            guard let original = surfaces[id] ?? expected.meshes[base.meshID], let part = parts.removeValue(forKey: name)?.first,
                   let after = part.kind.meshData, let mesh = copy.meshes[after.meshID], mesh.vertexCount > 0,
                   mesh.faceCount > 0 else { throw failure("The mesh “\(name)” is missing.") }
+            let before = base.leavingOutHiddenPoints(of: expected.meshes[base.meshID], shown: original)
+            guard before.shapeKeys.map(\.name) == after.shapeKeys.map(\.name) else { throw failure("Morph targets changed on “\(name)”.") }
             if let originalSkin = before.skinBinding {
-                guard let binding = after.skinBinding, binding.weightReport(mesh: mesh, skeleton: other).isValid,
-                      before.modifiers.contains(where: \.enabled) || weightedBones(originalSkin) == weightedBones(binding) else {
+                guard let binding = after.skinBinding, binding.weightReport(mesh: mesh, skeleton: other).isValid else {
                     throw failure("“\(name)” lost its binding or normalized skin weights.")
                 }
+                try checkSkin(name, original, originalSkin, before.shapeKeys, mesh, binding, after.shapeKeys)
                 skins += 1
                 vertices += mesh.vertexCount
             } else if after.skinBinding != nil { throw failure("“\(name)” acquired an unexpected skin.") }
 
-            guard before.shapeKeys.map(\.name) == after.shapeKeys.map(\.name) else { throw failure("Morph targets changed on “\(name)”.") }
             if !before.shapeKeys.isEmpty { shapes.append((before.shapeKeys, after.shapeKeys)) }
             for (a, b) in zip(before.shapeKeys, after.shapeKeys) {
                 // UV and material seams can split vertices. Compare movement
@@ -153,12 +154,44 @@ public enum StudioDelivery {
             "\n\(vertices) vertices with normalized weights · \(morphs) morphs · \(copy.clips.count) clips · \(materials.count) materials"
     }
 
-    private static func weightedBones(_ skin: MeshSkinBinding) -> Set<UInt16> {
-        var bones = Set<UInt16>()
-        for pull in skin.vertexWeights.values {
-            for i in pull.slots where pull.share(i) > 0 { bones.insert(pull.joint(i)) }
+    /// glTF stores positions in Float32 and may split a point at each UV,
+    /// normal or material seam. Each copy must match a source point at that
+    /// position, including its individual pulls and all of its shape offsets.
+    private static func checkSkin(_ name: String, _ source: MeshHandle, _ skin: MeshSkinBinding, _ shapes: [ShapeKey],
+                                  _ copy: MeshHandle, _ imported: MeshSkinBinding, _ keys: [ShapeKey]) throws {
+        defer { withExtendedLifetime((source, copy)) {} }
+        var points = [SIMD3<Float>: [UInt64]]()
+        for vertex in source.vertices {
+            let p = SIMD3<Float>(SIMD3<Double>(pgVec3d: vertex.position))
+            points[p, default: []].append(vertex.id)
         }
-        return bones
+        var unseen = Set(points.keys)
+        func matches(_ a: VertexSkinInfluence, _ b: VertexSkinInfluence) -> Bool {
+            for i in a.slots where a.share(i) > 0 {
+                let bone = a.joint(i)
+                if abs(a.total(of: bone) - b.total(of: bone)) > 1e-5 { return false }
+            }
+            return true
+        }
+        for (i, vertex) in copy.vertices.enumerated() {
+            if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+            let p = SIMD3<Float>(SIMD3<Double>(pgVec3d: vertex.position))
+            guard let pull = imported.vertexWeights[vertex.id], let candidates = points[p] else {
+                throw failure("A bind position or skin weight is missing on “\(name)”.")
+            }
+            let found = candidates.contains { id in
+                guard let original = skin.vertexWeights[id], matches(original, pull), matches(pull, original) else { return false }
+                for index in shapes.indices {
+                    let a = shapes[index].vertexDeltas[id] ?? .zero
+                    let b = keys[index].vertexDeltas[vertex.id] ?? .zero
+                    if simd_distance_squared(a, b) > 1e-10 { return false }
+                }
+                return true
+            }
+            guard found else { throw failure("Skin weights or morph offsets changed on “\(name)” at vertex \(vertex.id).") }
+            unseen.remove(p)
+        }
+        guard unseen.isEmpty else { throw failure("“\(name)” lost bind positions.") }
     }
 
     private static func usedMaterials(_ data: MeshObjectData, _ mesh: MeshHandle, in scene: DocumentSnapshot) -> [MaterialResource] {
@@ -185,7 +218,12 @@ public enum StudioDelivery {
                 throw failure("Animation is missing or the frame rate changed in “\(clip.name)”.")
             }
             let last = (clip.terminalKeyFrame ?? clip.endFrame) - clip.startFrame
-            for offset in Set([0, last / 2, last]).sorted() {
+            guard last >= 0, found.endFrame - found.startFrame == clip.endFrame - clip.startFrame,
+                  (found.terminalKeyFrame ?? found.endFrame) - found.startFrame == last else {
+                throw failure("The playback range changed in “\(clip.name)”.")
+            }
+            for offset in 0...last {
+                try Task.checkCancellation()
                 let (before, a) = try pose(source, rig, clip, clip.startFrame + offset)
                 let (after, b) = try pose(copy, other, found, found.startFrame + offset)
                 for (joint, twin) in zip(rig.joints, other.joints) {

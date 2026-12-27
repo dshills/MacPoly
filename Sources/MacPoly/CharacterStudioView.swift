@@ -117,7 +117,7 @@ struct CharacterStudioView: View {
 
     private var stage: some View {
         GeometryReader { g in
-            let size = min(g.size.width * 1.22, g.size.height - 38)
+            let size = session.portrait ? min(g.size.width * 1.36, g.size.height + 16) : min(g.size.width * 1.22, g.size.height - 38)
             ZStack {
                 RadialGradient(colors: [Color(red: 0.32, green: 0.40, blue: 0.47), Color(red: 0.115, green: 0.146, blue: 0.19)],
                                center: .init(x: 0.46, y: 0.35), startRadius: 10, endRadius: g.size.height * 0.83)
@@ -256,6 +256,10 @@ struct CharacterStudioView: View {
         slider("Head share", \.head, draft.headRange)
         slider("Leg share", \.legs, draft.legRange)
         slider("Build", \.width, StudioCharacter.widths)
+        slider("Shoulder contour", \.fittings.shoulders, -1...1)
+        slider("Chest", \.fittings.chest, -1...1)
+        slider("Waist", \.fittings.waist, -1...1)
+        slider("Hips", \.fittings.hips, -1...1)
         slider("Muscle definition", \.tone)
         heading("Hands")
         slider("Hand size", \.hand.size, 0.6...1.6)
@@ -288,15 +292,23 @@ struct CharacterStudioView: View {
     @ViewBuilder private var expression: some View {
         heading("Blend expressions")
         slider("Smile", \.smile)
+        slider("Smile side", \.fittings.asymmetricSmile, -1...1)
         slider("Brows", \.brows, -1...1)
         slider("Blink", \.blink)
+        slider("Wink", \.fittings.wink, -1...1)
         slider("Open jaw", \.jaw)
-        if draft.face.style == .anime { slider("Gaze", \.gaze, -1...1) }
+        if draft.face.style == .anime {
+            slider("Squint", \.fittings.squint)
+            slider("Gaze left / right", \.gaze, -1...1)
+            slider("Gaze down / up", \.fittings.lookUp, -1...1)
+        }
         Toggle("Fitted teeth", isOn: session.field(\.teeth))
         Toggle("Blink during motion", isOn: session.field(\.autoBlink))
         Button("Neutral expression") {
             var copy = draft
             copy.smile = 0; copy.brows = 0; copy.blink = 0; copy.jaw = 0; copy.gaze = 0
+            copy.fittings.asymmetricSmile = 0; copy.fittings.wink = 0; copy.fittings.lookUp = 0
+            copy.fittings.squint = 0
             session.edit(copy)
         }
     }
@@ -336,6 +348,9 @@ struct CharacterStudioView: View {
             }
             if draft.layers != nil {
                 slider("Fringe over eyes", \.fringe)
+                slider("Highlight position", \.fittings.tones.shineHeight)
+                slider("Shine", \.fittings.tones.shineStrength)
+                slider("Root shade", \.fittings.tones.darkness)
                 slider("Swing", \.swing)
                 slider("Stiffness", \.stiffness)
             } else {
@@ -359,6 +374,20 @@ struct CharacterStudioView: View {
         tint("Top", \.top)
         tint("Bottom", \.bottom)
         tint("Footwear", \.shoes)
+        Divider()
+        heading("Fitted layers")
+        Picker("Outerwear", selection: session.field(\.fittings.outerwear)) {
+            ForEach(StudioCharacter.Fittings.Outerwear.allCases, id: \.self) { layer in
+                Text(layer.rawValue.capitalized).tag(layer)
+            }
+        }
+        if draft.fittings.outerwear != .none {
+            slider("Ease", \.fittings.ease)
+            slider("Sleeves", \.fittings.sleeves)
+        }
+        Toggle("Boots", isOn: session.field(\.fittings.boots))
+        Toggle("Gloves", isOn: session.field(\.fittings.gloves))
+        if draft.fittings.outerwear != .none || draft.fittings.boots || draft.fittings.gloves { tint("Trim", \.fittings.trim) }
         if draft.outfit == .pleated {
             heading("Pleated skirt")
             slider("Length", \.hem)
@@ -385,10 +414,23 @@ struct CharacterStudioView: View {
         }
         stat("Frame", "\(session.step * session.frameCount / 24) / \(session.frameCount)")
         Divider()
+        heading("Hand poses")
+        handPose("Left", \.fittings.leftHand)
+        handPose("Right", \.fittings.rightHand)
+        Divider()
         heading("Rest measurements")
         stat("Shoulder to wrist", String(format: "%.1f cm", session.arm * 100))
         stat("Hip to ankle", String(format: "%.1f cm", session.leg * 100))
         Text("The selected motion and idle are included in the scene and GLB. Preview uses 24 intervals per clip.")
             .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private func handPose(_ side: String, _ key: WritableKeyPath<StudioCharacter, HandPose.Ready?>) -> some View {
+        Picker(side, selection: session.field(key)) {
+            Text("From clip").tag(HandPose.Ready?.none)
+            ForEach(HandPose.Ready.allCases.filter { $0 != .hip }, id: \.self) { pose in
+                Text(pose.title).tag(Optional(pose))
+            }
+        }
     }
 }

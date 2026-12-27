@@ -41,6 +41,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var motion = HumanMove.idle
     public var speed = 1.0
     public var autoBlink = true
+    private var customization: Fittings?
+    public var fittings: Fittings {
+        get { customization ?? Fittings() }
+        set { customization = newValue == Fittings() ? nil : newValue }
+    }
 
     public init(_ preset: Preset = .mira) {
         name = preset.rawValue
@@ -87,7 +92,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
-        guard Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
+        guard fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
               unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
               (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
@@ -126,8 +131,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         try Task.checkCancellation()
         let id = ObjectID(), label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let made = try NewFigure.add(body, name: label, objectID: id, at: place, blinks: autoBlink,
-                                     moves: .init(moves: []), hair: nil,
-                                     skirt: outfit == .layered ? .layeredSkirt : nil, to: base)
+                                     moves: .init(moves: []), hair: nil, to: base)
         var scene = base
         func apply(_ command: @autoclosure () throws -> DocumentCommand) throws {
             try Task.checkCancellation()
@@ -136,6 +140,17 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         try apply(made.command)
         if scene.objects[id]?.figure == nil { try apply(.setFigure(objectID: id, FigureShape(body))) }
+        if let meshID = scene.objects[id]?.kind.meshData?.meshID, let original = scene.meshes[meshID] {
+            let shaped = try torso(original)
+            if shaped !== original {
+                try apply(.replaceMesh(meshID: meshID, newMesh: shaped, label: "Shape torso"))
+            }
+        }
+        let layersToFit = garments
+        if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
+        if outfit == .layered {
+            try apply(scene.ruffleCommand(NewFigure.Skirt.layeredSkirt.fitted(to: body), on: id).command)
+        }
         if outfit == .pleated {
             try apply(scene.studioGarmentCommand(for: id, length: hem, flare: flare, drape: drape, color: bottom))
         }
@@ -146,6 +161,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if let layers {
                 style = try scene.drawnStyle(layers, on: id)
                 style.overEyes = fringe
+                style.tones = fittings.tones
                 style.swing = HairSwing(swing: swing, stiffness: stiffness)
             } else {
                 style = HairStyle(cut, length: length, volume: volume, part: part, curl: curl, color: hair)
@@ -173,6 +189,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             clipID = clips.moves.first?.clipID
             scene = try HairMotion.onNewFigure(rig.id, in: scene)
         }
+        scene = try posingHands(scene, rig: rig.id)
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -183,8 +200,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
 
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
         var controls = data.faceControls
-        let values = ["Smile": SIMD2(0.0, smile), "Open Mouth": [0, -jaw], "Blink": [0, blink],
-                      "Brows": [0, brows], "Look": [gaze, 0]]
+        let values = ["Smile": SIMD2(fittings.asymmetricSmile, smile), "Open Mouth": [0, -jaw], "Blink": [fittings.wink, blink],
+                      "Brows": [0, brows], "Look": [gaze, fittings.lookUp], "Squint": [0, fittings.squint]]
         for i in controls.indices {
             if let value = values[controls[i].name] { controls[i].value = value }
         }
@@ -212,12 +229,18 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.motion = .idle; key.speed = 1
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
+            key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
+            key.fittings.squint = 0
+            key.fittings.leftHand = nil; key.fittings.rightHand = nil
             key.skin = .zero; key.eyes = .zero; key.roughness = 0; key.scatter = 0
-            key.top = .zero; key.shoes = .zero
+            if recipe.fittings.outerwear == .none { key.top = .zero }
+            if !recipe.fittings.gloves && !recipe.fittings.boots { key.shoes = .zero }
             if recipe.outfit == .fitted || recipe.outfit == .shorts { key.bottom = .zero }
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.fittings.leftHand = nil
+                original.fittings.rightHand = nil
                 let made = try original.make(animated: false)
                 try Task.checkCancellation()
                 standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID)
@@ -257,6 +280,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+            scene = try recipe.posingHands(scene, rig: standing.skeletonID)
             return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID)
         }
     }

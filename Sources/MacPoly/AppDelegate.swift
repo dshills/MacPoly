@@ -116,6 +116,10 @@ public final class MacPolyDocumentController: NSDocumentController {
     }
 
     @objc public func openDocumentAction(_ sender: Any?) {
+        if let studio = NSApp.keyWindow?.windowController as? CharacterStudioWindow {
+            if !studio.session.busy { studio.session.open() }
+            return
+        }
         presentOpenPanel(inNewWindow: false)
     }
 
