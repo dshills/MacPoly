@@ -597,18 +597,14 @@ internal enum RenderCommand {
             }
         )
 
-        // 10. Clean up any sibling .tmp. partial files on cancellation or failure
-        if progress.state == .cancelled || cancellationToken.isCancelled || progress.failedFrame != nil {
-            cleanupTemporaryRenderFiles(in: outputTarget.outputDirectory)
-        }
-
+        // The runner removes its own staging files. Other writers may share this directory.
         // RenderSettings samples are raster MSAA. Report path tracing samples
         // separately from the last successfully completed frame, even on error.
         let engineLabel: String? = options.engine == .pathTracer ? "pathtracer" : nil
         let requestedSamples = options.engine == .pathTracer ? tracing.samplesPerPixel : effectiveSettings.samplesPerPixel
         let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
 
-        // 11. Handle movie encoding if requested
+        // 10. Handle movie encoding if requested
         if let movieFormat, let movieOutputURL {
             var warnings: [CLIDiagnostic] = []
             var errors: [CLIDiagnostic] = []
@@ -1102,7 +1098,7 @@ internal enum RenderCommand {
             warnings.append(CLIDiagnostic(
                 code: "cli.interrupted",
                 severity: .warning,
-                message: "Render was interrupted by signal; \(progress.completedFrames) verified frame(s) preserved and partial temporary files removed.",
+                message: "Render was interrupted by signal; \(progress.completedFrames) verified frame(s) preserved.",
                 suggestedAction: outputTarget.isSequence
                     ? "Re-run with '--resume' to render the remaining frames."
                     : "Re-run the command to render the frame."
@@ -1223,22 +1219,6 @@ internal enum RenderCommand {
             cleaned = String(cleaned.prefix(120))
         }
         return cleaned
-    }
-
-    static func cleanupTemporaryRenderFiles(in directory: URL) {
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: []
-        ) else {
-            return
-        }
-        for url in entries {
-            let name = url.lastPathComponent
-            if name.hasPrefix(".") && name.contains(".tmp.") {
-                unlink(url.path)
-            }
-        }
     }
 
     private static func collectRenderOutputs(
