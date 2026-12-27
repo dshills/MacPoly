@@ -179,7 +179,11 @@ public extension GeometryFieldProgram {
             .init("age", .simulationZone, inputs: ["initial": "start", "speed": "speed"], key: "advance"),
             .init("grown", .mapRange, inputs: ["value": "age", "fromLow": "zero", "fromHigh": "fade",
                                               "toLow": "zero", "toHigh": "one"], key: "smooth"),
-            .init("visible", .greaterThan, inputs: ["a": "grown", "b": "zero"])
+            // Roundoff at the front can leave a positive scale too small for a placement.
+            // Keep the smooth field intact and include the exact transform minimum.
+            .init("minimumScale", .constant, value: .float(Transform.minScaleMagnitude)),
+            .init("tooSmall", .lessThan, inputs: ["a": "grown", "b": "minimumScale"]),
+            .init("visible", .not, inputs: ["value": "tooSmall"])
         ], groups: [advance], outputs: ["scale": "grown", "selection": "visible"])
     }
 }
