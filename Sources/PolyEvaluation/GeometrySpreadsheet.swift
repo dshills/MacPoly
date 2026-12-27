@@ -17,6 +17,25 @@ public struct GeometrySpreadsheet: Sendable {
     public let rows: [Row]
     public let checkpoint: GeometryFieldCheckpoint?
 
+    /// Prepare a rooted Fields editor draft at the frame shown in the sheet.
+    public static func previewInputs(for host: ObjectID, draft: GeometryNodeGraph, snapshot: DocumentSnapshot,
+                                     frame: Int, evaluator: SceneEvaluator) throws -> (graph: GeometryNodeGraph, scene: GeometryNodeScene?) {
+        let clipID = snapshot.shownClip?.id
+        var graph = draft
+        if snapshot.propertyAnimation != nil, var mesh = snapshot.objects[host]?.kind.meshData {
+            // Sample playback on the document, then project onto a copy containing the unsaved fields.
+            // Keyed sockets take precedence in the preview only. Apply keeps the authored values.
+            let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame)
+            var preview = snapshot
+            mesh.geometryGraph = draft
+            preview.objects[host]?.kind = .mesh(mesh)
+            graph = pose.projectedSnapshot(from: preview).objects[host]?.kind.meshData?.geometryGraph ?? draft
+        }
+        // Scene references evaluate their own pose from the original document.
+        let scene = try evaluator.geometryScene(for: host, graph: graph, snapshot: snapshot, clipID: clipID, frame: frame)
+        return (graph, scene)
+    }
+
     public static func inspect(graph: GeometryNodeGraph, input: MeshHandle, nodeID: NodeID,
                                domain: GeometryFieldDomain, frame: Int = 0,
                                resume: GeometryFieldCheckpoint? = nil,

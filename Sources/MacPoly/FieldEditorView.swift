@@ -264,8 +264,9 @@ struct FieldEditorView: View {
             let nodeID = open?.unfoldedID(node.id) ?? node.id
             let job = Task.detached(priority: .userInitiated) { [draft, mesh, nodeID, domain, frame, offset, limit, objectID] in
                 let cache = bake ? try SimulationCache(directory: directory, diskQuotaBytes: 128 << 20) : nil
-                let scene = try evaluator.geometryScene(for: objectID, graph: draft, snapshot: snapshot, frame: frame)
-                return try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: nodeID, domain: domain,
+                let (graph, scene) = try GeometrySpreadsheet.previewInputs(for: objectID, draft: draft, snapshot: snapshot,
+                                                                         frame: frame, evaluator: evaluator)
+                return try GeometrySpreadsheet.inspect(graph: graph, input: mesh, nodeID: nodeID, domain: domain,
                     frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned, simulationCache: cache, scene: scene)
             }
             running = true
