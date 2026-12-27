@@ -31,34 +31,34 @@ final class DeliveryTests: XCTestCase {
         var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
                                 shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
         let backend = MockFrameRenderBackend()
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v2/\(backend.engineName)/delivery-1"
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v3/\(backend.engineName)/delivery-1"
         func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
         XCTAssertEqual(identity(), previous)
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-v7")
+        XCTAssertEqual(identity(), previous + "/exr-v9")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-v8")
+        XCTAssertEqual(current, previous + "/exr-d9")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
     }
 
     func testResumeRejectsEarlierRendererInStagedAndPublishedDeliveries() throws {
-        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)",
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v2",
                                 current: RenderJobRequest.defaultRendererBuild)
-        // The same product and settings previously produced different shadow visibility.
+        // The same product and settings previously produced different sky colors at the poles.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "v6" : "v5")-\(digest)"
+            let previous = "\(base)-metal-visibility-\(denoise ? "v8" : "v7")-\(digest)"
             try checkDeliveryResume(previous: previous,
                                     current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
         }

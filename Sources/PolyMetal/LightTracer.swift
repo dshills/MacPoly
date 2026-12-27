@@ -12,7 +12,9 @@ struct CPUSky: Sendable {
     func light(_ d: SIMD3<Float>) -> SIMD3<Float> {
         guard strength > 0 else { return .zero }
         let c = cos(turn), s = sin(turn), x = d.x * c - d.z * s, z = d.x * s + d.z * c
-        let u = atan2(z, x) / (2 * .pi) + 0.5, v = acos(min(1, max(-1, d.y))) / .pi
+        // Match the Metal meridian even when rotation produces negative zero.
+        let u: Float = x == 0 && z == 0 ? 0.5 : atan2(z, x) / (2 * .pi) + 0.5
+        let v = acos(min(1, max(-1, d.y))) / .pi
         let i = (min(height - 1, Int(v * Float(height))) * width + min(width - 1, max(0, Int(u * Float(width))))) * 4
         return SIMD3<Float>(values[i], values[i + 1], values[i + 2]) * strength
     }

@@ -986,6 +986,12 @@ inline float2 sampleConcentricDisk(float u1, float u2) {
     return r * float2(cos(theta), sin(theta));
 }
 
+// Use longitude zero at either pole, including signed zeros. Sky radiance and
+// the sampling density must choose the same meridian for an axial ray.
+inline float ptSkyU(float3 r) {
+    return all(r.xz == float2(0.0f)) ? 0.5f : atan2(r.z, r.x) * (0.5f * kPTInvPi) + 0.5f;
+}
+
 // Equirectangular HDRI sampling (exact match to MacPolyShaders.metal)
 inline float3 sample_hdri_equirect(
     texture2d<float, access::sample> hdriTex,
@@ -997,8 +1003,7 @@ inline float3 sample_hdri_equirect(
     float c = cos(rotationRadians);
     float s = sin(rotationRadians);
     float3 r = float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
-    float phi = atan2(r.z, r.x);
-    float u = phi * (0.5f * kPTInvPi) + 0.5f;
+    float u = ptSkyU(r);
     float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
     float3 col = hdriTex.sample(hdriSampler, float2(u, v), level(0.0f)).rgb;
     return all(isfinite(col)) ? max(col, float3(0.0f)) : float3(0.0f);
@@ -3996,7 +4001,7 @@ inline float3 ptOutOfSky(float3 r, float turn) {
 inline float ptSkyDensity(device const float* sky, float3 r) {
     uint w = uint(sky[0]), h = uint(sky[1]);
     float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
-    uint x = min(uint((atan2(r.z, r.x) * (0.5f * kPTInvPi) + 0.5f) * float(w)), w - 1u), y = min(uint(v * float(h)), h - 1u);
+    uint x = min(uint(ptSkyU(r) * float(w)), w - 1u), y = min(uint(v * float(h)), h - 1u);
     device const float* rows = sky + 8;
     device const float* row = rows + h + y * w;
     float chance = (rows[y] - (y > 0u ? rows[y - 1u] : 0.0f)) * (row[x] - (x > 0u ? row[x - 1u] : 0.0f));
