@@ -313,6 +313,63 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testProfileAxisPixelOnCPU() throws { try checkProfileAxisPixel(onChip: false) }
+    func testProfileAxisPixelOnMetal() throws { try checkProfileAxisPixel(onChip: true) }
+
+    /// A nonfinite profile can erase just one pixel when the tracer cleans up the final radiance.
+    private func checkProfileAxisPixel(onChip: Bool) throws {
+        let side = 32, center = 16 * side + 16
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, transparentBackground: true, calibrated: true)
+        let tracer = onChip ? try MetalPathTracer(device: chip()) : nil
+        typealias Pixel = (position: SIMD4<Float>, direct: SIMD4<Float>, beauty: SIMD4<Float>)
+        func pixel(at place: SIMD3<Double>, profile: LightProfile? = nil) throws -> Pixel {
+            let shaping = LightShaping(sourceRadius: 0, pattern: profile.map(LightPattern.profile))
+            let data = LightData(kind: .point, intensity: 30, shaping: shaping)
+            let scene = try packet([Lamp(data: data, place: place, turn: .identity)])
+            var output: PathTraceTile?
+            if let tracer {
+                _ = try tracer.renderTiles(packet: scene, settings: settings, plan: plan) { output = $0 }
+            } else {
+                _ = try CPUPathTracer().renderTiles(packet: scene, settings: settings, plan: plan) { output = $0 }
+            }
+            let tile = try XCTUnwrap(output)
+            let pick = try XCTUnwrap(tile.passes["ObjectID"]?[center].x.bitPattern)
+            XCTAssertEqual(scene.pickIDToObjectID[pick], floorID)
+            XCTAssertEqual(tile.beauty[center].w, 1)
+            return (try XCTUnwrap(tile.passes["Position"]?[center]), try XCTUnwrap(tile.passes["Direct"]?[center]), tile.beauty[center])
+        }
+
+        // The two renderers jitter this pixel differently. With one sample its Position is the actual hit.
+        let hit = try pixel(at: [0, 2, 0]).position
+        XCTAssertEqual(hit.y, 0, accuracy: 1e-5)
+        func flat(_ columns: Int) throws -> LightProfile {
+            try LightProfile(name: "Flat \(columns)", columns: columns,
+                             levels: Array(repeating: UInt16.max, count: LightProfile.rows * columns))
+        }
+        let radial = try flat(1), full = try flat(LightProfile.fullColumns)
+        let wash = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Wall Washer" })
+        for dx in [0.0, 0.015625] {
+            let place = SIMD3(Double(hit.x) + dx, Double(hit.y) + 2, Double(hit.z))
+            let bare = try pixel(at: place)
+            XCTAssertEqual(bare.position, hit)
+            // A positive lamp offset puts the receiver on the negative X side of the profile.
+            let level = wash.strength(ahead: atan2(dx, 2) * 180 / .pi, around: dx == 0 ? 0 : 180)
+            for (profile, gain) in [(radial, 1.0), (full, 1.0), (wash, level)] {
+                let lit = try pixel(at: place, profile: profile)
+                XCTAssertEqual(lit.position, hit)
+                for (pass, actual, reference) in [("Direct", lit.direct, bare.direct), ("Beauty", lit.beauty, bare.beauty)] {
+                    for c in 0..<3 {
+                        let label = "\(profile.name), dx \(dx), \(pass)[\(c)]"
+                        XCTAssertGreaterThan(reference[c], 0.01, label)
+                        XCTAssertGreaterThan(actual[c], 0, label)
+                        XCTAssertEqual(actual[c] / reference[c], Float(gain), accuracy: gain == 1 ? 1e-5 : 1e-3, label)
+                    }
+                }
+            }
+        }
+    }
+
     /// Profiles and pictures look the same from both renderers.
     func testPatternsMatchOnBothRenderers() throws {
         let wash = try XCTUnwrap(LightProfile.builtIn.last), spot = LightProfile.builtIn[2]
