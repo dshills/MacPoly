@@ -1663,6 +1663,40 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(try lowest(on), try lowest(flat), accuracy: 1e-4)
     }
 
+    func testGeneratedHairRefitsAfterHeelChangesAndReopen() throws {
+        let figure = ObjectID(), url = URL(fileURLWithPath: "/Hero.macpoly")
+        let source = try walker(figure, in: .makeEmpty()).rememberingImport(of: url)
+        let file = try walker(ObjectID(), isLarge: true, in: .makeEmpty()).rememberingImport(of: url)
+        func mesh(_ id: ObjectID, in scene: DocumentSnapshot) throws -> MeshHandle {
+            try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        }
+        for cut in [HairStyle.Cut.short, .long] {
+            let style = HairStyle(cut), id = ObjectID()
+            let hair = try reopened(run(source.hairCommand(style, on: figure, objectID: id).command, source))
+            let locked = try run(.setLocked(objectIDs: [id], locked: true), hair)
+            XCTAssertThrowsError(try run(locked.dressCommand([Garment(.boots, boot: .heeled)], on: figure).command, locked)) { error in
+                guard case PolyCoreError.objectLocked(id) = error else { return XCTFail("Unexpected error \(error)") }
+            }
+            let original = try mesh(id, in: hair)
+            let shaped = try XCTUnwrap(original.bent(to: original.vertices.map { SIMD3<Double>(pgVec3d: $0.position) + [0.01, 0, 0] }))
+            let edited = try run(.replaceMesh(meshID: original.meshID, newMesh: shaped, label: "Shape Hair"), hair)
+            for hand in [false, true] {
+                let start = hand ? edited : hair
+                let high = try reopened(run(start.dressCommand([Garment(.boots, boot: .heeled)], on: figure).command, start))
+                let low = try reopened(run(high.dressCommand([Garment(.boots)], on: figure).command, high))
+                for scene in [high, low] {
+                    let result = try XCTUnwrap(scene.replacingImport(with: file, edited: .replace))
+                    let next = try reopened(run(result.command(), scene))
+                    let expected = try run(next.hairCommand(style, on: figure, replacing: id).command, next)
+                    let name = try XCTUnwrap(next.objects[id]?.name)
+                    XCTAssertEqual(result.figures.first?.refitted.contains(name), !hand, cut.rawValue)
+                    let actual = try mesh(id, in: next), generated = try mesh(id, in: expected)
+                    XCTAssertEqual(actual.contentHashHex == generated.contentHashHex, !hand, cut.rawValue)
+                }
+            }
+        }
+    }
+
     /// Straps are laid on a new body together with the clothes and stay there. One that somebody shaped goes along once, with the bones of its hooks. Flat boots, block heels, and a second figure.
     func testStrapsMoveOnce() throws {
         let figure = ObjectID(), url = URL(fileURLWithPath: "/Hero.macpoly"), file = try walker(ObjectID(), isLarge: true, in: .makeEmpty()).rememberingImport(of: url)
@@ -1683,13 +1717,13 @@ final class HeelHeightTests: XCTestCase {
             let bones = try rig(id, scene), rest = bones.restWorldMatrices(), all = try points(strap, scene), used = Set(try XCTUnwrap(scene.objects[strap]?.kind.meshData?.skinBinding).vertexWeights.values.flatMap { $0.shares.map { Int($0.bone) } })
             return try used.filter { bones.joints[$0].name.hasPrefix("Hook ") }.map { i in let place = try XCTUnwrap(rest[bones.joints[i].id]).transformPoint(.zero); return all.map { simd_distance($0, place) }.min() ?? 0 }.max() ?? 0
         }
-        for pieces in [[Garment(.trousers), Garment(.boots)], [Garment(.trousers), Garment(.boots, boot: .heeled)]] {
+        for pieces in [[], [Garment(.trousers)], [Garment(.trousers), Garment(.boots)], [Garment(.trousers), Garment(.boots, boot: .heeled)]] {
             var scene = try walker(figure, in: .makeEmpty()).rememberingImport(of: url)
-            scene = try run(scene.dressCommand(pieces, on: figure).command, scene)
+            if !pieces.isEmpty { scene = try run(scene.dressCommand(pieces, on: figure).command, scene) }
             for set in [StrapSet.thigh, .belt] { scene = try run(scene.strapSetCommand(set, on: figure).command, scene) }
             let bodies = scene.objectOrder.filter { scene.objects[$0]?.kind.meshData?.skinBinding != nil }
             for isShaped in [false, true] {
-                let name = "\(pieces[1].boot) \(isShaped ? "shaped" : "as made")", straps = scene.straps(on: figure)
+                let name = "\(pieces.map(\.kind)) \(pieces.contains(where: \.isHeeled) ? "heeled" : "flat") \(isShaped ? "shaped" : "as made")", straps = scene.straps(on: figure)
                 let thigh = try XCTUnwrap(straps.first { scene.objects[$0]?.strap?.route.part == .leftThigh }), belt = try XCTUnwrap(straps.first { scene.objects[$0]?.strap?.route.part == .hips })
                 var before = scene
                 // Somebody made both a little thicker, and put another strap a little further out.

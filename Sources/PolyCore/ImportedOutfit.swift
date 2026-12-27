@@ -62,7 +62,17 @@ extension DocumentSnapshot {
                 }
             }
             let pieces = before.garments(on: wearer), same = before.garmentsAsMade(on: wearer), laces = before.straps(on: wearer), laid = laces.isEmpty ? [] : before.strapsAsMade(on: wearer)
-            if !same.isEmpty, let next = try? fitted(dressCommand(wardrobe(on: wearer), on: wearer).command) {
+            // Dressing lays the straps too. With no clothes to remake, lay the
+            // generated straps directly and use the same protection for edited ones.
+            let fitting: DocumentCommand?
+            if !same.isEmpty {
+                fitting = try? dressCommand(wardrobe(on: wearer), on: wearer).command
+            } else if pieces.isEmpty, !laid.isEmpty, let commands = try? layingStraps(on: wearer, after: []), !commands.isEmpty {
+                fitting = .batch(commands: commands, label: "Fit Straps")
+            } else {
+                fitting = nil
+            }
+            if let fitting, let next = try? fitted(fitting) {
                 let old = self
                 self = next
                 made.formUnion(same)

@@ -209,6 +209,23 @@ public extension DocumentSnapshot {
             commands.append(.replaceMesh(meshID: data.meshID, newMesh: shaped, label: "Heel Height"))
         }
 
+        // Check for hand edits against the original head and mesh. Even a rigid
+        // lift changes the last bits of vertex positions, and longer locks may
+        // meet the shoulders differently when laid out on the raised body.
+        let locks = hair(on: wearer).filter { objects[$0]?.hair?.layers == nil }
+        if !locks.isEmpty, let before = try? dressedHead(of: wearer) {
+            // Measure the new head without applying the command early. A locked
+            // mesh must still refuse the entire dress operation at commit time.
+            var raised = self
+            raised.skeletons[rig.id] = next
+            for case .replaceMesh(let meshID, let mesh, _, _) in commands { raised.meshes[meshID] = mesh }
+            if let after = try? raised.dressedHead(of: wearer) {
+                for id in locks {
+                    commands += try layingHair(id, from: before, to: after, isShort: true)
+                }
+            }
+        }
+
         // Goals of feet, hands, knees and elbows rise with the body. A thing that a hand reaches for stays where it is.
         let legs = Set(rig.ikConstraints.flatMap(\.objectIDs).filter { if case .empty = objects[$0]?.kind { true } else { false } }), place = rigPlace(of: rig) ?? matrix_identity_double4x4
         var rises = [ObjectID: SIMD3<Double>](), places = [ObjectID: Transform]()
