@@ -783,12 +783,85 @@ final class PolyJobsTests: XCTestCase {
         let backend = MockFrameRenderBackend()
         let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan, backend: backend)
         XCTAssertEqual(backend.renderedCallCount, 0)
+        XCTAssertNil(result.manifestURL, "A late arrival must not be advertised as this job's manifest")
         XCTAssertEqual(try Data(contentsOf: manifest), original)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [manifest.lastPathComponent])
         guard case .failed(let reason) = result.state else {
             return XCTFail("Expected a manifest collision, got \(result.state)")
         }
         XCTAssertTrue(reason.contains(manifest.lastPathComponent), reason)
+    }
+
+    func testRefuseExistingKeepsRestoredManifestDuringCheckpointFailureAndCancellation() throws {
+        enum Outcome: Sendable { case checkpoint, frameCollision, cancel }
+        for outcome in [Outcome.checkpoint, .frameCollision, .cancel] {
+            let dir = try makeTempDirectory()
+            let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: dir, filenamePrefix: "Turn")
+            let request = RenderJobRequest(snapshot: makeWindmillFixture(width: 64, height: 64).snapshot, target: target)
+            let manifest = try XCTUnwrap(target.manifestURL)
+            let restored = Data("artist's replacement manifest".utf8)
+            let first = target.frameURL(for: 0)
+            let second = target.frameURL(for: 1)
+            let token = RenderCancellationToken()
+            let backend = MockFrameRenderBackend(onFrameRendered: { frame, _ in
+                guard frame == 1 else { return }
+                do {
+                    let previous = try RenderSequenceManifest.parseCanonicalJSON(from: Data(contentsOf: manifest))
+                    XCTAssertEqual(previous.frames.map(\.frame), [0])
+                    try restored.write(to: manifest, options: .atomic)
+                    switch outcome {
+                    case .checkpoint: break
+                    case .frameCollision: try FileManager.default.copyItem(at: first, to: second)
+                    case .cancel: token.cancel()
+                    }
+                } catch {
+                    XCTFail("Failed to restore files during rendering: \(error)")
+                }
+            })
+            let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+                preflight: try RenderJobRunner.preflight(request: request), backend: backend, cancellationToken: token)
+            XCTAssertEqual(backend.renderedFrames, [0, 1])
+            XCTAssertEqual(try Data(contentsOf: manifest), restored)
+            XCTAssertNil(result.manifestURL)
+            XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
+            let original = try Data(contentsOf: first)
+            switch outcome {
+            case .checkpoint:
+                guard case .failed(let reason) = result.state else { return XCTFail("Expected a manifest conflict") }
+                XCTAssertTrue(reason.contains(manifest.lastPathComponent), reason)
+                XCTAssertTrue(result.diagnostics.contains {
+                    $0.code == "RENDER_IO_FAILURE" && $0.targetEntity == manifest.lastPathComponent
+                })
+            case .frameCollision:
+                guard case .failed(let reason) = result.state else { return XCTFail("Expected a frame conflict") }
+                XCTAssertTrue(reason.contains(second.lastPathComponent), reason)
+                XCTAssertEqual(try Data(contentsOf: second), original)
+                XCTAssertEqual(result.writtenFiles, [first])
+            case .cancel:
+                XCTAssertEqual(result.state, .cancelled)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+                XCTAssertEqual(result.writtenFiles, [first])
+            }
+        }
+    }
+
+    func testRefuseExistingKeepsStillRestoredDuringRender() throws {
+        let dir = try makeTempDirectory()
+        let file = dir.appendingPathComponent("Picture.png")
+        let request = RenderJobRequest(snapshot: makeWindmillFixture(width: 64, height: 64).snapshot,
+                                       target: .singleFrame(frame: 0, outputURL: file))
+        let restored = Data("restored picture".utf8)
+        let backend = MockFrameRenderBackend(onFrameRendered: { _, _ in
+            do { try restored.write(to: file, options: .withoutOverwriting) }
+            catch { XCTFail("Failed to restore picture: \(error)") }
+        })
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+            preflight: try RenderJobRunner.preflight(request: request), backend: backend)
+        guard case .failed(let reason) = result.state else { return XCTFail("Expected a still collision") }
+        XCTAssertTrue(reason.contains(file.lastPathComponent), reason)
+        XCTAssertTrue(result.writtenFiles.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), restored)
+        XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
     }
 
     // MARK: - 6. Full Disk Simulation via FaultInjectingFileSystem
@@ -825,6 +898,9 @@ final class PolyJobsTests: XCTestCase {
             func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws { try base.createDirectory(at: url, withIntermediateDirectories: withIntermediateDirectories) }
             func removeItem(at url: URL) throws { try base.removeItem(at: url) }
             func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws { try base.replaceItem(at: destinationURL, withItemAt: sourceURL) }
+            func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws {
+                try base.publishNewPackage(at: destinationURL, from: stagingURL)
+            }
             func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
             func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
             func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
