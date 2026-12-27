@@ -86,6 +86,42 @@ final class SurfaceWearBakeTests: XCTestCase {
         XCTAssertEqual(hashes(try apply(SurfaceWearBaker.bake(objects: ids, recipe: heavy, in: changed).command, changed)), hashes(first))
     }
 
+    func testWearPreservesPaintedSkinMaskWithoutChangingFinishOrOriginal() throws {
+        let pixels = Data([32, 180, 20, 255, 210, 100, 80, 255])
+        let image = PolyCore.ImageResource(name: "Finish", format: .png, width: 2, height: 1,
+            encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: 2, height: 1, isSRGB: false, preserveAlpha: false).get())
+        let mesh = try cube()
+        var material = MaterialResource(name: "Painted")
+        material.metallicRoughnessTexture = TextureBinding(imageID: image.id, minFilter: .nearest, magFilter: .nearest)
+        func baked(_ material: MaterialResource) throws -> Maps {
+            let (doc, ids) = document(mesh, [material], images: [image])
+            let worn = try apply(SurfaceWearBaker.bake(objects: ids, recipe: recipe, in: doc).command, doc)
+            XCTAssertEqual(worn.materials[material.id], material)
+            XCTAssertEqual(worn.images[image.id], image)
+            XCTAssertEqual(try apply(SurfaceWearBaker.removal(of: ids), worn).semanticHash(), doc.semanticHash())
+            let found = try maps(worn, ids[0])
+            XCTAssertEqual(found.material.skinProfile, material.skinProfile)
+            return found
+        }
+        let legacy = try baked(material)
+        XCTAssertTrue(stride(from: 0, to: legacy.finish.count, by: 4).allSatisfy { legacy.finish[$0] == 255 })
+        try material.setSkin(radiusMM: [2.8, 1, 0.5], mask: false, detail: 0.75)
+        XCTAssertEqual(try baked(material).finish, legacy.finish)
+        try material.setSkin(radiusMM: nil, mask: true, detail: nil)
+        let painted = try baked(material)
+        XCTAssertEqual(painted.color, legacy.color)
+        var finish = painted.finish
+        for i in stride(from: 0, to: finish.count, by: 4) { finish[i] = 255 }
+        XCTAssertEqual(finish, legacy.finish)
+        material.subsurfaceFactor = 0.65
+        material.shaderGraph = MaterialPreset.metal.graph()
+        let nodes = try baked(material)
+        for red in [32, 210] {
+            XCTAssertTrue(has(nodes.finish, [red, 51, 255], within: 1), "Resolving nodes keeps the painted mask.")
+            XCTAssertTrue(has(painted.finish, [red, 51, 255], within: 1), "Even worn edges keep mask value \(red).")
+        }
+    }
+
     func testImageMapsAndSeveralSlots() throws {
         let pixels = Data([0, 0, 255, 255, 0, 255, 0, 255])
         let image = PolyCore.ImageResource(name: "Halves", format: .png, width: 2, height: 1,
