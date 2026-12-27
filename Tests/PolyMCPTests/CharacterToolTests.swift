@@ -377,3 +377,172 @@ final class CharacterToolTests: XCTestCase {
         for (id, object) in first.objects { XCTAssertEqual(both.objects[id], object) }
     }
 }
+
+// The Studio panel creates NewFigure directly. Exercise that path and MCP's normal tools_run dispatcher.
+extension CharacterToolTests {
+    @discardableResult
+    private func studio(_ action: String, _ settings: [String: JSONValue] = [:], fails: Bool = false, line: UInt = #line) async throws -> JSONValue {
+        let result = await tools.serve("tools_run", ["tool": .string("character_studio_" + action), "settings": .object(settings)])
+        XCTAssertEqual(result.isError, fails, "\(action): \(result.content)", line: line)
+        guard case .text(let text)? = result.content.first else { throw PolyCoreError.invalidOperation("No Studio reply") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    func testStudioMeasuresPlacedMeshAndRigWithoutFigureSettings() async throws {
+        let start = await host.readSnapshot(), id = ObjectID()
+        let made = try NewFigure.add(CharacterBody(.realistic), name: "Ada", objectID: id, at: [2, 1, -3], turn: 37,
+                                     moves: .init(moves: [.idle]), hair: nil, to: start)
+        _ = try await host.applyCommand(made.command)
+        try await call("object_transform", #"{"object":"Ada","translation":[-4,0.3,1],"scale":[1.2,1.4,0.9]}"#)
+        let scene = await host.readSnapshot(), history = await host.readHistorySummary()
+        let object = try XCTUnwrap(scene.objects[id]), data = try XCTUnwrap(object.kind.meshData)
+        XCTAssertNil(object.figure)
+        let mesh = try XCTUnwrap(scene.meshes[data.meshID]), rig = try XCTUnwrap(scene.skeletons[made.skeletonID])
+        let all = try await studio("inspect")
+        XCTAssertEqual(all["characters"]?.arrayValue?.compactMap { $0["characterID"]?.stringValue }, [id.uuidString])
+        let info = try await studio("inspect", ["character": .string(rig.id.uuidString)])
+        XCTAssertEqual(info["clips"]?.arrayValue?.first?["name"]?.stringValue, "Ada Idle")
+        XCTAssertEqual(info["bones"]?.intValue, rig.joints.count)
+        let measures = try XCTUnwrap(info["state"]?["measurements"])
+        XCTAssertEqual(measures["vertices"]?.intValue, mesh.vertexCount)
+        XCTAssertEqual(measures["weightedVertices"]?.intValue, mesh.vertexCount)
+        let points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let bounds = BoundingBox3d(points: points)
+        XCTAssertEqual(try XCTUnwrap(measures["height"]?.doubleValue), bounds.extents.y * 1.4, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(measures["span"]?.doubleValue), bounds.extents.x * 1.2, accuracy: 1e-8)
+        let bones = try HumanBones(rig), rest = rig.restWorldMatrices()
+        let position = scene.worldMatrix(objectID: id) * (try XCTUnwrap(rig.carrier)).inverse.matrix
+        func point(_ joint: JointID) throws -> SIMD3<Double> {
+            position.transformPoint(try XCTUnwrap(rest[joint]).transformPoint(.zero))
+        }
+        let a = try point(bones.right.thigh), b = try point(bones.right.shin), c = try point(bones.right.foot)
+        let leg = try XCTUnwrap(measures["right"]?["legLength"]?.doubleValue)
+        XCTAssertEqual(leg, simd_distance(a, b) + simd_distance(b, c), accuracy: 1e-8)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(measures["right"]?["knee"]?.vec3Value), b), 1e-8)
+        let current = await host.readSnapshot(), after = await host.readHistorySummary()
+        XCTAssertEqual(current.revision, scene.revision)
+        XCTAssertEqual(after, history)
+    }
+
+    func testStudioReviewMatchesAppliedFaceHeightAndMorphAndUndoesTogether() async throws {
+        let created = try await call("character_add", #"{"name":"Ada","detail":"medium","facePreset":"gentle","hair":"none","moves":["idle"]}"#)
+        let id = try XCTUnwrap(created["objectID"]?.stringValue)
+        let before = await host.readSnapshot(), history = await host.readHistorySummary()
+        let review = try await studio("review", [
+            "character": .string("Ada Rig"), "heightMeters": .double(1.92),
+            "face": .object(["eyeTilt": .double(0.65), "look": .string("smirk"), "amount": .double(0.45)]),
+            "weights": .object(["jawOpen": .double(0.2)])
+        ])
+        let checkpoint = try XCTUnwrap(review["checkpoint"])
+        XCTAssertEqual(review["applied"], .bool(false))
+        XCTAssertEqual(review["characterID"], .string(id))
+        XCTAssertEqual(review["semanticHash"]?.stringValue, before.semanticHash())
+        XCTAssertEqual(try XCTUnwrap(review["after"]?["measurements"]?["height"]?.doubleValue), 1.92, accuracy: 1e-8)
+        XCTAssertEqual(review["after"]?["face"]?["settings"]?["eyeTilt"]?.doubleValue, 0.65)
+        XCTAssertEqual(review["after"]?["face"]?["amount"]?.doubleValue, 0.45)
+        for input in [["checkpoint": checkpoint], ["checkpoint": checkpoint, "accept": .bool(false)],
+                      ["checkpoint": checkpoint, "accept": .string("true")],
+                      ["checkpoint": checkpoint, "accept": .bool(true), "heightMeters": .double(2)],
+                      ["checkpoint": .string("unreviewed"), "accept": .bool(true)]] {
+            try await studio("apply", input, fails: true)
+        }
+        let unchanged = await host.readSnapshot(), steps = await host.readHistorySummary()
+        XCTAssertEqual(unchanged.semanticHash(), before.semanticHash())
+        XCTAssertEqual(unchanged.revision, before.revision)
+        XCTAssertEqual(steps, history)
+
+        let accepted: [String: JSONValue] = ["checkpoint": checkpoint, "accept": .bool(true)]
+        let done = try await studio("apply", accepted)
+        XCTAssertEqual(done["applied"], .bool(true))
+        try await studio("apply", accepted, fails: true)
+        let inspected = try await studio("inspect", ["character": .string(id)])
+        XCTAssertEqual(inspected["state"], review["after"])
+        let after = await host.readSnapshot(), applied = await host.readHistorySummary()
+        XCTAssertEqual(applied.undoCount, history.undoCount + 1)
+        XCTAssertEqual(done["semanticHash"]?.stringValue, after.semanticHash())
+        XCTAssertEqual(after.skeletons, before.skeletons)
+        XCTAssertEqual(after.clips, before.clips)
+        let objectID = try XCTUnwrap(ObjectID(uuidString: id))
+        let data = try XCTUnwrap(after.objects[objectID]?.kind.meshData)
+        XCTAssertEqual(data.skinBinding, before.objects[objectID]?.kind.meshData?.skinBinding)
+        XCTAssertEqual(data.shapeKeys.first { $0.name == "jawOpen" }?.weight, 0.2)
+        XCTAssertNotEqual(after.meshes[data.meshID]?.contentHashHex, before.meshes[data.meshID]?.contentHashHex)
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), before.semanticHash())
+    }
+
+    func testStudioCheckpointsAreScopedAndRejectChangedDocuments() async throws {
+        try await call("character_add", #"{"name":"Ada","moves":["idle"]}"#)
+        func proposed(_ height: Double) async throws -> [String: JSONValue] {
+            let proposal = try await studio("review", ["character": .string("Ada"), "heightMeters": .double(height)])
+            return ["checkpoint": try XCTUnwrap(proposal["checkpoint"]), "accept": .bool(true)]
+        }
+        let first = try await proposed(1.8), latest = try await proposed(1.9)
+        let other = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let foreign = await other.serve("character_studio_apply", latest)
+        XCTAssertTrue(foreign.isError)
+        try await studio("apply", first, fails: true)
+        try await call("object_transform", #"{"object":"Ada","translation":[1,0,0]}"#)
+        let moved = await host.readSnapshot()
+        let stale = try await studio("apply", latest, fails: true)
+        XCTAssertEqual(stale["code"]?.stringValue, "DOCUMENT_CHANGED")
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), moved.semanticHash())
+
+        let fresh = try await proposed(1.8)
+        var replaced = moved
+        replaced.documentID = DocumentID()
+        try await host.replaceDocument(snapshot: replaced, selection: .init(), fileURL: nil)
+        let wrongProject = try await studio("apply", fresh, fails: true)
+        XCTAssertEqual(wrongProject["code"]?.stringValue, "DOCUMENT_CHANGED")
+        let sameRevision = try await proposed(1.9)
+        replaced.name = "Different content at this revision"
+        try await host.replaceDocument(snapshot: replaced, selection: .init(), fileURL: nil)
+        try await studio("apply", sameRevision, fails: true)
+        let final = await host.readHistorySummary()
+        XCTAssertFalse(final.canUndo)
+    }
+
+    func testStudioEnforcesLocksReadOnlyAndSettings() async throws {
+        XCTAssertEqual(MCPToolGuide.search("character studio").first?.name, "character_studio_inspect")
+        XCTAssertTrue(MCPToolGuide.onlyLooks("character_studio_inspect"))
+        XCTAssertTrue(MCPToolGuide.onlyLooks("character_studio_review"))
+        XCTAssertFalse(MCPToolGuide.onlyLooks("character_studio_apply", ["accept": .bool(true)]))
+        XCTAssertFalse(MCPScriptTools.schemas.contains { $0.name.hasPrefix("character_studio_") })
+        try await call("character_add", #"{"name":"Ada","moves":["idle"]}"#)
+        let scene = await host.readSnapshot()
+        let target: [String: JSONValue] = ["character": .string("Ada"), "heightMeters": .double(1.78)]
+        let invalid: [[String: JSONValue]] = [
+            ["character": .string("missing")], ["heightMeters": .double(99)], ["heightMeters": .string("tall")],
+            ["weights": .object(["jawOpen": .double(3)])], ["weights": .object(["unknown": .double(0.2)])],
+            ["face": .object(["character": .string("Other")])], ["face": .object(["eyeTiltt": .double(0.3)])],
+            ["face": .object(["jaw": .double(0.3)])]
+        ]
+        for extra in invalid { try await studio("review", target.merging(extra) { $1 }, fails: true) }
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.revision, scene.revision)
+        let wanted = try await studio("review", target)
+        let accepted: [String: JSONValue] = ["checkpoint": try XCTUnwrap(wanted["checkpoint"]), "accept": .bool(true)]
+        let stopped = ServedCall(), registry = tools
+        stopped.giveUp(stops: true)
+        let cancelled = await ServedCall.$current.withValue(stopped) {
+            await registry.serve("character_studio_apply", accepted)
+        }
+        XCTAssertTrue(cancelled.isError)
+        let still = await host.readSnapshot()
+        XCTAssertEqual(still.revision, scene.revision)
+        for readOnly in [true, false] {
+            try await host.replaceDocument(snapshot: scene, selection: .init(), fileURL: nil)
+            let proposal = try await studio("review", target)
+            var protected = scene
+            if readOnly { protected.isReadOnly = true } else { protected.collections[scene.rootCollectionID]?.locked = true }
+            try await host.replaceDocument(snapshot: protected, selection: .init(), fileURL: nil)
+            try await studio("inspect", ["character": .string("Ada")])
+            try await studio("review", target, fails: true)
+            try await studio("apply", ["checkpoint": try XCTUnwrap(proposal["checkpoint"]), "accept": .bool(true)], fails: true)
+            let history = await host.readHistorySummary()
+            XCTAssertFalse(history.canUndo)
+        }
+    }
+}

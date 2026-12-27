@@ -29,6 +29,38 @@ extension MCPToolRegistry {
         if let rig = scene.skeletons.values.first(where: { $0.id.uuidString.lowercased() == name.lowercased() || $0.name.lowercased() == name.lowercased() }), let wearer = scene.wearer(following: rig.id) { id = wearer } else {
             id = try resolveObject(name, in: scene).id
         }
+        do {
+            let done: DocumentSnapshot
+            if args.count == 1 {
+                guard scene.objects[id]?.figure != nil else { throw refused("Choose a character to inspect its face.") }
+                done = scene
+            } else {
+                let commands = try Self.faceEdits(args, on: id, in: scene)
+                done = try await applyRigging(.batch(commands: commands, label: "Shape Face"), from: scene, label: "Shape Face")
+            }
+            var reply = Self.faceState(on: id, in: done)
+            reply["character"] = .string(done.objects[id]?.name ?? "")
+            reply["characterID"] = .string(id.uuidString)
+            reply["next"] = .string("Look at the face with render_frame. Turn the eyes, close them or open the mouth with face_slider_edit.")
+            return .json(.object(reply))
+        } catch let error as MCPToolError { throw error } catch { throw MCPToolError(code: "FACE_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
+    }
+
+    static func faceState(on id: ObjectID, in scene: DocumentSnapshot) -> [String: JSONValue] {
+        let face = scene.objects[id]?.figure?.face
+        let match = FaceShape.Preset.allCases.first { $0.face == face }
+        let expression = scene.faceExpression(of: id)
+        return [
+            "preset": match.map { .string($0.rawValue) } ?? .null,
+            "look": expression.map { .string($0.look.rawValue) } ?? .null,
+            "amount": expression.map { .double($0.amount) } ?? .null,
+            "settings": .object(Dictionary(uniqueKeysWithValues: face.map { face in FaceShape.Setting.allCases.map { ($0.rawValue, JSONValue.double(face[$0])) } } ?? []))
+        ]
+    }
+
+    /// Shared with Character Studio's review. Only the caller can commit these commands.
+    static func faceEdits(_ args: [String: JSONValue], on id: ObjectID, in scene: DocumentSnapshot) throws -> [DocumentCommand] {
+        func refused(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_SETTING", message: message + " Nothing was changed.") }
         let settings = FaceShape.Setting.allCases.compactMap { setting in args[setting.rawValue]?.doubleValue.map { (setting, $0) } }, resets = args["reset"]?.boolValue ?? false
         var preset: FaceShape.Preset?
         if let word = args["preset"]?.stringValue {
@@ -36,43 +68,22 @@ extension MCPToolRegistry {
             preset = found
         }
         guard args["amount"] == nil || args["look"] != nil else { throw refused("Choose a look before setting its amount.") }
-        let inspecting = args.count == 1
-        guard inspecting || !settings.isEmpty || resets || preset != nil || args["look"] != nil else { throw refused("Give at least one setting, such as eyeTilt, or a look.") }
-        do {
-            var now = scene, commands = [DocumentCommand]()
-            if !settings.isEmpty || resets || preset != nil {
-                guard let figure = scene.objects[id]?.figure else { throw refused("‘\(scene.objects[id]?.name ?? name)’ has no face that can be shaped. Add a character with character_add and faceStyle anime.") }
-                var face = preset?.face ?? (resets ? FaceShape(figure.face.style) : figure.face)
-                for (setting, value) in settings {
-                    guard (-1...1).contains(value) else { throw refused("\(setting.rawValue) goes from -1 to 1.") }
-                    face[setting] = value
-                }
-                let command = try scene.faceCommand(face, on: id)
-                now = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
-                commands.append(command)
+        guard !settings.isEmpty || resets || preset != nil || args["look"] != nil else { throw refused("Give at least one setting, such as eyeTilt, or a look.") }
+        var commands = [DocumentCommand]()
+        if !settings.isEmpty || resets || preset != nil {
+            guard let figure = scene.objects[id]?.figure else { throw refused("‘\(scene.objects[id]?.name ?? id.uuidString)’ has no face that can be shaped. Add a character with character_add and faceStyle anime.") }
+            var face = preset?.face ?? (resets ? FaceShape(figure.face.style) : figure.face)
+            for (setting, value) in settings {
+                guard (-1...1).contains(value) else { throw refused("\(setting.rawValue) goes from -1 to 1.") }
+                face[setting] = value
             }
-            if let word = args["look"]?.stringValue {
-                guard let look = FaceLook(rawValue: word.lowercased()) else { throw refused("There is no look '\(word)'. Use \(FaceLook.allCases.map(\.rawValue).joined(separator: ", ")).") }
-                commands.append(try now.faceLookCommand(look, amount: args["amount"]?.doubleValue ?? 1, on: id))
-            }
-            let done: DocumentSnapshot
-            if inspecting {
-                guard scene.objects[id]?.figure != nil else { throw refused("Choose a character to inspect its face.") }
-                done = scene
-            } else {
-                done = try await applyRigging(.batch(commands: commands, label: "Shape Face"), from: scene, label: "Shape Face")
-            }
-            let face = done.objects[id]?.figure?.face
-            let match = FaceShape.Preset.allCases.first { $0.face == face }
-            let expression = done.faceExpression(of: id)
-            return .json(.object([
-                "character": .string(done.objects[id]?.name ?? ""), "characterID": .string(id.uuidString),
-                "preset": match.map { .string($0.rawValue) } ?? .null,
-                "look": expression.map { .string($0.look.rawValue) } ?? .null,
-                "amount": expression.map { .double($0.amount) } ?? .null,
-                "settings": .object(Dictionary(uniqueKeysWithValues: face.map { face in FaceShape.Setting.allCases.map { ($0.rawValue, JSONValue.double(face[$0])) } } ?? [])),
-                "next": .string("Look at the face with render_frame. Turn the eyes, close them or open the mouth with face_slider_edit.")
-            ]))
-        } catch let error as MCPToolError { throw error } catch { throw MCPToolError(code: "FACE_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
+            commands.append(try scene.faceCommand(face, on: id))
+        }
+        // Shaping edits the base mesh and morph deltas. The look edits the existing slider values independently.
+        if let word = args["look"]?.stringValue {
+            guard let look = FaceLook(rawValue: word.lowercased()) else { throw refused("There is no look '\(word)'. Use \(FaceLook.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            commands.append(try scene.faceLookCommand(look, amount: args["amount"]?.doubleValue ?? 1, on: id))
+        }
+        return commands
     }
 }

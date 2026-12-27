@@ -29,6 +29,8 @@ internal struct MCPToolRegistry: Sendable {
 
     /// Whether this agent has seen the map of all tools. Copies of the registry share it.
     let mapShown = OSAllocatedUnfairLock(initialState: false)
+    /// One pending Character Studio edit per connection. A new review replaces the previous one.
+    let studioReview = OSAllocatedUnfairLock(initialState: StudioReview?.none)
     private let stepNotes = MCPStepNotes()
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
@@ -114,7 +116,7 @@ internal struct MCPToolRegistry: Sendable {
         realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
         paintSchemas, sculptSchemas, knifeSchemas, everydaySchemas, sharingSchemas,
         uvEditingSchemas, textureSetSchemas, referencePictureSchemas, riggingSchemas, exactWeightSchemas,
-        characterSchemas, animalSchemas, hairSchemas, outfitSchemas, gameSetSchemas, faceSchemas, moveTransferSchemas,
+        characterSchemas, studioSchemas, animalSchemas, hairSchemas, outfitSchemas, gameSetSchemas, faceSchemas, moveTransferSchemas,
         poseKeySchemas, motionKeySchemas, animationSchemas, addImageSchemas, physicsSchemas,
         effectSchemas, weatherSchemas, lightSchemas, lightMixSchemas, lightLayerSchemas, volumeSchemas,
         volumeConvertSchemas, cameraSchemas, shapeKeySchemas, colorPaintSchemas, sceneFileSchemas,
@@ -4741,6 +4743,8 @@ internal struct MCPToolRegistry: Sendable {
             case "character_strap": return try await handleStrap(arguments)
             case "character_ruffle": return try await handleRuffle(arguments)
             case "character_face": return try await handleFace(arguments)
+            case "character_studio_inspect", "character_studio_review", "character_studio_apply":
+                return try await handleStudio(name, arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "match_video": return try await handleMatchVideo(arguments)
             case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)

@@ -10,6 +10,8 @@ public final class MCPScriptTools: ScriptTools {
     static let leftOut: Set<String> = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
         "script_run", "script_wait", "script_guide",
+        // Character Studio reviews belong to one MCP connection and its live undo history.
+        "character_studio_inspect", "character_studio_review", "character_studio_apply",
         "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_go", "action_adjust"
     ]
     static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }
