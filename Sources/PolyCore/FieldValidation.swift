@@ -269,10 +269,18 @@ public extension GeometryFieldProgram {
                 }
                 return type
             }
+            // Groups nest. Type a body before infer's large frame is on the stack.
+            // infer asks for the body first, so the first error stays the same.
+            func typeBody(of node: GeometryFieldNode) throws {
+                guard node.op == .group || node.op == .repeatZone || node.op == .simulationZone,
+                      let key = node.key, let body = registry[key] else { return }
+                _ = try groupType(body)
+            }
             for node in nodes where types[node.id] == nil {
                 try push(node.id)
                 while let current = pending.last {
                     do {
+                        try typeBody(of: current)
                         types[current.id] = try infer(current)
                         pending.removeLast()
                         active.remove(current.id)

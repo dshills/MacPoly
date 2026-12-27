@@ -172,15 +172,33 @@ public enum GLBExporter {
         snapshot: DocumentSnapshot,
         options: GLBExportOptions
     ) -> ExportPlan {
+        // Evaluating needs most of a worker's stack in debug builds, so it
+        // returns before the large frame that plans the file is entered.
+        plan(from: evaluatedScene(snapshot: snapshot, options: options))
+    }
+
+    private struct EvaluatedScene {
+        let losses: [ExchangeLossItem]
+        let warnings: [DiagnosticItem]
+        let errors: [DiagnosticItem]
+        let source: DocumentSnapshot
+        let snapshot: DocumentSnapshot
+        let options: GLBExportOptions
+        let convention: GameAssetConvention
+        let scopeIDs: Set<ObjectID>
+        let gameAssets: GameAssetRealization?
+        let prepared: DocumentSnapshot
+        let packet: RenderPacket
+    }
+
+    private static func evaluatedScene(snapshot: DocumentSnapshot, options: GLBExportOptions) -> EvaluatedScene {
         var losses: [ExchangeLossItem] = []
-        var lensCameras: [String] = []
-        var informationalNotes: [String] = []
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
 
         // 0. Replace detail levels and collision with ordinary objects on a copy.
         let source = snapshot
-        var snapshot = snapshot.withoutVisualNodes().deliveringShapeKeys().bakingRiggedSculpts(), options = options
+        var snapshot = snapshot.withoutVisualNodes().deliveringShapeKeys().bakingRiggedSculpts()
         if options.currentPoseFrame == nil { snapshot = snapshot.withoutCompanions() }
         do { snapshot = try snapshot.settlingRigs() } catch {
             errors.append(DiagnosticItem(code: "GLB_RIG_PLACE", severity: .error, message: error.localizedDescription))
@@ -212,7 +230,7 @@ public enum GLBExporter {
 
         // Resolve material programs into a temporary export snapshot. Leave
         // editable graphs and source bindings untouched in the document.
-        var prepared = snapshot
+        let prepared = snapshot
 
         // 1. Evaluate scene at full quality (GEO-03: never use reduced viewport levels for export).
         // When exporting rest geometry + skins/morphs/animations (currentPoseFrame == nil), strip skinBinding/shapeKeys
@@ -250,7 +268,7 @@ public enum GLBExporter {
             evalFrame = 0
         }
 
-        var packet = evaluator.evaluate(
+        let packet = evaluator.evaluate(
             snapshot: evalSnapshot,
             clipID: evalClipID,
             frame: evalFrame,
@@ -261,6 +279,26 @@ public enum GLBExporter {
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
+        return EvaluatedScene(losses: losses, warnings: warnings, errors: errors, source: source,
+                              snapshot: snapshot, options: options, convention: convention, scopeIDs: scopeIDs,
+                              gameAssets: gameAssets, prepared: prepared, packet: packet)
+    }
+
+    private static func plan(from scene: EvaluatedScene) -> ExportPlan {
+        var lensCameras: [String] = []
+        var informationalNotes: [String] = []
+        var losses = scene.losses
+        var warnings = scene.warnings
+        var errors = scene.errors
+        let source = scene.source
+        var snapshot = scene.snapshot
+        let options = scene.options
+        let convention = scene.convention
+        let scopeIDs = scene.scopeIDs
+        let gameAssets = scene.gameAssets
+        var prepared = scene.prepared
+        var packet = scene.packet
+
         // 2. Determine exportable object scope in deterministic scene order
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         // Partition into actively exported objects, lights without a punctual form, and hidden warnings

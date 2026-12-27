@@ -64,6 +64,8 @@ A field is a small formula that gives each point, face or copy its own value. Op
 
 The table lists fields on meshes, points and copies. Fields on a curve have no table. Baking a simulation zone also works with fields that read another object or the curve under the points.
 
+A field can call up to 12 nested groups along any one path. Each repeat or simulation body counts as one level. Reordering the groups leaves this limit unchanged. A simulation zone must start at the top level. If the path is too deep, MacPoly lists the groups along it.
+
 ## Stored values
 
 A stored value is a number, yes or no, direction or color that you give a name. Every point, edge, face, corner or copy keeps its own, and a later node can read it.

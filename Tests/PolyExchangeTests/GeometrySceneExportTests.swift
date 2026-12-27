@@ -5,6 +5,40 @@ import PolyEvaluation
 
 /// Every file either holds what the nodes made, with its materials, or says that it cannot.
 final class GeometrySceneExportTests: XCTestCase {
+    func testNestedFieldGLBExportOnWorker() async throws {
+        // Reverse each dependency chain to exercise the full supported group depth.
+        let groups = (0..<12).map { i -> GeometryFieldGroup in
+            var nodes: [GeometryFieldNode] = [
+                i == 11 ? .init("n0", .add, inputs: ["a": "v", "b": "v"])
+                        : .init("n0", .group, inputs: ["v": "v"], key: "g\(i + 1)")
+            ]
+            for j in 1...6 {
+                nodes.append(.init("n\(j)", .absolute, inputs: ["value": "n\(j - 1)"]))
+            }
+            return .init(id: "g\(i)", name: "Nested", sockets: [.init(id: "v", name: "v", value: .float(0))],
+                         nodes: nodes.reversed() + [.init("v", .input, key: "v")], output: "n6")
+        }
+        let program = GeometryFieldProgram(nodes: [
+            .init("move", .combine, inputs: ["x": "g", "y": "one", "z": "one"]),
+            .init("g", .group, inputs: ["v": "one"], key: "g0"),
+            .init("one", .constant, value: .float(1))
+        ], groups: groups, outputs: ["translation": "move"])
+        var graph = GeometryStarter.radial.graph()
+        let spiral = try XCTUnwrap(graph.nodes.first { $0.name == "Spiral" })
+        graph = try graph.replacingFields(of: spiral.id, with: program)
+        let doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.cube()
+        let host = SceneObject(name: "Host", collectionID: doc.rootCollectionID,
+                               kind: .mesh(.init(meshID: mesh.meshID, geometryGraph: graph)))
+        let scene = try DocumentReducer.apply(command: .addObject(object: host, mesh: mesh),
+                                              to: doc, selection: .init()).get().snapshot
+        let data = try await Task.detached {
+            try GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).data
+        }.value
+        let reopened = try importGLB(data: data).snapshot
+        XCTAssertEqual(reopened.objects.values.filter { $0.kind.meshData != nil }.count, 16)
+    }
+
     private func scene(shared: Bool = false, moving: Bool = false, keyed: Bool = false) throws -> (DocumentSnapshot, host: ObjectID, source: ObjectID, red: MaterialID) {
         var doc = DocumentSnapshot.makeEmpty()
         let red = MaterialResource(name: "Red Paint")

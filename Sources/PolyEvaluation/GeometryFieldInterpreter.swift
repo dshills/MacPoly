@@ -142,6 +142,22 @@ private final class FieldScope {
 
     func resolve(_ id: String, on domain: Domain) throws -> FieldColumn {
         var work: [Work] = [.visit(id, domain)]
+        // Groups nest. Only this loop stays on the stack while a body runs.
+        while let group = try advance(&work) {
+            store(try evaluateGroup(group.node, on: group.domain), for: group)
+        }
+        return try resolved(id, on: domain)
+    }
+
+    private typealias Finished = (node: GeometryFieldNode, domain: Domain, key: GeometryFieldNode)
+
+    private func store(_ result: FieldColumn, for item: Finished) {
+        memo[item.domain, default: [:]][item.node.id] = result
+        expressions[item.domain, default: [:]][item.key] = result
+    }
+
+    /// Runs instructions until the work is done or a group has all its inputs.
+    private func advance(_ work: inout [Work]) throws -> Finished? {
         while let item = work.popLast() {
             switch item {
             case let .visit(source, d):
@@ -187,15 +203,14 @@ private final class FieldScope {
                 if let source = bypass(node) {
                     result = try resolved(source, on: d)
                 } else if node.op == .group || node.op == .repeatZone || node.op == .simulationZone {
-                    result = try evaluateGroup(node, on: d)
+                    return (node, d, key)
                 } else {
                     result = try execute(node, on: d)
                 }
-                memo[d, default: [:]][node.id] = result
-                expressions[d, default: [:]][key] = result
+                store(result, for: (node, d, key))
             }
         }
-        return try resolved(id, on: domain)
+        return nil
     }
 
     private func resolved(_ id: String, on domain: Domain) throws -> FieldColumn {
