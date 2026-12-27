@@ -5,11 +5,15 @@
 Codex leads the MacPoly team. Claude Code and Google Antigravity take assignments
 from the lead. For a standalone session, follow the user's task directly.
 
-- The lead owns scope, shared interfaces, review, integration and combined checks.
-  Use T3's `delegate_task` with the requested provider and a **new worktree**
-  for each writer. Claude can take geometry and modeling, Antigravity can take
-  animation and rigging. Adjust scope to the task. Use independent reviews
-  when implementation cannot be split safely.
+- Give Codex the largest implementation tasks, shared interfaces, review,
+  integration and combined checks. Assign Claude a few well-defined complex
+  tasks. Use Gemini Neon through Antigravity for bug hunting and performance
+  reviews. Reproduce findings before changing code.
+- The Codex lead may use subagents when splitting the work helps. Use native
+  subagents for independent investigations or T3’s `delegate_task` to choose
+  a provider. Give each writer a **new worktree** and disjoint files.
+  Report assignments, completions and measured Blender comparisons in concise
+  updates, with a phone-readable visual when it clarifies the result.
 - Start each worker from the lead's committed baseline. Give it the base SHA,
   allowed paths, acceptance criteria and targeted checks. Each worker verifies
   `pwd`, `git branch --show-current`, `git rev-parse HEAD` and `git status --short`
