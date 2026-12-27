@@ -453,9 +453,9 @@ public struct ModifierStackEvaluator: Sendable {
     static func evaluateStages(
         baseMesh: MeshHandle, modifiers: [ModifierSpec], quality: EvaluationQuality, maxTriangles: Int,
         sceneContext: ModifierSceneContext?, resourceBroker: ResourceBroker, priority: ResourcePriority,
-        documentID: DocumentID?, prefixes: PrefixCache?
+        documentID: DocumentID?, prefixes: PrefixCache?, baseMeshHash: String? = nil
     ) -> EvaluatedStackResult {
-        let baseHash = quality.key(of: baseMesh)
+        let baseHash = baseMeshHash ?? quality.key(of: baseMesh)
         let key = contentKey(baseMeshHash: baseHash, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
 

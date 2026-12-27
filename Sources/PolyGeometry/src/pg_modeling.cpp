@@ -2200,6 +2200,10 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
 
 } // namespace
 
+namespace pg {
+std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest);
+}
+
 static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t count, bool keepFolds, PGMeshRef* outMesh) {
     if (outMesh) *outMesh = nullptr;
     if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
@@ -2226,7 +2230,8 @@ static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t
         candidate->setBounds(bounds);
         const bool sparse = edits < moved.size() && mesh->tolerance == candidate->tolerance;
         candidate->folded = false;
-        candidate->steadyCuts = true;
+        candidate->steadyCuts = keepFolds;
+        if (keepFolds && mesh->quadSplits) candidate->quadSplits = splitsForPose(*mesh);
         if (validDeformation(*candidate, sparse ? moved.data() : nullptr, edits, keepFolds))
             candidate->validated.store(!candidate->folded);
         else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
