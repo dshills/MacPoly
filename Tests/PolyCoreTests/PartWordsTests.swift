@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 
 /// Parts of a mesh in words, on shapes where the answer is known.
 final class PartWordsTests: XCTestCase {

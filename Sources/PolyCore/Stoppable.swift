@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Long work that has to stop when its caller says so, such as shattering for a script, an extension or an agent.
-enum Stoppable {
+@_spi(Automation) public enum Stoppable {
     /// Runs away from the threads that all tasks share. The caller blocks one while it waits, so the work must not need another.
     private final class OwnThreads: TaskExecutor {
         private let queue = DispatchQueue(label: "com.macpoly.stoppable", qos: .userInitiated, attributes: .concurrent)
@@ -16,7 +16,7 @@ enum Stoppable {
 
     /// The solver looks only at its task to see whether it should stop. A script's thread has no task, and an extension also stops
     /// when its time is up. So the work gets a task of its own, and the caller's signal and the caller's task both end it.
-    static func run<Value: Sendable>(_ cancelled: () -> Bool, _ work: @escaping @Sendable () throws -> Value) throws -> Value {
+    @_spi(Automation) public static func run<Value: Sendable>(_ cancelled: () -> Bool, _ work: @escaping @Sendable () throws -> Value) throws -> Value {
         let outcome = OSAllocatedUnfairLock<Result<Value, any Error>?>(initialState: nil), done = DispatchSemaphore(value: 0)
         func shouldStop() -> Bool { Task.isCancelled || cancelled() }
         guard !shouldStop() else { throw CancellationError() }

@@ -1,6 +1,7 @@
 import XCTest
 import Foundation
 @testable import PolyCore
+import PolyAutomation
 
 final class PythonConsoleTests: XCTestCase {
     let panel = """

@@ -1,4 +1,5 @@
 @testable import PolyCore
+import PolyAutomation
 import XCTest
 import simd
 

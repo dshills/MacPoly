@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class AutomationRiggingTests: XCTestCase {
     private var cube: ObjectID { base.objectOrder.first { base.objects[$0]?.kind.meshData != nil }! }

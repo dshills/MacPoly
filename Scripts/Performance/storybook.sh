@@ -7,6 +7,6 @@ if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
 fi
 lib="$1"
 xcrun swiftc -O -swift-version 6 -target arm64-apple-macos15.0 -I "$lib" -L "$lib" \
-  -I Sources/PolyGeometry/include -lPolyEvaluation -lPolyCore -lPolyJobs -lPolyGeometry -lc++ -lz \
+  -I Sources/PolyGeometry/include -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyJobs -lPolyGeometry -lc++ -lz \
   Scripts/Performance/Storybook.swift -o "$2"
 SWIFT_DETERMINISTIC_HASHING=1 "$2" "${3:-3}"

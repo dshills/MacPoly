@@ -1,5 +1,8 @@
 import Foundation
 import PolyCore
+#if canImport(PolyAutomation)
+import PolyAutomation
+#endif
 import PolyEvaluation
 import PolyJobs
 import PolyMCP

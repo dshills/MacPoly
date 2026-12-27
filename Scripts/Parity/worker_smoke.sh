@@ -11,5 +11,5 @@ test -r "$scratch/canary"
 env -i "$worker" --check-isolation "$scratch/canary"
 xcrun swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos15.0 \
   -I "$bin" -I Sources/PolyGeometry/include -L "$bin" \
-  -lPolyExchange -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ Scripts/Parity/extensions.swift -o "$scratch/extensions"
+  -lPolyExchange -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ Scripts/Parity/extensions.swift -o "$scratch/extensions"
 "$scratch/extensions" Examples/Extensions "$worker"

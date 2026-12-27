@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PolyCore
+import PolyAutomation
 import simd
 
 /// Everything the panels do to curve objects. Each change is one undo step, a held slider included.

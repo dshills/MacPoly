@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import PolyCore
+import PolyAutomation
 import PolyExchange
 
 final class ExtensionExportTests: XCTestCase {

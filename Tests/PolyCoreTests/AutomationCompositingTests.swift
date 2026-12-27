@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+@testable import PolyAutomation
 
 /// The script commands for the compositing graph.
 final class AutomationCompositingTests: XCTestCase {

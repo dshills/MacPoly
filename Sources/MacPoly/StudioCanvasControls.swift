@@ -1,6 +1,7 @@
 import SwiftUI
 import simd
 import PolyCore
+import PolyAutomation
 import PolyMetal
 
 /// The controls around the edge of the 3D view. Each edge answers one question:

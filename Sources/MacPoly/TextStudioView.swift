@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyAutomation
 import PolyStorage
 
 /// One isolated buffer per sheet. Applying the buffer to the document and

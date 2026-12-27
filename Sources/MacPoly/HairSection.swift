@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import SwiftUI
 

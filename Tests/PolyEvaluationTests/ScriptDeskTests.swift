@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import PolyCore
+import PolyAutomation
 import XCTest
 
 /// The rest of the editor that `ScriptDesk` uses, on the same real history.

@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 import PolyCore
+import PolyAutomation
 
 /// A script the person allowed for good. It runs without a question for as long as nothing about it changes.
 public struct ApprovedScript: Codable, Sendable, Identifiable, Equatable {

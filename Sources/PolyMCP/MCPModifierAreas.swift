@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 
 /// Tools for vertex groups, for limiting modifiers to part of a mesh, and for the modifiers that came with them.

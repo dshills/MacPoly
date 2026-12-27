@@ -11,7 +11,7 @@ HOME="$out/profile" BLENDER_USER_RESOURCES="$out/profile" \
   --threads 1 --python-exit-code 1 --python Scripts/Parity/pendulum_blender.py -- "$out/bounds.json"
 xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 -O \
   -I "$products" -L "$products" -I Sources/PolyGeometry/include \
-  -lz -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ \
+  -lz -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
   Scripts/Parity/pendulum.swift -o "$out/pendulum"
 "$out/pendulum" "$out"
 "$products/macpoly" blend save "$out/Model.macpoly" "$out/Model.blend" --accept-losses > "$out/save.json"

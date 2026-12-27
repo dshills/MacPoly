@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import os
 import PolyCore
+import PolyAutomation
 
 /// A script an agent wrote. The person reads exactly this text before it runs.
 public struct AgentScript: Sendable, Equatable {

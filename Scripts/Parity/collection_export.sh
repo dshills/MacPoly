@@ -9,7 +9,7 @@ products=$(cd "$2" && pwd -P)
 cli=${MACPOLY_CLI:-"$products/macpoly"}
 xcrun swiftc -swift-version 6 -target arm64-apple-macos15.0 -module-cache-path "$run/cache" \
   -I "$products" -L "$products" -I Sources/PolyGeometry/include \
-  -lPolyStorage -lPolyExchange -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ -lz \
+  -lPolyStorage -lPolyExchange -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
   Scripts/Parity/collection_export.swift -o "$run/fixture"
 "$run/fixture" "$run"
 args=("$run/sample.macpoly" --recipe "$run/jobs.json" --json)

@@ -1,5 +1,6 @@
 import AppKit
 import PolyCore
+import PolyAutomation
 import PolyMCP
 import SwiftUI
 
