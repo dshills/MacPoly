@@ -899,6 +899,7 @@ public final class DocumentEditorState {
         // end of the change comes back here without `follows`, so what stays is always the exact pose.
         if follows, previews.follow(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame, selection: visibleSelection,
                                     cameraOverride: camOverride, cameraObjectID: camObjectID, aspectRatio: aspect, quality: quality,
+                                    meshPreview: history.hasMeshPreview,
                                     publish: { [weak self] in self?.publishScene($0, repairIssues: evalSnapshot.repairIssues) }) { return }
         let request = history.request
         let packet = evaluator.evaluate(
@@ -911,7 +912,8 @@ public final class DocumentEditorState {
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
             changes: painted != nil || drafted != nil || showedPaint || staged != nil || showedShapeStage ? nil :
-                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
+                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges,
+            meshPreview: history.hasMeshPreview
         )
         showedPaint = painted != nil || drafted != nil
         showedShapeStage = staged != nil

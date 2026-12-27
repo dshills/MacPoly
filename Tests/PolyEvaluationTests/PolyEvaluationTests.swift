@@ -1498,3 +1498,157 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertGreaterThan(denied.stats.allocatedDisplayBytes, 0)
     }
 }
+
+final class MeshPreviewResidencyTests: XCTestCase {
+    private func fixture(count: Int = 1) throws -> TransactionHistory {
+        var doc = DocumentSnapshot.makeEmpty()
+        var centers = [UInt64]()
+        for i in 0..<count {
+            let plane = MeshHandle.plane(segX: 8, segZ: 8)
+            let x = Double(i + 2)
+            let mesh = try plane.applyTransform(Transform(translation: [x, 0, 0]).matrix).get().mesh
+            let modifiers: [ModifierSpec] = [
+                .init(kind: .mirror(axis: .x, weldCenter: false, weldTolerance: 0.001, bisect: false)),
+                .init(kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true)),
+                .init(kind: .array(count: 2, offset: [10, 0, 0], rotationDegrees: .zero, scale: .one))
+            ]
+            let obj = SceneObject(name: "Grid", collectionID: doc.rootCollectionID,
+                                  kind: .mesh(.init(meshID: mesh.meshID, modifiers: modifiers)))
+            doc.objects[obj.id] = obj
+            doc.objectOrder.append(obj.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
+            doc.meshes[mesh.meshID] = mesh
+            centers.append(mesh.vertices[40].id)
+        }
+        var selection = SelectionState(mode: .edit, domain: .vertex, selectedObjectIDs: doc.objectOrder,
+                                       activeObjectID: doc.objectOrder.first)
+        for (id, vertex) in zip(doc.objectOrder, centers) {
+            var components = MeshComponentSelection()
+            components.vertices = [vertex]
+            selection.setComponents(components, for: id)
+        }
+        return TransactionHistory(initialSnapshot: doc, initialSelection: selection)
+    }
+
+    private func solve(_ history: TransactionHistory, _ evaluator: SceneEvaluator) -> RenderPacket {
+        evaluator.evaluate(snapshot: history.effectiveSnapshot, frame: 0, selection: history.effectiveSelection,
+                           meshPreview: history.hasMeshPreview)
+    }
+
+    @MainActor private func move(_ history: TransactionHistory, step: Int) throws {
+        let delta = SIMD3<Double>(Double(step) / 512, 0, 0)
+        try MeshEditOperation.transform(.init(.move(delta), pivot: .zero)).preview(in: history)
+        XCTAssertTrue(history.hasMeshPreview)
+    }
+
+    @MainActor func testCancelRestoresCommittedWorkingSet() throws {
+        let history = try fixture(), broker = ResourceBroker()
+        let evaluator = SceneEvaluator(maxCacheBytes: 5 << 20, resourceBroker: broker)
+        let original = solve(history, evaluator)
+        let baseline = evaluator.cacheSummary()
+        XCTAssertEqual(solve(history, evaluator).stats.meshCacheHits, 1)
+        try history.beginPreview(label: "Drag").get()
+        XCTAssertFalse(history.hasMeshPreview)
+        for step in 1...12 {
+            try move(history, step: step)
+            let packet = solve(history, evaluator)
+            XCTAssertFalse(packet.hasBlockingErrors)
+            XCTAssertEqual(packet.stats.meshEvaluations, 1)
+            XCTAssertEqual(evaluator.cacheSummary().cachedStackCount, baseline.cachedStackCount + 1)
+            XCTAssertEqual(evaluator.cacheSummary().cachedDisplayCount, baseline.cachedDisplayCount + 2)
+            XCTAssertEqual(packet.stats.estimatedCacheBytes, broker.usage(for: original.documentID).cacheBytes)
+        }
+        let repeatPacket = solve(history, evaluator)
+        XCTAssertEqual(repeatPacket.stats.meshCacheHits, 1)
+        XCTAssertEqual(repeatPacket.stats.displayCacheHits, 2)
+        history.cancelPreview()
+        let restored = solve(history, evaluator)
+        XCTAssertEqual(restored.stats.meshCacheHits, 1)
+        XCTAssertEqual(restored.stats.displayCacheHits, 2)
+        XCTAssertTrue(restored.differences(from: original).isEmpty)
+        XCTAssertEqual(restored.stats.estimatedCacheBytes, baseline.estimatedCacheBytes)
+        XCTAssertEqual(broker.usage(for: original.documentID).cacheBytes, baseline.estimatedCacheBytes)
+        evaluator.clearCaches()
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    @MainActor func testTwoMeshCommitUndoAndRedoReuse() throws {
+        let history = try fixture(count: 2)
+        let evaluator = SceneEvaluator(maxCacheBytes: 8 << 20, mode: .differential)
+        let original = solve(history, evaluator)
+        try history.beginPreview(label: "Drag").get()
+        for i in 1...6 {
+            try move(history, step: i)
+            let preview = solve(history, evaluator)
+            XCTAssertEqual(preview.stats.meshEvaluations, 2)
+            XCTAssertTrue(preview.stats.replayDifferences.isEmpty)
+        }
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        XCTAssertFalse(history.hasMeshPreview)
+        let committed = solve(history, evaluator)
+        XCTAssertEqual(committed.stats.meshCacheHits, 2)
+        XCTAssertEqual(committed.stats.displayCacheHits, 4)
+        _ = try history.undo().get()
+        let undone = solve(history, evaluator)
+        XCTAssertEqual(undone.stats.meshCacheHits, 2)
+        XCTAssertEqual(undone.instances.map(\.contentKey), original.instances.map(\.contentKey))
+        _ = try history.redo().get()
+        let redone = solve(history, evaluator)
+        XCTAssertEqual(redone.stats.meshCacheHits, 2)
+        XCTAssertEqual(redone.instances.map(\.contentKey), committed.instances.map(\.contentKey))
+    }
+
+    @MainActor func testConcurrentPreviewSharesOneBuildAndStaysDocumentScoped() async throws {
+        let a = try fixture(), b = try fixture()
+        let evaluator = SceneEvaluator(maxConcurrentBranches: 2)
+        _ = solve(a, evaluator)
+        _ = solve(b, evaluator)
+        try a.beginPreview(label: "Drag").get()
+        try b.beginPreview(label: "Drag").get()
+        try move(a, step: 1)
+        try move(b, step: 2)
+        let snapshot = a.effectiveSnapshot, selection = a.effectiveSelection
+        let packets = await withTaskGroup(of: RenderPacket.self) { group in
+            for _ in 0..<24 {
+                group.addTask { evaluator.evaluate(snapshot: snapshot, selection: selection, meshPreview: true) }
+            }
+            var packets = [RenderPacket]()
+            for await packet in group { packets.append(packet) }
+            return packets
+        }
+        XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.meshEvaluations }, 1)
+        XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.displayTriangulations }, 2)
+        let session = ScenePreviewSession(evaluator: evaluator)
+        var published = false
+        let task = session.submit(snapshot: b.effectiveSnapshot, frame: 0, selection: b.effectiveSelection,
+                                  history: b) { _ in published = true }
+        await task?.value
+        XCTAssertTrue(published)
+        a.cancelPreview()
+        XCTAssertEqual(solve(a, evaluator).stats.meshCacheHits, 1)
+        XCTAssertEqual(solve(b, evaluator).stats.meshCacheHits, 1)
+        b.cancelPreview()
+        XCTAssertEqual(solve(b, evaluator).stats.meshCacheHits, 1)
+        XCTAssertEqual(evaluator.cacheSummary().cachedStackCount, 6)
+    }
+
+    @MainActor func testTightBudgetAndPressure() throws {
+        let history = try fixture(), broker = ResourceBroker()
+        let evaluator = SceneEvaluator(resourceBroker: broker)
+        let original = solve(history, evaluator)
+        evaluator.maxCacheBytes = original.stats.estimatedCacheBytes
+        try history.beginPreview(label: "Drag").get()
+        try move(history, step: 1)
+        let preview = solve(history, evaluator)
+        XCTAssertLessThanOrEqual(preview.stats.estimatedCacheBytes, evaluator.maxCacheBytes)
+        XCTAssertNotEqual(preview.instances.first?.contentKey, original.instances.first?.contentKey)
+        history.cancelPreview()
+        XCTAssertEqual(solve(history, evaluator).stats.meshCacheHits, 1)
+        try history.beginPreview(label: "Drag").get()
+        try move(history, step: 2)
+        broker.setPressure(.critical)
+        XCTAssertFalse(solve(history, evaluator).hasBlockingErrors)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        XCTAssertEqual(evaluator.cacheSummary().estimatedCacheBytes, 0)
+    }
+}

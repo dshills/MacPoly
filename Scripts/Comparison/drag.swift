@@ -9,6 +9,8 @@ struct Gesture: Decodable {
     let n: Int
     let axis: Int
     let offsets: [Double]
+    // Opt in to the cancellation probe. Normal timing runs still start cold.
+    let cache_limit_bytes: Int?
 }
 
 func peakRSS() -> Int {
@@ -51,6 +53,7 @@ struct Report: Encodable {
     let setup_peak_bytes: Int
     let samples: [Sample]
     let repeat_hits: Int?
+    let committed_bytes, cancel_bytes, cancel_mesh_hits, cancel_display_hits: Int?
     let surface: Surface
 }
 
@@ -79,8 +82,10 @@ struct Drag {
         let selection = SelectionState(mode: .edit, domain: .vertex, selectedObjectIDs: [obj.id],
                                        activeObjectID: obj.id, selectedVertexIDs: [center], activeElementID: center)
         let history = TransactionHistory(initialSnapshot: doc, initialSelection: selection)
+        let evaluator = SceneEvaluator(maxCacheBytes: input.cache_limit_bytes ?? SceneEvaluator.defaultMaxCacheBytes)
+        let committed = scenePath && input.cache_limit_bytes != nil
+            ? evaluator.evaluate(snapshot: doc, selection: selection).stats.estimatedCacheBytes : nil
         try history.beginPreview(label: "Drag").get()
-        let evaluator = SceneEvaluator()
         let setup = peakRSS()
         var samples = [Sample]()
         var last: MeshHandle?
@@ -95,7 +100,8 @@ struct Drag {
             let mesh: MeshHandle
             var stats: EvaluationStats?
             if scenePath {
-                let packet = evaluator.evaluate(snapshot: snapshot, quality: .viewport, selection: history.effectiveSelection)
+                let packet = evaluator.evaluate(snapshot: snapshot, quality: .viewport, selection: history.effectiveSelection,
+                                                meshPreview: history.hasMeshPreview)
                 guard !packet.hasBlockingErrors, let instance = packet.instances.first,
                       !instance.hasInvalidModifier, !instance.usedReducedViewportLevel,
                       instance.editCageContentKey != nil, let evaluated = packet.meshes[instance.contentKey] else {
@@ -125,9 +131,15 @@ struct Drag {
             if samples.count == input.offsets.count { last = mesh }
         }
         // Identical input is a positive control for the real scene cache, never a warm drag sample.
-        let hits = scenePath ? evaluator.evaluate(snapshot: history.effectiveSnapshot, quality: .viewport,
-                                                   selection: history.effectiveSelection).stats.meshCacheHits : nil
-        let report = Report(setup_peak_bytes: setup, samples: samples, repeat_hits: hits, surface: Surface(last!))
+        let hits = scenePath ? evaluator.evaluate(snapshot: history.effectiveSnapshot, selection: history.effectiveSelection,
+                                                   meshPreview: history.hasMeshPreview).stats.meshCacheHits : nil
+        history.cancelPreview()
+        let cancel = committed == nil ? nil : evaluator.evaluate(snapshot: history.effectiveSnapshot,
+                                                                 selection: history.effectiveSelection).stats
+        let report = Report(setup_peak_bytes: setup, samples: samples, repeat_hits: hits,
+                            committed_bytes: committed, cancel_bytes: cancel?.estimatedCacheBytes,
+                            cancel_mesh_hits: cancel?.meshCacheHits, cancel_display_hits: cancel?.displayCacheHits,
+                            surface: Surface(last!))
         try JSONEncoder().encode(report).write(to: URL(fileURLWithPath: args[3]))
     }
 }
