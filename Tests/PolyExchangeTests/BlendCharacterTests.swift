@@ -469,6 +469,71 @@ extension BlendCharacterTests {
         try checkGoal(.walk,weight:0.375)
     }
 
+    func testStripControlKeepsItsRestTransformForSpareActions() throws {
+        enum Mode { case constant, moving, noIK, direct, editable }
+        for mode in [Mode.constant,.moving,.noIK,.direct,.editable] {
+            var source = try editableRig()
+            let rig = try XCTUnwrap(source.skeletons.keys.first)
+            let goal = try XCTUnwrap(source.skeletons[rig]?.ikConstraints.first?.targetObjectID)
+            if mode == .noIK { source.skeletons[rig]?.ikConstraints = [] }
+            let parent = add(&source,"Parent")
+            source.objects[goal]?.parentID = parent
+            source.objects[goal]?.constraints = [.init(name:"Cap",kind:.limitLocation(min:nil,max:[0.2,10,10]))]
+            func movement(_ name: String, _ id: ObjectID, _ a: SIMD3<Double>, _ b: SIMD3<Double>) -> AnimationClip {
+                .init(name:name,fps:24,startFrame:0,endFrame:48,tracks:[
+                    .init(target:.objectTranslation(id),keyframes:[
+                        .init(tick:0,value:.vec3(a),interpolation:.linear),
+                        .init(tick:TimeClock.frameToTicks(frame:48,fps:24),value:.vec3(b),interpolation:.linear)])])
+            }
+            let lift = movement("Lift",goal,[0.9,1.4,0],[mode == .moving ? 0.3 : 0.9,1.4,0])
+            let spare = movement("Spare",parent,.zero,[-1,0,0])
+            source.clips = [lift.id:lift,spare.id:spare]
+            source.renderSettings.activeClipID = lift.id
+            if mode != .direct {
+                var active = AnimationClip(name:"Layered",fps:24,startFrame:0,endFrame:48)
+                active.action = .init(layers:[.init(name:"Layer",strips:[.init(clip:lift)])])
+                source.clips[active.id] = active
+                source.renderSettings.activeClipID = active.id
+            }
+
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:mode == .editable)
+            let project = try BlendProject(from:url)
+            var copy = try project.convert(acceptLosses:true)
+            let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "Goal" })
+            XCTAssertEqual(saved.transform.translation.x,0.2,accuracy:1e-6,"\(mode)")
+            XCTAssertEqual(saved.constraints.map(\.name),["Cap"])
+            let active = try XCTUnwrap(copy.clips[try XCTUnwrap(copy.renderSettings.activeClipID)])
+            XCTAssertEqual(active.action?.layers.isEmpty == false,mode == .editable)
+            if mode != .editable {
+                let keys = project.inventory.controls.filter { $0.path.hasPrefix("ACGoal/location[0]@") }
+                XCTAssertEqual(keys.count,mode == .direct ? 2 : 49,"\(mode)")
+            }
+
+            // The native reader imports only the active action. Rebind the spare
+            // parent's actual on-disk keys to the reopened hierarchy.
+            let savedParent = try XCTUnwrap(saved.parentID)
+            func parentKey(_ frame: Int) throws -> SIMD3<Double> {
+                let key = try XCTUnwrap(project.inventory.controls.first { $0.path == "ACSpare Parent/location[0]@\(frame).0" })
+                return [key.value,0,0]
+            }
+            let rebound = try movement("Spare",savedParent,parentKey(0),parentKey(48))
+            copy.clips[rebound.id] = rebound
+            for frame in 0...48 {
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:active.id,frame:frame)
+                let local = try XCTUnwrap(pose.objectTransforms[saved.id])
+                let expected = mode == .moving ? 0.9 - 0.6 * Double(frame) / 48 : 0.9
+                XCTAssertEqual(local.translation.x,expected,accuracy:1e-6,"\(mode) at \(frame)")
+                let activeWorld = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:pose)
+                XCTAssertEqual(try XCTUnwrap(activeWorld[saved.id])[3].x,0.2,accuracy:1e-6)
+                let other = AnimationEvaluator.evaluate(snapshot:copy,clipID:rebound.id,frame:frame)
+                let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:other)
+                XCTAssertEqual(try XCTUnwrap(world[saved.id])[3].x,0.2 - Double(frame)/48,accuracy:1e-6,"\(mode) at \(frame)")
+            }
+        }
+    }
+
     func testKeepPosesRetainsLayeredGoalConstraintAndSourceKeys() throws {
         var source = try editableRig()
         let reach = try XCTUnwrap(source.skeletons.values.first?.ikConstraints.first)

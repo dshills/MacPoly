@@ -6,6 +6,7 @@ import simd
 /// Evaluated motion of selected owners at every frame of a clip, or the single
 /// current pose when there is no clip.
 struct BlendSamples {
+    private let forced: Set<BlendMotionOwner>
     var owners: Set<BlendMotionOwner>
     var frames = [Int]()
     var objects = [ObjectID:[Transform]]()
@@ -18,6 +19,7 @@ struct BlendSamples {
 
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
          stripOwners: Set<BlendMotionOwner> = []) throws {
+        self.forced = forced
         owners = forced.union(stripOwners)
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
@@ -74,9 +76,13 @@ struct BlendSamples {
         }
     }
 
-    /// Give a document the first sampled pose of every owner.
+    /// Set the first pose for baked motion. Strip-only controls share their
+    /// authored rest transform with other actions, so even a constant offset
+    /// must be keyed relative to that transform.
     func settle(_ doc: inout DocumentSnapshot) {
-        for (id,values) in objects { if let first = values.first { doc.objects[id]?.transform = first } }
+        for (id,values) in objects where forced.contains(.object(id)) {
+            if let first = values.first { doc.objects[id]?.transform = first }
+        }
         for (id,poses) in rigs {
             guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
             for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
