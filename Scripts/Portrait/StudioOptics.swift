@@ -8,8 +8,8 @@ enum StudioOptics {
     typealias Point = SIMD3<Double>
 
     static func apply(to input: DocumentSnapshot, bodyID: ObjectID) throws -> DocumentSnapshot {
-        guard var object = input.objects[bodyID], let figure = object.figure, figure.face.style == .natural,
-            var data = object.kind.meshData, let mesh = input.meshes[data.meshID]
+        guard let object = input.objects[bodyID], let figure = object.figure, figure.face.style == .natural,
+            let data = object.kind.meshData
         else {
             throw PolyCoreError.invalidOperation("Expected a generated natural Studio body")
         }
@@ -21,11 +21,10 @@ enum StudioOptics {
             }
             throw PolyCoreError.invalidOperation("Missing generated surface " + part.title)
         }
-        let (eye, iris) = try slot(.eyes)
-        let (pupil, dark) = try slot(.pupils)
-        let (white, sclera) = try slot(.eyeWhites)
-        let (skin, face) = try slot(.skin)
-        let (_, brow) = try slot(.brows)
+        let (_, iris) = try slot(.eyes)
+        let (_, dark) = try slot(.pupils)
+        let (_, sclera) = try slot(.eyeWhites)
+        let (_, face) = try slot(.skin)
         guard let binding = iris.baseColorTexture, let texture = input.images[binding.imageID],
             texture.name == "Studio iris fibers", iris.normalTexture == nil,
             let base = face.baseColorTexture, let pigment = input.images[base.imageID],
@@ -60,6 +59,35 @@ enum StudioOptics {
         scene.materials[face.id]?.baseColorTexture?.imageID = lid.id
         scene.materials[face.id]?.metallicRoughnessTexture?.imageID = margin.id
 
+        return try applyLashes(to: scene, bodyID: bodyID)
+    }
+
+    /// v7 already supplies the atlas and optics. Call only this step.
+    static func applyLashes(to input: DocumentSnapshot, bodyID: ObjectID) throws -> DocumentSnapshot {
+        guard var object = input.objects[bodyID], let figure = object.figure, figure.face.style == .natural,
+            var data = object.kind.meshData, let mesh = input.meshes[data.meshID]
+        else {
+            throw PolyCoreError.invalidOperation("Expected a generated natural Studio body")
+        }
+        func slot(_ part: CharacterBody.Part) throws -> (UInt32, MaterialResource) {
+            for (i, id) in data.materialSlots.enumerated() {
+                if let id, let material = input.materials[id], material.name == object.name + " " + part.title {
+                    return (UInt32(i), material)
+                }
+            }
+            throw PolyCoreError.invalidOperation("Missing generated surface " + part.title)
+        }
+        let (eye, _) = try slot(.eyes)
+        let (pupil, _) = try slot(.pupils)
+        let (white, _) = try slot(.eyeWhites)
+        let (skin, _) = try slot(.skin)
+        let (_, brow) = try slot(.brows)
+        var scene = input
+        guard
+            !data.materialSlots.contains(where: {
+                $0.flatMap { input.materials[$0]?.name } == object.name + " Lid lashes"
+            })
+        else { return input }
         // A fitted body may already carry brush work. Never replace it.
         if scene.grooms[bodyID] == nil, figure.face[.lashes] > -0.99 {
             guard
@@ -207,7 +235,6 @@ enum StudioOptics {
             joined.vertices.prefix(mesh.vertexCount).elementsEqual(mesh.vertices, by: { $0.id == $1.id })
         else { return nil }
         let ids = joined.vertices.dropFirst(mesh.vertexCount).map(\.id)
-        let fold = simd_quatd(angle: 1.13, axis: Point(1, 0, 0))
         var keys = data.shapeKeys
         for (guide, range) in zip(groom.guides, spans) {
             let v = guide.root.vertexIDs
@@ -225,6 +252,10 @@ enum StudioOptics {
                 let blink = keys[k].name.hasPrefix("eyeBlink")
                 for i in range {
                     let vector = positions[i] - guide.root.restPoint
+                    // Leave the lid forward first, then curl downward. A
+                    // rigid rotation buries the roots behind the lower lid.
+                    let t = Double((i - range.lowerBound) / 3) / 5
+                    let fold = simd_quatd(angle: 0.38 + 0.68 * t, axis: Point(1, 0, 0))
                     keys[k].vertexDeltas[ids[i]] = blink ? delta + fold.act(vector) - vector : delta
                 }
             }
