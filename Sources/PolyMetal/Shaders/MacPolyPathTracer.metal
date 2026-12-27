@@ -2571,7 +2571,9 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float w1 = ptProcFBM3(q * 0.85f);
         float w2 = ptProcFBM3(q * 1.45f + float3(w1 * 2.2f, -w1 * 1.8f, w1 * 1.4f));
         float rCyl = length(p.xy);
-        float vortex = sin(rCyl * 6.5f - atan2(p.y, p.x) * 3.0f + w2 * 7.5f);
+        // Match the CPU's +X reference at the axis, where Metal atan2 is undefined.
+        float angle = (p.x == 0.0f && p.y == 0.0f) ? 0.0f : atan2(p.y, p.x);
+        float vortex = sin(rCyl * 6.5f - angle * 3.0f + w2 * 7.5f);
         float filament = pow(0.5f + 0.5f * vortex, 3.0f);
         float corePulse = exp(-rCyl * rCyl * 0.28f);
         float3 emerald = float3(0.10f, 0.96f, 0.68f);
@@ -2861,7 +2863,7 @@ static inline float3 ptApplyProceduralSurfacePattern(
         roughness = clamp(mix(0.42f, 0.16f, saturate(ornament + jewelCenter)), 0.10f, 0.62f);
     } else if (patternCode == 67u) {
         // V8.5 67th Built-In 3D Shader (12th Self-Illuminated 3D Shader!): Abyssal Bioluminescent Moon-Jellyfish Filaments!
-        float radial = atan2(p.z, p.x);
+        float radial = (p.x == 0.0f && p.z == 0.0f) ? 0.0f : atan2(p.z, p.x);
         float rDist = length(float2(p.x, p.z));
         float warp = ptProcFBM3(p * 2.2f);
         float ribPulse = pow(saturate(0.5f + 0.5f * cos(radial * 16.0f + warp * 2.4f)), 4.0f);
@@ -3354,7 +3356,7 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float ring = (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.36f))) + (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.74f)));
         return saturate(ring) * 0.72f + ptProcNoise3(p * 14.0f) * 0.28f;
     } else if (patternCode == 67u) {
-        float radial = atan2(p.z, p.x);
+        float radial = (p.x == 0.0f && p.z == 0.0f) ? 0.0f : atan2(p.z, p.x);
         float rib = pow(saturate(0.5f + 0.5f * cos(radial * 16.0f + ptProcFBM3(p * 2.2f) * 2.4f)), 4.0f);
         return rib * 0.65f + ptProcNoise3(p * 6.0f) * 0.35f;
     } else if (patternCode == 68u) {
