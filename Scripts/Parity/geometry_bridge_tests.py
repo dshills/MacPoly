@@ -56,7 +56,29 @@ def edit_in_blender(root):
     assert after["Fence"] == 11 and after["Tower"] == 84
     assert math.isclose(bpy.data.objects["Tower"].dimensions.z, 24.14, abs_tol=1e-4)
     (root / "Blender.json").write_text(json.dumps([before, after]))
+    spiral = bpy.data.objects["Spiral"]
+    tree = spiral.modifiers[0].node_group
+    group = next(n for n in tree.nodes if n.type == "GROUP_INPUT")
+    group.name = "Artist controls"
+    group.location.x -= 40
+    alternative = bpy.data.scenes.new("Alternative")
+    alternative.collection.objects.link(spiral)  # Sharing one object is safe.
     bpy.ops.wm.save_as_mainfile(filepath=str(root / "Edited.blend"))
+
+    copy = spiral.copy()
+    alternative.collection.objects.link(copy)
+    slots = json.loads(tree["mp_interface"])
+    copy.modifiers[0].properties.inputs[slots["count"]]["value"] = 8
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / "Duplicate.blend"))
+    bpy.data.objects.remove(copy, do_unlink=True)
+
+    # Swap two compatible inputs while leaving all slider IDs unchanged.
+    outputs = {socket.identifier: socket for socket in group.outputs}
+    radius, rise = outputs[slots["radius"]], outputs[slots["rise"]]
+    a, b = radius.links[0].to_socket, rise.links[0].to_socket
+    tree.links.new(radius, b)
+    tree.links.new(rise, a)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / "Swapped.blend"))
 
 
 def fixture(call, source):
@@ -123,13 +145,18 @@ def check(root):
                     assert math.isclose(entry["value"], inputs[key], rel_tol=1e-6)
             else:
                 assert entry["value"] == values[key]
-    refused = root / "Stale.macpoly"
-    stale = subprocess.run(command + [new, refused] + edited, capture_output=True, text=True)
-    assert stale.returncode and not refused.exists()
-    # The app reads the argparse message, not the Blender traceback.
-    assert "geometry_bridge.py: error: Source revision differs" in stale.stderr, stale.stderr
+    for name, source, scene, reason in [
+            ("Stale", new, "Edited", "Source revision differs"),
+            ("Duplicate", old, "Duplicate", "More than one object uses the MacPoly ID for Spiral"),
+            ("Swapped", old, "Swapped", "The Geometry Nodes connections changed on Spiral")]:
+        refused = root / f"{name}.macpoly"
+        attempt = subprocess.run(command + [source, refused, "--edited", root / f"{scene}.blend"],
+                                 capture_output=True, text=True)
+        assert attempt.returncode and not refused.exists(), name
+        # The app reads the argparse message, not the Blender traceback.
+        assert f"geometry_bridge.py: error: {reason}" in attempt.stderr, attempt.stderr
     assert prior == fingerprint()
-    print("Blender and MacPoly", before, "→", after, "• original unchanged • stale edit refused")
+    print("Blender and MacPoly", before, "→", after, "• original unchanged • stale, duplicate and rewired edits refused")
 
 
 if __name__ == "__main__":

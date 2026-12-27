@@ -35,7 +35,8 @@ class Modifier:
         self.tree["mp_graph"] = row["graph"]
         self.group = self.tree.nodes.new("NodeGroupInput")
         self.base = self.group.outputs["Geometry"]
-        self.inputs = {k: self.group.outputs[v["name"]] for k, v in row["controls"].items()}
+        outputs = {socket.identifier: socket for socket in self.group.outputs}
+        self.inputs = {k: outputs[identifier] for k, identifier in sockets.items()}
 
     def plug(self, socket, value):
         if isinstance(value, bpy.types.NodeSocket):
@@ -256,6 +257,14 @@ def building(g, row):
     g.finish(g.join(*walls))
 
 
+def connections(tree):
+    # Track endpoints independently of node labels, positions and link order.
+    # A disconnected new input has no links and cannot change these bindings.
+    return sorted([link.from_node.get("mp_node", -1), link.from_socket.identifier,
+                   link.to_node.get("mp_node", -1), link.to_socket.identifier, link.is_muted]
+                  for link in tree.links)
+
+
 def build(folder, request):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     stage = folder / "stage.glb"
@@ -309,6 +318,11 @@ def build(folder, request):
             radial(g)
         elif row["kind"] == "building":
             building(g, row)
+        tree = next(m.node_group for m in obj.modifiers if m.type == "NODES" and m.node_group
+                    and "mp_interface" in m.node_group)
+        for index, node in enumerate(tree.nodes):
+            node["mp_node"] = index
+        tree["mp_connections"] = json.dumps([json.loads(tree["mp_interface"]), connections(tree)])
         for child in copies:
             bpy.data.objects.remove(child, do_unlink=True)
         obj.select_set(True)
@@ -388,20 +402,35 @@ def extract(folder, request, edited):
     bpy.ops.wm.open_mainfile(filepath=edited, load_ui=False, use_scripts=False)
     if bpy.context.scene.get("mp_source") != request["source"]:
         raise ValueError("Source revision differs. Choose the unchanged original .macpoly package.")
+    # A scene copy can contain a distinct host with the same persistent ID.
+    # Sharing one Blender object across scenes is still unambiguous.
+    seen = set()
+    for obj in bpy.data.objects:
+        key = obj.get("mp_object")
+        if key in request["objects"]:
+            if key in seen:
+                raise ValueError(f"More than one object uses the MacPoly ID for {request['objects'][key]['name']}. "
+                                 "Keep one copy of the object in the Blender file.")
+            seen.add(key)
     edits = {}
     animated = []
     for host in bpy.context.scene.objects:
         if "mp_object" not in host:
             continue
         key = host["mp_object"]
-        if key in edits:
-            raise ValueError("More than one modifier object uses the same MacPoly ID")
-        modifier, = [m for m in host.modifiers if m.type == "NODES" and m.node_group
+        modifiers = [m for m in host.modifiers if m.type == "NODES" and m.node_group
                      and "mp_interface" in m.node_group]
+        if len(modifiers) != 1:
+            raise ValueError(f"Keep exactly one MacPoly Geometry Nodes modifier on {host.name}.")
+        modifier = modifiers[0]
         tree = modifier.node_group
+        interface = json.loads(tree["mp_interface"])
+        if "mp_connections" in tree and json.loads(tree["mp_connections"]) != [interface, connections(tree)]:
+            raise ValueError(f"The Geometry Nodes connections changed on {host.name}. "
+                             "Apply the slider changes to a fresh Blender copy with the original wiring.")
         values = {}
         motion = animated_inputs(host, modifier)
-        for name, identifier in json.loads(tree["mp_interface"]).items():
+        for name, identifier in interface.items():
             if identifier in motion:
                 animated.append(f"{host.name} {name} ({', '.join(sorted(motion[identifier]))})")
             setting = modifier.properties.inputs[identifier]
