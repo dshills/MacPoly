@@ -53,10 +53,77 @@ public enum USDExporter {
         let includedIDs: Set<ObjectID>
         let payloadIDs: Set<ObjectID>
         let motion: [ObjectID: [MotionSample]]
+        let areaScales: [ObjectID: SIMD3<Double>]
         let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
         let particles: [ParticleExport.Track]
         let characters: USDCharacters
+    }
+
+    // SceneEvaluator normalizes each world axis separately. Cancel only its length on the
+    // light prim so reflections, the object's origin and all other children stay intact.
+    private static func areaScale(world: simd_double4x4, width: Double, height: Double, ellipse: Bool) -> SIMD3<Double>? {
+        let axes = world.upperLeft3x3
+        let lengths = SIMD3(simd_length(axes[0]), simd_length(axes[1]), simd_length(axes[2]))
+        guard world.isFinite, lengths.isFinite, simd_reduce_min(lengths) > 1e-15,
+              width.isFinite, height.isFinite, width >= 1e-4, height >= 1e-4,
+              Float(ellipse ? width / 2 : width).isFinite, ellipse || Float(height).isFinite else { return nil }
+        let basis = simd_double3x3(columns: (axes[0] / lengths.x, axes[1] / lengths.y, axes[2] / lengths.z))
+        let scale = SIMD3(1, ellipse ? height / width : 1, 1) / lengths
+        // fmt rounds magnitudes below 1e-12 to zero.
+        guard abs(basis.determinant) > 1e-12, scale.isFinite, simd_reduce_min(scale) >= 1e-12 else { return nil }
+        return scale
+    }
+
+    private static func areaLightScales(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, packet: RenderPacket,
+                                        motion: [ObjectID: [MotionSample]], errors: inout [DiagnosticItem]) -> [ObjectID: SIMD3<Double>] {
+        let lights = ids.filter { id in
+            if case .light(let light)? = snapshot.objects[id]?.kind, case .area = light.kind { return true }
+            return false
+        }
+        guard !lights.isEmpty else { return [:] }
+        // A linearly interpolated reciprocal drifts between samples. Check the whole
+        // emitted chain, including animated ancestors of otherwise static lamps.
+        var scaling = Set<ObjectID>(), rotating = Set<ObjectID>()
+        for (id, samples) in motion {
+            guard let first = samples.first?.transform else { continue }
+            for (_, tr) in samples.dropFirst() {
+                if tr.scale != first.scale { scaling.insert(id) }
+                if tr.rotation != first.rotation && tr.rotation != first.rotation.negated { rotating.insert(id) }
+            }
+        }
+        func needsVaryingScale(_ id: ObjectID) -> Bool {
+            var next: ObjectID? = id, turnsBelow = false
+            var seen = Set<ObjectID>()
+            while let current = next, let object = snapshot.objects[current] {
+                guard seen.insert(current).inserted, !scaling.contains(current) else { return true }
+                let s = simd_abs(motion[current]?.first?.transform.scale ?? object.transform.scale)
+                if turnsBelow && (s.x != s.y || s.y != s.z) { return true }
+                turnsBelow = turnsBelow || rotating.contains(current)
+                next = object.parentID
+            }
+            return false
+        }
+        var result = [ObjectID: SIMD3<Double>]()
+        for id in lights.sorted() {
+            guard let obj = snapshot.objects[id], case .light(let light) = obj.kind,
+                  case .area(let width, let height) = light.kind else { continue }
+            guard let world = packet.worldMatrices[id],
+                  let scale = areaScale(world: world, width: width, height: height, ellipse: light.shaping.outline == .ellipse) else {
+                errors.append(.init(code: "exchange.usd.areaScale", severity: .error,
+                    message: "USD cannot preserve the size of ‘\(obj.name)’. Check the light dimensions and the scale of the light and its parents.",
+                    targetEntity: id.uuidString))
+                continue
+            }
+            if needsVaryingScale(id) {
+                errors.append(.init(code: "exchange.usd.areaMotion", severity: .error,
+                    message: "USD cannot guarantee the size of ‘\(obj.name)’ during scale changes or rotation under uneven scale. Export a single pose or remove the changing scale.",
+                    targetEntity: id.uuidString))
+                continue
+            }
+            result[id] = scale
+        }
+        return result
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -277,6 +344,7 @@ public enum USDExporter {
         }
 
         losses += LightExportLoss.items(snapshot, ids: payloadIDs)
+        let areaScales = areaLightScales(snapshot, ids: payloadIDs, packet: packet, motion: motion, errors: &errors)
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
@@ -379,7 +447,7 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials, particles: particles, characters: characters))
+                                  payloadIDs: payloadIDs, motion: motion, areaScales: areaScales, shapes: shapes, materials: materials, particles: particles, characters: characters))
     }
 
     public static func exportUSDA(
@@ -593,6 +661,7 @@ public enum USDExporter {
                 pose: plan.pose,
                 clip: plan.clip,
                 samples: plan.motion[oid] ?? [],
+                areaScale: plan.areaScales[oid],
                 shape: plan.shapes[oid],
                 emitChildren: { childIndent, childOut in
                     if let figure, isStandIn {
@@ -874,6 +943,7 @@ public enum USDExporter {
         pose: EvaluatedPose,
         clip: AnimationClip?,
         samples: [MotionSample],
+        areaScale: SIMD3<Double>?,
         shape: MeshMotionExport.Samples?,
         emitChildren: (String, inout [String]) -> Void,
         into lines: inout [String]
@@ -983,15 +1053,17 @@ public enum USDExporter {
                 lines.append("\(li)float inputs:radius = \(fmt(light.shaping.sourceRadius))")
             default: break
             }
-            if case .area(let width, let height) = light.kind, light.shaping.outline == .ellipse {
-                lines.append("\(li)float inputs:radius = \(fmt(width / 2))")
-                if width != height, width > 0 {
-                    lines.append("\(li)double3 xformOp:scale = (1, \(fmt(height / width)), 1)")
+            if case .area(let width, let height) = light.kind {
+                if light.shaping.outline == .ellipse {
+                    lines.append("\(li)float inputs:radius = \(fmt(width / 2))")
+                } else {
+                    lines.append("\(li)float inputs:width = \(fmt(width))")
+                    lines.append("\(li)float inputs:height = \(fmt(height))")
+                }
+                if let scale = areaScale, scale != .one {
+                    lines.append("\(li)double3 xformOp:scale = (\(fmt(scale.x)), \(fmt(scale.y)), \(fmt(scale.z)))")
                     lines.append("\(li)uniform token[] xformOpOrder = [\"xformOp:scale\"]")
                 }
-            } else if case .area(let width, let height) = light.kind {
-                lines.append("\(li)float inputs:width = \(fmt(width))")
-                lines.append("\(li)float inputs:height = \(fmt(height))")
             }
             lines.append("\(childIndent)}")
 
