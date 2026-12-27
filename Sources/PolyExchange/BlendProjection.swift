@@ -16,26 +16,9 @@ struct BlendSamples {
     var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
-    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>) throws {
-        owners = forced
-        // A layered clip may have no tracks of its own. Sample the IK controls
-        // moved by its strips alongside the solved bones, only for this clip.
-        if let clip, clip.action?.layers.isEmpty == false {
-            let animated = Set(clip.actionTargets(in:doc).filter(\.isTransformChannel).map(\.objectID))
-            var controls = Set<BlendMotionOwner>()
-            for case .rig(let id) in forced {
-                guard let rig = doc.skeletons[id] else { continue }
-                for control in rig.ikConstraints.flatMap(\.objectIDs) where animated.contains(control) {
-                    controls.insert(.object(control))
-                }
-            }
-            if !controls.isEmpty {
-                // Direct tracks, properties and drivers must still go through
-                // normal projection, including baking keyed constraint influence.
-                controls.subtract(try BlendMotion(doc,clip:clip).needs.keys)
-                owners.formUnion(controls)
-            }
-        }
+    init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
+         stripOwners: Set<BlendMotionOwner> = []) throws {
+        owners = forced.union(stripOwners)
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
         let curves = doc.rigCurves
@@ -181,6 +164,9 @@ struct BlendProjection {
         if let i = clips.firstIndex(where: { $0.id == active }) { clips.swapAt(0,i) }
         let composition = clips.first.flatMap { editableMotion && $0.action?.layers.isEmpty == false ? $0 : nil }
         if composition != nil { clips[0].action = nil }
+        // Strip-only motion belongs to the composition. Forcing these owners
+        // globally would also replace the original keys of the source actions.
+        let stripOwners = try clips.map { try editableMotion ? [] : BlendMotion.stripOwners($0,in:source) }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
         var origins = [BlendMotionOwner:String]()
         // Sampling one owner never changes another, so this settles in a few
@@ -195,7 +181,10 @@ struct BlendProjection {
                 break
             }
             var missing = [BlendMotionOwner:String]()
-            let samples = try clips.map { try owners.isEmpty ? nil : BlendSamples(source,clip:$0,owners:owners) }
+            let samples = try zip(clips,stripOwners).map { clip,extra -> BlendSamples? in
+                guard !owners.isEmpty || !extra.isEmpty else { return nil }
+                return try BlendSamples(source,clip:clip,owners:owners,stripOwners:extra)
+            }
             samples[0]?.settle(&doc)
             for (clip,sample) in zip(clips,samples) {
                 let motion = try BlendMotion(doc,clip:clip,armatures:lookup,samples:sample)

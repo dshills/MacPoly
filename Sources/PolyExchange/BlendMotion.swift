@@ -127,6 +127,17 @@ struct BlendMotion {
          "Frames \(clip.startFrame)–\(clip.endFrame) at \(clip.fps) fps. Linear quaternion arcs split at two degrees."]
     }
 
+    /// Tracks in referenced actions can move owners with no channels on the
+    /// composition itself. Resolve slots before deciding which owners to sample.
+    static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
+        guard clip.action?.layers.isEmpty == false else { return [] }
+        var owners = Set(clip.actionTargets(in:doc).map(BlendMotionOwner.init))
+        // Direct tracks, properties and drivers use the ordinary projection
+        // rules, including baking animated constraint influences.
+        owners.subtract(try BlendMotion(doc,clip:clip).needs.keys)
+        return owners
+    }
+
     init(_ doc: DocumentSnapshot, clip c: AnimationClip, armatures: [SkeletonID:BlendArmature] = [:],
          samples: BlendSamples? = nil) throws {
         guard (0...1_048_574).contains(c.startFrame), (c.startFrame...1_048_574).contains(c.endFrame),
