@@ -1567,7 +1567,8 @@ final class USDFilesTests: XCTestCase {
     }
 
     private func numericPanel(_ url: URL, lens: String?, power: Bool = false, x: Int = 3,
-                              group: String = "", focal: Int = 35, support: Bool = true) throws -> ExchangeImportResult {
+                              group: String = "", focal: Int = 35, support: Bool = true,
+                              intensity: Int = 5, exposure: Int = 1, size: Int = 2) throws -> ExchangeImportResult {
         let eye = lens.map { samples in
             """
             def Camera "Lens" {
@@ -1591,7 +1592,7 @@ final class USDFilesTests: XCTestCase {
             timeCodesPerSecond = 24
             framesPerSecond = 24
         )
-        def Cube "Anchor" {}
+        def Cube "Anchor" { double size = \(size) }
         def Xform "Panel" {
             double3 xformOp:translate = (\(x),0,0)
             \(group)
@@ -1600,8 +1601,8 @@ final class USDFilesTests: XCTestCase {
             \(eye)
         }
         def RectLight "Lamp" {
-            float inputs:intensity = 5
-            float inputs:exposure = 1
+            float inputs:intensity = \(intensity)
+            float inputs:exposure = \(exposure)
             \(power ? "float inputs:intensity.timeSamples = {-1:5,0:20}\nfloat inputs:exposure.timeSamples = {11:2}" : "")
         }
         """
@@ -1637,6 +1638,71 @@ final class USDFilesTests: XCTestCase {
             return [pose.cameraFocalLengths[lens.id] ?? rest, optics.shiftX, optics.shiftY, focus.distance,
                     focus.fStop, pose.lightIntensities[lamp.id] ?? power, x]
         }
+    }
+
+    func testUSDReplacementReportsRetainedDefaultBrightness() throws {
+        let url = try sandbox().appendingPathComponent("Lights.USDA")
+        let original = try numericPanel(url, lens: "")
+        let scene = try reopen(original.snapshot)
+        let lamp = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil })
+        let file = try numericPanel(url, lens: "", intensity: 20, exposure: 2)
+        XCTAssertEqual(file.snapshot.objects.values.compactMap { $0.kind.lightData?.intensity }, [80])
+        for policy in ImportReplacement.Edited.allCases {
+            for adds in [false, true] {
+                let choice = SceneImportReplace(edited: policy, addsNew: adds)
+                let preview = try XCTUnwrap(file.replacement(in: scene, choice))
+                XCTAssertFalse(preview.changesAnything)
+                XCTAssertEqual(preview.keptLightIntensities, [lamp.id])
+                XCTAssertEqual(preview.lines.map(\.symbol), ["lightbulb"])
+                let notice = try XCTUnwrap(preview.lines.first?.text)
+                for detail in [lamp.name, "brightness", "Add Another Copy"] {
+                    XCTAssertTrue(notice.contains(detail), notice)
+                }
+                let plan = try SceneImportPlan.add([file], to: scene, replacing: [choice])
+                XCTAssertEqual(plan.replacements.first?.lines.map(\.text), preview.lines.map(\.text))
+                XCTAssertEqual(try reopen(plan.snapshot).objects[lamp.id]?.kind.lightData?.intensity, 10)
+            }
+        }
+        for same in [original, try numericPanel(url, lens: "", intensity: 10, exposure: 0)] {
+            let equal = try XCTUnwrap(same.replacement(in: scene))
+            XCTAssertTrue(equal.keptLightIntensities.isEmpty)
+            XCTAssertEqual(equal.lines.map(\.symbol), ["checkmark.circle"])
+            XCTAssertFalse(equal.lines.contains { $0.text.contains("Nothing has changed in this file") })
+        }
+        let added = try reopen(SceneImportPlan.add([file], to: scene).snapshot)
+        XCTAssertEqual(added.objects.values.compactMap { $0.kind.lightData?.intensity }.sorted(), [10, 80])
+        let reverse = try XCTUnwrap(original.replacement(in: added))
+        XCTAssertEqual(reverse.keptLightIntensities.count, 1)
+        XCTAssertEqual(added.objects[try XCTUnwrap(reverse.keptLightIntensities.first)]?.kind.lightData?.intensity, 80)
+    }
+
+    func testUSDReplacementReportsLocalBrightnessAlongsideMovesAndShapes() throws {
+        let url = try sandbox().appendingPathComponent("Panel.usda")
+        let original = try numericPanel(url, lens: "")
+        let scene = try reopen(original.snapshot)
+        let lamp = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil })
+        var data = try XCTUnwrap(lamp.kind.lightData)
+        data.intensity = 45
+        let edit = DocumentCommand.updateLight(objectID: lamp.id, light: data)
+        let local = try reopen(DocumentReducer.apply(command: edit, to: scene, selection: .init()).get().snapshot)
+        XCTAssertEqual(try original.replacement(in: local)?.keptLightIntensities, [lamp.id])
+        let file = try numericPanel(url, lens: "", x: 12, exposure: 4, size: 4)
+        let mixed = try SceneImportPlan.add([file], to: local, replacing: [.init(edited: .replace)])
+        let report = try XCTUnwrap(mixed.replacements.first)
+        XCTAssertTrue(report.changesAnything)
+        XCTAssertEqual(report.replaced.count, 1)
+        XCTAssertEqual(report.moved.count, 1)
+        XCTAssertEqual(report.keptLightIntensities, [lamp.id])
+        XCTAssertTrue(report.lines.contains { $0.symbol == "lightbulb" })
+        let stored = try reopen(mixed.snapshot)
+        XCTAssertEqual(stored.objects[lamp.id]?.kind.lightData, data)
+        XCTAssertEqual(try widths(report.replaced, in: stored), [4])
+        XCTAssertEqual(stored.worldMatrix(objectID: try XCTUnwrap(report.moved.first))[3].x, 12)
+        XCTAssertEqual(try file.replacement(in: stored)?.lines.map(\.symbol), ["lightbulb"])
+
+        // The notice cannot override the existing camera and animation safeguards.
+        try assertRefusedPlacement(numericPanel(url, lens: "", focal: 70, intensity: 40), in: local)
+        try assertRefusedPlacement(numericPanel(url, lens: "", power: true, intensity: 30), in: local)
     }
 
     func testUSDReplacementChecksUntimedOpticsAndKeepsLocalCameraControls() throws {
