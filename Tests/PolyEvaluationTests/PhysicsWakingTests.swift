@@ -410,6 +410,79 @@ final class PhysicsWakingTests: XCTestCase {
         XCTAssertFalse(wakes(try standing([(ball, .at(0, 3))]), [3, 0, 0]))
     }
 
+    /// Loose things of one kilogram on level ground, next to what is fixed. Tells how far each goes in two seconds of a weak push along x.
+    private func rolled(_ things: [Thing], fixed: [Thing] = [], asleep: Bool = true) throws -> [Double] {
+        func body(_ thing: Thing, mass: Double) -> (PhysicsBody, PhysicsBodyState) {
+            var body = PhysicsBody.test(.floor, mass: mass, friction: 0.75, asleep: asleep && mass > 0)
+            body.collider = thing.shape
+            return (body, thing.state)
+        }
+        var world = try RigidWorld.test(things.map { body($0, mass: 1) } + ([(PhysicsColliders.ground(height: 0), .at(0, 0))] + fixed).map { body($0, mass: 0) })
+        for _ in 0..<384 {
+            world.feel { _ in (air: .zero, push: [0.08, 0, 0]) }
+            try world.step(step)
+        }
+        return things.indices.map { world.states[$0].pose.position.x - things[$0].state.pose.position.x }
+    }
+
+    func testWhatIsAheadHoldsNothingBackOnceItLeaves() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), wall = PhysicsConvexCollider.box(half: [0.5, 2, 1])
+        // Touching, just inside and outside of what the solver calls touching, and as far as it looks for contacts.
+        for gap in [0, 0.0019, 0.002, 0.0021, 0.005, 0.0149, 0.02] {
+            let row = (0..<4).map { i -> Thing in (ball, .at(Double(i) * (1 + gap), 0.5)) }
+            for things in [Array(row[..<2]), row[..<2].reversed(), row, row.reversed()] {
+                let waited = try rolled(things), awake = try rolled(things, asleep: false)
+                for (a, b) in zip(waited, awake) {
+                    XCTAssertGreaterThan(a, 0.1, "\(gap)")
+                    XCTAssertEqual(a, b, accuracy: 1e-9, "\(gap)")
+                }
+            }
+            // A wall that stays holds them all, wherever they are in the list.
+            let end: Thing = (wall, .at(2 * (1 + gap), 2))
+            for things in [Array(row[..<1]), Array(row[..<2]), row[..<2].reversed()] {
+                let place = things.count == 1 ? (wall, .at(1 + gap, 2)) : end
+                for (a, b) in zip(try rolled(things, fixed: [place]), try rolled(things, fixed: [place], asleep: false)) {
+                    XCTAssertEqual(a, b, accuracy: 2.1e-3, "\(gap), wall")
+                    XCTAssertLessThan(a, 2 * gap + 1e-3, "\(gap), wall")
+                }
+            }
+        }
+    }
+
+    func testAWallBesideThePushHoldsNothingBack() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), wall = PhysicsConvexCollider.box(half: [3, 1, 0.5])
+        for degrees in stride(from: 0.0, to: 360, by: 7.5) {
+            // It runs along the wall in either direction, but not into it.
+            let q = turn(degrees), place = q.act([0, 1, 1]), world = try standing([(ball, .at(0, 0.5))], on: [(PhysicsColliders.ground(height: 0), .at(0, 0)), (wall, .at(place.x, 1, place.z, turn: q))])
+            for along in [0.08, -0.08] { XCTAssertTrue(wakes(world, q.act([along, 0, 0])), "\(degrees)") }
+            XCTAssertFalse(wakes(world, q.act([0, 0, 0.08])), "\(degrees)")
+            XCTAssertTrue(wakes(world, q.act([0, 0, -0.08])), "\(degrees)")
+        }
+    }
+
+    func testOfManyOnlyThoseWithoutAWallLeave() throws {
+        // Every third one stands at a wall of its own. The places are mixed, so that the order of the list tells nothing.
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), block = PhysicsConvexCollider.box(half: [0.05, 0.5, 0.5])
+        for width in [1.5, 1.001] {
+            func place(_ i: Int) -> SIMD3<Double> { [Double(i * 37 % 100 % 10) * 1.5, 0.5, Double(i * 37 % 100 / 10) * width] }
+            var ground = PhysicsBody.test(.floor, mass: 0, friction: 0.75)
+            ground.collider = PhysicsColliders.ground(height: 0)
+            var world = try RigidWorld.test((0..<100).map { i in
+                var body = PhysicsBody.test(.floor, friction: 0.75, asleep: true)
+                body.collider = ball
+                return (body, .at(place(i).x, 0.5, place(i).z))
+            } + stride(from: 0, to: 100, by: 3).map { i in
+                var body = PhysicsBody.test(.floor, mass: 0)
+                body.collider = block
+                return (body, .at(place(i).x + 0.55, 0.5, place(i).z))
+            } + [(ground, .at(0, 0))])
+            for push in [0.08, 0.14, 0.08] {
+                world.feel { _ in (air: .zero, push: [push, 0, 0]) }
+                for i in 0..<100 { XCTAssertEqual(world.states[i].isAsleep, i % 3 == 0, "\(i), \(push)") }
+            }
+        }
+    }
+
     // MARK: Shattered objects
 
     private struct Wall {
