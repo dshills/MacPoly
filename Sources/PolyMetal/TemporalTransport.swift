@@ -73,7 +73,7 @@ public enum TemporalTransport {
         let compared = try span.map { (open: try packet(at: $0.before), close: try packet(at: $0.after)) }
         var vectors: TemporalVectors?
         let calibrated = opening.calibratedLighting || plan.calibrated
-        let revision = backend == "cpu" ? (calibrated ? "v8" : "v3") : (calibrated ? "v8" : "v2")
+        let revision = calibrated ? "v9" : (backend == "cpu" ? "v4" : "v3")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         let sky = opening.environment.fullSkyLight && backend != "cpu" ? "-sky-v2" : ""
         // Cameras can share opening matrices and move apart during the shutter.

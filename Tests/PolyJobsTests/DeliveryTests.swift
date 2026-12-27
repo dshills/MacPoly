@@ -27,6 +27,46 @@ final class DeliveryTests: XCTestCase {
         XCTAssertThrowsError(try plan.validate())
     }
 
+    func testResumeRejectsEarlierRendererInStagedAndPublishedDeliveries() throws {
+        let (root, plan) = try fixture(count: 2)
+        let files = DeliveryFiles(root: root, plan: plan)
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
+        func contents(_ folder: URL) throws -> [String: Data] {
+            let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            return try Dictionary(uniqueKeysWithValues: entries.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
+        }
+        func refuse(_ folder: URL) throws {
+            let original = try contents(folder)
+            let current = MockFrameRenderBackend()
+            XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, resume: true, backend: current)) { error in
+                XCTAssertTrue((error as? DeliveryError)?.errorDescription?.contains("Stale delivery") == true)
+            }
+            XCTAssertEqual(current.renderedCallCount, 0)
+            XCTAssertEqual(try contents(folder), original)
+        }
+
+        // Use the writer and a valid receipt. Editing delivery.json would invalidate the receipt seed.
+        let old = MockFrameRenderBackend(rendererBuild: previous)
+        XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, backend: old, boundary: { point in
+            if point == .afterReceipt { throw CancellationError() }
+        })) { XCTAssertTrue($0 is CancellationError) }
+        try refuse(files.stage)
+        let completed = try DeliveryRunner.run(plan, root: root, resume: true, backend: old)
+        XCTAssertEqual(completed.reused, 1)
+        try refuse(files.final)
+        let verified = try DeliveryRunner.run(plan, root: root, resume: true, backend: old)
+        XCTAssertEqual(verified.reused, 2)
+        XCTAssertEqual(old.renderedCallCount, 2)
+
+        var fresh = plan
+        fresh.generation = "Current"
+        let current = MockFrameRenderBackend()
+        _ = try DeliveryRunner.run(fresh, root: root, backend: current)
+        let resumed = try DeliveryRunner.run(fresh, root: root, resume: true, backend: current)
+        XCTAssertEqual(resumed.reused, 2)
+        XCTAssertEqual(current.renderedCallCount, 2)
+    }
+
     func testTurn48InterruptAndResumeAtEveryFrameBoundary() throws {
         let (root, initial) = try fixture()
         let reference = try DeliveryRunner.run(initial, root: root, backend: MockFrameRenderBackend())

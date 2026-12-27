@@ -36,6 +36,77 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         }
     }
 
+    func testSequenceRejectsEarlierLightingWithTheSameProductAndSettings() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let snapshot = DocumentSnapshot.makeDefault()
+        func check(_ name: String, previous: String, current: String) throws {
+            XCTAssertLessThanOrEqual(current.count, 128)
+            for (folder, build) in [("Previous", previous), ("Current", current)] {
+                let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1,
+                    outputDirectory: root.appendingPathComponent(name + folder), filenamePrefix: "Frame")
+                func request(_ identity: String, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+                    RenderJobRequest(snapshot: snapshot, settings: .init(width: 64, height: 48),
+                                     target: target, collisionPolicy: policy, rendererBuild: identity)
+                }
+                let seed = request(build, .refuseExisting)
+                let result = RenderJobRunner.execute(jobID: RenderJobID(), request: seed,
+                    preflight: try RenderJobRunner.preflight(request: seed), backend: MockFrameRenderBackend(rendererBuild: build))
+                XCTAssertEqual(result.state, .completed)
+                let files = [try XCTUnwrap(target.manifestURL), target.frameURL(for: 0), target.frameURL(for: 1)]
+                let bytes = try files.map { try Data(contentsOf: $0) }
+                if build == previous {
+                    XCTAssertThrowsError(try RenderJobRunner.preflight(request: request(current, .resume))) { error in
+                        guard case RenderJobError.staleResumeManifest(let detail) = error else {
+                            return XCTFail("Unexpected error \(error)")
+                        }
+                        XCTAssertTrue(detail.contains("Renderer build changed"))
+                    }
+                }
+                let matching = try RenderJobRunner.preflight(request: request(build, .resume))
+                XCTAssertEqual(matching.verifiedFramesToSkip.count, 2)
+                XCTAssertTrue(matching.framesToRender.isEmpty)
+                XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, bytes)
+            }
+        }
+
+        let product = "\(PolyCoreModule.version)+\(PolyCoreModule.build)"
+        try check("Quick", previous: "MacPoly-\(product)", current: RenderJobRequest.defaultRendererBuild)
+        // Reconstruct the previous default independently of the current backend.
+        let priorBase = "MacPoly-PathTracer-\(product)"
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for denoise in [false, true] {
+            for shutter in [0.0, 0.5] {
+                let settings = PathTracerSettings(enableDenoiser: denoise, motionBlurShutter: shutter)
+                let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
+                let suffix = shutter > 0 ? "-shutter-v2" : ""
+                let oldRevision = denoise ? "v4" : "v3"
+                let revision = denoise ? "v6" : "v5"
+                let custom = String(repeating: "x", count: 32)
+                for (name, oldBase, base) in [("Default", priorBase, PathTracedFrameRenderBackend.defaultRendererBuild),
+                                             ("Custom", custom, custom)] {
+                    let previous = "\(oldBase)-metal-visibility-\(oldRevision)-\(digest)\(suffix)"
+                    let current = try PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings)
+                    XCTAssertEqual(current, "\(base)-metal-visibility-\(revision)-\(digest)\(suffix)")
+                    try check("\(name)-\(denoise)-\(shutter)", previous: previous, current: current)
+                }
+            }
+        }
+    }
+
+    func testCustomTracedBuildFitsTheManifestWithoutTruncation() throws {
+        for (shutter, length) in [(0.0, 43), (0.5, 32)] {
+            let settings = PathTracerSettings(motionBlurShutter: shutter)
+            let base = String(repeating: "x", count: length)
+            let build = try PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings)
+            XCTAssertEqual(build.count, 128)
+            XCTAssertThrowsError(try PathTracedFrameRenderBackend.sequenceBuild(base + "y", settings: settings)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("128"))
+            }
+        }
+    }
+
     func testStagingReplaysOnlyTheFailedFrameAndResumeChecksTheSettings() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
