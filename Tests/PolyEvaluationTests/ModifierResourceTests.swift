@@ -1,6 +1,7 @@
 import XCTest
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
+import simd
 
 final class ModifierResourceTests: XCTestCase {
     func testPreflightEstimateIsEnforcedBeforeArrayExpansion() throws {
@@ -324,6 +325,74 @@ extension ModifierResourceTests {
         var bytes = try mesh.encodeMPMesh().get()
         withUnsafeBytes(of: id.littleEndian) { bytes.replaceSubrange(24..<32, with: $0) }
         return try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+    }
+
+    private func checkSolidifyIDs(_ base: MeshHandle, weights: [Float], rim: Bool, required: UInt64,
+                                  thickness: Double = 0.2, repairsFolds: Bool = false) throws {
+        let stage = ModifierSpec(kind: .solidify(thickness: thickness, offset: 0, createRim: rim), reach: .init(.mask))
+        let broker = ResourceBroker()
+        for available in [required - 1, required] {
+            let mesh = try settingNextID(UInt64.max - available, on: base)
+            let original = try mesh.encodeMPMesh().get()
+            let plan = mesh.preflightSolidify(createRim: rim, within: weights, maxTriangles: 100)
+            let native = mesh.applySolidify(thickness: thickness, offset: 0, createRim: rim, within: weights)
+            var context = ModifierSceneContext(hostWorldMatrix: matrix_identity_double4x4, targets: [:])
+            let mask = VertexWeights(Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), weights)))
+            context.reach = .init(weights: [.mask: mask], mesh: mesh)
+            let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [stage], maxTriangles: 100,
+                                                         sceneContext: context, resourceBroker: broker)
+            if available < required {
+                // Only the displaced candidate reveals which quads need splitting.
+                XCTAssertEqual(plan.status, repairsFolds ? .ok : .overflow)
+                guard case .failure(.geometryFailure(.overflow, _, _)) = native else {
+                    return XCTFail("Direct Solidify should refuse the missing ID")
+                }
+                XCTAssertFalse(result.isValid)
+                XCTAssertTrue(result.mesh === mesh)
+                XCTAssertEqual(result.stageDiagnostics[stage.id]?.code, repairsFolds ? "MOD_STAGE_12" : "MOD_PREFLIGHT_12")
+                XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, repairsFolds ? Int(plan.estimatedBytes) : 0)
+            } else {
+                XCTAssertTrue(plan.isAcceptable)
+                XCTAssertTrue(result.isValid, "\(result.allDiagnostics)")
+                XCTAssertEqual(result.mesh.nextElementID, .max)
+                XCTAssertTrue(result.mesh.validate().isValid)
+                XCTAssertEqual(result.mesh.contentHashHex, try native.get().mesh.contentHashHex)
+            }
+            XCTAssertEqual(try mesh.encodeMPMesh().get(), original)
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+            XCTAssertEqual(broker.snapshot.usage.cpuScratchBytes, 0)
+        }
+    }
+
+    func testSelectedSolidifyChecksExactRemainingIDs() throws {
+        let plane = MeshHandle.plane()
+        // Four copies, a back face, four back edges and eight fresh corners.
+        try checkSolidifyIDs(plane, weights: [1, 1, 0, 0], rim: false, required: 17)
+        // Two tapers and a quad add three faces, ten corners, two vertical edges and two diagonals.
+        try checkSolidifyIDs(plane, weights: [1, 1, 0, 0], rim: true, required: 34)
+        try checkSolidifyIDs(plane, weights: [0.5, 0.5, 0.5, 0.5], rim: true, required: 41)
+
+        let strip = MeshHandle.plane(segX: 2, segZ: 1)
+        // The untouched front also gets new corners. Two backs share two vertices and one edge.
+        try checkSolidifyIDs(strip, weights: [1, 0, 0, 1, 0, 0], rim: false, required: 21)
+        try checkSolidifyIDs(strip, weights: [1, 0, 0, 1, 0, 0], rim: true, required: 38)
+        try checkSolidifyIDs(strip, weights: [0, 1, 0, 0, 1, 0], rim: false, required: 31)
+
+        let exhausted = try settingNextID(.max, on: plane)
+        let idle: [Float] = [0, 0, 0, 0]
+        let plan = exhausted.preflightSolidify(createRim: true, within: idle, maxTriangles: 2)
+        XCTAssertTrue(plan.isAcceptable)
+        XCTAssertEqual(plan.estimatedBytes, 0)
+        let kept = try exhausted.applySolidify(thickness: 0.2, offset: 0, createRim: true, within: idle).get().mesh
+        XCTAssertEqual(kept.rawRef, exhausted.rawRef)
+    }
+
+    func testSelectedSolidifyChargesOnlyActualFoldIDs() throws {
+        let cube = MeshHandle.cube()
+        // Eight copies, six back faces, twelve back edges, 48 corners. Each repaired quad needs four more IDs.
+        let weights: [Float] = [0.25, 0.25, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+        try checkSolidifyIDs(cube, weights: weights, rim: true, required: 74)
+        try checkSolidifyIDs(cube, weights: weights, rim: true, required: 82, thickness: 16, repairsFolds: true)
     }
 
     func testStationaryWireReleasesScratchWhenTheFallbackCannotJoin() throws {
