@@ -48,7 +48,9 @@ def measure(label, source_scale, host_scale, faces, space, shared):
     return dict(label=label, vertices=VERTICES, faces=faces, shared=shared, space=space.lower(),
                 host=[list(col) for col in host.matrix_world.col],
                 source=[list(col) for col in source.matrix_world.col],
-                output=[list(v.co) for v in mesh.vertices])
+                output=[list(v.co) for v in mesh.vertices],
+                outputFaces=[list(face.vertices) for face in mesh.polygons],
+                edges=len(mesh.edges), corners=len(mesh.loops))
 
 
 rows = [measure(*case, faces, space, shared)

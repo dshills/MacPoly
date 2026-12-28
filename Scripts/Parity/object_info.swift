@@ -54,8 +54,17 @@ for sample in cases {
     let drift = zip(reference, positions).map { simd_distance($0, $1) }.max() ?? 0
     let counts = result.instanceSets.isEmpty && result.mesh.faceCount == sample.faces.count
         && positions.count == reference.count && positions.count == vertices.count
+    // Read the returned corner order. Applying the input faces to the new
+    // positions would hide any reversal performed during transformation.
+    let indices = Dictionary(uniqueKeysWithValues: result.mesh.vertices.enumerated().map { ($0.element.id, $0.offset) })
+    let faces = result.mesh.faces.map { face -> [Int] in
+        let start = Int(face.cornerStart)
+        return (start..<(start + Int(face.cornerCount))).map { indices[result.mesh.corners[$0].vertexID] ?? -1 }
+    }
     rows.append(["label": sample.label, "space": sample.space, "shared": sample.shared,
                  "faces": sample.faces.count, "vertices": positions.count, "counts": counts,
+                 "output": positions.map { [$0.x, $0.y, $0.z] }, "outputFaces": faces,
+                 "edges": result.mesh.edgeCount, "corners": result.mesh.cornerCount,
                  "localError": drift, "worldError": worldError(positions), "blenderWorldError": worldError(reference)])
 }
 try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys, .prettyPrinted]).write(to: URL(fileURLWithPath: args[2]))

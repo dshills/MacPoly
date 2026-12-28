@@ -181,4 +181,19 @@ Choose the coordinate space explicitly when comparing applications. MacPoly defa
 
 Run `bash Scripts/Parity/object_info.sh <fresh-output-directory> <MacPoly-build-products>` on Apple silicon. Optionally set `BASELINE_PRODUCTS` to earlier libraries. The probe uses the same four positions as a tetrahedron and as a mesh of isolated vertices. It checks direct geometry and an instance followed by realization, both spaces, and three rotated and translated configurations with unequal scales, including a mirrored source and a mirrored host.
 
-Against Blender 5.3.0 build `02f0899d78e3`, the Debug evaluator at `487acd8f4` matched 12 of 24 cases. All 12 isolated-vertex cases lost their vertices. After the fix all 24 cases matched, with 96 output vertices and a maximum host-local difference of 0.000001438 model units. The maximum world error was 0.000000160 for MacPoly and 0.000001383 for Blender. The tolerance was 0.00001. The comparison checks vertex order, positions and face counts. It leaves winding, shading, separate transform outputs and nested instance behavior open.
+Against Blender 5.3.0 build `02f0899d78e3`, the Debug evaluator at `487acd8f4` matched 12 of 24 cases. All 12 isolated-vertex cases lost their vertices. After the fix all 24 cases matched, with 96 output vertices and a maximum host-local difference of 0.000001438 model units. The maximum world error was 0.000000160 for MacPoly and 0.000001383 for Blender. The tolerance was 0.00001. The comparison checks vertex order, positions and counts. Shading, separate transform outputs and nested instance behavior remain open.
+
+### Mirrored Object Info winding
+
+The same command writes `after-volumes.json` and, if a baseline is supplied, `before-volumes.json`. It checks all 24 distinct cases, including the vertex, edge, face and corner counts. For the 12 solids it also reads the actual face loops in each tool. Cyclic shifts of a triangle preserve its winding. Reversing just some faces fails the check.
+
+The authored tetrahedron has signed volume +1. Preserving its corner order predicts a world volume of `det(S) × 1` in Relative space or `det(H) × 1` in Original space. Reversing all faces under a relative reflection changes the sign. The probe independently sums signed tetrahedral volumes around the output centroid and checks each result against the determinant and observed winding within 0.00001 cubic model units. It reports the number of winding differences separately, so a future agreement also passes.
+
+Blender 5.3.0 and the MacPoly Debug evaluator at `1e93cf5a2` agreed on winding for **8 of 12 solids**. The four disagreements occurred in Relative space with both direct geometry and realized instances. Blender retained the authored order. MacPoly reversed all four faces to preserve orientation in host-local space.
+
+| Relative case | Authored world volume | Blender measured | MacPoly measured |
+| --- | ---: | ---: | ---: |
+| Mirrored source | −2.250 | −2.250 | +2.250 |
+| Mirrored host | +2.625 | +2.625 | −2.625 |
+
+The peak measured volume error after accounting for each tool’s corner order was below 0.000000635 in Blender and 0.000000086 in MacPoly. All 96 positions passed. Matching positions alone does not establish matching face directions.

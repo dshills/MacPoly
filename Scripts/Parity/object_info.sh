@@ -18,21 +18,7 @@ compare_object_info() {
         -I "$use" -I Sources/PolyGeometry/include -L "$use" -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry \
         -lc++ -lz Scripts/Parity/object_info.swift -o "$out/$pass"
     "$out/$pass" "$out/reference.json" "$out/$pass.json"
-    python3 - "$out/$pass.json" "$pass" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-rows = json.loads(Path(sys.argv[1]).read_text())
-metrics = ["localError", "worldError", "blenderWorldError"]
-assert len(rows) == 24
-passed = [r for r in rows if r["counts"] and all(r[k] <= 1e-5 for k in metrics)]
-print(sys.argv[2], len(passed), "of", len(rows), "matched,", sum(r["vertices"] for r in rows), "vertices")
-for k in metrics:
-    print(k, max(r[k] for r in rows if r["counts"]))
-if sys.argv[2] == "after":
-    assert len(passed) == len(rows)
-PY
+    python3 Scripts/Parity/object_info_check.py "$out" "$pass"
 }
 
 if [[ -n "${old:-}" ]]; then compare_object_info "$old" before; fi
