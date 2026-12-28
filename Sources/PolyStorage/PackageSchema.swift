@@ -2088,8 +2088,10 @@ public enum PackageCodec {
     internal static func decodeScene(
         from dict: [String: CanonicalJSONValue],
         unknownOptionalJSON: inout [String: Data],
-        limits: StorageLimits = .default
+        limits: StorageLimits = .default,
+        rigidWeightsDeclared: Bool = false
     ) throws -> DecodedScenePayload {
+        var decodedRigidWeight = false
         let member = "scene.json"
         var lossless = true
 
@@ -2306,7 +2308,7 @@ public enum PackageCodec {
                 }
                 let skinBinding: MeshSkinBinding?
                 if let sbVal = oObj["skinBinding"], !sbVal.isNull {
-                    skinBinding = try decodeSkinBinding(sbVal, member: member)
+                    skinBinding = try decodeSkinBinding(sbVal, member: member, decodedRigidWeight: &decodedRigidWeight)
                 } else {
                     skinBinding = nil
                 }
@@ -3024,6 +3026,9 @@ public enum PackageCodec {
             if hasUnknownFields(value, comparedTo: again) { lossless = false }
             return groups
         } ?? []
+        guard decodedRigidWeight == rigidWeightsDeclared else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Rigid weight declaration and scene data disagree.")
+        }
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -3787,9 +3792,14 @@ public enum PackageCodec {
 
     private static func encodeSkinBinding(_ binding: MeshSkinBinding) -> CanonicalJSONValue {
         var weightsObj: [String: CanonicalJSONValue] = [:]
+        let compact = binding.usesCompactWeights
         weightsObj.reserveCapacity(binding.vertexWeights.count)
         for vid in binding.vertexWeights.keys.sorted() {
             if let inf = binding.vertexWeights[vid] {
+                if compact, let joint = inf.rigidJointForStorage {
+                    weightsObj[String(vid)] = .int64(Int64(joint))
+                    continue
+                }
                 if inf.usesMore {
                     weightsObj[String(vid)] = .object(["jointIndices": .array(inf.slots.map { .int64(Int64(inf.joint($0))) }), "weights": .array(inf.slots.map { .double(Double(inf.share($0))) })])
                     continue
@@ -3819,7 +3829,7 @@ public enum PackageCodec {
 
     private static func decodeSkinBinding(
         _ value: CanonicalJSONValue,
-        member: String
+        member: String, decodedRigidWeight: inout Bool
     ) throws -> MeshSkinBinding {
         guard let obj = value.objectValue else {
             throw StorageError.schemaValidationFailed(member: member, detail: "'skinBinding' must be an object.")
@@ -3838,6 +3848,16 @@ public enum PackageCodec {
             for (k, v) in vwObj {
                 guard let vid = CanonicalJSONValue.parseUInt64DecimalString(k) else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UInt64 vertex key '\(k)' in skinBinding.")
+                }
+                if let index = v.int64Value {
+                    // A scalar replaces exactly one record. Never expand an
+                    // untrusted count or assume contiguous vertex identifiers.
+                    guard let joint = UInt16(exactly: index) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid rigid joint at vertex \(k).")
+                    }
+                    decodedRigidWeight = true
+                    vertexWeights[vid] = VertexSkinInfluence(jointIndices: [joint, 0, 0, 0])
+                    continue
                 }
                 if let fields = v.objectValue, let joints = fields["jointIndices"]?.arrayValue, joints.count == VertexSkinInfluence.most {
                     vertexWeights[vid] = try decodeEightBones(joints, fields["weights"]?.arrayValue ?? [], vertex: k, member: member)

@@ -43,3 +43,61 @@ final class EightBoneStorageTests: XCTestCase {
         XCTAssertThrowsError(try PackageFeature.validate(manifest: silent, snapshot: doc, limits: .default), "A file that does not name the feature is refused.")
     }
 }
+
+extension EightBoneStorageTests {
+    func testCompactRigidWeightsRespectTheFeatureGateAndPreserveMixedBindings() async throws {
+        let single = VertexSkinInfluence(jointIndices: [4, 0, 0, 0])
+        let spare = VertexSkinInfluence(jointIndices: [4, 2, 0, 0])
+        let mixed = VertexSkinInfluence(jointIndices: [2, 1, 0, 0], weights: [0.7, 0.3, 0, 0])
+        let eight = try XCTUnwrap(VertexSkinInfluence(shares: (0..<8).map { (UInt16($0), Float($0 + 1)) }, limit: 8))
+        XCTAssertNil(spare.rigidJointForStorage)
+        XCTAssertNil(mixed.rigidJointForStorage)
+        XCTAssertNil(eight.rigidJointForStorage)
+        var doc = scene(single)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var body = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        var binding = try XCTUnwrap(body.skinBinding)
+        let mesh = MeshHandle.plane(id: body.meshID, width: 2, depth: 2, segX: 255, segZ: 255)
+        let ids = mesh.vertices.map(\.id)
+        XCTAssertEqual(ids.count, 65_536)
+        binding.vertexWeights = Dictionary(uniqueKeysWithValues: ids.dropLast().map { ($0, single) })
+        XCTAssertFalse(binding.usesCompactWeights)
+        binding.vertexWeights[ids[0]] = spare
+        binding.vertexWeights[ids[1]] = mixed
+        binding.vertexWeights[ids[2]] = eight
+        binding.vertexWeights[ids[65_535]] = single
+        XCTAssertTrue(binding.usesCompactWeights)
+        body.skinBinding = binding
+        doc.objects[id]?.kind = .mesh(body)
+        doc.meshes[body.meshID] = mesh
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("rigid-weights.v1"))
+        XCTAssertTrue(manifest.requiredFeatures.contains("eight-weights.v1"))
+        let read = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(read.objects[id]?.kind.meshData?.skinBinding, binding)
+        XCTAssertEqual(read.semanticHash(), doc.semanticHash())
+        let recoveryURL = url.deletingPathExtension().appendingPathExtension("recovery")
+        defer { try? FileManager.default.removeItem(at: recoveryURL) }
+        let manager = RecoveryManager(baseDirectory: recoveryURL)
+        _ = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+        let candidates = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(candidates.first))
+        XCTAssertFalse(recovered.requiresRepair)
+        XCTAssertEqual(recovered.snapshot.objects[id]?.kind.meshData?.skinBinding, binding)
+        let json = try Data(contentsOf: url.appending(path: "scene.json"))
+        XCTAssertLessThan(json.count, 1_000_000)
+        let dict = try CanonicalJSONParser.parseObject(data: json)
+        var unknown: [String: Data] = [:]
+        XCTAssertThrowsError(try PackageCodec.decodeScene(from: dict, unknownOptionalJSON: &unknown))
+        let text = String(decoding: json, as: UTF8.self)
+        let token = "\"\(ids[135])\":4"
+        XCTAssertTrue(text.contains(token))
+        for bad in ["-1", "65536", "1.75", "null"] {
+            let edited = text.replacingOccurrences(of: token, with: "\"\(ids[135])\":\(bad)")
+            let invalid = try CanonicalJSONParser.parseObject(data: Data(edited.utf8))
+            XCTAssertThrowsError(try PackageCodec.decodeScene(from: invalid, unknownOptionalJSON: &unknown, rigidWeightsDeclared: true))
+        }
+    }
+}

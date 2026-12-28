@@ -886,7 +886,8 @@ private enum RecoveryIO {
         guard let sceneDict = jsonMembers["scene.json"] else {
             throw StorageError.missingRequiredMember(member: "scene.json")
         }
-        let decodedScene = try PackageCodec.decodeScene(from: sceneDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+        let decodedScene = try PackageCodec.decodeScene(from: sceneDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits,
+            rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue))
         lossless = lossless && decodedScene.losslessUnknowns
 
         guard let renderDict = jsonMembers["render.json"] else {

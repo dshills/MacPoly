@@ -223,7 +223,8 @@ public struct PackageReader: Sendable {
         let decodedScene = try PackageCodec.decodeScene(
             from: sceneDict,
             unknownOptionalJSON: &unknownOptionalJSON,
-            limits: limits
+            limits: limits,
+            rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue)
         )
         allUnknownsLossless = allUnknownsLossless && decodedScene.losslessUnknowns
 

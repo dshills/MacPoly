@@ -218,3 +218,55 @@ bash Scripts/Iona/build.sh wrinkles
 The batch writes three custom properties on Iona. Studio.ExpressionWrinkles is a strength from 0 to 1. Studio.CreaseDetail is a relative response estimated from the same cues as the skin pass. Studio.CreasePhase aligns the pattern to the fitted maps. They use the existing property and animation formats. The batch expects the fitted 2048-square maps on the original UV layout. It does not process arbitrary UVs.
 
 With this evaluator, brow lift, frown, blink, squint and smile weights drive the wrinkle bands independently on the two sides. Age modifies the response. These are pigment and tangent-normal changes in the render packet, without geometry displacement. At zero strength the saved maps pass through. Missing or shared maps outside the skin and lips are skipped to avoid changing other materials. Old readers that do not implement this evaluation and exports using only stored images show the underlying static skin.
+
+### Corneas and wet lids
+
+Run this local pass on a fitted strand-brow Iona with 56,450 vertices and 19 material slots. The four comparisons used the saved projects from the expression line pass. Start with a new folder for each actor.
+
+```sh
+bash Scripts/Iona/build.sh optics
+mkdir MyPortrait
+.build/opticpass Expression.macpoly MyPortrait --save
+```
+
+This writes and reopens MyPortrait/MyPortrait.macpoly. The pupil and inner rim sit behind a transmitting cornea. The cap follows the eye and the tear strip follows the lower lid. The script appends weights and deltas to the existing rig and keeps the original animation. Fit the face first. Keep the fitted vertex order, material slots and UVs intact.
+
+Use the matching build for the camera-dependent highlights on camera 08   Orbit. Studio.CornealReflection on Iona adjusts their strength from 0 to 1. Studio.ReflectionSource marks the Catch area light. Each eye uses its own evaluated orientation, the active camera and that light to approximate a reflected studio panel. The iris material uses a tinted emissive fill behind the glass. For very dark scenes, lower the iris emission too. This effect targets the native path tracer. Older builds and exported meshes do not reproduce the moving reflection.
+
+The continuous eyelid pass uses the same optics command on the expression project. It follows both margins from the upper lashes, around the nasal corner to the lower lid. It uses 58 sections per eye and 14 points per section, clustered along the short inner fold and the front of the tissue. The tighter spacing here keeps scene.json under the package limit for the four registered fits. Keep the original rig and eye maps. The current evaluator also reads the earlier 57 × 8 lower strip.
+
+For a saved result, use File → Character Studio → Scene portrait for Lid contour, Orbital fold, Iris scale and Lash curl. These controls drive existing shape keys. MCP character_studio_edit and the script call scene.tools.character_studio_edit use the same weights. The fitted tear surface follows the existing keys automatically. This is an offline asset pass, without a new user-facing operation. Run the native PortraitCheck.swift and check-portrait.py with --orbit on disposable copies for the control roundtrip.
+
+## Smile study on the fitted lid-contact portraits
+
+Use the four local 59,808-vertex Iona portraits with the previous tear rim and cornea pass. These are fitted study assets. This generator assumes that specific coordinate system, mouth landmarks, shape keys and 2048-square complexion UV layout. It is not a general rig converter.
+
+Build MacPoly and MacPolyCLI from this checkout before using the output files. Use fresh destination directories. Set P to the directory containing the matching Debug libraries and INPUT to the folder containing the four original portraits.
+
+```sh
+bash Scripts/Iona/build.sh smile
+for person in Kenji Priya Evan Amara; do
+    .build/smilestudy "$INPUT/$person/$person.macpoly" "$STUDY/after/$person" --save --pair
+done
+```
+
+The paired option saves a control in `$STUDY/control/$person` using the same new clip, settings and property curves as the revised model. The original Iona Idle clip stays in both projects. The new Iona Smile take is active. Use camera 04 Eyes at 1:1 and 01 Face at 4:5 for comparisons. Frame 36 holds the blink, 49 the soft smile and 70 the open smile. The original eye movements and head animation remain intact.
+
+The layered lip volume key is named Lip roll. The left and right smile keys also pull the corners back and raise the cheek pads. Open Mouth travels down on the original pad. Change curve values on the active take, or pose the controls with playback disabled. Upper teeth is an eight-crown skinned mesh scaled from the fitted center and corner. This study covers a smile rather than wide-open speech. It does not generate lower teeth or a tongue.
+
+Large skin bindings now use the required package feature `rigid-weights.v1` when they contain at least 65,536 weighted points and an exactly representable single-joint record. The scene JSON keeps each vertex ID and stores a joint index for a full share with all other slots zero. Multi-bone records and records with nonzero unused joint slots keep their existing representation. The same reader handles earlier expanded records. Earlier builds refuse the new feature. The normal JSON size limit remains 64 MiB per member.
+
+## Paired Iona dental and tongue study
+
+Use the output of the smile pass as INPUT. STUDY must be a separate, fresh directory. This local study targets Iona’s 59,808-point topology, existing upper arch, active smile rig and lip landmarks. It does not apply to arbitrary head meshes.
+
+```sh
+bash Scripts/Iona/build.sh dental
+for person in Kenji Priya Evan Amara; do
+    .build/dentalpass "$INPUT/$person/$person.macpoly" "$STUDY/after/$person" --save --pair
+done
+```
+
+Each pair shares a new Iona Laugh take, including the same Open Mouth curve. The control in `before` keeps the prior eight upper teeth. The result in `after` keeps the body mesh, skin and previous expression keys. Oral cavity moves the inner mouth loops back. The two arches carry twelve crowns each and their own gum material. The upper arch retains its mesh and object IDs. Lower teeth and Tongue have separate Jaw follow shapes driven by the downward Open Mouth pad. Tongue lift animates on the laugh take. Tongue forward is available for manual posing.
+
+Use frame 65 on Iona Laugh and frame 70 on Iona Smile with cameras 04 Eyes (square) and 01 Face (4 by 5). The film uses 40–93 at 30 fps. Iona Smile and Iona Idle are retained. The script checks outward winding and verifies the saved clips, property animation and semantic hash after reopening. This is a fitted portrait rig with no automatic dental collision solve or phoneme model.

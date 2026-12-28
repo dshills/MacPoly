@@ -1333,7 +1333,10 @@ public final class SceneEvaluator: Sendable {
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
             materials: materials,
-            images: portraitCreases.project(snapshot, pose: pose, skeletons: skeletons, reuse: !reference),
+            images: PortraitReflection.project(
+                portraitCreases.project(snapshot, pose: pose, skeletons: skeletons, reuse: !reference),
+                scene: snapshot, pose: pose, instances: instances, meshes: packetMeshes,
+                camera: activeCamera, lights: lights, full: quality == .full),
             sceneBounds: sceneBounds,
             hasBlockingErrors: hasBlockingErrors,
             diagnostics: diagnostics,

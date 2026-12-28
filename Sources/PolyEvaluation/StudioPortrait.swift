@@ -981,23 +981,49 @@ public struct StudioCranialDepth: Sendable {
         hair = cap.id
     }
 
-    // The eyebrow pass appends tapered, six-ring tubes. Only the original
-    // head is calibrated. Verify that the extra geometry is isolated from
-    // the cage and entirely in front of the cranial displacement field.
+    // The calibrated head can carry the strand brows alone, or brows and
+    // two cornea/tear pairs. Reject any cross-group faces or attachments
+    // inside the rear cranial displacement field.
     private static func supportsDepth(_ mesh: MeshHandle) -> Bool {
         let original = 39_170
         if mesh.vertexCount == original { return true }
-        let extra = mesh.vertexCount - original
-        guard extra == 960 * 18, mesh.faceCount > 960 * 30 else { return false }
-        let hairs = mesh.vertices.suffix(extra)
-        guard hairs.allSatisfy({ $0.position.z > 0 }) else { return false }
-        let ids = Set(hairs.map(\.id))
+        let brows = 960 * 18, browFaces = 960 * 30
+        let cap = 1 + 72 * 12, capFaces = 72 * 23
+        let optics = mesh.vertexCount - original - brows
+        // Support both the original lower strip and the continuous lid rim.
+        let tears = optics == 0 ? 0 : optics / 2 - cap
+        let tearFaces = (tears - 2) * 2
+        guard optics == 0 || (optics.isMultiple(of: 2) && [57*8+2, 58*14+2].contains(tears)) else { return false }
+        let count = browFaces + (optics == 0 ? 0 : 2 * (capFaces + tearFaces))
+        guard mesh.faceCount > count else { return false }
+        let vertices = mesh.vertices
+        var group = [UInt64: Int]()
+        for (i, v) in vertices.dropFirst(original).enumerated() {
+            guard v.position.z > 0 else { return false }
+            if i < brows { group[v.id] = 1 }
+            else {
+                let eye = (i - brows) / (cap + tears)
+                let lens = (i - brows) % (cap + tears) < cap
+                group[v.id] = 2 + eye * 2 + (lens ? 0 : 1)
+            }
+        }
         let corners = mesh.corners
-        let start = mesh.faceCount - 960 * 30
+        let start = mesh.faceCount - count
         for (i, f) in mesh.faces.enumerated() {
-            if i >= start && (f.cornerCount != 3 || !(14...18).contains(f.materialSlot)) { return false }
-            for j in f.cornerStart..<(f.cornerStart + f.cornerCount) {
-                if ids.contains(corners[Int(j)].vertexID) != (i >= start) { return false }
+            let j = i - start
+            let expected: Int
+            if j < 0 { expected = 0 }
+            else if j < browFaces {
+                guard f.cornerCount == 3, (14...18).contains(f.materialSlot) else { return false }
+                expected = 1
+            } else {
+                let eye = (j - browFaces) / (capFaces + tearFaces)
+                let lens = (j - browFaces) % (capFaces + tearFaces) < capFaces
+                guard f.cornerCount == 3, f.materialSlot == (lens ? 19 : 20) else { return false }
+                expected = 2 + eye * 2 + (lens ? 0 : 1)
+            }
+            for c in f.cornerStart..<(f.cornerStart + f.cornerCount) {
+                if (group[corners[Int(c)].vertexID] ?? 0) != expected { return false }
             }
         }
         return true
@@ -1512,5 +1538,86 @@ final class PortraitCreases: Sendable {
             line(4, 42, 54, 0.55, 0.36, vertical: true) { 27-0.27*($0-49) }
         }
         return marks
+    }
+}
+
+// An analytic studio reflection on the fitted corneas. Metal samples mesh
+// emitters stochastically, so a bright card placed next to a lamp also adds
+// noise to skin. Use the existing catch lamp and both evaluated optical axes
+// instead. Only the transparent cornea receives this small texture.
+enum PortraitReflection {
+    static func project(_ images: [ImageID: ImageResource], scene: DocumentSnapshot,
+                        pose: EvaluatedPose, instances: [RenderInstance], meshes: [String: EvaluatedRenderMesh],
+                        camera: EvaluatedCamera, lights: [EvaluatedLight], full: Bool) -> [ImageID: ImageResource] {
+        guard let controls = scene.propertyAnimation?.custom,
+              let source = controls.first(where: { $0.path.key == "Studio.ReflectionSource" }),
+              (pose.propertyValues[source.path] ?? source.value) > 0,
+              let light = lights.first(where: { $0.objectID.rawValue == source.path.owner }),
+              full ? light.renderVisible : light.viewportVisible,
+              light.intensity > 0, light.areaWidth > 0, light.areaHeight > 0 else { return images }
+        var result = images
+        for control in controls where control.path.key == "Studio.CornealReflection" {
+            let id = ObjectID(rawValue: control.path.owner)
+            let strength = pose.propertyValues[control.path] ?? control.value
+            guard strength > 0, let body = scene.objects[id]?.kind.meshData,
+                  body.materialSlots.count == 21, let lens = body.materialSlots[19],
+                  let key = scene.materials[lens]?.emissiveTexture?.imageID,
+                  let base = images[key], base.width == 512, base.height == 256,
+                  scene.objectsUsingMaterial(lens) == [id], scene.materialsUsingImage(key) == [lens],
+                  let actor = instances.first(where: { $0.objectID == id }),
+                  let original = scene.meshes[body.meshID], [59_096, 59_808].contains(original.vertexCount),
+                  let mesh = meshes[actor.contentKey]?.meshHandle else { continue }
+            // The clothing Hide modifier removes covered torso vertices and
+            // compacts the evaluated buffer. Match the optical samples by ID.
+            let rest = original.vertices
+            let samples = [0,361,379,397,415]
+            let eyeStride = (original.vertexCount - 56_450) / 2
+            let ids = (0..<2).map { eye in samples.map { rest[56_450 + eye * eyeStride + $0].id } }
+            let needed = Set(ids.joined())
+            var positions = [UInt64: SIMD3<Double>]()
+            for v in mesh.vertices where needed.contains(v.id) {
+                positions[v.id] = actor.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
+            }
+            var pixels = [UInt8](repeating: 0, count: 512*256*4)
+            for i in stride(from: 3, to: pixels.count, by: 4) { pixels[i] = 255 }
+            for eye in 0..<2 {
+                let points = ids[eye].compactMap { positions[$0] }
+                guard points.count == 5 else { continue }
+                let p = points[0]
+                // Opposite points on the half-radius ring define the cap frame.
+                guard let right = (points[1] - points[3]).normalized(),
+                      let axis = simd_cross(right, points[2] - points[4]).normalized(),
+                      let view = (camera.position - p).normalized(),
+                      let incident = (light.worldPosition - p).normalized(),
+                      let half = (incident + view).normalized() else { continue }
+                let up = simd_cross(axis, right)
+                let facing = simd_dot(half, axis)
+                guard facing > 0.65 else { continue }
+                let distance = max(0.01,simd_distance(light.worldPosition, p))
+                let gain = min(1, strength) * min(1, light.intensity / 0.55)
+                let cx = 128 + 128 * simd_dot(half,right)
+                let cy = 128 - 128 * simd_dot(half,up)
+                let w = min(30,max(1,134*light.areaWidth/distance))
+                let h = min(25,max(1,117*light.areaHeight/distance))
+                for j in max(0,Int(cy-3*h))...min(255,Int(cy+3*h)) {
+                    for i in max(0,Int(cx-3*w))...min(255,Int(cx+3*w)) {
+                        let x = (Double(i)+0.5-cx)/w, y = (Double(j)+0.5-cy)/h
+                        let pane = exp(-1.7*(x*x*x*x+y*y*y*y))
+                        let edge = exp(-11*((x-1.44)*(x-1.44)+0.38*y*y))
+                        let bloom = exp(-0.45*(x*x+y*y))
+                        let luminance = gain * (0.82*pane + 0.35*edge + 0.17*bloom)
+                        let k = 4*(j*512+eye*256+i)
+                        for c in 0..<3 {
+                            let value = max(0,min(1,light.linearColor[c]*luminance))
+                            pixels[k+c] = ColorService.linearToSRGB8(Float(value),shift:0)
+                        }
+                    }
+                }
+            }
+            if let png = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels),width:512,height:256).get() {
+                result[key] = ImageResource(id:key,name:base.name,format:.png,width:512,height:256,encodedBytes:png)
+            }
+        }
+        return result
     }
 }
