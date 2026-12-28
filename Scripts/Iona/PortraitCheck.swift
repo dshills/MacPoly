@@ -25,6 +25,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let expression = CommandLine.arguments.last == "--expression"
         let pins = CommandLine.arguments.last == "--pins"
         let inspect = CommandLine.arguments.last == "--inspection"
         let angles = CommandLine.arguments.last == "--angles"
@@ -49,7 +50,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -95,6 +96,83 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if expression {
+            let actor = portrait.person
+            let clip = scene.shownClip!
+            let smile = portrait.expressions.first { $0.name == "Smile" }!
+            let point = SIMD2<Double>(0.03, 0.78)
+            let tick = clip.tick(atFrame: 61)
+            var protected = scene
+            protected.objects[actor]?.locked = true
+            let denied = try? protected.movingFaceControl(smile.id, of: actor, to: point, key: (clip.id, tick), keyOnly: true)
+            precondition(denied == nil)
+            let noClip = try? scene.movingFaceControl(smile.id, of: actor, to: point, keyOnly: true)
+            precondition(noClip == nil)
+            let legacy = try scene.movingFaceControl(smile.id, of: actor, to: point, key: (clip.id, tick))
+            let old = try DocumentReducer.apply(command: legacy, to: scene, selection: .init(),
+                                                 nextRevision: scene.revision).get().snapshot
+            precondition(old.objects[actor]?.kind.meshData?.faceControls.first { $0.id == smile.id }?.value == point)
+            portrait.page = .expression
+            portrait.frame = 61
+            portrait.hideHair = true
+            try await capture("Source")
+            let baseline = portrait.poseValue(smile)!
+            precondition(baseline != point && baseline != smile.value)
+            portrait.pose(smile.id, value: [0, 1.5])
+            precondition(!portrait.changed)
+            portrait.pose(smile.id, value: point)
+            try await capture("Smile")
+            precondition(portrait.poseValue(smile) == point && portrait.ready)
+            try await press("discard.Smile")
+            try await capture("Discard")
+            precondition(!portrait.changed && portrait.poseValue(smile) == baseline)
+            portrait.pose(smile.id, value: point)
+            try await capture("Key")
+            portrait.frame = 80
+            try await capture("Later")
+            let later = SIMD2<Double>(-0.11, 0.42)
+            portrait.pose(smile.id, value: later)
+            try await capture("HalfSmile")
+            precondition(portrait.poseCount == 2 && portrait.ready)
+            try await press("original")
+            try await capture("Original")
+            precondition(portrait.poseValue(smile) != later && !portrait.ready)
+            try await press("original")
+            try await capture("Edited")
+            try await press("apply")
+            let after = editor.committedSnapshot
+            precondition(scene.objects == after.objects && scene.grooms == after.grooms && scene.clips == after.clips)
+            let hash = after.semanticHash()
+            precondition(hash != original)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == hash && !reopened.isReadOnly)
+            let previous = scene.propertyAnimation!.curves
+            let edited = reopened.propertyAnimation!.curves
+            precondition(previous.count == edited.count)
+            for curve in previous {
+                let new = edited.first { $0.id == curve.id }!
+                if curve.clipID != clip.id || curve.target.element != smile.id {
+                    precondition(curve == new)
+                } else {
+                    precondition(curve.keys.map(\.id) == new.keys.map(\.id))
+                    for k in curve.keys where k.tick != tick && k.tick != clip.tick(atFrame: 80) {
+                        precondition(new.keys.contains(k))
+                    }
+                }
+            }
+            for (f, target) in [(61,point), (80,later)] {
+                let sample = AnimationEvaluator.evaluateWithDiagnostics(snapshot: reopened, clipID: clip.id,
+                    tick: clip.tick(atFrame: f)).pose
+                precondition(sample.value(of: smile, on: actor) == target)
+            }
+            print("PASS two expression frames, rest pose, unrelated keys, discard, locked body, history and reopen", hash)
+            return
         }
         if pins {
             let views = portrait.angleCameras

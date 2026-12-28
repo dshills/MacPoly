@@ -11113,6 +11113,10 @@
             "description" : "Frame of the keyframe. Needs clip.",
             "type" : "integer"
           },
+          "keyOnly" : {
+            "description" : "With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.",
+            "type" : "boolean"
+          },
           "name" : {
             "description" : "New name for rename.",
             "type" : "string"

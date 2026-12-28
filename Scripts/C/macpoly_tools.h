@@ -3368,6 +3368,7 @@ typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     const char *clip; /* With move: write a keyframe into this clip. */
     mp_integer frame; /* Frame of the keyframe. Needs clip. */
+    mp_flag key_only; /* With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider. */
     const char *name; /* New name for rename. */
     mp_flag on; /* With blink: true to blink by itself, false to stop. */
     mp_vector position; /* New place in the object's space for place. */
@@ -3383,6 +3384,7 @@ static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_fa
     mp_set_text(&w, "object", settings.object);
     mp_set_text(&w, "clip", settings.clip);
     mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "keyOnly", settings.key_only);
     mp_set_text(&w, "name", settings.name);
     mp_set_flag(&w, "on", settings.on);
     mp_set_vector(&w, "position", settings.position);

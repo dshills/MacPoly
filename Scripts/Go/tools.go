@@ -3974,6 +3974,8 @@ type FaceSliderEditTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// Frame of the keyframe. Needs clip.
 	Frame *int `json:"frame,omitempty"`
+	// With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.
+	KeyOnly *bool `json:"keyOnly,omitempty"`
 	// New name for rename.
 	Name *string `json:"name,omitempty"`
 	// With blink: true to blink by itself, false to stop.

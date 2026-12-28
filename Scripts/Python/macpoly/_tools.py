@@ -1931,13 +1931,14 @@ class Tools:
         """
         return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "group": group, "inverted": inverted, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
 
-    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
+    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, key_only: bool | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 
         action: add makes sliders for keys that have none. blink turns automatic blinking on or off.
         object: Mesh object name or UUID.
         clip: With move: write a keyframe into this clip.
         frame: Frame of the keyframe. Needs clip.
+        key_only: With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.
         name: New name for rename.
         on: With blink: true to blink by itself, false to stop.
         position: New place in the object's space for place.
@@ -1946,7 +1947,7 @@ class Tools:
         x: Knob from -1 (left) to 1 (right) for move. Default: as it is.
         y: Knob from -1 (down) to 1 (up) for move. Default: as it is.
         """
-        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "on": on, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
+        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "keyOnly": key_only, "name": name, "on": on, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
 
     def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, line_weight: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.

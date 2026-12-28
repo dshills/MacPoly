@@ -4654,6 +4654,8 @@ pub struct FaceSliderEditTool<'a> {
     pub clip: Option<&'a str>,
     /// Frame of the keyframe. Needs clip.
     pub frame: Option<i64>,
+    /// With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.
+    pub key_only: Option<bool>,
     /// New name for rename.
     pub name: Option<&'a str>,
     /// With blink: true to blink by itself, false to stop.
@@ -4675,6 +4677,7 @@ impl Fields for FaceSliderEditTool<'_> {
         out.field("object", &self.object);
         out.optional("clip", &self.clip);
         out.optional("frame", &self.frame);
+        out.optional("keyOnly", &self.key_only);
         out.optional("name", &self.name);
         out.optional("on", &self.on);
         out.optional("position", &self.position);

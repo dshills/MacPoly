@@ -5431,6 +5431,7 @@ private actor CharacterStudioPreview {
         var angles: [ObjectID] = []
         var hideHair = false
         var clay = false
+        var poses: [Int: [UUID: SIMD2<Double>]] = [:]
 
         func focusing(_ id: ObjectID) -> View {
             var copy = self
@@ -5495,6 +5496,7 @@ private actor CharacterStudioPreview {
     struct Preview: Sendable {
         let image: CGImage
         let pins: [SurfacePin]
+        let pose: [UUID: SIMD2<Double>]
     }
 
     var showPins = false
@@ -5547,7 +5549,48 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance, hair }
+    enum Page { case sculpt, photos, appearance, hair, expression }
+
+    var expressions: [FaceControl] {
+        guard let clip = original.shownClip, clip.action?.layers.isEmpty != false,
+              let data = original.objects[person]?.kind.meshData else { return [] }
+        let driven = original.propertyAnimation?.drivers.filter {
+            $0.target.owner == person.rawValue && $0.target.channel.isFaceControl
+        } ?? []
+        return data.faceControls.filter { control in
+            !control.links.isEmpty && !driven.contains(where: { $0.target.element == control.id })
+        }
+    }
+    private(set) var stagedPoses = [Int: [UUID: SIMD2<Double>]]()
+    var poseCount: Int { stagedPoses.values.reduce(0) { $0 + $1.count } }
+
+    func poseValue(_ control: FaceControl) -> SIMD2<Double>? {
+        guard displayed?.frame == frame else { return nil }
+        if !comparing, let value = stagedPoses[frame]?[control.id] { return value }
+        return frames[camera]?.pose[control.id]
+    }
+
+    func pose(_ id: UUID, value: SIMD2<Double>) {
+        guard !comparing, !loading, !stale, displayed?.frame == frame, value.x.isFinite, value.y.isFinite,
+              let control = expressions.first(where: { $0.id == id }),
+              control.limited(value) == value, poseValue(control) != value else { return }
+        stagedPoses[frame, default: [:]][id] = value
+        refined = false
+        problem = nil
+    }
+
+    func discardPose(_ id: UUID? = nil) {
+        guard !comparing, !loading else { return }
+        if let id {
+            stagedPoses[frame]?[id] = nil
+            if stagedPoses[frame]?.isEmpty == true { stagedPoses[frame] = nil }
+        } else {
+            stagedPoses = [:]
+        }
+        problem = nil
+        refined = false
+    }
+
 
     func styleHair(_ style: StudioPortraitAppearance.Strands) {
         guard !comparing, !loading, let prior = appearance.strands,
@@ -5753,9 +5796,9 @@ private actor CharacterStudioPreview {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision,
-             angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay)
+             angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, poses: comparing ? [:] : stagedPoses)
     }
-    var changed: Bool { appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
+    var changed: Bool { !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -5815,6 +5858,9 @@ private actor CharacterStudioPreview {
                 let change = try await painter.reshape(original, depth: depth, target: target)
                 edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
             }
+            if !sample.poses.isEmpty {
+                edit = try await painter.keyPoses(original, person: person, command: edit, sample: sample)
+            }
             let result = try await painter.draw(original, person: person, command: edit, sample: sample)
             try Task.checkCancellation()
             guard view == sample else { return }
@@ -5851,6 +5897,29 @@ private actor StudioPortraitPainter {
 
     func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
         try depth.edit(in: base, to: target)
+    }
+
+    func keyPoses(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+                  sample: StudioScenePortrait.View) throws -> DocumentCommand {
+        // Skin, hair and expression controls share the animation collection.
+        // Start with all earlier staged edits, then compose the keys in time order.
+        var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                              nextRevision: base.revision).get().snapshot
+        guard let clip = scene.shownClip else { throw PolyCoreError.invalidOperation("Choose a clip first.") }
+        for frame in sample.poses.keys.sorted() {
+            try Task.checkCancellation()
+            guard let edits = sample.poses[frame] else { continue }
+            for id in edits.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
+                guard let value = edits[id] else { continue }
+                let change = try scene.movingFaceControl(id, of: person, to: value,
+                    key: (clip.id, clip.tick(atFrame: frame)), keyOnly: true)
+                guard case .setPropertyAnimation(let animation) = change else {
+                    throw PolyCoreError.invalidOperation("Could not stage this expression.")
+                }
+                scene.propertyAnimation = animation
+            }
+        }
+        return .batch(commands: [command, .setPropertyAnimation(scene.propertyAnimation)], label: "Edit portrait and expression")
     }
 
     func draw(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: StudioScenePortrait.Preview] {
@@ -5946,6 +6015,10 @@ private actor StudioPortraitPainter {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw PolyCoreError.invalidOperation("Could not read the portrait preview.")
         }
-        return .init(image: image, pins: projectPins(scene, person: person, packet: packet))
+        var pose: [UUID: SIMD2<Double>] = [:]
+        for control in scene.objects[person]?.kind.meshData?.faceControls ?? [] {
+            pose[control.id] = packet.evaluatedPose.value(of: control, on: person)
+        }
+        return .init(image: image, pins: projectPins(scene, person: person, packet: packet), pose: pose)
     }
 }

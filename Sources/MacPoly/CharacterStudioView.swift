@@ -4123,6 +4123,9 @@ struct StudioScenePortraitView: View {
                     Text("Fit or clear the selected files in Photo fit before applying.").foregroundStyle(gold)
                 } else if let message = portrait.problem {
                     Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
+                } else if portrait.poseCount > 0 {
+                    Text("Apply \(portrait.poseCount) face edits across \(portrait.stagedPoses.count) frames in one step.")
+                        .foregroundStyle(gold)
                 } else {
                     Text("Apply to the open project in one undo step. The Studio draft stays separate.")
                         .foregroundStyle(.secondary)
@@ -4256,9 +4259,14 @@ struct StudioScenePortraitView: View {
                     if portrait.appearance.strands != nil {
                         Text("Hair").tag(StudioScenePortrait.Page.hair)
                     }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
+                    if !portrait.expressions.isEmpty {
+                        Text("Expression").tag(StudioScenePortrait.Page.expression)
+                    }
+                }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .hair, let style = portrait.view.appearance.strands {
+            if portrait.page == .expression {
+                expressionControls
+            } else if portrait.page == .hair, let style = portrait.view.appearance.strands {
                 ScrollView {
                     strandControls(style).padding(.trailing, 8)
                 }
@@ -4303,6 +4311,62 @@ struct StudioScenePortraitView: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    private var expressionControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("KEY AT FRAME \(portrait.frame)").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("Discard all") { portrait.discardPose() }
+                    .disabled(portrait.poseCount == 0 || portrait.comparing)
+                    .accessibilityIdentifier("studio.profile.discardPoses")
+            }
+            Text("Adjust a slider to stage a key. Apply to Scene saves all staged frames. Other takes keep their rest pose.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(portrait.expressions) { control in
+                        if let point = portrait.poseValue(control) {
+                            expressionPad(control, point)
+                        }
+                    }
+                }.padding(.trailing, 8)
+            }.disabled(portrait.comparing || portrait.loading || portrait.displayed?.frame != portrait.frame)
+        }
+    }
+
+    private func expressionPad(_ control: FaceControl, _ point: SIMD2<Double>) -> some View {
+        let keyed = portrait.stagedPoses[portrait.frame]?[control.id] != nil
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(control.name).fontWeight(.medium)
+                if keyed { Image(systemName: "diamond.fill").foregroundStyle(gold) }
+                Spacer()
+                Button { portrait.discardPose(control.id) } label: { Image(systemName: "arrow.counterclockwise") }
+                    .disabled(!keyed).accessibilityLabel("Discard " + control.name + " at this frame")
+                    .accessibilityIdentifier("studio.profile.discard." + control.name)
+            }
+            ForEach(0..<2, id: \.self) { axis in
+                let range = axis == 0 ? control.reach.x : control.reach.y
+                if range.lowerBound < range.upperBound {
+                    let title = axis == 0 ? "Horizontal" : "Vertical"
+                    HStack {
+                        Image(systemName: axis == 0 ? "arrow.left.and.right" : "arrow.up.and.down")
+                            .frame(width: 18)
+                        Slider(value: Binding(get: { point[axis] }, set: { value in
+                            var target = portrait.poseValue(control) ?? point
+                            target[axis] = value
+                            portrait.pose(control.id, value: target)
+                        }), in: range, step: 0.01)
+                        .accessibilityLabel(control.name + " " + title)
+                        .accessibilityIdentifier("studio.profile.pose." + control.name + "." + String(axis))
+                        Text(point[axis].formatted(.percent.precision(.fractionLength(0))))
+                            .monospacedDigit().frame(width: 50, alignment: .trailing)
+                    }
+                }
+            }
         }
     }
 

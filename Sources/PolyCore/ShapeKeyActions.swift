@@ -273,15 +273,33 @@ public extension DocumentSnapshot {
     }
 
     /// Sets the knob and, with a clip, keys both of its axes at `tick`.
-    func movingFaceControl(_ id: UUID, of objectID: ObjectID, to value: SIMD2<Double>, key: (clip: ClipID, tick: Int64)? = nil) throws -> DocumentCommand {
+    func movingFaceControl(_ id: UUID, of objectID: ObjectID, to value: SIMD2<Double>, key: (clip: ClipID, tick: Int64)? = nil,
+                           keyOnly: Bool = false) throws -> DocumentCommand {
         guard var controls = objects[objectID]?.kind.meshData?.faceControls, let i = controls.firstIndex(where: { $0.id == id }) else {
             throw PolyCoreError.invalidOperation("This face slider no longer exists.")
         }
         guard value.x.isFinite, value.y.isFinite else { throw PolyCoreError.invalidOperation("Choose a finite slider value.") }
         controls[i].value = controls[i].limited(value)
         let set = DocumentCommand.setFaceControls(objectID: objectID, controls: controls, label: "Move \(controls[i].name)")
-        guard let key else { return set }
+        guard let key else {
+            guard !keyOnly else { throw PolyCoreError.invalidOperation("Choose a clip and frame to key this expression.") }
+            return set
+        }
         var animation = propertyAnimation ?? .init()
+        if keyOnly {
+            guard !isReadOnly else { throw PolyCoreError.readOnlyDocument }
+            guard !effectiveLocked(objectID: objectID) else { throw PolyCoreError.objectLocked(objectID) }
+            guard let clip = clips[key.clip], clip.action?.layers.isEmpty != false,
+                  key.tick >= clip.tick(atFrame: clip.startFrame), key.tick <= clip.tick(atFrame: clip.endFrame) else {
+                throw PolyCoreError.invalidOperation("Choose a playable frame in an unlayered clip to key this expression.")
+            }
+            guard controls[i].value == value,
+                  !animation.drivers.contains(where: { driver in
+                      driver.target.owner == objectID.rawValue && driver.target.element == id && driver.target.channel.isFaceControl
+                  }) else {
+                throw PolyCoreError.invalidOperation("Use an undriven face slider within its range.")
+            }
+        }
         let reach = controls[i].reach
         for (channel, number, range) in [(AnimatedChannel.faceControlX, controls[i].value.x, reach.x), (.faceControlY, controls[i].value.y, reach.y)]
             where range.lowerBound < range.upperBound {
@@ -294,6 +312,8 @@ public extension DocumentSnapshot {
             animation.curves.removeAll { $0.id == curve.id }
             animation.curves.append(curve)
         }
+        // Expression editing in a shot must not change the rest face of other clips.
+        if keyOnly { return .setPropertyAnimation(animation) }
         return .batch(commands: [set, .setPropertyAnimation(animation)], label: "Key \(controls[i].name)")
     }
 

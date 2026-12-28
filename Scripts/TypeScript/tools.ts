@@ -2732,6 +2732,8 @@ export interface FaceSliderEditTool {
   readonly clip?: string;
   /** Frame of the keyframe. Needs clip. */
   readonly frame?: number;
+  /** With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider. */
+  readonly keyOnly?: boolean;
   /** New name for rename. */
   readonly name?: string;
   /** With blink: true to blink by itself, false to stop. */

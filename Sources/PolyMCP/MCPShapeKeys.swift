@@ -40,6 +40,7 @@ extension MCPToolRegistry {
                     "y": S.number("Knob from -1 (down) to 1 (up) for move. Default: as it is."),
                     "clip": S.string("With move: write a keyframe into this clip."),
                     "frame": S.integer("Frame of the keyframe. Needs clip."),
+                    "keyOnly": S.boolean("With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider."),
                     "name": S.string("New name for rename."),
                     "position": S.vec3("New place in the object's space for place."),
                     "on": S.boolean("With blink: true to blink by itself, false to stop.")
@@ -236,7 +237,7 @@ extension MCPToolRegistry {
     private func editSlider(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let args = args.filter { !$0.value.isNull }
         let action = try requireString("action", in: args)
-        let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame"], "rename": ["slider", "name"],
+        let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame", "keyOnly"], "rename": ["slider", "name"],
                                            "place": ["slider", "position"], "remove": ["slider"], "blink": ["on"]]
         guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place, remove or blink.") }
         try check(args, tool: "face_slider_edit", action: action, uses: settings.union(["object", "action"]))
@@ -266,6 +267,7 @@ extension MCPToolRegistry {
                           controls.isEmpty ? "Add sliders with the action add." : "Choose one of \(controls.map(\.name).joined(separator: ", ")).")
         }
         let id = controls[i].id
+        var keyed: FaceControl?
         let command: DocumentCommand
         switch action {
         case "move":
@@ -283,7 +285,13 @@ extension MCPToolRegistry {
             guard reach.x.contains(knob.x), reach.y.contains(knob.y) else {
                 throw problem("‘\(controls[i].name)’ moves from \(reach.x.lowerBound) to \(reach.x.upperBound) on x and from \(reach.y.lowerBound) to \(reach.y.upperBound) on y.")
             }
-            command = try snapshot.movingFaceControl(id, of: object.id, to: knob, key: moment)
+            guard args["keyOnly"] == nil || args["keyOnly"]?.boolValue != nil else { throw problem("keyOnly must be true or false.") }
+            let keyOnly = args["keyOnly"]?.boolValue == true
+            if keyOnly {
+                keyed = controls[i]
+                keyed?.value = knob
+            }
+            command = try snapshot.movingFaceControl(id, of: object.id, to: knob, key: moment, keyOnly: keyOnly)
         case "rename":
             controls[i].name = try requireString("name", in: args)
             command = .setFaceControls(objectID: object.id, controls: controls, label: "Rename Face Slider")
@@ -298,6 +306,11 @@ extension MCPToolRegistry {
         }
         let after = try await run(command, "Edit Face Slider", from: snapshot)
         let shown = after.objects[object.id]?.kind.meshData?.faceControls.first { $0.id == id }
+        if let keyed, let shown {
+            return .json(.object(["objectID": .string(object.id.uuidString),
+                                  "sliders": .array([Self.describe(shown, on: object)]),
+                                  "keyed": Self.describe(keyed, on: object), "frame": args["frame"] ?? .null]))
+        }
         return .json(.object(["objectID": .string(object.id.uuidString), "sliders": .array(shown.map { [Self.describe($0, on: object)] } ?? [])]))
     }
 }

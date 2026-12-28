@@ -578,3 +578,36 @@ then `character_studio_apply` with the reviewed checkpoint and consent.
 For scripting use `scene.tools.character_studio_edit(character="Iona",
 weights={"Cheek contour":0.5})` with `tools.run`. Run `PortraitCheck` and
 `check-portrait.py` with `--pins` on the full cheek starting project.
+
+### Expression keys
+
+In **Scene portrait → Portrait controls → Expression**, choose a frame in
+the active clip. Adjust the sliders, move to another frame and repeat.
+The diamond marks a staged slider at this frame. Undo its proposed change
+with the adjacent arrow, or use **Discard all** to drop all staged
+expression keys. **Original** previews the unedited shot. **Apply to Scene**
+writes the reviewed changes as one undo step.
+
+An edit keys all moving axes of that slider at the chosen frame. A key
+already present there keeps its identity and interpolation. Existing
+animation between keys follows the edited curve. Rest values and other
+clips are preserved. This panel requires an unlayered shot and skips
+driver-controlled sliders. Authored shape weights still contribute to
+the final expression.
+
+Use `face_slider_edit` with `action="move"`, a clip and frame, and
+`keyOnly=true` for the same behavior in MCP. The `keyed` result describes
+the authored position, while `sliders` shows the resting value. Omit
+`keyOnly` for the original behavior that updates the rest value too.
+In a local script using `tools.run`:
+
+```python
+for f, x, y in [(61, .03, .78), (80, -.11, .42)]:
+    scene.tools.face_slider_edit(
+        object="Iona", action="move", slider="Smile",
+        clip="Light • Studio", frame=f, x=x, y=y, key_only=True)
+```
+
+Run the native and automation portrait checks with `--expression`
+on the same Light • Studio project. The fixture uses existing keys
+so their IDs are the same in independent saves.
