@@ -531,3 +531,29 @@ then `character_studio_apply` for Honey. In Python use
 `scene.tools.character_studio_edit(character="Iona", hair_roots="#B1937C", hair_tips="#FFF3E1")`.
 Omit an endpoint to preserve it, or set both to `#FFFFFF` to clear.
 Use both portrait checks with `--tint` on an untinted strand portrait.
+
+### Sculpt inspection
+
+In **Scene portrait**, use **Hide hair** to check the head silhouette or
+**Clay** to inspect the lips, scalp and skin in the shot's lighting.
+Combine them with **Three views**, **Original**, or **Path trace**.
+Clay keeps the eyes and brows visible for orientation. These switches
+affect only the previews. Applying a sculpt while inspecting it leaves
+the saved hair and materials intact.
+
+Use MCP `render_frame` with `"portraitCharacter":"Iona"` and
+`"portraitMode":"bareClay"`. Use `bare` for hidden hair alone or `clay`
+to keep the hair. Specify the same camera, clip and frame in each call.
+In a Python script with `tools.run`:
+
+```python
+view = scene.tools.render_frame(
+    portrait_character="Iona", portrait_mode="bareClay",
+    camera="11   Gaze front", clip="Light • Studio", frame=24,
+    width=512, height=640, samples=4, include_base64_image=True)
+```
+
+This requires the calibrated portrait and fitted hair. An ambiguous or
+unsupported character is refused. Run the offscreen portrait check with
+`--inspection`, followed by `check-portrait.py CLI PROJECT OUTPUT --inspection`
+using the same input and output folder to compare the three views.

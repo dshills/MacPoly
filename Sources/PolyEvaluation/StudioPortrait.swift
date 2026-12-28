@@ -981,6 +981,36 @@ public struct StudioCranialDepth: Sendable {
         hair = cap.id
     }
 
+    /// Temporary inspection overlays. Keep the animated head, brow hairs,
+    /// optics, light rig and shot intact. Never replace a shared material.
+    public static func inspection(in scene: DocumentSnapshot, person: ObjectID,
+                                  hideHair: Bool, clay: Bool) throws -> DocumentSnapshot {
+        guard hideHair || clay else { return scene }
+        guard let portrait = Self(in: scene, person: person), var actor = scene.objects[person],
+              var body = actor.kind.meshData else {
+            throw PolyCoreError.invalidOperation("Choose a fitted scene portrait with its own hair.")
+        }
+        var copy = scene
+        if hideHair {
+            copy.objects[portrait.hair]?.renderVisible = false
+            copy.objects[portrait.hair]?.viewportVisible = false
+        }
+        if clay {
+            // Bind only the calibrated skin, scalp and lip slots on this body.
+            // The original materials and any other users remain unchanged.
+            guard body.materialSlots.indices.contains(6), [0, 1, 6].allSatisfy({ body.materialSlots[$0] != nil }) else {
+                throw PolyCoreError.invalidOperation("This head is missing its skin, scalp or lip material.")
+            }
+            let surface = MaterialResource(name: "Portrait inspection", baseColorFactor: [0.48, 0.42, 0.36, 1],
+                                           roughnessFactor: 0.84)
+            copy.materials[surface.id] = surface
+            for slot in [0, 1, 6] { body.materialSlots[slot] = surface.id }
+            actor.kind = .mesh(body)
+            copy.objects[person] = actor
+        }
+        return copy
+    }
+
     // The calibrated head can carry the strand brows alone, or brows and
     // two cornea/tear pairs. Reject any cross-group faces or attachments
     // inside the rear cranial displacement field.

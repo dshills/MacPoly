@@ -16874,6 +16874,19 @@
             "description" : "File path for the PNG.",
             "type" : "string"
           },
+          "portraitCharacter" : {
+            "description" : "Fitted scene portrait name or UUID for portraitMode. Preview only.",
+            "type" : "string"
+          },
+          "portraitMode" : {
+            "description" : "With portraitCharacter, hide fitted hair, show clay skin and lips, or both.",
+            "enum" : [
+              "bare",
+              "clay",
+              "bareClay"
+            ],
+            "type" : "string"
+          },
           "quality" : {
             "description" : "Path tracer quality. spp, bounces and denoise still win.",
             "enum" : [

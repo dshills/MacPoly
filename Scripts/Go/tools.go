@@ -6410,6 +6410,10 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
+	// Fitted scene portrait name or UUID for portraitMode. Preview only.
+	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
+	// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
+	PortraitMode *string `json:"portraitMode,omitempty"`
 	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.

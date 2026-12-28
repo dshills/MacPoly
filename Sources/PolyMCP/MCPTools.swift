@@ -679,6 +679,8 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_frame",
             description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
+                "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode. Preview only."),
+                "portraitMode": MCPSchemaBuilder.string("With portraitCharacter, hide fitted hair, show clay skin and lips, or both.", enumValues: ["bare", "clay", "bareClay"]),
                 "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),
                 "height": MCPSchemaBuilder.integer("Pixels, like width."),
                 "size": MCPSchemaBuilder.string("Instead of width and height.", enumValues: PictureSize.allCases.map(\.rawValue)),
@@ -7022,7 +7024,7 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 39-43: Visual Feedback, Rendering & Exchange Handlers
 
     private func handleRenderFrame(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        var snapshot = await host.readSnapshot()
+        var snapshot = try portraitInspection(args, in: await host.readSnapshot())
         if let light = args["viewLight"]?.stringValue {
             guard let lit = ViewLight.lit(snapshot, named: light) else {
                 throw MCPToolError(code: "INVALID_VIEW_LIGHT", message: "Unknown light '\(light)'.",

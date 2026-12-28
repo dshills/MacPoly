@@ -5312,6 +5312,8 @@ typedef struct {
     mp_integer height; /* Pixels, like width. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* File path for the PNG. */
+    const char *portrait_character; /* Fitted scene portrait name or UUID for portraitMode. Preview only. */
+    const char *portrait_mode; /* With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay. */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
@@ -5341,6 +5343,8 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "portraitCharacter", settings.portrait_character);
+    mp_set_text(&w, "portraitMode", settings.portrait_mode);
     mp_set_text(&w, "quality", settings.quality);
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);

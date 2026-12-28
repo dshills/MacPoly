@@ -13,7 +13,7 @@ EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, iris=False, strands=False, tint=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -48,13 +48,20 @@ def verify(cli, project, photos=False, appearance=False, angles=None, iris=False
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
             if angles:
-                def picture(camera):
+                def picture(camera, **options):
                     return ask("tools/call", dict(name="render_frame", arguments=dict(
                         camera=camera, clip="Light • Studio", frame=24, samples=4, width=512,
-                        height=640, includeBase64Image=True)))
+                        height=640, includeBase64Image=True, **options)))
                 assert picture("Missing portrait camera").get("isError")
+                if inspection:
+                    assert picture(CAMERAS[0], portraitMode="bare").get("isError")
+                    assert picture(CAMERAS[0], portraitCharacter="missing", portraitMode="bare").get("isError")
+                    assert picture(CAMERAS[0], portraitCharacter="Iona", portraitMode="bad").get("isError")
                 for i, camera in enumerate(CAMERAS):
-                    result = picture(camera)
+                    if inspection:
+                        result = picture(CAMERAS[0], portraitCharacter="Iona", portraitMode=MODES[i])
+                    else:
+                        result = picture(camera)
                     assert not result.get("isError"), str(result)[:400]
                     image = next(c for c in result["content"] if c["type"] == "image")
                     (angles / f"mcp-{i}.png").write_bytes(base64.b64decode(image["data"]))
@@ -190,20 +197,24 @@ def compare(cli, source, native, photos=False, appearance=False, iris=False, str
         print("Matching scene and weights", digest)
 
 
-def check_angles(cli, source, folder):
+MODES = ["bare", "bareClay", "clay"]
+
+
+def check_angles(cli, source, folder, inspection=False):
     """Compare decoded pixels. The AppKit capture has its own PNG encoding."""
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         root = Path(tmp)
         project = shutil.copytree(source, root / "angles.macpoly")
-        verify(cli, project, angles=folder)
+        verify(cli, project, angles=folder, inspection=inspection)
         code = root / "angles.py"
         code.write_text(f"""import macpoly
 from pathlib import Path
 with macpoly.script("Portrait views", needs=["tools.run"]) as scene:
-    for i, camera in enumerate({CAMERAS!r}):
+    for i, camera in enumerate({([CAMERAS[0]] * 3 if inspection else CAMERAS)!r}):
+        options = dict(portrait_character="Iona", portrait_mode={MODES!r}[i]) if {inspection!r} else {{}}
         view = scene.tools.render_frame(camera=camera, clip="Light • Studio", frame=24,
-                                        samples=4, width=512, height=640, include_base64_image=True)
+                                        samples=4, width=512, height=640, include_base64_image=True, **options)
         assert view["camera"] == camera and view["frame"] == 24
         Path({str(folder)!r}, f"script-{{i}}.png").write_bytes(view.pictures[0].data)
 """)
@@ -224,12 +235,12 @@ def compare_pixels(folder):
         assert native == pixels(f"mcp-{i}.png") == pixels(f"script-{i}.png"), camera
         views.add(native)
     assert len(views) == 3
-    print("PASS three distinct camera views, identical RGB through Studio, MCP and scripting")
+    print("PASS three distinct previews, identical RGB through Studio, MCP and scripting")
 
 
 if __name__ == "__main__":
-    if sys.argv[-1] == "--angles":
-        check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]))
+    if sys.argv[-1] in ("--angles", "--inspection"):
+        check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]), inspection=sys.argv[-1] == "--inspection")
         sys.exit(0)
     if sys.argv[-1] in ("--orbit", "--regions"):
         EDITS.update({"Lid contour": .35, "Orbital fold": .45, "Iris scale": .55, "Lash curl": .65})

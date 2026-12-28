@@ -876,6 +876,17 @@ extension MCPToolRegistry {
         return refused(field.isEmpty ? "Check the Studio document format." : "Check the type and size of \(field).")
     }
 
+    func portraitInspection(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        guard args["portraitCharacter"] != nil || args["portraitMode"] != nil else { return scene }
+        guard let character = args["portraitCharacter"]?.stringValue,
+              let mode = args["portraitMode"]?.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
+            throw Self.refused("Give both portraitCharacter and portraitMode (bare, clay or bareClay).")
+        }
+        let figure = try studioFigure(character, in: scene)
+        return try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
+                                                 hideHair: mode != "clay", clay: mode != "bare")
+    }
+
     private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
         let word = name.lowercased()
         let matches = scene.objectOrder.compactMap { scene.objects[$0] }.filter { object in

@@ -7368,6 +7368,10 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// File path for the PNG.
     pub output_path: Option<&'a str>,
+    /// Fitted scene portrait name or UUID for portraitMode. Preview only.
+    pub portrait_character: Option<&'a str>,
+    /// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
+    pub portrait_mode: Option<&'a str>,
     /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
@@ -7408,6 +7412,8 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("height", &self.height);
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
+        out.optional("portraitCharacter", &self.portrait_character);
+        out.optional("portraitMode", &self.portrait_mode);
         out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);

@@ -4023,6 +4023,14 @@ struct StudioScenePortraitView: View {
                 Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
                 Text("Scene portrait").foregroundStyle(.secondary)
                 Spacer()
+                if portrait.supportsPhotos {
+                    Toggle("Hide hair", isOn: $portrait.hideHair)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.hideHair")
+                        .help("Inspect the hairline and silhouette without the fitted hair. Preview only.")
+                    Toggle("Clay", isOn: $portrait.clay)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.clay")
+                        .help("Inspect skin and lips under the shot lighting without pigment or texture. Preview only.")
+                }
                 if !portrait.angleCameras.isEmpty {
                     Toggle("Three views", isOn: $portrait.threeViews)
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")

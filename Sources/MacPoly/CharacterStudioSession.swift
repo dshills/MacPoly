@@ -5429,6 +5429,8 @@ private actor CharacterStudioPreview {
         var refined = false
         var fitRevision = 0
         var angles: [ObjectID] = []
+        var hideHair = false
+        var clay = false
 
         func focusing(_ id: ObjectID) -> View {
             var copy = self
@@ -5452,6 +5454,8 @@ private actor CharacterStudioPreview {
     private let depth: StudioCranialDepth?
     let cameras: [ObjectID]
     let angleCameras: [ObjectID]
+    var hideHair = false
+    var clay = false
     var threeViews = false {
         didSet {
             if threeViews, let first = angleCameras.first, !angleCameras.contains(camera) { camera = first }
@@ -5721,7 +5725,7 @@ private actor CharacterStudioPreview {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision,
-             angles: threeViews ? angleCameras : [])
+             angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay)
     }
     var changed: Bool { appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -5783,7 +5787,7 @@ private actor CharacterStudioPreview {
                 let change = try await painter.reshape(original, depth: depth, target: target)
                 edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
             }
-            let result = try await painter.draw(original, command: edit, sample: sample)
+            let result = try await painter.draw(original, person: person, command: edit, sample: sample)
             try Task.checkCancellation()
             guard view == sample else { return }
             show(result, command: edit, for: sample)
@@ -5821,10 +5825,11 @@ private actor StudioPortraitPainter {
         try depth.edit(in: base, to: target)
     }
 
-    func draw(_ base: DocumentSnapshot, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: CGImage] {
+    func draw(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: CGImage] {
         try Task.checkCancellation()
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
+        scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
         var images: [ObjectID: CGImage] = [:]
         // Apply the staged commands once. Evaluate the individual cameras so camera-dependent
         // modifiers and animated transforms see the right view, even in the small previews.

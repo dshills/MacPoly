@@ -25,6 +25,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let inspect = CommandLine.arguments.last == "--inspection"
         let angles = CommandLine.arguments.last == "--angles"
         let regions = CommandLine.arguments.last == "--regions"
         let orbit = CommandLine.arguments.last == "--orbit" || regions
@@ -47,7 +48,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -93,6 +94,42 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if inspect {
+            let actor = portrait.person
+            let hair = scene.objects.values.first { $0.name == "01   Strand hair" }!
+            let invalid = try? StudioCranialDepth.inspection(in: scene, person: hair.id, hideHair: true, clay: true)
+            precondition(invalid == nil)
+            let bare = try StudioCranialDepth.inspection(in: scene, person: actor, hideHair: true, clay: true)
+            precondition(!bare.effectiveRenderVisible(objectID: hair.id) && scene.effectiveRenderVisible(objectID: hair.id))
+            precondition(bare.grooms == scene.grooms && bare.clips == scene.clips)
+            let slots = bare.objects[actor]!.kind.meshData!.materialSlots
+            let saved = scene.objects[actor]!.kind.meshData!.materialSlots
+            precondition(slots[0] == slots[6] && slots[0] == slots[1] && slots[0] != saved[0])
+            for i in slots.indices where ![0, 1, 6].contains(i) { precondition(slots[i] == saved[i]) }
+            portrait.frame = 24
+            portrait.region = .nose
+            for (index, label) in ["Bare", "BareClay", "Clay"].enumerated() {
+                try await press(index == 1 ? "clay" : "hideHair")
+                try await capture(label)
+                precondition(portrait.hideHair == (index != 2) && portrait.clay == (index != 0))
+                precondition(!portrait.changed && !portrait.ready)
+                try NSBitmapImageRep(cgImage: portrait.image!).representation(using: .png, properties: [:])!
+                    .write(to: output.appending(path: "View-\(index).png"))
+            }
+            try await press("hideHair")
+            portrait.set(1, 0.6)
+            try await capture("Sculpt")
+            precondition(portrait.ready && portrait.hideHair && portrait.clay)
+            try await press("apply")
+            let applied = editor.committedSnapshot
+            precondition(applied.materials == scene.materials && applied.objects[hair.id] == hair)
+            precondition(applied.objects[actor]?.kind.meshData?.materialSlots == saved)
+            precondition(applied.objects[actor]?.kind.meshData?.shapeKeys.first { $0.id == portrait.keys[1].id }?.weight == 0.6)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            print("PASS bare and clay previews, independent slots, staged edit, apply and undo")
+            return
         }
         if angles {
             let ids = portrait.angleCameras
