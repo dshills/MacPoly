@@ -85,20 +85,22 @@ final class PlacementMetalTests: XCTestCase {
 
     /// Red illuminates the outward normal. Blue illuminates its reverse.
     /// Four grazing green lights expose a normal tilted in either tangent direction.
-    private func faceLights(_ root: CollectionID, outward: SIMD3<Double>, edge: SIMD3<Double>) -> [SceneObject] {
+    private func faceLights(_ root: CollectionID, outward: SIMD3<Double>, edge: SIMD3<Double>,
+                            oblique: Bool) -> [SceneObject] {
         func sun(_ direction: SIMD3<Double>, _ color: SIMD3<Double>) -> SceneObject {
             SceneObject(name: "Sun", collectionID: root,
                         transform: CameraMath.cameraWorldTransform(eye: direction, target: .zero),
                         kind: .light(LightData(kind: .directional, color: color, intensity: 3, castsShadows: false)))
         }
         let u = simd_normalize(edge), v = simd_cross(outward, u)
-        return [sun(outward, [1,0,0]), sun(-outward, [0,0,1])] + [u, -u, v, -v].map { sun($0, [0,1,0]) }
+        let key = oblique ? 3 * outward + 4 * u : outward
+        return [sun(key, [1,0,0]), sun(-key, [0,0,1])] + [u, -u, v, -v].map { sun($0, [0,1,0]) }
     }
 
     /// Read the scene-lit viewport before display conversion. No pick IDs or
     /// debug color outputs enter this measurement.
     private func assertFaceLighting(_ packet: RenderPacket, renderer: OffscreenRenderer,
-                                    visible: Bool, outside: Bool, label: String) throws {
+                                    visible: Bool, outside: Bool, expectedLight: Double?, label: String) throws {
         func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 128, height: 128, mipmapped: false)
             d.storageMode = format == .depth32Float ? .private : .shared
@@ -132,6 +134,9 @@ final class PlacementMetalTests: XCTestCase {
                 guard pixel.w == 1, lit.isFinite, lit > 0.1, abs(reverse) < 0.001, abs(pixel.y) < 0.001 else {
                     return XCTFail("Unexpected light in \(label): \(pixel)")
                 }
+                if let expectedLight {
+                    XCTAssertEqual(Double(lit), expectedLight, accuracy: 0.001, label)
+                }
             } else if pixel != .zero {
                 return XCTFail("Culled face shaded in \(label): \(pixel)")
             }
@@ -142,6 +147,14 @@ final class PlacementMetalTests: XCTestCase {
     /// normal follows the inverse transpose. Realization also bakes the sign
     /// of the source-to-host determinant into the face winding.
     func testObjectInfoMirrorsPickTheSameFacesBeforeAndAfterRealization() throws {
+        try checkObjectInfoMirrors(rotated: false)
+    }
+
+    func testRotatedObjectInfoMirrorsMatchAnalyticNormalsAndDiffuseLight() throws {
+        try checkObjectInfoMirrors(rotated: true)
+    }
+
+    private func checkObjectInfoMirrors(rotated: Bool) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = try OffscreenRenderer(device: device)
         let points: [SIMD3<Double>] = [[0,0,0], [1,0,0], [0,2,0], [0.25,0.25,3]]
@@ -149,15 +162,37 @@ final class PlacementMetalTests: XCTestCase {
         let tetra = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3,3,3,3],
                                                 faceVertexIndices: faces.flatMap { $0 }.map(UInt32.init)).get().mesh
         let cube = MeshHandle.cube()
+        // At IOR 1 there is no Fresnel reflection. The oblique key has
+        // cosine 3/5, so the linear Lambertian response is view independent.
+        let matte = MaterialResource(name: "Matte", baseColorFactor: [0.5,0.5,0.5,1],
+                                     metallicFactor: 0, roughnessFactor: 1, ior: 1)
+        let slots: [MaterialID?] = [rotated ? matte.id : nil]
+        let expectedLight = rotated ? 3.0 * 0.5 * (3.0 / 5.0) / Double.pi : nil
+        // Closed-form rotation for the source quaternion (1,2,2,4)/5.
+        // Keep this independent of the evaluator's Transform and normal matrices.
+        func turn(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            guard rotated else { return p }
+            let x = SIMD3<Double>(9,20,-12), y = SIMD3<Double>(-12,15,16), z = SIMD3<Double>(20,0,15)
+            return (p.x * x + p.y * y + p.z * z) / 25
+        }
         for (sx, hx) in [(1.5, 1.0), (-1.5, 1.0), (1.5, -1.0), (-1.5, -1.0)] {
             let scale = SIMD3(sx, 0.75, 2)
-            let world = points.map { $0 * scale }
+            let offset: SIMD3<Double> = rotated ? [1.25,-2,0.5] : .zero
+            let sourceTransform = Transform(translation: offset,
+                rotation: rotated ? Quatd(x: 0.2, y: 0.4, z: 0.4, w: 0.8) : .identity, scale: scale)
+            // Different axes and unequal host scales introduce shear in H⁻¹S.
+            let hostTransform = rotated
+                ? Transform(translation: [-1,0.25,1.5], rotation: Quatd(x: -0.4, y: 0.2, z: 0.8, w: 0.4),
+                            scale: [hx * 0.8,1.75,1.25])
+                : Transform(scale: [hx,1,1])
+            let world = points.map { offset + turn($0 * scale) }
             let center = world.reduce(.zero, +) / 4
             for realize in [false, true] {
                 var scene = DocumentSnapshot.makeEmpty()
                 let root = scene.rootCollectionID
-                let source = SceneObject(name: "Source", collectionID: root, transform: Transform(scale: scale),
-                    viewportVisible: false, renderVisible: false, kind: .mesh(.init(meshID: tetra.meshID)))
+                if rotated { scene.materials[matte.id] = matte }
+                let source = SceneObject(name: "Source", collectionID: root, transform: sourceTransform,
+                    viewportVisible: false, renderVisible: false, kind: .mesh(.init(meshID: tetra.meshID, materialSlots: slots)))
                 let read = GeometryNode(name: "Read", kind: .objectInfo, parameters: [
                     "object": .string(source.id.uuidString), "space": .string("relative"), "asInstance": .bool(true)])
                 let output = GeometryNode(name: "Output", kind: .groupOutput)
@@ -166,8 +201,8 @@ final class PlacementMetalTests: XCTestCase {
                     NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry")
                 }
                 let graph = GeometryNodeGraph(nodes: nodes, links: links, formatVersion: 2)
-                let host = SceneObject(name: "Host", collectionID: root, transform: Transform(scale: [hx,1,1]),
-                    kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
+                let host = SceneObject(name: "Host", collectionID: root, transform: hostTransform,
+                    kind: .mesh(.init(meshID: cube.meshID, materialSlots: slots, geometryGraph: graph)))
                 scene.meshes = [cube.meshID: cube, tetra.meshID: tetra]
                 scene.environment.ambientIntensity = 0
                 scene.calibratedLighting = false
@@ -178,7 +213,15 @@ final class PlacementMetalTests: XCTestCase {
                     let target = (a+b+c)/3
                     let cross = simd_normalize(simd_cross(b-a,c-a))
                     let outward = simd_dot(cross, target-center) < 0 ? -cross : cross
-                    let lamps = faceLights(root, outward: outward, edge: b-a)
+                    let origin = points[face[0]]
+                    let local = simd_cross(points[face[1]] - origin, points[face[2]] - origin)
+                    let inverseTranspose = simd_normalize(turn(local / scale))
+                    XCTAssertLessThan(simd_distance(inverseTranspose, outward), 1e-12)
+                    if index == 3 {
+                        // A direction transformed like a position must fail on this slanted face.
+                        XCTAssertGreaterThan(simd_distance(simd_normalize(turn(local * scale)), outward), 0.3)
+                    }
+                    let lamps = faceLights(root, outward: outward, edge: b-a, oblique: rotated)
                     let normal = realize && sx * hx < 0 ? -outward : outward
                     for outside in [true, false] {
                         let eye = outside ? target + 0.4 * outward : center
@@ -209,7 +252,8 @@ final class PlacementMetalTests: XCTestCase {
                                                                         packet: packet, buffer: buffer)
                         let facesCamera = simd_dot(normal, eye-target) > 0
                         let label = "source=\(sx) host=\(hx) realized=\(realize) face=\(index) outside=\(outside)"
-                        try assertFaceLighting(packet, renderer: renderer, visible: facesCamera, outside: outside, label: label)
+                        try assertFaceLighting(packet, renderer: renderer, visible: facesCamera, outside: outside,
+                                               expectedLight: expectedLight, label: label)
                         if outside != (realize && sx * hx < 0) {
                             guard case .hit(let pick) = visible else { return XCTFail("Culled a front face \(face)") }
                             XCTAssertEqual(pick.objectID, host.id)

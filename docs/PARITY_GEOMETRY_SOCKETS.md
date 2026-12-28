@@ -230,4 +230,14 @@ The test reads the central 4 × 4 pixels of each 128 × 128 linear RGBA16Float f
 
 All **1,024 pixels** passed on the M4 Pro. Retained copies show the outward side for all four source and host transform pairs. Two realized pairs also show the outward side, and the two with a single reflection show the inward side. Across four faces per pair and sixteen pixels per face, that gives 384 red pixels, 128 blue and 512 transparent. Independent ray–triangle intersections confirmed that each sample reached only the intended triangle between the clip planes.
 
+### Rotated copies under unequal scales
+
+Run `PolyMetalTests.PlacementMetalTests/testRotatedObjectInfoMirrorsMatchAnalyticNormalsAndDiffuseLight` to repeat the four reflection cases with different rotations, translations and unequal scales on both objects. The relative transform contains shear. The host transform should cancel when the copy returns to world space.
+
+The test calculates world vertices directly from the source rotation and scale. It checks each outward face normal two ways, by crossing transformed edges and by dividing the local normal by the signed scales before rotating and normalizing. Multiplying by the scales instead moves the slanted face’s unit normal by more than 0.3, well outside the pick tolerance of 0.00001.
+
+The red and blue lights now strike at a cosine of 3/5. An index of refraction of 1 removes specular reflection. With intensity 3 and diffuse reflectance 0.5, the expected linear channel value is **3 × 0.5 × (3/5) / π ≈ 0.28648**. The test allows an absolute error of 0.001 and keeps the grazing green lights and transparent background checks.
+
+On the M4 Pro, all 64 additional geometric picks and 64 Metal ID checks passed. All 384 red and 128 blue samples met the brightness prediction, and all 512 culled samples stayed transparent. Independent ray–triangle intersections placed every sample on the intended face within the clip planes.
+
 These checks cover flat faces and the offscreen viewport draw path. Pointer interaction, display presentation and agreement with Blender’s rendered colors remain unverified.
