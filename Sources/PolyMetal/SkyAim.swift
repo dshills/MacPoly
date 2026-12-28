@@ -4,6 +4,71 @@ import PolyCore
 import PolyEvaluation
 import simd
 
+/// A sampling target, never a substitute for tracing the ray. CPU hits use
+/// world coordinates. Metal hits use camera-relative coordinates.
+struct WindowTarget: Sendable {
+    let center, x, y: SIMD3<Float>
+    let area: Float
+
+    static func largest(in packet: RenderPacket, forRender: Bool, cameraRelative: Bool) -> WindowTarget? {
+        var area: Float = 0
+        var best: WindowTarget?
+        for instance in packet.instances where forRender ? instance.renderVisible : instance.viewportVisible {
+            guard instance.materialSlots.count == 1, let id = instance.materialSlots[0],
+                  let glass = packet.materials[id], !glass.isWater, glass.transmissionFactor >= 0.65, glass.roughnessFactor <= 0.25,
+                  let box = packet.meshes[instance.contentKey]?.localBounds, box.isValid else { continue }
+            let w = instance.worldMatrix
+            let m = cameraRelative ? instance.cameraRelativeModelMatrix
+                : simd_float4x4(SIMD4<Float>(w[0]), SIMD4<Float>(w[1]), SIMD4<Float>(w[2]), SIMD4<Float>(w[3]))
+            let extent = SIMD3<Float>(box.extents)
+            let sides = (0..<3).map { m[$0].xyz * extent[$0] }.sorted { simd_length_squared($0) > simd_length_squared($1) }
+            let x = sides[0], y = sides[1], width = simd_length(x), height = simd_length(y)
+            let a = width * height
+            guard a > area, a.isFinite, height >= 0.15, simd_length(sides[2]) <= 0.12 * height,
+                  abs(simd_dot(x,y)) < 1e-5 * a else { continue }
+            let center = (m * SIMD4(SIMD3<Float>(box.center), 1)).xyz
+            guard center.x.isFinite, center.y.isFinite, center.z.isFinite else { continue }
+            area = a
+            best = WindowTarget(center: center, x: x, y: y, area: area)
+        }
+        return best
+    }
+
+    /// Mix a uniform point on the pane with the ordinary visible-normal draw.
+    /// Keep at least a quarter of the draws for light outside the rectangle.
+    func glossShare(at point: SIMD3<Float>, normal: SIMD3<Float>, alpha: Float) -> Float {
+        guard alpha > 0.04 else { return 0 }
+        let offset = center - point
+        guard simd_dot(offset, normal) > 0 else { return 0 }
+        let depth = abs(simd_dot(offset, simd_normalize(simd_cross(x, y))))
+        guard depth > 1e-4 else { return 0 }
+        let r2 = simd_length_squared(offset)
+        let solidAngle = area * depth / (r2 * sqrt(r2))
+        func ramp(_ t: Float) -> Float {
+            let u = min(1, max(0, t))
+            return u*u*(3-2*u)
+        }
+        return (0.75 - 0.25*ramp((solidAngle-0.1)/0.5))*ramp((alpha-0.04)/0.16)
+    }
+
+    /// Area density converted to solid angle. For a draw from the pane
+    /// the point is known to be inside, even at a rounded boundary.
+    func density(from point: SIMD3<Float>, along ray: SIMD3<Float>, sampledPane: Bool) -> Float {
+        let axis = simd_normalize(simd_cross(x, y))
+        let projection = simd_dot(axis, ray)
+        let offset = center - point
+        let depth = simd_dot(axis, offset)
+        guard depth * projection > 0 else { return 0 }
+        let distance = depth / projection
+        if !sampledPane {
+            let delta = distance * ray - offset
+            guard abs(simd_dot(delta, x)) <= 0.5 * simd_length_squared(x),
+                  abs(simd_dot(delta, y)) <= 0.5 * simd_length_squared(y) else { return 0 }
+        }
+        return distance * distance / (area * abs(projection))
+    }
+}
+
 /// Where the bright parts of a sky are, so that the ray tracer can aim at them instead of meeting them by chance.
 /// It changes only where rays go. What each ray counts for makes up for that, so the brightness stays the same.
 final class SkyAim: @unchecked Sendable {
@@ -21,28 +86,12 @@ final class SkyAim: @unchecked Sendable {
     /// The actual rays still trace through the pane, its frame and anything outside.
     /// All points are relative to the acceleration structure's anchor, just like hits.
     init?(windowIn packet: RenderPacket, forRender: Bool, device: any MTLDevice) {
-        var area: Float = 0
-        var words: [Float] = []
-        for instance in packet.instances where forRender ? instance.renderVisible : instance.viewportVisible {
-            guard instance.materialSlots.count == 1, let id = instance.materialSlots[0],
-                  let glass = packet.materials[id], !glass.isWater, glass.transmissionFactor >= 0.65, glass.roughnessFactor <= 0.25,
-                  let box = packet.meshes[instance.contentKey]?.localBounds, box.isValid else { continue }
-            let m = instance.cameraRelativeModelMatrix
-            let extent = SIMD3<Float>(box.extents)
-            let sides = (0..<3).map { m[$0].xyz * extent[$0] }.sorted { simd_length_squared($0) > simd_length_squared($1) }
-            let x = sides[0], y = sides[1], width = simd_length(x), height = simd_length(y)
-            let a = width * height
-            guard a > area, a.isFinite, height >= 0.15, simd_length(sides[2]) <= 0.12 * height,
-                  abs(simd_dot(x,y)) < 1e-5 * a else { continue }
-            let center = (m * SIMD4(SIMD3<Float>(box.center), 1)).xyz
-            guard center.x.isFinite, center.y.isFinite, center.z.isFinite else { continue }
-            area = a
-            // A zero sky weight disables HDR sampling. Word 7 selects the
-            // aperture proposal for diffuse and rough glossy rays. Words 8 and 9 form a valid 1x1 CDF.
-            words = [1, 1, 0, 1, 0, 0, 0, a, 1, 1, center.x, center.y, center.z,
-                     x.x, x.y, x.z, y.x, y.y, y.z]
-        }
-        guard area > 0, let made = device.makeBuffer(bytes: words, length: words.count * 4, options: .storageModeShared) else { return nil }
+        guard let target = WindowTarget.largest(in: packet, forRender: forRender, cameraRelative: true) else { return nil }
+        let center = target.center, x = target.x, y = target.y
+        // Word 7 selects the aperture proposal. Words 8 and 9 form a valid 1x1 CDF.
+        let words: [Float] = [1, 1, 0, 1, 0, 0, 0, target.area, 1, 1, center.x, center.y, center.z,
+                              x.x, x.y, x.z, y.x, y.y, y.z]
+        guard let made = device.makeBuffer(bytes: words, length: words.count * 4, options: .storageModeShared) else { return nil }
         made.label = "Window light"
         (buffer, width, height, share) = (made, 1, 1, 0)
     }

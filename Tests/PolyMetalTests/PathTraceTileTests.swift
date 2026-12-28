@@ -246,6 +246,9 @@ final class PathTraceTileTests: XCTestCase {
             (true, true, false, oldLit, newLit),
             (true, false, true, oldLit, newLit)
         ]
+        if cpu && temporal {
+            cases.append((true, true, false, newLit, newLit + "-window-v1"))
+        }
         if cpu && !temporal {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
@@ -286,7 +289,7 @@ final class PathTraceTileTests: XCTestCase {
             }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
-            scene.environment.fullSkyLight = false
+            scene.environment.fullSkyLight = current.hasSuffix("-window-v1")
             let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
             let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, calibrated: planUnits, sourceIdentity: scene.semanticHash())
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

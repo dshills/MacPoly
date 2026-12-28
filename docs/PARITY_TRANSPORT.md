@@ -131,7 +131,7 @@ python3 Scripts/Parity/window_gloss_compare.py "$out/cycles/report.json" "$out/m
 
 ### Full-frame results
 
-For each renderer and sample count, the verifier averages three frames pixel by pixel, flipping the bottom-up Cycles capture into native film order. Relative RMSE divides the RMS pixel difference by the reference frame’s RMS, with no exposure adjustment. The table uses all 2,304 linear grayscale pixels. Mean and horizontal grain are medians of the three individual trials. The MacPoly CPU tracer has no window proposal.
+For each renderer and sample count, the verifier averages three frames pixel by pixel, flipping the bottom-up Cycles capture into native film order. Relative RMSE divides the RMS pixel difference by the reference frame’s RMS, with no exposure adjustment. The table uses all 2,304 linear grayscale pixels. Mean and horizontal grain are medians of the three individual trials. These historical CPU frames predate the window proposal described below.
 
 | Renderer | Samples | Mean | Grain | Relative RMSE vs Cycles off | Relative RMSE vs Cycles on |
 |---|---:|---:|---:|---:|---:|
@@ -249,3 +249,25 @@ The same 48 × 48 window scene used three new 768-sample frames on each MacPoly 
 These captures used the renderer sources from `85d39a232`. Run the paired capture commands above with fresh output paths and pass both new reports to the holdout comparison. The mean brightness difference shrank on both backends. Pixel noise remains substantial in the CPU result. This fixture does not establish convergence of other materials or a match to the default filtered Cycles image.
 
 Calibrated lighting and realistic surfaces now use new checkpoint identities for stills and shutter samples. Previous tiles in those modes remain on disk and cannot be resumed with the new weights. Unchanged legacy lighting keeps its identity. The tile tests seed old checkpoints with a distinct color and verify replacement and subsequent reuse. The embedded shader test compares both live and final Metal energy functions to Swift at the Metal sampling width for 192 pairs of roughness and viewing angle, including the minimum width and its neighbors.
+
+
+### CPU sampling through a clear pane
+
+The CPU path tracer and Metal now select the same largest eligible clear pane. CPU rays use world coordinates. Metal uses camera-relative coordinates. This changes sampling automatically for calibrated or realistic CPU reflections with full sky lighting and positive ambient intensity. An indirect clamp keeps the previous CPU sampling distribution because that limit is nonlinear in the path weight.
+
+The CPU draws a mixture of GGX visible normals and uniform points on the pane. At least 25% of draws stay with the surface distribution. Sharp lobes with α ≤ 0.04 stay entirely with it. On either kind of draw the integrator multiplies the original contribution by p / ((1 − w)p + wq), where p is the GGX direction density, w is the pane probability and q is distance squared divided by area and the absolute projected cosine. The pane density is zero for directions that miss its rectangle. Occluders and refraction still determine how much light reaches the wall.
+
+Survival accounts for small weights caused by dense sampling of distant panes. The CPU tests include a pane 100 metres away, a rotated rectangle with known solid-angle density, rays pointing away, the sharp-lobe exclusion and a paired 256-sample crop with and without the proposal. The glass probe checked 2,837 paths transmitted through both faces in the new metallic-wall run. Still and shutter checkpoints distinguish affected CPU renders from the earlier estimator.
+
+The capture and comparison commands above accept both historical CPU reports and the new reports marked `windowProposal`. All six rows must agree on the flag. The same 24-seed unfiltered Cycles holdout, native sample ranges and 48 × 48 resolution are used below. Grain is the median over three native frames. Relative image RMSE compares the average frame with the holdout.
+
+| Measurement | Before CPU window sampling | After |
+|---|---:|---:|
+| CPU grain at 64 samples | 0.0038684 | 0.0005088 |
+| CPU grain at 768 samples | 0.0010738 | 0.0001564 |
+| CPU brightness error at 768 samples | -0.046% | +0.028% |
+| CPU relative image RMSE at 768 samples | 9.491% | 1.597% |
+| Metal brightness error at 768 samples | -0.070% | -0.070% |
+| Metal relative image RMSE at 768 samples | 1.582% | 1.582% |
+
+These are equal-sample comparisons. Extra paths survive through glass, so a fixed render-time comparison may give different results. The measurements cover a rough metal wall, one clear pane and a uniform sky. CPU diffuse paths still use their original sampler.

@@ -37,7 +37,10 @@ def collect(report, renderer):
     else:
         if renderer == "cpu":
             common.update(device="MacPoly CPU", calibrated=True, denoise=False, adaptive=False)
-            modes = ((False, 64), (False, 768))
+            aimed = report.get("windowProposal", False)  # Older captures used only visible normals.
+            if type(aimed) is not bool:
+                raise ValueError("Invalid CPU window proposal flag")
+            modes = ((aimed, 64), (aimed, 768))
         else:
             common.update(block=16)
             modes = ((False, 64), (True, 64), (True, 768))
@@ -141,7 +144,7 @@ def holdout_results(holdout, cycles, metal, native):
     # The original unfiltered Cycles trials serve as a same-engine control.
     result.update(cycles768=diagnose(cycles, 0), metal768=diagnose(metal, True))
     if native:
-        result["cpu768"] = diagnose(native, False)
+        result["cpu768"] = diagnose(native, next(iter(native))[0])
     return result
 
 
@@ -168,7 +171,7 @@ def compare(reference, candidate, cpu=None, holdout=None):
         if spp == 64:
             variants.append(("unassisted64", metal, False))
         if native:
-            variants.append((f"cpu{spp}", native, False))
+            variants.append((f"cpu{spp}", native, cpu.get("windowProposal", False)))
         for name, rows, aimed in variants:
             stats[name] = summary(name, rows, aimed, spp)
         for name, _, _ in variants:
@@ -204,6 +207,8 @@ def compare(reference, candidate, cpu=None, holdout=None):
                   medians=stats, meanFrameErrors=errors, trialScatterRMS=scatter,
                   matchedRelativeError=stats["metal768"]["mean"] / target - 1,
                   filteredRelativeError=stats["metal768"]["mean"] / control - 1, failures=failures)
+    if native:
+        result["cpuWindowProposal"] = cpu.get("windowProposal", False)
     if holdout is not None:
         if any(holdout[k] != reference[k] for k in ("blender", "build")):
             raise ValueError("Holdout must use the paired Blender build")

@@ -107,7 +107,9 @@ public enum TemporalTransport {
         // checkpoints from the unchanged legacy lighting path.
         let revision = calibrated || opening.realisticSurfaces ? "v13" : (backend == "cpu" ? "v6" : "v5")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
-        let sky = opening.environment.fullSkyLight && backend != "cpu" ? "-sky-v2" : ""
+        // A clear pane can enter the frame after the shutter opens.
+        let cpuWindow = (calibrated || opening.realisticSurfaces) && plan.indirectClamp == nil
+        let sky = !opening.environment.fullSkyLight ? "" : backend != "cpu" ? "-sky-v2" : cpuWindow ? "-window-v1" : ""
         // Hair, cloth, height fog or a small panel may enter the picture after the shutter opens.
         // Reuse the sample cache and the exact ticks used by the tile loop.
         var fiber = "", fog = "", sheen = "", panel = ""

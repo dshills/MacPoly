@@ -31,6 +31,19 @@ class WindowComparisonTests(unittest.TestCase):
                  pixels=pixels(.0066 + (i - 111.5) * 1e-6, .0001, i))
             for i in range(100, 124)]}
 
+    def testWindowProposalMustAgreeWithEveryCPUTrial(self):
+        self.cpu["windowProposal"] = True
+        with self.assertRaises(ValueError):
+            compare(self.reference, self.candidate, self.cpu)
+        for row in self.cpu["rows"]:
+            row["aimed"] = True
+        result = compare(self.reference, self.candidate, self.cpu, self.holdout)
+        self.assertTrue(result["cpuWindowProposal"])
+        self.assertIn("cpu768", result["holdout"])
+        self.cpu["rows"][2]["aimed"] = False
+        with self.assertRaises(ValueError):
+            compare(self.reference, self.candidate, self.cpu)
+
     def testSplitSeparatesOffsetAndShapeAndRetainsNegativeEstimates(self):
         first = [1, 3, 1, 3]
         same = split_error(first, first)

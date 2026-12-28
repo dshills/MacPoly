@@ -268,7 +268,7 @@ final class SkyAimTests: XCTestCase {
 
     /// The camera looks at a matte wall. A small glazed opening *behind* the camera
     /// is the room's only light. Compare independent blocks so no dark pixel exits early.
-    private func windowRoom(metallic: Double, roughness: Double, uniformSky: Float? = nil) throws -> RenderPacket {
+    private func windowRoom(metallic: Double, roughness: Double, uniformSky: Float? = nil, fullSky: Bool = true, paneDepth: Double = 2.02) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty()
         scene.calibratedLighting = true
         let image: PolyCore.ImageResource
@@ -280,7 +280,7 @@ final class SkyAimTests: XCTestCase {
             image = try sky(sun: 0, degrees: 10, level: 0.4)
         }
         scene.images[image.id] = image
-        scene.environment = EnvironmentSettings(ambientIntensity: 1, hdriImageID: image.id, fullSkyLight: true)
+        scene.environment = EnvironmentSettings(ambientIntensity: 1, hdriImageID: image.id, fullSkyLight: fullSky)
         let root = scene.rootCollectionID
         let camera = SceneObject(name: "Camera", collectionID: root,
             transform: CameraMath.cameraWorldTransform(eye: [0, 0, 1], target: .zero),
@@ -305,7 +305,7 @@ final class SkyAimTests: XCTestCase {
             box([0.7, 2, 0.04], [0.65 * sign, 0, 2.02], black)
             box([0.6, 0.7, 0.04], [0, 0.65 * sign, 2.02], black)
         }
-        box([0.6, 0.6, 0.01], [0, 0, 2.02], glass)
+        box([0.6, 0.6, 0.01], [0, 0, paneDepth], glass)
         scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
         scene.objectOrder = objects.map(\.id)
         scene.collections[root]?.objectIDs = objects.map(\.id)
@@ -411,7 +411,61 @@ final class SkyAimTests: XCTestCase {
     }
     #endif
 
-    /// CPU reference without Metal's window proposal. The CPU integrator
+    func testPaneDensityAndSharpReflectionExclusion() {
+        // 2 x 1 pane in the YZ plane, four units from the origin.
+        let pane = WindowTarget(center: [4,0,0], x: [0,-2,0], y: [0,0,1], area: 2)
+        func density(_ d: SIMD3<Float>) -> Float {
+            pane.density(from: .zero, along: simd_normalize(d), sampledPane: false)
+        }
+        XCTAssertEqual(density([1,0,0]), 8, accuracy: 1e-5)
+        XCTAssertEqual(density([4,0.75,0]), pow(16.5625, 1.5)/8, accuracy: 1e-5)
+        XCTAssertEqual(density([4,1.1,0]), 0)
+        XCTAssertEqual(density([4,0,0.6]), 0)
+        XCTAssertEqual(density([-1,0,0]), 0)
+        XCTAssertEqual(density([0,1,0]), 0)
+        XCTAssertEqual(pane.glossShare(at: .zero, normal: [1,0,0], alpha: 0.04), 0)
+        XCTAssertEqual(pane.glossShare(at: .zero, normal: [-1,0,0], alpha: 1), 0)
+        XCTAssertEqual(pane.glossShare(at: pane.center, normal: [1,0,0], alpha: 1), 0)
+    }
+
+    func testDistantWindowRaysReachBothFacesDespiteSmallWeights() throws {
+        // At 100 m a 0.36 m² target has density ≥ 27,777 per steradian.
+        // Weight per aimed ray falls below the ordinary termination cutoff.
+        let room = try windowRoom(metallic: 1, roughness: 1, uniformSky: 204.0/512, paneDepth: 100)
+        let settings = PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false)
+        let events = try CPUPathTracer().inspectGlass(packet: room, settings: settings,
+            plan: PathTraceTilePlan(width: 48, height: 48), x: 24, y: 24)
+        let transmitted = events.filter { $0.bounce == 2 && $0.transmitted }
+        XCTAssertGreaterThan(transmitted.count, 100)
+        XCTAssertTrue(transmitted.allSatisfy { $0.after.x > 0 && $0.after.x < 1e-4 })
+    }
+
+    func testCPUWindowProposalPreservesLightAndReducesGrain() throws {
+        let plan = PathTraceTilePlan(width: 48, height: 48, tileSize: 48, cropY: 23, cropHeight: 2)
+        let settings = PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false)
+        func measure(_ fullSky: Bool) throws -> (mean: Double, grain: Double) {
+            let room = try windowRoom(metallic: 1, roughness: 0.65, uniformSky: 204.0/512, fullSky: fullSky)
+            let target = try XCTUnwrap(WindowTarget.largest(in: room, forRender: true, cameraRelative: false))
+            XCTAssertEqual(target.center.z, 2.02, accuracy: 1e-5)
+            var pixels = [Double]()
+            try CPUPathTracer().renderTiles(packet: room, settings: settings, plan: plan) { tile in
+                pixels += tile.beauty.map { Double($0.x) }
+            }
+            XCTAssertEqual(pixels.count, 96)
+            let mean = pixels.reduce(0,+) / Double(pixels.count)
+            var squared = 0.0
+            for i in pixels.indices where i % 48 != 0 {
+                let delta = pixels[i] - pixels[i-1]
+                squared += delta * delta
+            }
+            return (mean, sqrt(squared / 188))
+        }
+        let plain = try measure(false), aimed = try measure(true)
+        XCTAssertEqual(aimed.mean, plain.mean, accuracy: plain.mean * 0.08)
+        XCTAssertLessThan(aimed.grain, plain.grain * 0.28)
+    }
+
+    /// CPU reference with the glossy window proposal. The CPU integrator
     /// always evaluates the full sample count, so no 16-sample blocks are needed.
     func testGlossThroughGlassCPUReference() throws {
         guard let path = ProcessInfo.processInfo.environment["MACPOLY_WINDOW_CPU_CAPTURE"] else {
@@ -437,11 +491,11 @@ final class SkyAimTests: XCTestCase {
                 XCTAssertEqual(pixels.count, side * side)
                 let mean = pixels.reduce(0, +) / Double(pixels.count)
                 print("GLOSS_WINDOW_CPU spp=\(spp) start=\(start) mean=\(mean)")
-                rows.append(["aimed": false, "spp": spp, "start": start, "pixels": pixels])
+                rows.append(["aimed": true, "spp": spp, "start": start, "pixels": pixels])
             }
         }
         let report: [String: Any] = ["sky": light, "side": side, "maxBounces": 4,
-                                    "device": "MacPoly CPU", "calibrated": room.calibratedLighting,
+                                    "device": "MacPoly CPU", "windowProposal": true, "calibrated": room.calibratedLighting,
                                     "denoise": false, "adaptive": false, "rows": rows]
         try JSONSerialization.data(withJSONObject: report).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }

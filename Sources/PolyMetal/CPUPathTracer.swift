@@ -429,6 +429,7 @@ private struct CPUIntegrator: Sendable {
     let surfaces: [MaterialID:Surface]
     let hasMasks: Bool
     let panorama: CPUSky?
+    let window: WindowTarget?
     let maps: [ImageID:TexturePaintCanvas]
     let finishes: [ImageID:SurfaceDataMap]
     /// Real-world light units, which always come with realistic surfaces.
@@ -463,6 +464,10 @@ private struct CPUIntegrator: Sendable {
         volumes = try CPUVolumeTracer(packet: packet)
         units = packet.calibratedLighting || plan.calibrated
         calibrated = units || packet.realisticSurfaces
+        // Clamping is nonlinear in the path weight. Keep the original
+        // distribution for those renders, including their highlight rolloff.
+        window = calibrated && world.fullSkyLight && world.ambientIntensity > 0 && plan.indirectClamp == nil
+            ? WindowTarget.largest(in: packet, forRender: true, cameraRelative: false) : nil
         let shaped = LightShapes(packet.lights, images: packet.images).shapes
         shapes = Dictionary(zip(packet.lights.map(\.objectID), shaped).filter { !$0.1.isPlain }) { first, _ in first }
         hasAreaLight = packet.lights.contains { light in
@@ -677,6 +682,9 @@ private struct CPUIntegrator: Sendable {
         var firstLobe = Contribution.Lobe.diffuse
         let epsilon: Float = 0.00005
         var rouletteEta: Float = 1
+        // A high pane density makes individual contributions small, even
+        // through perfectly clear glass. Don't mistake that for absorption.
+        var paneScale: Float = 1
         var minAlpha: Float = 0
         let indirectLimit = (plan.indirectClamp ?? 0)*3
         var survival: Float = 1
@@ -761,9 +769,9 @@ private struct CPUIntegrator: Sendable {
             clearStep = false
             if calibrated { minAlpha = max(minAlpha, 0.4) }
             let peak = throughput.max()*rouletteEta
-            if peak < 0.0001 { return false }
+            if peak <= 0 || peak < 0.0001 * paneScale { return false }
             if bounce >= 3 {
-                let chance = min(0.95, max(0.05, calibrated ? sqrt(peak) : peak))
+                let chance = min(0.95, max(0.05, calibrated ? sqrt(peak / paneScale) : peak))
                 guard CPUVolumeTracer.random(&smokeRandom) < chance else { return false }
                 throughput /= chance
                 if indirectLimit > 0 { survival = min(1,survival/chance) }
@@ -1065,13 +1073,38 @@ private struct CPUIntegrator: Sendable {
                 throughput *= m.surroundings
                 light(CPUVolumeTracer.away(rough))
                 if calibrated {
-                    let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
-                    let vh = min(1,max(0,simd_dot(-d,h)))
-                    d = simd_normalize(simd_reflect(d,h))
+                    let view = -d
+                    let share = window?.glossShare(at: p, normal: n, alpha: a) ?? 0
+                    let aimed = share > 0 && rng.unit() < share
+                    let h: RGB
+                    if aimed, let window {
+                        let uv = rng.pair() - SIMD2<Float>(repeating: 0.5)
+                        d = simd_normalize((window.center - p) + uv.x * window.x + uv.y * window.y)
+                        h = simd_normalize(view + d)
+                    } else {
+                        h = rng.visibleNormal(view: view, normal: n, roughness: rough)
+                        d = simd_normalize(simd_reflect(d,h))
+                    }
+                    let vh = min(1,max(0,simd_dot(view,h)))
                     let nl = simd_dot(n,d)
                     guard nl > 0, simd_dot(d,ng) > 0 else { break }
                     let lv = smithLambda(nv,alpha:a)
                     let weight = (1+lv)/(1+lv+smithLambda(nl,alpha:a))
+                    if share > 0, let window {
+                        // The original weight already divides by the GGX PDF.
+                        // Account for both proposals on *either* kind of draw.
+                        let nh = min(1, max(0, simd_dot(n, h)))
+                        let den = (1-nh*nh) + nh*nh*alpha2
+                        // Evaluate nv*(1+lambda) directly. The shading
+                        // lambda floors the cosine at a different value.
+                        let projected = nv + sqrt(alpha2 + (1-alpha2)*nv*nv)
+                        let own = alpha2 / (2*Float.pi*den*den*projected)
+                        let pane = window.density(from: p, along: d, sampledPane: aimed)
+                        let ratio = own / ((1-share)*own + share*pane)
+                        guard ratio > 0 else { break }
+                        paneScale = max(Float.leastNormalMagnitude, paneScale * min(1, ratio))
+                        throughput *= ratio
+                    }
                     throughput *= multiplier * surfaceFresnel(vh) * (weight/pr)
                 } else {
                     let r = simd_reflect(d,n)
@@ -1101,15 +1134,17 @@ private struct CPUIntegrator: Sendable {
             }
             o = p + ng * (simd_dot(d,ng) >= 0 ? epsilon : -epsilon)
             bounce += 1
-            if throughput.max() < 0.0001 { break }
+            if throughput.max() <= 0 || throughput.max() < 0.0001 * paneScale { break }
             // Keep the transmitted emitter connection alive through its
             // visibility query. A second roulette draw here would apply the
             // indirect clamp to the survival-compensated weight too early.
             // Budget an entry and exit before roulette on camera transmission.
             let rouletteStart = calibrated && firstLobe == .transmission ? 5 : 3
-            if bounce >= rouletteStart && (transmitted == nil || indirectLimit == 0) {
+            // Let a pane-weighted ray finish the next visibility query
+            // after transmission before testing survival again.
+            if bounce >= rouletteStart && (transmitted == nil || (indirectLimit == 0 && paneScale == 1)) {
                 let peak = throughput.max()*rouletteEta
-                let chance = calibrated ? min(0.95,max(0.05,sqrt(peak))) : min(0.95,peak)
+                let chance = calibrated ? min(0.95,max(0.05,sqrt(peak / paneScale))) : min(0.95,peak)
                 guard rng.unit() < chance else { break }
                 throughput /= chance
                 if indirectLimit > 0 { survival = min(1,survival/chance) }
@@ -1282,6 +1317,7 @@ public struct CPUPathTracer: Sendable {
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
         var engine = integrator.calibrated ? (integrator.units ? "cpu-v12" : "cpu-v12-surfaces") : "cpu-v6"
+        if integrator.window != nil { engine += "-window-v1" }
         if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
