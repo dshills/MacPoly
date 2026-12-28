@@ -469,8 +469,10 @@ public enum GeometryNodeEvaluator {
                 if shared {
                     var joined: [GeometryInstanceSet] = []
                     var remaining = GeometryInstanceSet.limit
-                    for link in links {
-                        for set in instanceOutputs[link.fromNodeID] ?? [] {
+                    // Instance indices follow the same socket order as mesh and stored values,
+                    // even if B was connected first or A was reconnected later.
+                    for port in ["GeometryA", "GeometryB"] {
+                        for set in sets(port) {
                             guard set.placements.count <= remaining else { throw placementLimit() }
                             remaining -= set.placements.count
                             joined.append(set)

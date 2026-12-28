@@ -29,6 +29,7 @@ struct CubeJoinProbe {
     struct Sample: Decodable {
         let boxes: [Box]
         let dropFirst: Bool
+        let copies: Bool?
     }
     static let firstSix = GeometryFieldProgram(nodes: [
         .init("i", .index), .init("limit", .constant, value: .int(6)),
@@ -44,8 +45,8 @@ struct CubeJoinProbe {
     static func graph(_ sample: Sample) -> GeometryNodeGraph {
         let output = GeometryNode(name: "Group Output", kind: .groupOutput)
         var nodes = [output], links = [NodeLink]()
-        func connect(_ from: GeometryNode, _ to: GeometryNode, _ port: String = "Geometry") {
-            links.append(NodeLink(fromNodeID: from.id, fromSocket: "Geometry", toNodeID: to.id, toSocket: port))
+        func connect(_ from: GeometryNode, _ to: GeometryNode, _ port: String = "Geometry", from socket: String = "Geometry") {
+            links.append(NodeLink(fromNodeID: from.id, fromSocket: socket, toNodeID: to.id, toSocket: port))
         }
         let branches = sample.boxes.enumerated().map { i, box in
             var cube = GeometryNode.fresh(.primitiveCube)
@@ -61,16 +62,34 @@ struct CubeJoinProbe {
         if branches.count == 2 {
             let join = GeometryNode(name: "Join", kind: .joinGeometry)
             nodes.append(join)
-            connect(branches[0], join, "GeometryA")
-            connect(branches[1], join, "GeometryB")
+            var joined = join
+            if sample.copies == true {
+                let line = GeometryNode(name: "Line", kind: .curveLine, parameters: ["end": .vec3([1, 0, 0])])
+                let origin = GeometryNode(name: "Origin", kind: .curveToPoints, parameters: ["count": .int(1)])
+                nodes += [line, origin]
+                connect(line, origin, "Curve", from: "Curve")
+                for i in [1, 0] {
+                    let copy = GeometryNode(name: "Copy \(i)", kind: .instanceOnPoints)
+                    nodes.append(copy)
+                    connect(origin, copy, "Points", from: "Points")
+                    connect(branches[i], copy, "Instance")
+                    connect(copy, join, i == 0 ? "GeometryA" : "GeometryB")
+                }
+                joined = GeometryNode(name: "Realize", kind: .realizeInstances)
+                nodes.append(joined)
+                connect(join, joined)
+            } else {
+                connect(branches[0], join, "GeometryA")
+                connect(branches[1], join, "GeometryB")
+            }
             if sample.dropFirst {
                 var cut = GeometryNode(name: "Cut", kind: .deleteGeometry, parameters: ["domain": .string("face")])
                 cut.fields = firstSix
                 nodes.append(cut)
-                connect(join, cut)
+                connect(joined, cut)
                 connect(cut, output)
             } else {
-                connect(join, output)
+                connect(joined, output)
             }
         } else {
             connect(branches[0], output)

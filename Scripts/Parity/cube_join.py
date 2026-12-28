@@ -21,6 +21,10 @@ CASES += [dict(boxes=boxes, dropFirst=drop) for drop in (False, True) for boxes 
 
 CASES += [dict(boxes=[dict(size=xyz, x=0)], dropFirst=False)
           for xyz in ([0.125, 1, 3.5], [2, 4, 8], [8, 2, 4])]
+BOX_PAIR = [dict(size=[1, 2, 4], x=-2), dict(size=[2, 4, 8], x=4)]
+# Retain each branch as one shared copy. Connect B first, but expect A first.
+CASES += [dict(boxes=boxes, dropFirst=drop, copies=True)
+          for drop in (False, True) for boxes in (BOX_PAIR, BOX_PAIR[::-1])]
 SHARED = len(CASES)
 # Blender permits collapsed cubes. MacPoly promises positive editable dimensions.
 CASES += [dict(boxes=[dict(size=size, x=0)], dropFirst=False) for size in (0, -1, 2e6, [4, 0, 1], [2e6, -2, 1])]
@@ -87,12 +91,16 @@ def check(boxes, row):
     return dict(vertices=len(vertices), edges=len(edges) // 2, faces=len(faces), area=area, volume=volume)
 
 
-def steps(boxes, dropFirst):
+def steps(boxes, dropFirst, copies=False):
     edits, branches = [], []
 
     def connect(source, target, socket="Geometry"):
         edits.append({"do": "connect", "from": source, "to": target, "toSocket": socket})
 
+    if copies:
+        edits.append(dict(do="add", kind="curveLine", name="Line", settings=dict(end=[1, 0, 0])))
+        edits.append(dict(do="add", kind="curveToPoints", name="Origin", settings=dict(count=1)))
+        connect("Line", "Origin", "Curve")
     for i, box in enumerate(boxes):
         name = f"Box {i}"
         settings = {} if box.get("useDefault") else dict(size=box["size"])
@@ -102,17 +110,28 @@ def steps(boxes, dropFirst):
             edits.append(dict(do="add", kind="transform", name=move, settings=dict(translation=[box["x"], 0, 0])))
             connect(name, move)
             name = move
+        if copies:
+            copy = f"Copy {i}"
+            edits.append(dict(do="add", kind="instanceOnPoints", name=copy))
+            connect("Origin", copy, "Points")
+            connect(name, copy, "Instance")
+            name = copy
         branches.append(name)
     if len(branches) == 2:
         edits.append(dict(do="add", kind="joinGeometry", name="Join"))
-        connect(branches[0], "Join", "GeometryA")
-        connect(branches[1], "Join", "GeometryB")
+        for i in ((1, 0) if copies else (0, 1)):
+            connect(branches[i], "Join", ("GeometryA", "GeometryB")[i])
+        joined = "Join"
+        if copies:
+            joined = "Realize"
+            edits.append(dict(do="add", kind="realizeInstances", name=joined))
+            connect("Join", joined)
         if dropFirst:
             edits.append(dict(do="add", kind="deleteGeometry", name="Cut", settings=dict(domain="face")))
-            connect("Join", "Cut")
+            connect(joined, "Cut")
             connect("Cut", "Group Output")
         else:
-            connect("Join", "Group Output")
+            connect(joined, "Group Output")
     else:
         connect(branches[0], "Group Output")
     return edits

@@ -10,6 +10,50 @@ final class GeometryInstanceTests: XCTestCase {
         .makeForestPreset(seed: 421, count: count, coverage: 1, density: density)
     }
 
+    func testJoiningSharedBoxesUsesSocketOrderWhenBWasWiredFirst() throws {
+        let sketch = GraphSketch(nodes: [
+            ("Line", .curveLine, ["end": .vec3([1, 0, 0])], nil),
+            ("Origin", .curveToPoints, ["count": .int(1)], nil),
+            ("Small", .primitiveCube, ["size": .vec3([1, 2, 4])], nil),
+            ("Big", .primitiveCube, ["size": .vec3([2, 4, 8])], nil),
+            ("One", .instanceOnPoints, [:], nil), ("Two", .instanceOnPoints, [:], nil),
+            ("Join", .joinGeometry, [:], nil), ("First", .realizeInstances, ["count": .int(1)], nil),
+            ("Out", .groupOutput, [:], nil)
+        ], links: [
+            "Line.Curve > Origin.Curve", "Origin.Points > One.Points", "Origin.Points > Two.Points",
+            "Small.Geometry > One.Instance", "Big.Geometry > Two.Instance",
+            "Two.Geometry > Join.GeometryB", "One.Geometry > Join.GeometryA",
+            "Join.Geometry > First.Geometry", "First.Geometry > Out.Geometry"
+        ])
+        var graph = sketch.graph()
+        for _ in 0..<2 {
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+            XCTAssertEqual(result.mesh.volume, 8, accuracy: 1e-10)
+            XCTAssertEqual(result.instanceSets.count, 1)
+            let remaining = try XCTUnwrap(result.instanceSets.first)
+            XCTAssertEqual(remaining.prototype.volume, 64, accuracy: 1e-10)
+            XCTAssertEqual(remaining.placements.count, 1)
+            graph.links.reverse()
+        }
+    }
+
+    func testJoinSocketValidationPreservesLegacyMeshAliases() throws {
+        let sketch = GraphSketch(nodes: [
+            ("Small", .primitiveCube, ["size": .float(1)], nil), ("Big", .primitiveCube, [:], nil),
+            ("Both", .joinGeometry, [:], nil), ("Out", .groupOutput, [:], nil)
+        ], links: ["Big.Geometry > Both.B", "Small.Geometry > Both.A", "Both.Geometry > Out.Geometry"])
+        var graph = sketch.graph()
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get())
+        graph.formatVersion = 1
+        let merged = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get().mesh
+        XCTAssertEqual(merged.volume, 9, accuracy: 1e-10)
+        XCTAssertEqual(merged.faceCount, 12)
+        graph.formatVersion = 2
+        graph.links[0].toSocket = "GeometryA"
+        graph.links[1].toSocket = "GeometryA"
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get())
+    }
+
     func testPointAxesComposeWithSeededScaleAndLocalRotationBeforeFiltering() throws {
         var graph = forest(8)
         let index = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .instanceOnPoints })

@@ -8,7 +8,7 @@ import blender_guard  # noqa: F401,E402
 import bpy  # noqa: E402
 
 
-def capture(boxes, dropFirst):
+def capture(boxes, dropFirst, copies=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj = bpy.data.objects.new("Host", bpy.data.meshes.new("Empty"))
     bpy.context.scene.collection.objects.link(obj)
@@ -29,6 +29,16 @@ def capture(boxes, dropFirst):
         link(less.outputs["Result"], cut.inputs["Selection"])
         link(cut.outputs["Geometry"], output)
         output = cut.inputs["Geometry"]
+    if copies:
+        realize = new("GeometryNodeRealizeInstances")
+        link(realize.outputs["Geometry"], output)
+        output = realize.inputs["Geometry"]
+        line = new("GeometryNodeCurvePrimitiveLine")
+        line.inputs["End"].default_value = (1, 0, 0)
+        origin = new("GeometryNodeCurveToPoints")
+        origin.mode = "COUNT"
+        origin.inputs["Count"].default_value = 1
+        link(line.outputs["Curve"], origin.inputs["Curve"])
     if len(boxes) == 2:
         join = new("GeometryNodeJoinGeometry")
         link(join.outputs["Geometry"], output)
@@ -46,6 +56,11 @@ def capture(boxes, dropFirst):
             move.inputs["Translation"].default_value = (box["x"], 0, 0)
             link(socket, move.inputs["Geometry"])
             socket = move.outputs["Geometry"]
+        if copies:
+            copy = new("GeometryNodeInstanceOnPoints")
+            link(origin.outputs["Points"], copy.inputs["Points"])
+            link(socket, copy.inputs["Instance"])
+            socket = copy.outputs["Instances"]
         link(socket, output)
     bpy.context.view_layer.update()
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())

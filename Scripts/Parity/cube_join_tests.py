@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from cube_join import check, steps
+from cube_join import BOX_PAIR, check, steps
 
 
 class CubeTests(unittest.TestCase):
@@ -45,6 +45,13 @@ class CubeTests(unittest.TestCase):
     def testWrongSurvivor(self):
         with self.assertRaises(ValueError):
             check([dict(size=2, x=4)], self.row)
+
+    def testSharedCopyJoinWiresBFirstAndRealizesBeforeCut(self):
+        edits = steps(BOX_PAIR, True, copies=True)
+        self.assertEqual([(e["from"], e["toSocket"]) for e in edits if e.get("to") == "Join"],
+                         [("Copy 1", "GeometryB"), ("Copy 0", "GeometryA")])
+        self.assertEqual([(e["from"], e["to"]) for e in edits if e.get("to") in ("Realize", "Cut")],
+                         [("Join", "Realize"), ("Realize", "Cut")])
 
     def testLinkOrder(self):
         boxes = [self.box, dict(size=1, x=4)]
