@@ -380,3 +380,40 @@ Use the same weight operation through MCP `shape_key_set_weight` with
 Python script with permission `tools.run` and
 `scene.tools.shape_key_set_weight(object="Iona", shape_key="Nostril roll", weight=0.35)`.
 Repeat with `Upper cheek blend` for the second control.
+
+### Iona eye study
+
+Start with the blonde Iona scene from the nostril and upper cheek pass, with
+**Light • Studio** active. Use the 39,170-vertex master before strand brows
+and optical geometry. Set SOURCE to the package and OUTPUT to a new folder.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh gaze
+bash Scripts/Iona/build.sh gazeshots
+mkdir -p "$OUTPUT"
+.build/gazepass "$SOURCE" "$OUTPUT/Iona.macpoly"
+for stage in Before After; do
+    project="$SOURCE"
+    if [ "$stage" = After ]; then project="$OUTPUT/Iona.macpoly"; fi
+    for view in 0 1 2; do
+        .build/gazeshots "$project" "$OUTPUT/$stage" "$view" 768 960 28 24
+    done
+    .build/gazeshots "$project" "$OUTPUT/$stage" 4 960 480 32 24
+done
+.build/gazeshots "$OUTPUT/Iona.macpoly" "$OUTPUT/arc" 3 400 500 12 $(seq 24 2 82)
+```
+
+The front, 42° and 90° cameras use the head frame at frame 24. The arc is
+keyed on camera 14. The comparison renderer creates the same cameras in
+memory for the original scene. The fit keeps the existing eye centers and
+wraps the outer lids back toward the globe. Brow hairs follow their skin
+triangles and the corneal and tear layers inherit the motion of the eye and
+lid keys. The source photos informed the proportions and are not required
+to run the pass.
+
+On **Iona → Shape Keys**, try **Lid contour**, **Orbital fold**, **Iris
+scale**, **Lash curl**, **Canthal tilt** and **Orbital support** between 0
+and 1. They use the same MCP and script weight operation as above. To see
+the exact earlier version, open the original package. Setting weights to
+zero retains the new surfaces and their materials.

@@ -46,7 +46,7 @@ elif [[ "${1:-}" == smile ]]; then
     sources=(Scripts/Iona/Smile/main.swift)
     tool=smilestudy
 elif [[ "${1:-}" == optics ]]; then
-    sources=(Scripts/Iona/Optics/main.swift)
+    sources=(Scripts/Iona/EyeFrame.swift Scripts/Iona/Optics/{Optics,main}.swift)
     tool=opticpass
 elif [[ "${1:-}" == wrinkles ]]; then
     sources=(Scripts/Iona/Expression/main.swift)
@@ -55,11 +55,17 @@ elif [[ "${1:-}" == dermis ]]; then
     sources=(Scripts/Iona/SkinField.swift Scripts/Iona/Dermis/main.swift)
     tool=dermispass
 elif [[ "${1:-}" == brows ]]; then
-    sources=(Scripts/Iona/Brows/main.swift)
+    sources=(Scripts/Iona/EyeFrame.swift Scripts/Iona/Brows/{Brows,main}.swift)
     tool=browpass
 elif [[ "${1:-}" == orbit ]]; then
-    sources=(Scripts/Iona/Orbit/main.swift)
+    sources=(Scripts/Iona/EyeFrame.swift Scripts/Iona/Orbit/{Orbit,main}.swift)
     tool=orbitpass
+elif [[ "${1:-}" == gaze ]]; then
+    sources=(-parse-as-library Scripts/Iona/{EyeFrame,Orbit/Orbit,Brows/Brows,Optics/Optics,Gaze/Cameras,Gaze/Fit}.swift)
+    tool=gazepass
+elif [[ "${1:-}" == gazeshots ]]; then
+    sources=(Scripts/Iona/{EyeFrame,Gaze/Cameras,Gaze/main}.swift)
+    tool=gazeshots
 elif [[ "${1:-}" == review ]]; then
     sources=(-parse-as-library Scripts/Iona/Review.swift)
     tool=review
