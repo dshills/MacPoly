@@ -52,13 +52,27 @@ With both flags the audit now contains 263 scoped candidates. Another **17,949 I
 
 ## Selection and Geometry Nodes
 
-The [editing review](../Fixtures/Parity/Catalogue/editing.json) adds five mesh selection operators, 17 geometry nodes and three instance transforms. Each row names an implementation, an XCTest and the comparison still needed. Use the same flags on both commands to include these decisions alongside the earlier reviews.
+The [editing review](../Fixtures/Parity/Catalogue/editing.json) adds five mesh selection operators, 22 geometry nodes and three instance transforms. Each row names an implementation, an XCTest and the comparison still needed. Use the same flags on both commands to include these decisions alongside the earlier reviews.
 
 ```sh
 python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --editing --out .build/parity/editing
 python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --editing --verify .build/parity/editing
 ```
 
-The combined inventory has **288 candidates and 17,924 unreviewed IDs**. Options and sockets keep their own status. Running `Scripts/check.sh unit` checks the source and test references without requiring Blender.
+The combined inventory has **293 candidates and 17,919 unreviewed IDs**. Options and sockets keep their own status. Running `Scripts/check.sh unit` checks the source and test references without requiring Blender.
 
-On the M4 Pro at `1c7252926`, Blender 5.3.0 build `02f0899d78e3` reproduced all 54 [axis selection references](PARITY_AXIS_SELECTION.md) byte for byte. The [curve spacing comparison](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) with Debug libraries matched 20 of 20 cases across 4,224 placements. Maximum position error was 0.00006104 model units on Links. These checks leave orientation, attribute transfer, performance and the other nodes open.
+### Five additional Q13 candidates
+
+The live Blender 5.3.0 catalogue lists Cube, Index, Object Info, Join Geometry and Group as separate Geometry nodes. Each was unreviewed in P00. The expected results below follow from the graph inputs and geometry. The overlay checks evidence locations only. It runs zero comparisons and qualifies zero operations.
+
+| Node | Independent check in MacPoly | Boundary for further comparison |
+| --- | --- | --- |
+| Cube | A cube with scalar side length `s` spans `s` along X. Five generated prototypes must span 1 through 5 respectively. A separate switch test counts six faces on the cube branch. | Check per-axis dimensions and subdivisions, winding and UVs. |
+| Index | Among 16 incoming placements, the even indices in the eight-element range starting at 3 are 4, 6, 8 and 10. Realizing those must preserve the other placements and their order. | Check other domains, input reordering and nested instances. An index can change while a stable ID stays the same. |
+| Object Info | A unit cube centered at X = 5 relative to a host at X = 1 has minimum X = 3.5. Moving the source to 8 raises that bound to 6.5 in both shared and mesh form. | MacPoly defaults to relative space. Blender’s pinned factory default is original space. Select the same space explicitly and check nonuniform transforms and separate transform outputs. |
+| Join Geometry | Combining a red input and a blue input must retain both materials when the second input is a mesh or an instance. Losing either input fails this check. | Compare multi-input order, mixed geometry types and attribute conflicts. |
+| Group | Grouping, nesting and ungrouping a valid selection must preserve positions, face corner counts and placements. Ungrouping restores node IDs. | Check interface edits, updates to shared groups and recursion errors. |
+
+### Separate Blender measurements
+
+On the M4 Pro at `1c7252926`, Blender 5.3.0 build `02f0899d78e3` reproduced all 54 [axis selection references](PARITY_AXIS_SELECTION.md) byte for byte. The extended [curve spacing comparison](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) at `2077bbb50` matched positions and forward directions in 24 of 24 cases across 4,256 placements. Maximum position error was 0.00006104 model units on Links. Roll around the tangent, attribute transfer, performance and the five Q13 comparisons above remain open.

@@ -117,7 +117,7 @@ class InventoryDeltaTests(unittest.TestCase):
         cat = {**self.cat, "rows": rows}
         prior = inv.modeling_group()
         combined = inv.extend_modeling(prior, group, cat, include_nodes=True)
-        self.assertEqual(len(combined["rows"]) - len(prior["rows"]), 25)
+        self.assertEqual(len(combined["rows"]) - len(prior["rows"]), 30)
         cache = {}
         for key, fields in group["rows"].items():
             with self.subTest(key=key):
@@ -133,6 +133,25 @@ class InventoryDeltaTests(unittest.TestCase):
             rows[key] = {"state": "unreviewed", "test": fields[0]}
             with self.assertRaises(ValueError):
                 inv.extend_modeling(prior, {"rows": {key: fields}}, cat, include_nodes=True)
+
+    def testGeometryNodeCandidatesLeaveSocketsAndQualificationUntouched(self):
+        group = inv.modeling_group("editing")
+        nodes = {"node:GeometryNode" + suffix for suffix in
+                 ("MeshCube", "InputIndex", "ObjectInfo", "JoinGeometry", "Group")}
+        sockets = {"socket:GeometryNodeMeshCube.in.Vertices X", "socket:GeometryNodeInputIndex.out.Index",
+                   "socket:GeometryNodeObjectInfo.out.Location", "socket:GeometryNodeJoinGeometry.in.Geometry"}
+        rows = {key: {"state": "unreviewed", "test": "Q13"} for key in nodes | sockets}
+        cat = {**self.cat, "rows": rows}
+        ref = {**self.ref, "entries": {key: {"label": key} for key in rows}}
+        subset = {"rows": {key: group["rows"][key] for key in nodes}}
+        review = inv.extend_modeling({"rows": {}}, subset, cat, include_nodes=True)
+        files = inv.reconcile(ref, cat, review)
+        self.assertEqual(set(files["delta.json"]["rows"]), nodes)
+        self.assertEqual(files["summary.json"]["states"], {"candidate": 5, "unreviewed": 4})
+        self.assertEqual(files["summary.json"]["qualified"], 0)
+        self.assertEqual(files["summary.json"]["checksRun"], 0)
+        for key in sockets:
+            self.assertEqual(files["inventory.json"]["rows"][key], rows[key])
 
     def testModelingCannotChangePriorCasesOrCreditOptions(self):
         mesh = "operator:mesh.select_more"
