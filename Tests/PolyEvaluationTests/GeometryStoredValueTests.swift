@@ -354,6 +354,70 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testReusedShelfCopiesKeepSeparateTagsInNestedAndPartialRealization() throws {
+        for reversed in [false, true] {
+            var chain = Chain()
+            func points(_ end: Double) -> NodeID {
+                let line = chain.add(.curveLine, ["end": .vec3([end, 0, 0])], from: [])
+                return chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+            }
+            func place(_ mesh: NodeID, _ sites: NodeID) -> NodeID {
+                chain.add(.instanceOnPoints, ["alignNormal": .bool(false)], from: [(sites, "Points", "Points"), (mesh, "Geometry", "Instance")])
+            }
+            let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            _ = place(cube, points(3))
+            let pair = chain.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")], index)
+            let original = try chain.run().instanceSets.flatMap { $0.placements.map(\.stableID) }
+            func shelf(_ x: Double, _ tag: Double) -> NodeID {
+                chain.add(.transform, ["translation": .vec3([x, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                return chain.add(.storeValue, ["name": .string("Side"), "on": .string("instance"), "value": .float(tag)])
+            }
+            let left = shelf(-6, 2), right = shelf(6, 5)
+            let joined = chain.add(.joinGeometry, from: [(reversed ? left : right, "Geometry", "GeometryB"),
+                                                        (reversed ? right : left, "Geometry", "GeometryA")])
+            let ids = try chain.run().instanceSets.flatMap { $0.placements.map(\.stableID) }
+            XCTAssertEqual(Set(ids).count, 4)
+            XCTAssertEqual(Array(ids.prefix(2)), original)
+            let rows = points(24)
+            let banks = chain.add(.storeOnPoints, ["name": .string("Bank")], index, from: [(rows, "Points", "Points")])
+            _ = place(joined, banks)
+            let copies = try chain.run()
+            let nested = copies.instanceSets.flatMap { $0.placements.map(\.stableID) }
+            XCTAssertEqual(Set(nested).count, 8)
+            XCTAssertEqual(try chain.run().instanceSets.flatMap { $0.placements.map(\.stableID) }, nested)
+
+            for partial in [false, true] {
+                var output = chain
+                if partial {
+                    output.add(.realizeInstances, ["start": .int(1), "count": .int(2)])
+                    let split = try output.run()
+                    XCTAssertEqual(split.mesh.vertexCount, 16)
+                    XCTAssertEqual(split.instanceSets.flatMap(\.placements).count, 6)
+                    XCTAssertNotNil(split.held?.mesh?.layers["Side"])
+                }
+                output.add(.realizeInstances)
+                let result = try output.run()
+                XCTAssertEqual(result.mesh.faceCount, 48)
+                XCTAssertEqual(result.mesh.volume, 8, accuracy: 1e-10)
+                XCTAssertEqual(result.mesh.vertexCount, 64)
+                XCTAssertEqual(Set(result.realizedSources.map(\.stableID)), Set(nested))
+                let side = try XCTUnwrap(result.held?.mesh?.layers["Side"]?.column)
+                let slot = try XCTUnwrap(result.held?.mesh?.layers["Slot"]?.column)
+                let bank = try XCTUnwrap(result.held?.mesh?.layers["Bank"]?.column)
+                for (i, vertex) in result.mesh.vertices.enumerated() {
+                    let x = vertex.position.x
+                    let row = x >= 15 ? 1.0 : 0.0
+                    let local = x - row * 24
+                    let position = local - (local < 0 ? -6.0 : 6.0)
+                    XCTAssertEqual(side[i].floatValue, local < 0 ? 2 : 5)
+                    XCTAssertEqual(slot[i].floatValue, position > 1 ? 1 : 0)
+                    XCTAssertEqual(bank[i].floatValue, row)
+                }
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])

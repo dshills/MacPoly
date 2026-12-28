@@ -259,6 +259,12 @@ final class StoredValueFlow {
         parts.reduce(0) { $0 + $1.mesh.faceCount } == target.faceCount && parts.reduce(0) { $0 + $1.mesh.vertexCount } == target.vertexCount
     }
 
+    private var joinedIDs: [NodeID: [UInt64: UInt64]] = [:]
+
+    func recordJoinedIDs(_ replacements: [UInt64: UInt64], for node: NodeID) {
+        if active { joinedIDs[node] = replacements }
+    }
+
     private func join(_ node: GeometryNode) throws -> Held {
         let incoming = links[node.id] ?? []
         let ordered = ["GeometryA", "GeometryB"].compactMap { port in incoming.first { $0.toSocket == port } }
@@ -266,7 +272,12 @@ final class StoredValueFlow {
         for link in ordered {
             let one = try held(link.fromNodeID)
             result.shared.merge(one.shared) { first, _ in first }
-            for (name, layer) in one.rows.layers {
+            let replacements = link.toSocket == "GeometryB" ? joinedIDs[node.id] : nil
+            for (name, original) in one.rows.layers {
+                var layer = original
+                if let replacements {
+                    layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column)
+                }
                 guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
                 let type = first.column.type ?? .float, ids = first.rows.ids + layer.rows.ids
                 result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
