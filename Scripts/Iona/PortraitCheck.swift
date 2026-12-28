@@ -19,8 +19,10 @@ import PolyStorage
         let scene = try PackageReader().read(at: input).snapshot
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
-        let initial = [1.0, 1.0, 0.8]
-        let proposed = [0.7, 0.9, 0.6]
+        let initial = portrait.values
+        precondition(initial.count == 4 && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition(abs(initial[3] - 189.3791411514164) < 1e-8)
+        let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
         let original = scene.semanticHash()
         let host = NSHostingView(rootView: StudioScenePortraitView(portrait: portrait))
@@ -69,12 +71,23 @@ import PolyStorage
         try await press("refine")
         precondition(portrait.refined)
         try await capture("Studio")
+        portrait.set(3, 183)
+        portrait.set(3, 211)
+        portrait.set(3, .nan)
+        precondition(portrait.values == initial)
+        portrait.set(3, 210)
+        try await capture("Depth")
+        try await press("refine")
+        try await capture("Long")
+        try await press("lock.3")
+        portrait.set(3, 184)
         portrait.set(1, 0.75)
         try await press("lock.1")
         portrait.set(1, 0)
         portrait.set(0, 0)
         try await press("reset")
-        precondition(portrait.values == [1, 0.75, 0.8])
+        precondition(portrait.values == [1, 0.75, initial[2], 210])
+        try await press("lock.3")
         try await press("lock.1")
         portrait.reset()
         portrait.set(2, .nan)
@@ -102,7 +115,7 @@ import PolyStorage
         try await press("apply")
         let edited = editor.committedSnapshot
         let after = try StudioScenePortrait(editor)
-        precondition(after.values == proposed && pending.stale && !pending.apply())
+        precondition(after.values.count == proposed.count && zip(after.values, proposed).allSatisfy { abs($0 - $1) < 1e-8 } && pending.stale && !pending.apply())
         let result = edited.semanticHash()
         precondition(result != original)
         editor.performUndo()

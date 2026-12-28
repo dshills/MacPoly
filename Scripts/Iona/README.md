@@ -4,21 +4,26 @@ This is a local character and lighting fixture. Start from the v7 Headland draft
 
 ## Master portrait
 
-The approved master is a byte-for-byte copy of the saved Petal project. Keep that copy untouched. Work in a second copy called **Iona Working.macpoly**. The earlier draft cannot rebuild the finished portrait, including its skinned hair, eye placement and complexion.
+The approved master is a byte-for-byte copy of the approved Iona Profile project (semantic hash `61c4d1214bbd9f9056c1e5ea174d640298cad92b14a96a0511d8b5af47a25c21`). Keep that copy untouched. Work in a second copy called **Iona Working.macpoly**. The earlier draft cannot rebuild the finished portrait, including its skinned hair, eye placement and complexion.
 
 Open the working project via **File → Open** in the local build. Choose **File → Character Studio… → Scene portrait…**. If the scene contains more than one eligible character, first select the body to edit. The separate Studio Open button loads drafts.
 
-| Control | Approved weight | At zero |
+| Control | Master | Effect |
 | --- | ---: | --- |
-| Jaw contour | 100% | Earlier jawline |
-| Nose projection | 100% | Earlier profile |
-| Lip projection | 80% | Earlier lip placement |
+| Jaw contour | 100% | Zero restores the earlier jawline |
+| Nose projection | 100% | Zero restores the earlier profile |
+| Lip projection | 20% | Zero restores the earlier lip placement |
+| Cranial depth | 189.4 mm | 184–210 mm, moving the rear skull and fitted hair together |
+
+Depth is the front-to-back extent of the bare rest mesh across the brow (130–150 mm above the chin). Values are in the unscaled model’s millimetres. Increasing depth moves the back of the head away from the face. Reset restores the exact starting depth, including fractions below the display precision. The edit changes base vertex positions. Existing animation, facial shapes and skin weights stay on their original vertices.
+
+Depth appears on Iona’s calibrated 240.8 mm head with its 39,170-vertex body and a single 791,996-vertex fitted hair mesh bound to the same skeleton. Both meshes must be unique and unlocked to apply a change. Other eligible portraits retain the three facial sliders. This control is specific to the hand-finished scene. It does not change the character draft format.
 
 Use the silhouette camera to check depth and Face or Three quarter to check expression. Frame 36 shows a blink and 80 a smile. Path trace refines a still. Moving a shape slider returns to the faster preview. Original shows the values when this panel opened. The locks protect individual values during this edit, including Reset unlocked. Apply to Scene commits one undoable edit. Save the project from the document window. Reopening the panel reads the saved scene values. The camera, frame, locks and preview settings are local to the panel.
 
-This follows the multi-view editing and protected controls in the [Humanoit editor](https://github.com/azakhary/humanoit). MacPoly uses existing shape keys on the rig. The panel needs all three exact names, independent unmuted 0–1 weights and a scene camera. It rejects keyed weights, linked face sliders and solo shapes.
+This follows the multi-view editing and protected controls in the [Humanoit editor](https://github.com/azakhary/humanoit). MacPoly uses existing shape keys for jaw, nose and lips. The panel needs all three exact names, independent unmuted 0–1 weights and a scene camera. It rejects keyed weights, linked face sliders and solo shapes.
 
-For MCP, call `character_studio_inspect`, then `character_studio_review` with `{"character":"Iona","weights":{"Lip projection":0.6}}`. Review the result, then use `character_studio_apply` with its checkpoint and consent on the same connection. In Python use `scene.tools.character_studio_edit(character="Iona", weights={"Lip projection":0.6})` inside a script with `tools.run`. Omit protected keys and keep starting weights for reset. Automation uses the existing scene edit transaction. Preview choices and temporary locks belong to the interactive session.
+For MCP, read `state.face.cranialDepthMM` from `character_studio_inspect`, then call `character_studio_review` with `{"character":"Iona","cranialDepthMM":202.5,"weights":{"Lip projection":0.6}}`. Review the result, then use `character_studio_apply` with its checkpoint and consent on the same connection. In Python use `scene.tools.character_studio_edit(character="Iona", cranial_depth_mm=202.5, weights={"Lip projection":0.6})` inside a script with `tools.run`. Submit procedural face settings separately. Omit protected keys and keep starting weights for reset. Automation uses the existing scene edit transaction. Preview choices and temporary locks belong to the interactive session.
 
 ### Focused local check
 
@@ -26,6 +31,10 @@ From the repository root, point `P` at a testable Debug products directory, and 
 
 ```sh
 run=$(mktemp -d "$PWD/.build/portrait.XXXXXX")
+xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
+  -module-cache-path "$run/cache" -I Sources/PolyGeometry/include -I "$P" -L "$P" \
+  Scripts/Iona/DepthCheck.swift -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz -o "$run/depth"
+"$run/depth" "$source"
 bin="$P/MacPoly.app/Contents/MacOS"
 xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
   -module-cache-path "$run/cache" -I Sources/PolyGeometry/include -I "$P" -L "$P" \

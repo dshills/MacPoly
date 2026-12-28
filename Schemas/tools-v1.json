@@ -29756,6 +29756,10 @@
             "description" : "Body or armature name or UUID from character_studio_inspect.",
             "type" : "string"
           },
+          "cranialDepthMM" : {
+            "description" : "Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.",
+            "type" : "number"
+          },
           "face" : {
             "properties" : {
               "amount" : {

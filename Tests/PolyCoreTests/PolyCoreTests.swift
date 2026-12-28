@@ -301,6 +301,34 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertFalse(historyA.canRedo)
     }
 
+    func testPositionHistoryFitsWithoutRetainingConnectivityTwice() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let owner = try XCTUnwrap(scene.objectOrder.first)
+        let id = try XCTUnwrap(scene.objects[owner]?.kind.meshData?.meshID)
+        let mesh = try XCTUnwrap(scene.meshes[id])
+        let points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) + SIMD3(0, 0, 0.015) }
+        let moved = try XCTUnwrap(mesh.deformed(to: points))
+        let edit = DocumentCommand.replaceMesh(meshID: id, newMesh: moved, label: "Move vertices")
+        let initial = scene.semanticHash()
+        let history = TransactionHistory(initialSnapshot: scene, budgetBytes: 2048)
+        guard case .committed(_, _, let result) = history.commit(command: edit) else {
+            return XCTFail("The position pair should fit")
+        }
+        XCTAssertGreaterThan(result.estimatedDeltaBytes, history.budgetBytes)
+        XCTAssertLessThanOrEqual(history.totalHistoryBytes, history.budgetBytes)
+        let end = history.currentSnapshot.semanticHash()
+        XCTAssertNotEqual(initial, end)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), initial)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), end)
+        let small = TransactionHistory(initialSnapshot: scene, budgetBytes: 512)
+        guard case .requiresConfirmation = small.commit(command: edit) else {
+            return XCTFail("Position history must respect the budget")
+        }
+        XCTAssertEqual(small.currentSnapshot.semanticHash(), initial)
+    }
+
     func testHistoryBudgetEvictionAndOversizedEditWarning() {
         let empty = DocumentSnapshot.makeEmpty(name: "BudgetTest")
         // Small budget to deterministically exercise eviction & oversized edit warning

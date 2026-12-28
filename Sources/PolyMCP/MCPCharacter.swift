@@ -625,6 +625,7 @@ extension MCPToolRegistry {
                 description: "Preview an editable Character Studio change. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
                 inputSchema: S.object(properties: [
                     "character": target,
+                    "cranialDepthMM": S.number("Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits."),
                     "heightMeters": S.number("Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin."),
                     "face": S.object(properties: face),
                     "weights": .object(["type": .string("object"), "additionalProperties": S.number("Base weight within this shape key's range."),
@@ -729,6 +730,9 @@ extension MCPToolRegistry {
             let keys = body.kind.meshData?.shapeKeys ?? []
             let controls = body.kind.meshData?.faceControls ?? []
             var face = MCPToolRegistry.faceState(on: body.id, in: scene)
+            if let depth = StudioCranialDepth(in: scene, person: body.id) {
+                face["cranialDepthMM"] = .double(depth.millimeters)
+            }
             face["sliders"] = .array(controls.map { slider in
                 .object(["name": .string(slider.name), "x": .double(slider.value.x), "y": .double(slider.value.y)])
             })
@@ -880,7 +884,14 @@ extension MCPToolRegistry {
                 commands.append(.setShapeKeyWeight(objectID: id, shapeKeyID: key.id, weight: weight))
             }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Give heightMeters, face or weights to review.") }
+        if let input = args["cranialDepthMM"] {
+            guard args["face"] == nil, let value = input.doubleValue,
+                  let depth = StudioCranialDepth(in: scene, person: id) else {
+                throw Self.refused("Use an Iona portrait with its fitted hair and review procedural face changes separately.")
+            }
+            if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
+        }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.

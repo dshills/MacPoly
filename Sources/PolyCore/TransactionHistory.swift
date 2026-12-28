@@ -47,6 +47,44 @@ fileprivate enum HistoryDelta: Sendable {
                 oldMeshes: [MeshID: MeshHandle], newMeshes: [MeshID: MeshHandle],
                 oldSculpts: [MeshID: MultiresSculpt.Record], newSculpts: [MeshID: MultiresSculpt.Record])
     case complete(DocumentSnapshot, DocumentSnapshot)
+    case repositioned(MeshID, PositionState, PositionState)
+
+    struct PositionState: Sendable {
+        var remainder: DocumentSnapshot
+        let points: [SIMD3<Double>]
+        let digest: Data
+
+        init(_ scene: DocumentSnapshot, _ key: MeshID, _ mesh: MeshHandle) {
+            remainder = scene
+            remainder.meshes.removeValue(forKey: key)
+            points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            digest = mesh.contentHashData
+        }
+
+        func restoring(from mesh: MeshHandle) -> MeshHandle? {
+            guard let rebuilt = mesh.deformed(to: points), rebuilt.contentHashData == digest else { return nil }
+            return rebuilt
+        }
+    }
+
+    // A dense fitted surface can exhaust the budget just by retaining the same
+    // connectivity twice. Only compact an otherwise oversized edit, and prove
+    // that both reconstructions retain all attributes before accepting it.
+    static func compact(before: DocumentSnapshot, after: DocumentSnapshot,
+                        changes: DocumentChangeSet, budget: Int) -> (HistoryDelta, Int)? {
+        guard let id = changes.meshes.keys.filter({ changes.meshes[$0]?.domains == [.positions] })
+                .max(by: { (before.meshes[$0]?.vertexCount ?? 0) < (before.meshes[$1]?.vertexCount ?? 0) }),
+              let a = before.meshes[id], let b = after.meshes[id], a.meshID == b.meshID,
+              before.sculpts[id] == nil, after.sculpts[id] == nil,
+              !a.isReadOnlyPreview, !b.isReadOnlyPreview else { return nil }
+        let cost = (a.vertexCount + b.vertexCount) * MemoryLayout<SIMD3<Double>>.stride + 256
+        guard cost <= budget else { return nil }
+        let old = PositionState(before, id, a), new = PositionState(after, id, b)
+        let bytes = cost + DocumentReducer.estimateDeltaBytes(from: old.remainder, to: new.remainder)
+        guard bytes <= budget, old.restoring(from: b) != nil, new.restoring(from: a) != nil else { return nil }
+        return (.repositioned(id, old, new), bytes)
+    }
+
     case paint([TilePaintPatch])
     case layers(PaintLayersDelta)
 
@@ -97,6 +135,13 @@ fileprivate enum HistoryDelta: Sendable {
             }
         case .layers(let delta): result = try delta.applying(to: result, forward: forward)
         case .complete(let old, let new): result = forward ? new : old
+        case .repositioned(let id, let old, let new):
+            let state = forward ? new : old
+            guard let currentMesh = current.meshes[id], let restored = state.restoring(from: currentMesh) else {
+                throw PolyCoreError.invalidOperation("Could not restore the original surface for this edit.")
+            }
+            result = state.remainder
+            result.meshes[id] = restored
         case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes, let oldSculpts, let newSculpts):
             for (id, value) in (forward ? newObjects : oldObjects) { result.objects[id] = value }
             let records = forward ? newSculpts : oldSculpts
@@ -549,7 +594,13 @@ public final class TransactionHistory: @unchecked Sendable {
         delta: HistoryDelta? = nil,
         bytes: Int? = nil
     ) -> HistoryCommitResult {
-        let entryBytes = max(bytes ?? outcome.estimatedDeltaBytes, 1)
+        var entryBytes = max(bytes ?? outcome.estimatedDeltaBytes, 1)
+        var stored = delta
+        if entryBytes > budgetBytes, stored == nil,
+           let compact = HistoryDelta.compact(before: baseSnapshot, after: outcome.snapshot,
+                                              changes: outcome.changes, budget: budgetBytes) {
+            (stored, entryBytes) = compact
+        }
 
         if entryBytes > budgetBytes {
             switch policy {
@@ -575,7 +626,7 @@ public final class TransactionHistory: @unchecked Sendable {
         let entry = HistoryEntry(
             label: outcome.label,
             changes: outcome.changes,
-            delta: delta ?? HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
+            delta: stored ?? HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
             beforeSelection: baseSelection,
             afterSelection: outcome.selection,
             estimatedBytes: entryBytes

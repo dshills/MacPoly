@@ -935,3 +935,95 @@ enum StudioPaint {
     )
   }
 }
+
+/// Depth of the bare rest mesh across the brow band. Recovering it from the
+/// mesh keeps Save As, undo and legacy packages independent of editor state.
+public struct StudioCranialDepth: Sendable {
+    public static let range = 184.0...210.0
+    public let millimeters: Double
+    private let rear: Double
+    private let chin: Double
+    private let body: ObjectID
+    private let hair: ObjectID
+
+    public init?(in scene: DocumentSnapshot, person: ObjectID) {
+        // The field is calibrated for the Iona portrait and its fitted ribbon
+        // topology. Never guess from an object's display name or move a garment.
+        guard let actor = scene.objects[person], let figure = actor.figure,
+              abs(figure.height * figure.head - 0.2408) < 0.000001,
+              let data = actor.kind.meshData, let binding = data.skinBinding,
+              scene.skeletons[binding.skeletonID]?.carrier?.objectID == person,
+              let mesh = scene.meshes[data.meshID], mesh.vertexCount == 39170,
+              ["Jaw contour", "Nose projection", "Lip projection"].allSatisfy({ label in
+                  data.shapeKeys.filter { $0.name == label }.count == 1
+              }) else { return nil }
+        let caps = scene.objects.values.filter { part in
+            guard part.id != person, part.garment == nil, let cap = part.kind.meshData,
+                  let skin = cap.skinBinding, skin.skeletonID == binding.skeletonID,
+                  skin.vertexWeights.count == 791996 else { return false }
+            return scene.meshes[cap.meshID]?.vertexCount == skin.vertexWeights.count
+        }
+        guard caps.count == 1, let cap = caps.first else { return nil }
+        let origin = figure.height * (1 - figure.head)
+        var back = -Double.infinity, front = -Double.infinity
+        for v in mesh.vertices where abs((v.position.y - origin) * 1000 - 140) < 10 {
+            back = max(back, -v.position.z * 1000)
+            front = max(front, v.position.z * 1000)
+        }
+        let depth = back + front
+        guard (82...120).contains(back), (94...100).contains(front),
+              (Self.range.lowerBound - 1e-8...Self.range.upperBound + 1e-8).contains(depth) else { return nil }
+        millimeters = min(Self.range.upperBound, max(Self.range.lowerBound, depth))
+        rear = back
+        chin = origin
+        body = person
+        hair = cap.id
+    }
+
+    public func edit(in scene: DocumentSnapshot, to target: Double) throws -> DocumentCommand {
+        guard Self.range.contains(target), let actual = Self(in: scene, person: body),
+              actual.hair == hair, actual.millimeters == millimeters, actual.rear == rear, actual.chin == chin else {
+            throw PolyCoreError.invalidOperation("Review the current portrait and choose a cranial depth from 184 to 210 mm.")
+        }
+        for id in [body, hair] {
+            guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
+            guard let mesh = scene.objects[id]?.kind.meshData?.meshID, scene.objectsUsingMesh(mesh).count == 1 else {
+                throw PolyCoreError.invalidOperation("Make the head and fitted hair meshes unique before changing cranial depth.")
+            }
+        }
+        // Translate in f(r) = r - 30²/r, where r is distance behind the
+        // protected region. Its inverse has a smooth join at the boundary,
+        // stays monotone and composes without accumulating repeated falloff.
+        func coordinate(_ r: Double) -> Double { r - 900 / r }
+        let delta = coordinate(rear - 29 + (target - millimeters)) - coordinate(rear - 29)
+        func smooth(_ lo: Double, _ hi: Double, _ y: Double) -> Double {
+            let t = min(1, max(0, (y - lo) / (hi - lo)))
+            return t * t * (3 - 2 * t)
+        }
+        func moved(_ p: SIMD3<Double>, strands: Bool) -> SIMD3<Double> {
+            let y = (p.y - chin) * 1000
+            let neck = smooth(33, 97, y)
+            let fade = strands ? smooth(-133, 65, y) : neck
+            let start = 29 - 46 * smooth(169, 240, y) + (strands ? 41 * (1 - neck) : 0)
+            let r = -p.z * 1000 - start
+            guard fade > 0, r > 1e-9 else { return p }
+            let s = coordinate(r) + fade * delta
+            let h = sqrt(s * s + 3600)
+            let moved = s < 0 ? 1800 / (h - s) : (h + s) / 2
+            return SIMD3(p.x, p.y, -(start + moved) / 1000)
+        }
+        let label = "Adjust cranial depth"
+        var edits = [DocumentCommand]()
+        for id in [body, hair] {
+            try Task.checkCancellation()
+            guard let key = scene.objects[id]?.kind.meshData?.meshID, let mesh = scene.meshes[key],
+                  let next = mesh.deformed(to: mesh.vertices.map { moved(SIMD3(pgVec3d: $0.position), strands: id == hair) }),
+                  next.vertexCount == mesh.vertexCount, next.faceCount == mesh.faceCount,
+                  next.corners.elementsEqual(mesh.corners, by: { $0.vertexID == $1.vertexID }) else {
+                throw PolyCoreError.invalidOperation("Cannot adjust depth without changing the portrait topology.")
+            }
+            edits.append(.replaceMesh(meshID: key, newMesh: next, label: label))
+        }
+        return .batch(commands: edits, label: label)
+    }
+}

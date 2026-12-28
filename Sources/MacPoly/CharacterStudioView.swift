@@ -4067,7 +4067,7 @@ struct StudioScenePortraitView: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: 9) {
             Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
             Picker("Camera", selection: $portrait.camera) {
                 ForEach(portrait.cameras, id: \.self) { id in
@@ -4105,7 +4105,11 @@ struct StudioScenePortraitView: View {
             HStack {
                 Text(key.name)
                 Spacer()
-                Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                if key.id == nil {
+                    Text("\(value.wrappedValue, specifier: "%.1f") mm").monospacedDigit()
+                } else {
+                    Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                }
                 Button {
                     if protected { portrait.locked.remove(index) } else { portrait.locked.insert(index) }
                 } label: { Image(systemName: protected ? "lock.fill" : "lock.open").frame(width: 18) }
@@ -4116,7 +4120,7 @@ struct StudioScenePortraitView: View {
                     .disabled(protected || portrait.comparing || value.wrappedValue == key.weight)
                     .accessibilityLabel("Restore " + key.name)
             }
-            Slider(value: value, in: 0...1, step: 0.01)
+            Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
                 .disabled(protected || portrait.comparing)
                 .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
         }

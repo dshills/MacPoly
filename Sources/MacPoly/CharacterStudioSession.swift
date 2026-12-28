@@ -5418,7 +5418,7 @@ private actor CharacterStudioPreview {
     }
 }
 
-// A scene portrait is a review of existing shape weights. It never regenerates
+// A scene portrait is a review of existing portrait geometry and shape weights. It never regenerates
 // the figure, writes a recipe, or touches the open Studio draft.
 @MainActor @Observable final class StudioScenePortrait: Identifiable {
     struct View: Equatable, Sendable {
@@ -5433,7 +5433,14 @@ private actor CharacterStudioPreview {
     let original: DocumentSnapshot
     let person: ObjectID
     let name: String
-    let keys: [ShapeKey]
+    struct Control {
+        let id: ShapeKeyID?
+        let name: String
+        let range: ClosedRange<Double>
+        let weight: Double
+    }
+    let keys: [Control]
+    private let depth: StudioCranialDepth?
     let cameras: [ObjectID]
     let span: ClosedRange<Int>
     private let request: HistoryRequest
@@ -5448,7 +5455,8 @@ private actor CharacterStudioPreview {
     private(set) var image: CGImage?
     private(set) var displayed: View?
     // Keep only the previous shot for quick Original / edit comparisons.
-    @ObservationIgnored private var previous: (View, CGImage)?
+    @ObservationIgnored private var previous: (View, CGImage, DocumentCommand)?
+    @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
 
     static func target(in editor: DocumentEditorState) -> ObjectID? {
@@ -5501,8 +5509,14 @@ private actor CharacterStudioPreview {
         original = scene
         person = id
         name = actor.name
-        keys = shapes
-        values = shapes.map(\.weight)
+        var controls = shapes.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
+        depth = StudioCranialDepth(in: scene, person: id)
+        if let depth {
+            controls.append(Control(id: nil, name: "Cranial depth", range: StudioCranialDepth.range,
+                                    weight: depth.millimeters))
+        }
+        keys = controls
+        values = controls.map(\.weight)
     }
 
     var view: View {
@@ -5527,7 +5541,9 @@ private actor CharacterStudioPreview {
     private func command(_ weights: [Double]) -> DocumentCommand {
         var changes: [DocumentCommand] = [.requireRevision(documentID: original.documentID, revision: original.revision)]
         for i in keys.indices where keys[i].weight != weights[i] {
-            changes.append(.setShapeKeyWeight(objectID: person, shapeKeyID: keys[i].id, weight: weights[i]))
+            if let key = keys[i].id {
+                changes.append(.setShapeKeyWeight(objectID: person, shapeKeyID: key, weight: weights[i]))
+            }
         }
         return .batch(commands: changes, label: "Edit portrait of \(name)")
     }
@@ -5537,28 +5553,35 @@ private actor CharacterStudioPreview {
         problem = nil
         if displayed == sample { return }
         if let previous, previous.0 == sample {
-            show(previous.1, for: sample)
+            show(previous.1, command: previous.2, for: sample)
             return
         }
         do {
             try await Task.sleep(for: .milliseconds(120))
-            let result = try await painter.draw(original, command: command(sample.weights), sample: sample)
+            try Task.checkCancellation()
+            var edit = command(sample.weights)
+            if let depth, let target = sample.weights.last, target != depth.millimeters {
+                let change = try await painter.reshape(original, depth: depth, target: target)
+                edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
+            }
+            let result = try await painter.draw(original, command: edit, sample: sample)
             try Task.checkCancellation()
             guard view == sample else { return }
-            show(result, for: sample)
+            show(result, command: edit, for: sample)
         } catch {
             if !Task.isCancelled && view == sample { problem = error.localizedDescription }
         }
     }
 
-    private func show(_ result: CGImage, for sample: View) {
-        if let displayed, let image { previous = (displayed, image) }
+    private func show(_ result: CGImage, command: DocumentCommand, for sample: View) {
+        if let displayed, let image, let reviewed { previous = (displayed, image, reviewed) }
+        reviewed = command
         image = result
         displayed = sample
     }
 
     @discardableResult func apply() -> Bool {
-        guard ready, let editor, editor.commit(command(values)) else {
+        guard ready, let editor, let reviewed, editor.commit(reviewed) else {
             problem = "The portrait could not be applied. Check the scene and reopen the portrait."
             return false
         }
@@ -5570,6 +5593,10 @@ private actor StudioPortraitPainter {
     private let evaluator = SceneEvaluator()
     private var raster: OffscreenRenderer?
     private var tracer: MetalPathTracer?
+
+    func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
+        try depth.edit(in: base, to: target)
+    }
 
     func draw(_ base: DocumentSnapshot, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> CGImage {
         try Task.checkCancellation()

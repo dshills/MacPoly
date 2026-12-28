@@ -15001,6 +15001,8 @@ impl Fields for CharacterStudioAddTool<'_> {
 pub struct CharacterStudioEditTool<'a> {
     /// Body or armature name or UUID from character_studio_inspect.
     pub character: &'a str,
+    /// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
+    pub cranial_depth_mm: Option<f64>,
     pub face: Option<&'a Json>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
@@ -15010,6 +15012,7 @@ pub struct CharacterStudioEditTool<'a> {
 impl Fields for CharacterStudioEditTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("character", &self.character);
+        out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
         out.optional("heightMeters", &self.height_meters);
         out.optional("weights", &self.weights);

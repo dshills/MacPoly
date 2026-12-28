@@ -12424,8 +12424,10 @@ type CharacterStudioEditFace struct {
 // CharacterStudioEditTool holds the settings of Tools.CharacterStudioEdit.
 type CharacterStudioEditTool struct {
 	// Body or armature name or UUID from character_studio_inspect.
-	Character string                   `json:"character"`
-	Face      *CharacterStudioEditFace `json:"face,omitempty"`
+	Character string `json:"character"`
+	// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
+	CranialDepthMm *float64                 `json:"cranialDepthMM,omitempty"`
+	Face           *CharacterStudioEditFace `json:"face,omitempty"`
 	// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
 	HeightMeters *float64 `json:"heightMeters,omitempty"`
 	// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.

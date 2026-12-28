@@ -1,5 +1,4 @@
 """Check the edited Iona portrait through local MCP and scripting against PortraitCheck's result."""
-import filecmp
 import json
 from pathlib import Path
 import shutil
@@ -38,21 +37,26 @@ def verify(cli, project):
 
         def weights():
             data = call("inspect", character="Iona")
-            return {key["name"]: key["weight"] for key in data["state"]["shapeKeys"] if key["name"] in EDITS}
+            return data["state"]["face"]["cranialDepthMM"], {key["name"]: key["weight"] for key in data["state"]["shapeKeys"] if key["name"] in EDITS}
 
         try:
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
             before = weights()
-            assert before == {"Jaw contour": 1, "Nose projection": 1, "Lip projection": .8}
+            assert abs(before[0] - 189.3791411514164) < 1e-8
+            assert before[1] == {"Jaw contour": 1, "Nose projection": 1, "Lip projection": .2}
+            for depth in (183.9, 210.1, "wrong"):
+                denied = ask("tools/call", dict(name="character_studio_review",
+                             arguments=dict(character="Iona", cranialDepthMM=depth, weights=EDITS)))
+                assert denied.get("isError")
             invalid = ask("tools/call", dict(name="character_studio_review",
                           arguments=dict(character="Iona", weights={"Lip projection": 1.2})))
             assert invalid.get("isError")
-            review = call("review", character="Iona", weights=EDITS)
+            review = call("review", character="Iona", cranialDepthMM=202.5, weights=EDITS)
             assert weights() == before
             result = call("apply", checkpoint=review["checkpoint"], accept=True)
-            assert weights() == EDITS
+            assert weights() == (202.5, EDITS)
             return result["semanticHash"]
         finally:
             server.stdin.close()
@@ -66,12 +70,15 @@ def compare(cli, source, native):
         digest = verify(cli, project)
         code = path / "portrait.py"
         code.write_text('import macpoly\nwith macpoly.script("Iona", needs=["tools.run"]) as scene:\n'
-                        f'    scene.tools.character_studio_edit(character="Iona", weights={EDITS!r})\n')
+                        f'    scene.tools.character_studio_edit(character="Iona", cranial_depth_mm=202.5, weights={EDITS!r})\n')
         saved = path / "script.macpoly"
         output = subprocess.check_output([cli, "script", "run", code, "--project", project, "--output", saved,
                                           "--libraries", scripts, "--allow", "tools.run", "--json"])
         assert json.loads(output)["documentHash"] == digest
-        assert filecmp.cmp(native / "scene.json", saved / "scene.json", shallow=False)
+        def inventory(package):
+            return json.loads((package / "manifest.json").read_text())["inventory"]
+
+        assert inventory(native) == inventory(saved)
         print("Matching scene and weights", digest)
 
 

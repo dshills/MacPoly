@@ -6347,11 +6347,12 @@ class Tools:
         """
         return self._run('character_studio_add', {"recipe": recipe, "translation": translation})
 
-    def character_studio_edit(self, *, character: str, face: Mapping[str, Any] | None = None, height_meters: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+    def character_studio_edit(self, *, character: str, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, height_meters: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
         """Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
 
         character: Body or armature name or UUID from character_studio_inspect.
+        cranial_depth_mm: Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
         height_meters: Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
         weights: Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
         """
-        return self._run('character_studio_edit', {"character": character, "face": face, "heightMeters": height_meters, "weights": weights})
+        return self._run('character_studio_edit', {"character": character, "cranialDepthMM": cranial_depth_mm, "face": face, "heightMeters": height_meters, "weights": weights})
