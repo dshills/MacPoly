@@ -5485,11 +5485,39 @@ private actor CharacterStudioPreview {
     var comparing = false
     var refined = false
     private(set) var values: [Double]
-    private(set) var images: [ObjectID: CGImage] = [:]
-    var image: CGImage? { displayed.flatMap { images[$0.camera] } }
+    struct SurfacePin: Identifiable, Sendable, Equatable {
+        let name: String
+        let side: Int
+        let x, y: Double
+        var id: String { name + "." + String(side) }
+    }
+
+    struct Preview: Sendable {
+        let image: CGImage
+        let pins: [SurfacePin]
+    }
+
+    var showPins = false
+    var activePin: String?
+    var pins: [SurfacePin] {
+        guard showPins, page == .sculpt, !comparing, !loading, !stale, displayed == view else { return [] }
+        return frames[camera]?.pins ?? []
+    }
+
+    func select(_ pin: SurfacePin, translation: Double = 0) {
+        guard translation.isFinite, pins.contains(pin),
+              let index = keys.firstIndex(where: { $0.name == pin.name }) else { return }
+        region = Region.of(pin.name)
+        activePin = pin.name
+        if translation != 0 { set(index, min(1, max(0, values[index] + translation / 120))) }
+    }
+
+    private(set) var frames: [ObjectID: Preview] = [:]
+    var images: [ObjectID: CGImage] { frames.mapValues(\.image) }
+    var image: CGImage? { displayed.flatMap { frames[$0.camera]?.image } }
     private(set) var displayed: View?
     // Keep one previous set for instant Original / edit comparisons.
-    @ObservationIgnored private var previous: (View, [ObjectID: CGImage], DocumentCommand)?
+    @ObservationIgnored private var previous: (View, [ObjectID: Preview], DocumentCommand)?
     @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
 
@@ -5765,7 +5793,7 @@ private actor CharacterStudioPreview {
         problem = nil
         if displayed == sample { return }
         // Switching the large view doesn't invalidate the other two raster previews.
-        if !sample.refined, images[sample.camera] != nil, displayed?.focusing(sample.camera) == sample {
+        if !sample.refined, frames[sample.camera] != nil, displayed?.focusing(sample.camera) == sample {
             displayed = sample
             return
         }
@@ -5796,10 +5824,10 @@ private actor CharacterStudioPreview {
         }
     }
 
-    private func show(_ result: [ObjectID: CGImage], command: DocumentCommand, for sample: View) {
-        if let displayed, let reviewed { previous = (displayed, images, reviewed) }
+    private func show(_ result: [ObjectID: Preview], command: DocumentCommand, for sample: View) {
+        if let displayed, let reviewed { previous = (displayed, frames, reviewed) }
         reviewed = command
-        images = result
+        frames = result
         displayed = sample
     }
 
@@ -5825,12 +5853,12 @@ private actor StudioPortraitPainter {
         try depth.edit(in: base, to: target)
     }
 
-    func draw(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: CGImage] {
+    func draw(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: StudioScenePortrait.Preview] {
         try Task.checkCancellation()
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
         scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
-        var images: [ObjectID: CGImage] = [:]
+        var images: [ObjectID: StudioScenePortrait.Preview] = [:]
         // Apply the staged commands once. Evaluate the individual cameras so camera-dependent
         // modifiers and animated transforms see the right view, even in the small previews.
         for camera in [sample.camera] + sample.angles.filter({ $0 != sample.camera }) {
@@ -5838,12 +5866,62 @@ private actor StudioPortraitPainter {
             scene.renderSettings.activeCameraID = camera
             var angle = sample.focusing(camera)
             angle.refined = sample.refined && camera == sample.camera
-            images[camera] = try render(scene, angle)
+            images[camera] = try render(scene, angle, person: person)
         }
         return images
     }
 
-    private func render(_ scene: DocumentSnapshot, _ sample: StudioScenePortrait.View) throws -> CGImage {
+    /// Choose a landmark on the calibrated rest mesh, then project that same
+    /// vertex from the *evaluated* mesh. A cropped or replaced vertex has no pin.
+    private func projectPins(_ scene: DocumentSnapshot, person: ObjectID,
+                             packet: RenderPacket) -> [StudioScenePortrait.SurfacePin] {
+        guard let body = scene.objects[person]?.kind.meshData, let rest = scene.meshes[body.meshID],
+              let part = packet.instances.first(where: { $0.objectID == person && $0.renderVisible }),
+              let posed = packet.meshes[part.contentKey]?.meshHandle else { return [] }
+        let keys = body.shapeKeys
+        typealias V = SIMD3<Double>
+        let targets: [(String, V)] = [
+            ("Jaw contour", [0, 22, 85]), ("Nose projection", [0, 84, 106]),
+            ("Lip projection", [0, 54, 96]), ("Cheek contour", [32, 90, 88]),
+            ("Iris scale", [32, 119, 88]), ("Orbital support", [31, 136, 86])
+        ]
+        let cam = packet.activeCamera
+        let source = rest.vertices, output = posed.vertices
+        var result: [StudioScenePortrait.SurfacePin] = []
+        for (name, target) in targets {
+            guard let shape = keys.first(where: { $0.name == name }) else { continue }
+            var candidates: [(StudioScenePortrait.SurfacePin, Double)] = []
+            for side in target.x == 0 ? [0] : [-1, 1] {
+                let anchor = V(target.x * Double(side), target.y, target.z) / 1000 + V(0, 1.4792, 0)
+                var radius = 0.012 * 0.012
+                var best: Int?
+                for j in source.indices {
+                    let p = V(pgVec3d: source[j].position)
+                    let d = simd_distance_squared(p, anchor)
+                    if d < radius, shape.vertexDeltas[source[j].id] != nil { radius = d; best = j }
+                }
+                guard let best else { continue }
+                let vertex = source[best].id
+                let index = output.indices.contains(best) && output[best].id == vertex
+                    ? best : output.firstIndex(where: { $0.id == vertex })
+                guard let index else { continue }
+                let point = part.worldMatrix.transformPoint(V(pgVec3d: output[index].position))
+                guard let uv = CameraMath.project(worldPoint: point, viewProjection: cam.viewProjMatrix, viewportSize: [1,1]),
+                      (0...1).contains(uv.z) else { continue }
+                candidates.append((.init(name: name, side: side, x: uv.x, y: uv.y), simd_dot(point - cam.position, cam.forward)))
+            }
+            // Omit the far-side twin when the head turns away.
+            guard let nearest = candidates.map({ $0.1 }).min() else { continue }
+            for (item, depth) in candidates where depth - nearest < 0.025
+                && (0.025...0.975).contains(item.x) && (0.025...0.975).contains(item.y) {
+                result.append(item)
+            }
+        }
+        return result
+    }
+
+    private func render(_ scene: DocumentSnapshot, _ sample: StudioScenePortrait.View,
+                        person: ObjectID) throws -> StudioScenePortrait.Preview {
         let packet = evaluator.evaluate(snapshot: scene, clipID: scene.shownClip?.id,
                                         frame: sample.frame, quality: .full,
                                         cameraObjectID: sample.camera, aspectRatio: 0.8)
@@ -5868,6 +5946,6 @@ private actor StudioPortraitPainter {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw PolyCoreError.invalidOperation("Could not read the portrait preview.")
         }
-        return image
+        return .init(image: image, pins: projectPins(scene, person: person, packet: packet))
     }
 }

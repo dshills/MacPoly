@@ -25,6 +25,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let pins = CommandLine.arguments.last == "--pins"
         let inspect = CommandLine.arguments.last == "--inspection"
         let angles = CommandLine.arguments.last == "--angles"
         let regions = CommandLine.arguments.last == "--regions"
@@ -48,7 +49,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -94,6 +95,59 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if pins {
+            let views = portrait.angleCameras
+            portrait.frame = 24
+            portrait.hideHair = true
+            portrait.threeViews = true
+            try await press("pins")
+            try await capture("Pins")
+            precondition(portrait.pins.count == 9)
+            let nose = portrait.pins.first { $0.name == "Nose projection" }!
+            precondition((0.40...0.60).contains(nose.x) && (0.52...0.7).contains(nose.y))
+            try await press("pin." + nose.id)
+            precondition(portrait.region == .nose && !portrait.changed)
+            try await press("lock.1")
+            portrait.select(nose, translation: -60)
+            precondition(portrait.values == initial && portrait.locked.contains(1))
+            try await press("angle.2")
+            try await capture("Side")
+            precondition(portrait.camera == views[2] && portrait.pins.count == 6)
+            let side = portrait.pins.first { $0.name == "Nose projection" }!
+            precondition(abs(side.x - nose.x) > 0.12)
+            try await press("lock.1")
+            portrait.select(nose, translation: -60)
+            precondition(!portrait.changed)
+            try await press("angle.1")
+            try await capture("Three")
+            let cheek = portrait.pins.first { $0.name == "Cheek contour" }!
+            try await press("pin." + cheek.id)
+            precondition(portrait.region == .cheeks && !portrait.changed)
+            portrait.select(cheek, translation: -60)
+            precondition(!portrait.ready && portrait.pins.isEmpty)
+            try await capture("Cheek")
+            precondition(portrait.ready && portrait.values[1] == 1)
+            let i = portrait.keys.firstIndex { $0.name == cheek.name }!
+            precondition(portrait.values[i] == 0.5)
+            try await press("original")
+            try await capture("Compare")
+            precondition(portrait.pins.isEmpty && !portrait.ready)
+            try await press("original")
+            try await capture("Final")
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let hash = after.semanticHash()
+            precondition(after.clips == scene.clips && after.grooms == scene.grooms && hash != original)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == hash && !reopened.isReadOnly)
+            print("PASS visible anchors, region presses, locked and stale pins, cheek adjustment, compare, undo, redo and reopen", hash)
+            return
         }
         if inspect {
             let actor = portrait.person

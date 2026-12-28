@@ -13,7 +13,7 @@ EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -66,6 +66,19 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                     image = next(c for c in result["content"] if c["type"] == "image")
                     (angles / f"mcp-{i}.png").write_bytes(base64.b64decode(image["data"]))
                 return
+            if pins:
+                def cheek():
+                    return next(k['weight'] for k in call("inspect", character="Iona")["state"]["shapeKeys"]
+                                if k["name"] == "Cheek contour")
+                assert cheek() == 1
+                invalid = ask("tools/call", dict(name="character_studio_review",
+                              arguments=dict(character="Iona", weights={"Cheek contour": -0.01})))
+                assert invalid.get("isError")
+                review = call("review", character="Iona", weights={"Cheek contour": 0.5})
+                assert cheek() == 1
+                result = call("apply", checkpoint=review["checkpoint"], accept=True)
+                assert cheek() == 0.5
+                return result["semanticHash"]
             if tint:
                 before = call("inspect", character="Iona")["state"]["face"]
                 assert before["hairRoots"] == before["hairTips"] == "#FFFFFF"
@@ -162,14 +175,16 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
             server.stdin.close()
 
 
-def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False):
+def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint)
+        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
+        if pins:
+            settings = 'weights={"Cheek contour":0.5}'
         if tint:
             settings = 'hair_roots="#B1937C", hair_tips="#FFF3E1"'
         if strands:
@@ -248,4 +263,4 @@ if __name__ == "__main__":
         EDITS.update({"Canthal tilt": .75, "Orbital support": .85, "Nasal contour": .25,
                       "Cheek contour": .52, "Nostril roll": .48, "Upper cheek blend": .77})
     photos = sys.argv[-1] == "--photos"
-    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance", iris=sys.argv[-1] == "--iris", strands=sys.argv[-1] == "--strands", tint=sys.argv[-1] == "--tint")
+    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance", iris=sys.argv[-1] == "--iris", strands=sys.argv[-1] == "--strands", tint=sys.argv[-1] == "--tint", pins=sys.argv[-1] == "--pins")

@@ -4011,6 +4011,51 @@ private struct StudioTipPad: View {
     }
 }
 
+private struct StudioSculptPin: View {
+    @Bindable var portrait: StudioScenePortrait
+    let pin: StudioScenePortrait.SurfacePin
+    let index: Int
+    @GestureState private var travel: CGFloat?
+    @State private var hovering = false
+
+    var body: some View {
+        let locked = portrait.locked.contains(index)
+        let value = min(1, max(0, portrait.values[index] + Double(travel ?? 0) / 120))
+        let label = locked ? "Locked" : value.formatted(.percent.precision(.fractionLength(0)))
+        let active = hovering || travel != nil
+        let selected = pin.name == portrait.activePin
+        Button { portrait.select(pin) } label: {
+            ZStack {
+                Circle().fill(selected || active ? Color.orange : Color.black.opacity(0.48))
+                    .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1.5))
+                    .frame(width: active ? 18 : 14, height: active ? 18 : 14)
+                Image(systemName: locked ? "lock.fill" : "arrow.left.and.right")
+                    .font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+            }.frame(width: 24, height: 24).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($travel) { gesture, distance, _ in
+                distance = locked ? 0 : gesture.translation.width
+            }
+            .onEnded { portrait.select(pin, translation: Double($0.translation.width)) })
+        .onHover { hovering = $0 }
+        .overlay {
+            if active {
+                Text(pin.name + "   " + label).font(.caption.bold()).monospacedDigit()
+                    .fixedSize().padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.regularMaterial, in: Capsule())
+                    .offset(x: pin.x < 0.22 ? 62 : (pin.x > 0.78 ? -62 : 0), y: pin.y < 0.15 ? 28 : -28)
+                    .allowsHitTesting(false)
+            }
+        }
+        .zIndex(active ? 1 : 0)
+        .accessibilityLabel(pin.name)
+        .accessibilityValue(label)
+        .accessibilityIdentifier("studio.profile.pin." + pin.id)
+    }
+}
+
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
     @Environment(\.dismiss) private var dismiss
@@ -4048,6 +4093,16 @@ struct StudioScenePortraitView: View {
                     VStack(spacing: 6) {
                         if let image = portrait.image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
+                                .overlay {
+                                    GeometryReader { size in
+                                        ForEach(portrait.pins) { pin in
+                                            if let index = portrait.keys.firstIndex(where: { $0.name == pin.name }) {
+                                                StudioSculptPin(portrait: portrait, pin: pin, index: index)
+                                                    .position(x: pin.x * size.size.width, y: pin.y * size.size.height)
+                                            }
+                                        }
+                                    }
+                                }
                         }
                         if portrait.threeViews {
                             angleStrip.disabled(portrait.displayed != request)
@@ -4219,6 +4274,11 @@ struct StudioScenePortraitView: View {
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("studio.profile.region")
+                        if portrait.supportsPhotos {
+                            Toggle("Pins", isOn: $portrait.showPins)
+                                .toggleStyle(.button).accessibilityIdentifier("studio.profile.pins")
+                                .help("Pick a feature or drag horizontally to adjust its paired shape.")
+                        }
                     } else {
                         Text("FACE").font(.caption.bold()).foregroundStyle(gold)
                     }
@@ -4237,7 +4297,9 @@ struct StudioScenePortraitView: View {
                 } else {
                     ForEach(portrait.sculptIndices, id: \.self) { index in control(index) }
                 }
-                Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
+                Text(portrait.showPins
+                     ? "Click a pin to select its region. Drag left to reduce or right to increase the shape. Release to preview."
+                     : "Lock a feature to protect its current value. Original shows the scene before this edit.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -4457,7 +4519,7 @@ struct StudioScenePortraitView: View {
         let value = Binding<Double>(get: { portrait.view.weights[index] }, set: { portrait.set(index, $0) })
         return VStack(spacing: 4) {
             HStack {
-                Text(key.name)
+                Text(key.name).foregroundStyle(portrait.showPins && portrait.activePin == key.name ? gold : Color.primary)
                 Spacer()
                 if key.id == nil {
                     Text("\(value.wrappedValue, specifier: "%.1f") mm").monospacedDigit()

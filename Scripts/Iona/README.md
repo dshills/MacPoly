@@ -557,3 +557,24 @@ This requires the calibrated portrait and fitted hair. An ambiguous or
 unsupported character is refused. Run the offscreen portrait check with
 `--inspection`, followed by `check-portrait.py CLI PROJECT OUTPUT --inspection`
 using the same input and output folder to compare the three views.
+
+### Sculpt pins
+
+Open **Scene portrait → Sculpt** and turn on **Pins**. Click a pin to
+focus its controls. Drag left to reduce the shape or right to increase it.
+A 120-point drag covers the full range. Release to review the change.
+The two handles on a paired feature edit one shape. Locks protect the
+same values as the sliders. **Original** hides pins while comparing.
+
+Pins follow the posed mesh under the active camera. They mark jaw contour,
+lip and nose projection, cheek contour, orbital support and iris scale
+where those calibrated shapes exist. The far-side twin drops out when
+turning the head. These are editing guides and can appear over a lock of
+hair. **Hide hair** clears the silhouette.
+
+A 60-point left drag from a full cheek is equivalent to a
+`character_studio_review` with `"character":"Iona","weights":{"Cheek contour":0.5}`,
+then `character_studio_apply` with the reviewed checkpoint and consent.
+For scripting use `scene.tools.character_studio_edit(character="Iona",
+weights={"Cheek contour":0.5})` with `tools.run`. Run `PortraitCheck` and
+`check-portrait.py` with `--pins` on the full cheek starting project.
