@@ -59,14 +59,19 @@ struct OverlappingSurfaces {
                 let part = parts[job.part], matrix = part.placements[job.placement]
                 part.vertices.withUnsafeBufferPointer { vertices in part.indices.withUnsafeBufferPointer { indices in
                     for t in job.triangles {
-                        let (a, b, c) = corners(vertices, indices, t, matrix)
-                        var n = simd_cross(b - a, c - a)
+                        // Subtract in object space. Rounding the translated corners
+                        // first can send opposite triangulations of the same small
+                        // face to different plane bins, bypassing Metal's tie rule.
+                        let (a, b, c) = corners(vertices, indices, t, matrix_identity_float4x4)
+                        let u = matrix * SIMD4(b - a, 0), v = matrix * SIMD4(c - a, 0)
+                        let center = matrix * SIMD4((a + b + c) / 3, 1)
+                        var n = simd_cross(SIMD3(u.x, u.y, u.z), SIMD3(v.x, v.y, v.z))
                         let size = simd_length(n)
                         guard size > 1e-20, size.isFinite else { continue }
                         n /= size
                         let m = abs(n), lead = m.x >= m.y && m.x >= m.z ? n.x : m.y >= m.z ? n.y : n.z
                         if lead < 0 { n = -n }
-                        let q = SIMD3<Int32>((n * 64).rounded(.toNearestOrAwayFromZero)), d = simd_dot(n, (a + b + c) / 3) / step
+                        let q = SIMD3<Int32>((n * 64).rounded(.toNearestOrAwayFromZero)), d = simd_dot(n, SIMD3(center.x, center.y, center.z)) / step
                         guard abs(d) < 1e9 else { continue }
                         let facing = UInt64(UInt32(bitPattern: q.x &* 16_641 &+ q.y &* 129 &+ q.z))
                         // Two grids half a step apart, so that neighbours never fall on two sides of a line in both.

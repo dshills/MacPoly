@@ -22,6 +22,28 @@ final class OverlappingSurfacesTests: XCTestCase {
 
     private func count(_ marks: [UInt32]) -> Int { marks.reduce(0) { $0 + $1.nonzeroBitCount } }
 
+    func testTranslatedRimKeepsBothTriangulationsInTheSamePlane() {
+        // A single lip quad from HypercarStudioReveal, wound in opposite
+        // directions with different diagonals. All four triangles overlap.
+        let corners: [SIMD3<Float>] = [
+            [-0.17043482, 0.0945, 0.2031163], [-0.1520835, 0.0945, 0.21719776],
+            [-0.15866856, 0.1134, 0.2266022], [-0.17781447, 0.1134, 0.21191102]
+        ]
+        let pose = simd_float4x4(columns: ([2.313705e-16, -1.042, 0, 0],
+            [1.1654723, 2.6201262e-16, -0.18459266, 0], [0.16300471, 2.892131e-17, 1.0291712, 0],
+            [-2.9, -0.89, -6.07, 1]))
+        let vertices = corners.map { PTVertex(positionAndU: SIMD4($0, 0), normalAndV: .zero) }
+        let front: [UInt32] = [0, 1, 2, 0, 2, 3], back: [UInt32] = [1, 0, 3, 1, 3, 2]
+        for indices in [front + back, back + front] {
+            let both = OverlappingSurfaces.Part(vertices: vertices, indices: indices[...], placements: [pose])
+            XCTAssertEqual(OverlappingSurfaces.marks([both]), [[15]])
+        }
+        var offset = pose
+        offset.columns.3.x += 0.001
+        let part = OverlappingSurfaces.Part(vertices: vertices, indices: front[...], placements: [pose, offset])
+        XCTAssertEqual(OverlappingSurfaces.marks([part]), [[]])
+    }
+
     func testMarksOnlyWhatOverlaps() {
         // A small tile on a large floor, a neighbour that shares an edge, and one just above.
         let floor = square([0, 0, 0], 4, cuts: 40), tile = square([0.52, 0, 0.52], 0.1), beside = square([4, 0, 0], 4), above = square([0, 0.01, 0], 1)
