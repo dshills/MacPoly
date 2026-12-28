@@ -216,10 +216,18 @@ Each route saves both graphs. The probe reopens all six projects, checks the sou
 
 The Debug run at `1175313ca` measured **−2.25 in all six reopened projects**. Both undo checks passed and all three routes refused the cycle. The output directory contains the saved projects, raw geometry in `captures.json` and the measurements in `report.json`.
 
-### Picking reflected copies
+### Picking and shading reflected copies
 
 Run `PolyMetalTests.PlacementMetalTests/testObjectInfoMirrorsPickTheSameFacesBeforeAndAfterRealization` on a Metal Mac. It hides the original tetrahedron, reads a relative shared copy on a host and repeats with **Realize Instances**. It tests an ordinary transform, a reflected source, a reflected host and a double reflection. Each case aims at each face from outside and inside, for 64 geometric rays and 64 offscreen visibility checks.
 
 The geometric picker hit all 64 expected faces. World hit positions and distances from the near plane were within 0.00001 scene units of the analytic values. The normal followed the outward direction for every retained copy. Realization reversed it only when the source and host had opposite determinant signs. Blender 5.3.0 on the M1 Pro also hit all 48 rays for the first three transforms. Its largest measured depth error was 0.00000178 scene units. Those ray queries include back faces.
 
-For the offscreen Metal ID pass, an exterior camera 0.4 units from the face clips at 0.41 so a triangle behind it cannot supply the same object ID. The test queries the visible ID directly. The front side was selectable and the culled side was empty in all 64 views. This checks single-sided geometry and the pick buffer. Shaded viewport pixels and pointer interactions remain separate checks.
+For the offscreen Metal ID pass, an exterior camera 0.4 units from the face clips at 0.41 so a triangle behind it cannot supply the same object ID. The test queries the visible ID directly. The front side was selectable and the culled side was empty in all 64 views. This checks single-sided geometry and the pick buffer.
+
+The same test also draws each view through the scene-lit viewport with a transparent background and no ambient light. The expected colors come from the transformed vertices. A red directional light shines onto the outward side, a blue light onto the inward side and four green lights shine along the plane in both directions of two perpendicular axes. A tilted normal can therefore collect green even when it points toward the correct side.
+
+The test reads the central 4 × 4 pixels of each 128 × 128 linear RGBA16Float frame before display conversion. A visible face must be opaque, the expected channel must exceed 0.1, and both other channels must stay below 0.001 in magnitude. A culled face must leave all four components zero.
+
+All **1,024 pixels** passed on the M4 Pro. Retained copies show the outward side for all four source and host transform pairs. Two realized pairs also show the outward side, and the two with a single reflection show the inward side. Across four faces per pair and sixteen pixels per face, that gives 384 red pixels, 128 blue and 512 transparent. Independent ray–triangle intersections confirmed that each sample reached only the intended triangle between the clip planes.
+
+These checks cover flat faces and the offscreen viewport draw path. Pointer interaction, display presentation and agreement with Blender’s rendered colors remain unverified.

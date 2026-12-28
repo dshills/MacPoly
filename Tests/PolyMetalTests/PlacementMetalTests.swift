@@ -83,6 +83,61 @@ final class PlacementMetalTests: XCTestCase {
         XCTAssertEqual(selection, [host])
     }
 
+    /// Red illuminates the outward normal. Blue illuminates its reverse.
+    /// Four grazing green lights expose a normal tilted in either tangent direction.
+    private func faceLights(_ root: CollectionID, outward: SIMD3<Double>, edge: SIMD3<Double>) -> [SceneObject] {
+        func sun(_ direction: SIMD3<Double>, _ color: SIMD3<Double>) -> SceneObject {
+            SceneObject(name: "Sun", collectionID: root,
+                        transform: CameraMath.cameraWorldTransform(eye: direction, target: .zero),
+                        kind: .light(LightData(kind: .directional, color: color, intensity: 3, castsShadows: false)))
+        }
+        let u = simd_normalize(edge), v = simd_cross(outward, u)
+        return [sun(outward, [1,0,0]), sun(-outward, [0,0,1])] + [u, -u, v, -v].map { sun($0, [0,1,0]) }
+    }
+
+    /// Read the scene-lit viewport before display conversion. No pick IDs or
+    /// debug color outputs enter this measurement.
+    private func assertFaceLighting(_ packet: RenderPacket, renderer: OffscreenRenderer,
+                                    visible: Bool, outside: Bool, label: String) throws {
+        func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 128, height: 128, mipmapped: false)
+            d.storageMode = format == .depth32Float ? .private : .shared
+            d.usage = [.renderTarget, .shaderRead]
+            return try XCTUnwrap(renderer.device.makeTexture(descriptor: d))
+        }
+        let color = try texture(.rgba16Float), depth = try texture(.depth32Float)
+        let encoder = renderer.sceneEncoder
+        let setup = encoder.buildLightingAndFrame(packet: packet, width: 128, height: 128,
+                                                   shadingMode: .sceneLit, transparentBackground: true)
+        XCTAssertEqual(setup.frame.lightCount, 6)
+        let table = ViewportDrawTable.prepare(packet: packet, xRay: false, previous: nil, cache: renderer.cache)
+        let command = try XCTUnwrap(renderer.commandQueue.makeCommandBuffer())
+        let metrics = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame,
+            lights: setup.lights, colorTarget: color, depthTarget: depth, shadowMap: nil, shadingMode: .sceneLit,
+            xRay: false, forRender: false, includeSelectionTint: false, viewportTable: table)
+        XCTAssertEqual(metrics.triangleCount, 4, label)
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed, label)
+
+        var patch = Array(repeating: SIMD4<Float16>.zero, count: 16)
+        patch.withUnsafeMutableBytes {
+            color.getBytes($0.baseAddress!, bytesPerRow: 4 * MemoryLayout<SIMD4<Float16>>.stride,
+                           from: MTLRegionMake2D(62, 62, 4, 4), mipmapLevel: 0)
+        }
+        for pixel in patch {
+            if visible {
+                let lit = outside ? pixel.x : pixel.z
+                let reverse = outside ? pixel.z : pixel.x
+                guard pixel.w == 1, lit.isFinite, lit > 0.1, abs(reverse) < 0.001, abs(pixel.y) < 0.001 else {
+                    return XCTFail("Unexpected light in \(label): \(pixel)")
+                }
+            } else if pixel != .zero {
+                return XCTFail("Culled face shaded in \(label): \(pixel)")
+            }
+        }
+    }
+
     /// Aim at face centroids, independently of the mesh evaluator. A retained
     /// normal follows the inverse transpose. Realization also bakes the sign
     /// of the source-to-host determinant into the face winding.
@@ -114,20 +169,25 @@ final class PlacementMetalTests: XCTestCase {
                 let host = SceneObject(name: "Host", collectionID: root, transform: Transform(scale: [hx,1,1]),
                     kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
                 scene.meshes = [cube.meshID: cube, tetra.meshID: tetra]
+                scene.environment.ambientIntensity = 0
+                scene.calibratedLighting = false
+                scene.realisticSurfaces = false
                 let evaluator = SceneEvaluator()
                 for (index, face) in faces.enumerated() {
                     let a = world[face[0]], b = world[face[1]], c = world[face[2]]
                     let target = (a+b+c)/3
                     let cross = simd_normalize(simd_cross(b-a,c-a))
                     let outward = simd_dot(cross, target-center) < 0 ? -cross : cross
+                    let lamps = faceLights(root, outward: outward, edge: b-a)
                     let normal = realize && sx * hx < 0 ? -outward : outward
                     for outside in [true, false] {
                         let eye = outside ? target + 0.4 * outward : center
                         let camera = SceneObject(name: "Camera", collectionID: root,
                             transform: CameraMath.cameraWorldTransform(eye: eye, target: target, up: [0.2,1,0.1]),
                             kind: .camera(CameraData(projection: .orthographic(width: 0.5), nearClip: 0.05, farClip: outside ? 0.41 : 20)))
-                        scene.objects = [host.id: host, source.id: source, camera.id: camera]
-                        scene.objectOrder = [host.id, source.id, camera.id]
+                        let objects = [host, source, camera] + lamps
+                        scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
+                        scene.objectOrder = objects.map(\.id)
                         scene.collections[root]?.objectIDs = scene.objectOrder
                         scene.renderSettings.activeCameraID = camera.id
                         scene.revision += 1
@@ -147,6 +207,9 @@ final class PlacementMetalTests: XCTestCase {
                         let buffer = try renderer.renderObjectPickIDBuffer(packet: packet, viewport: viewport)
                         let visible = PickService.visibleObjectSelection(at: [64,64], viewport: viewport,
                                                                         packet: packet, buffer: buffer)
+                        let facesCamera = simd_dot(normal, eye-target) > 0
+                        let label = "source=\(sx) host=\(hx) realized=\(realize) face=\(index) outside=\(outside)"
+                        try assertFaceLighting(packet, renderer: renderer, visible: facesCamera, outside: outside, label: label)
                         if outside != (realize && sx * hx < 0) {
                             guard case .hit(let pick) = visible else { return XCTFail("Culled a front face \(face)") }
                             XCTAssertEqual(pick.objectID, host.id)
