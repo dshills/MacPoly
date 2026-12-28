@@ -160,3 +160,13 @@ A constant float stored on faces, edges or corners follows the same incidence ru
 To repeat the loose-point check, use the direct loose-vertices join above with the points on A. Store a constant 7 named `Tag` on faces after the join. With the vertex inspection setup above, the three loose points read zero, followed by eight sevens on the box. Repeat with edges and face corners. The editor, MCP and Python returned these same eleven values in each case. Reopening preserved the results and undo restored the source in the editor. The integrated editor also matched the 592 values in the mixed-domain check above after save and reopen.
 
 A corner layer has no rows for loose vertices or wires. When joining a vertex layer with a same-name corner float layer, reading back the result on an isolated vertex gives zero in both applications. Use separate names to retain those isolated values. The constant-field correction covers floats. Other field types need separate verification.
+
+### Moving a reflected Object Info copy with the pointer
+
+With the arm64 Debug app built on a Metal Mac, run `python3 Scripts/Parity/visibility.py --derived-data .build/DerivedData --out .build/visibility-1`. Use a fresh output directory. The [probe](../Scripts/Parity/visibility.swift) sends mouse and Escape events to the native viewport in an isolated hidden window. It uses the Debug hook to mark the current frame as displayed, then the viewport's Metal ID pass handles selection.
+
+The **Object Info** graph uses Original space so moving the host moves the copy. Its tetrahedron has unequal scales and a quarter turn about Z. A small cube sits behind the projected triangle. The first click must select the host, with the stable placement ID only for a retained copy. A click inside the bounding box but outside the triangle must clear selection.
+
+An orthographic width of 8 across 800 logical points gives 100 points per scene unit. Dragging the Move tool's XY handle 200 points right and 50 up must move the host by (2, 0.5, 0) within 0.000001 scene units. Escape must restore the original scene without a history step. A completed drag must create one step, expose the cube at the old position and make the copy selectable at the new one. Undo and redo must restore both scene contents and pick results.
+
+All eight cases passed on the M4 Pro, crossing ordinary and reflected hosts, retained and realized copies, and 1× and 2× drawable scales. This exercises the pointer handlers and the editor's transform history. Physical input routing, visible display presentation and Blender interaction timing remain unverified.
