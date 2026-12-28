@@ -218,25 +218,32 @@ struct GeometryCurveSet: Sendable {
                                          spacing: mode == "evaluated" ? nil : length,
                                          limit: min(budget, GeometryInstanceSet.limit)) { j, lo, hi, t, fraction in
                     let a = frames[lo], b = frames[hi]
-                    var tangent = a.tangent, normal = a.normal
+                    // Adjust the endpoint frames before interpolation. On a hairpin
+                    // the original interpolated tangent can be opposite the blended
+                    // bisectors, leaving the rotation axis (and roll) undefined.
+                    func axes(_ index: Int) -> (tangent: SIMD3<Double>, normal: SIMD3<Double>) {
+                        let frame = frames[index]
+                        guard spline.basis == .poly else { return (frame.tangent, frame.normal) }
+                        let along = Self.polyTangent(frames, index, closed: closed)
+                        return (along, simd_quatd(from: frame.tangent, to: along).act(frame.normal))
+                    }
+                    let left = axes(lo)
+                    var tangent = left.tangent, normal = left.normal
                     if t != 0 {
-                        let left = simd_quatd(simd_double3x3(a.tangent, a.normal, a.binormal))
-                        let right = simd_quatd(simd_double3x3(b.tangent, b.normal, b.binormal))
-                        let turn = simd_slerp(left, right, t)
+                        let right = axes(hi)
+                        let start = simd_double3x3(left.tangent, left.normal, simd_cross(left.tangent, left.normal))
+                        let end = simd_double3x3(right.tangent, right.normal, simd_cross(right.tangent, right.normal))
+                        let turn = simd_slerp(simd_quatd(start), simd_quatd(end), t)
                         tangent = turn.act([1, 0, 0])
                         normal = turn.act([0, 1, 0])
-                    }
-                    if spline.basis == .poly {
-                        // Blender interpolates tangents linearly before normalization.
-                        // Rotate the tilted normal with the correction to keep local X forward.
-                        var direction = Self.polyTangent(frames, lo, closed: closed)
-                        if t != 0 {
-                            direction += (Self.polyTangent(frames, hi, closed: closed) - direction) * t
-                        }
-                        if simd_length_squared(direction) > 1e-18 {
-                            let forward = simd_normalize(direction)
-                            normal = simd_quatd(from: tangent, to: forward).act(normal)
-                            tangent = forward
+                        if spline.basis == .poly {
+                            // Blender blends tangents linearly before normalization.
+                            let direction = left.tangent + (right.tangent - left.tangent) * t
+                            if simd_length_squared(direction) > 1e-18 {
+                                let forward = simd_normalize(direction)
+                                normal = simd_quatd(from: tangent, to: forward).act(normal)
+                                tangent = forward
+                            }
                         }
                     }
                     append(j, a.position + (b.position - a.position) * t, tangent, normal, fraction)

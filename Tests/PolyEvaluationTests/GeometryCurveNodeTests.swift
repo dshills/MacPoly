@@ -180,6 +180,38 @@ final class GeometryCurveNodeTests: XCTestCase {
         XCTAssertEqual(byLength[2].normal, [0, 1, 0])
     }
 
+    func testPolyHairpinPreservesPlanarFrameAtOppositeTangents() throws {
+        // At the middle of the short edge, weighted tangents interpolate to +X
+        // but the two angle bisectors interpolate to -X in either plane.
+        for xy in [true, false] {
+            let bend = xy ? SIMD3<Double>(0, 3, 0) : SIMD3<Double>(0, 0, 3)
+            let left = SIMD3<Double>(4, 0, 0) + bend
+            let right = SIMD3<Double>(4, 0, 0) - bend
+            let a = SIMD3<Double>(1, 0, 0), b = -a
+            // Eight segments keep corner parameters exactly representable.
+            // Rounding in a three-segment version can mask the midpoint flip.
+            let vertices = [a - 3 * left, a - 2 * left, a - left, a, b,
+                            b + right, b + 2 * right, b + 3 * right, b + 4 * right]
+            for tilt in [0.0, 0.4] {
+                let path = try GeometryCurveSet([CurveSource(points: vertices.map { CurvePoint($0, tilt: tilt) })])
+                var budget = 297
+                let points = try path.points(count: nil, length: 0.125, mode: "blenderLength",
+                                             upright: false, namespace: 3, budget: &budget)
+                XCTAssertEqual(points.count, 297)
+                XCTAssertEqual(budget, 0)
+                for (index, point) in points.enumerated() {
+                    let tangent = try XCTUnwrap(point.curve).tangent
+                    let untilted = xy ? SIMD3(-tangent.y, tangent.x, 0) : SIMD3(0, 1, 0)
+                    let expected = simd_quatd(angle: tilt, axis: tangent).act(untilted)
+                    XCTAssertEqual(simd_distance(point.normal, expected), 0, accuracy: 1e-8, "XY=\(xy) at \(index)")
+                    if index == 128 {
+                        XCTAssertEqual(simd_distance(tangent, [-1, 0, 0]), 0, accuracy: 1e-8)
+                    }
+                }
+            }
+        }
+    }
+
     func testPolyDirectionsAreUnitAndScaleIndependent() throws {
         func directions(_ scale: Double, _ mode: String) throws -> [SIMD3<Double>] {
             let path = try GeometryCurveSet([CurveSource(points: [
