@@ -4348,7 +4348,7 @@ struct StudioScenePortraitView: View {
                     strandControls(style).padding(.trailing, 8)
                 }
             } else if portrait.page == .appearance {
-                appearanceControls
+                ScrollView { appearanceControls.padding(.trailing, 8) }
             } else if portrait.photoPage {
                 photoControls
             } else {
@@ -4680,12 +4680,12 @@ struct StudioScenePortraitView: View {
     private var appearanceControls: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("APPEARANCE").font(.caption.bold()).foregroundStyle(gold)
-            ForEach(StudioScenePortrait.Attribute.allCases, id: \.self) { item in
+            ForEach(portrait.attributes, id: \.self) { item in
                 let value = Binding<Double>(
                     get: { portrait.view.appearance[keyPath: item.path] },
                     set: { portrait.adjust(item, to: $0) })
                 let locked = portrait.protectedAttributes.contains(item)
-                let key = item == .age ? "age" : "skinTone"
+                let key = item.labels.key
                 VStack(spacing: 5) {
                     HStack {
                         Text(item.rawValue).fontWeight(.medium)
@@ -4708,18 +4708,22 @@ struct StudioScenePortraitView: View {
                         .accessibilityLabel(item.rawValue).accessibilityIdentifier("studio.profile." + key)
                         .accessibilityValue(Text(String(format: "%+.0f", value.wrappedValue * 100)))
                     HStack {
-                        Text(item == .age ? "Younger" : "Deeper")
+                        Text(item.labels.low)
                         Spacer()
                         Text("0")
                         Spacer()
-                        Text(item == .age ? "Older" : "Lighter")
+                        Text(item.labels.high)
                     }.font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            if portrait.appearance.hasLipFinish {
+                Text("Lip tint changes pigment. Gloss changes how the lips catch the light. Both keep the original texture.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let iris = portrait.view.appearance.irisColor { irisControls(iris) }
             Button("Restore saved values") {
                 if let iris = portrait.initialAppearance.irisColor { portrait.tintIris(iris) }
-                for item in StudioScenePortrait.Attribute.allCases {
+                for item in portrait.attributes {
                     portrait.adjust(item, to: portrait.initialAppearance[keyPath: item.path])
                 }
             }.disabled(portrait.appearance == portrait.initialAppearance)

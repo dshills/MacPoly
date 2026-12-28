@@ -25,6 +25,7 @@ import PolyEvaluation
         let checkLook = CommandLine.arguments.last == "--appearance"
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
+        let lips = CommandLine.arguments.last == "--lips"
         let irises = CommandLine.arguments.last == "--iris"
         let turn = CommandLine.arguments.last == "--turn"
         let numbers = CommandLine.arguments.last == "--numbers"
@@ -56,7 +57,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || numbers || turn || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || numbers || turn || irises || lips || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -800,6 +801,84 @@ import PolyEvaluation
                 precondition(abs(m.hairRoughness - n.hairRoughness) < 1e-12)
             }
             print("PASS strands, guide identity, budget, locked hair, luster, undo, redo, reopen and restore", hash)
+            return
+        }
+        if lips {
+            let actor = portrait.person
+            let slot = scene.objects[actor]!.kind.meshData!.materialSlots[6]!
+            let originalLip = scene.materials[slot]!
+            let saved = portrait.appearance
+            precondition(saved.hasLipFinish && saved.lipTint == 0 && saved.lipGloss == 0)
+            portrait.page = .appearance
+            portrait.frame = 48
+            try await capture("Base")
+            try await press("lock.lipTint")
+            portrait.adjust(.tint, to: 0.8)
+            portrait.adjust(.gloss, to: -1.001)
+            precondition(!portrait.changed)
+            try await press("lock.lipTint")
+            portrait.adjust(.tint, to: -0.45)
+            portrait.adjust(.gloss, to: -0.6)
+            try await capture("Matte")
+            try await press("zero.lipTint")
+            try await press("zero.lipGloss")
+            precondition(portrait.appearance == saved)
+            portrait.adjust(.tint, to: 0.68)
+            portrait.adjust(.gloss, to: 0.55)
+            try await capture("Rose")
+            precondition(portrait.ready && editor.committedSnapshot.semanticHash() == original)
+            try await press("original")
+            try await capture("Compare")
+            precondition(portrait.view.appearance == saved && !portrait.ready)
+            try await press("original")
+            try await capture("Restore")
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let edited = after.semanticHash()
+            precondition(original != edited && scene.clips == after.clips && scene.objects == after.objects)
+            precondition(scene.images == after.images && scene.grooms == after.grooms)
+            let result = after.materials[slot]!
+            precondition(result.baseColorFactor.y < originalLip.baseColorFactor.y && result.roughnessFactor < originalLip.roughnessFactor)
+            var expected = originalLip
+            expected.baseColorFactor = result.baseColorFactor
+            expected.roughnessFactor = result.roughnessFactor
+            precondition(result == expected && scene.materials.keys.allSatisfy {
+                $0 == slot || scene.materials[$0] == after.materials[$0]
+            })
+            var artist = scene
+            var duplicate = scene.objects[actor]!.kind.meshData!
+            duplicate.materialSlots[5] = slot
+            artist.objects[actor]?.kind = .mesh(duplicate)
+            var unsafe = StudioPortraitAppearance(in: artist, person: actor)
+            precondition(!unsafe.hasLipFinish)
+            unsafe.lipGloss = 0.5
+            let denied = try? unsafe.edit(in: artist, person: actor)
+            precondition(denied == nil)
+            artist = scene
+            artist.propertyAnimation = PropertyAnimation(drivers: [
+                PropertyDriver(target: AnimatedPath(slot.rawValue, .roughness), expression: "0.4")])
+            precondition(!StudioPortraitAppearance(in: artist, person: actor).hasLipFinish)
+            let track = PropertyCurve(clipID: scene.renderSettings.activeClipID!,
+                                      target: AnimatedPath(slot.rawValue, .baseGreen),
+                                      keys: [Keyframe(tick: 0, value: .scalar(0.5))])
+            artist.propertyAnimation = PropertyAnimation(curves: [track])
+            precondition(!StudioPortraitAppearance(in: artist, person: actor).hasLipFinish)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == edited)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            let look = StudioPortraitAppearance(in: reopened, person: actor)
+            precondition(!reopened.isReadOnly && reopened.semanticHash() == edited && look == portrait.appearance)
+            let reset = try saved.edit(in: reopened, person: actor)
+            let back = try DocumentReducer.apply(command: reset, to: reopened, selection: .init(),
+                                                 nextRevision: reopened.revision).get().snapshot
+            let restored = back.materials[slot]!
+            precondition(simd_length(restored.baseColorFactor - originalLip.baseColorFactor) < 1e-12 &&
+                         abs(restored.roughnessFactor - originalLip.roughnessFactor) < 1e-12)
+            precondition(back.propertyAnimation == scene.propertyAnimation)
+            print("PASS lip pigment and gloss, locks, maps, refusal, isolation, history, reopen and reversal", edited)
             return
         }
         if irises {

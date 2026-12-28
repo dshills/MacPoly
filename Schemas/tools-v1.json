@@ -29994,6 +29994,14 @@
             "minItems" : 3,
             "type" : "array"
           },
+          "lipGloss" : {
+            "description" : "Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.",
+            "type" : "number"
+          },
+          "lipTint" : {
+            "description" : "Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.",
+            "type" : "number"
+          },
           "profilePhoto" : {
             "description" : "Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.",
             "type" : "string"

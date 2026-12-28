@@ -634,6 +634,8 @@ extension MCPToolRegistry {
                     "hairClump": S.number("Iona strand portrait only. Group ends together from 0 (open) to 1 (tight)."),
                     "hairFlyaways": S.number("Iona strand portrait only. Variation along the loose fibers from 0 to 1."),
                     "hairLuster": S.number("Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky)."),
+                    "lipTint": S.number("Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve."),
+                    "lipGloss": S.number("Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve."),
                     "irisColor": S.vec3("Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep."),
                     "skinTone": S.number("Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve."),
                     "cranialDepthMM": S.number("Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits."),
@@ -759,6 +761,10 @@ extension MCPToolRegistry {
                         face["hairRoots"] = text(tint.roots)
                         face["hairTips"] = text(tint.tips)
                     }
+                }
+                if appearance.hasLipFinish {
+                    face["lipTint"] = .double(appearance.lipTint)
+                    face["lipGloss"] = .double(appearance.lipGloss)
                 }
                 if let iris = appearance.irisColor { face["irisColor"] = .from(iris) }
                 face["cranialDepthMM"] = .double(depth.millimeters)
@@ -944,11 +950,12 @@ extension MCPToolRegistry {
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
         var photoFit: [ShapeKey]?
+        let lipFinish = args["lipTint"] != nil || args["lipGloss"] != nil
         let styling = ["hairRoots", "hairTips", "hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
         if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
             guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
                   args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
-                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling else {
+                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling, !lipFinish else {
                 throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
             }
             func photo(_ name: String) throws -> CGImage {
@@ -987,7 +994,7 @@ extension MCPToolRegistry {
                 commands.append(.setShapeKeyWeight(objectID: id, shapeKeyID: key.id, weight: weight))
             }
         }
-        if args["age"] != nil || args["skinTone"] != nil || args["irisColor"] != nil || styling {
+        if args["age"] != nil || args["skinTone"] != nil || args["irisColor"] != nil || styling || lipFinish {
             guard args["face"] == nil else { throw Self.refused("Review procedural face settings separately.") }
             var look = StudioPortraitAppearance(in: scene, person: id)
             if let input = args["age"] {
@@ -997,6 +1004,19 @@ extension MCPToolRegistry {
             if let input = args["skinTone"] {
                 guard let value = input.doubleValue else { throw Self.refused("Use a numeric skinTone offset.") }
                 look.skinTone = value
+            }
+            if lipFinish {
+                guard look.hasLipFinish else {
+                    throw Self.refused("Choose a portrait with a separate mapped lip material without driven color or roughness.")
+                }
+                if let input = args["lipTint"] {
+                    guard let value = input.doubleValue else { throw Self.refused("Use a number for lipTint.") }
+                    look.lipTint = value
+                }
+                if let input = args["lipGloss"] {
+                    guard let value = input.doubleValue else { throw Self.refused("Use a number for lipGloss.") }
+                    look.lipGloss = value
+                }
             }
             if let input = args["irisColor"] {
                 guard let rgb = input.vec3Value, input.arrayValue?.count == 3 else {
@@ -1048,7 +1068,7 @@ extension MCPToolRegistry {
             }
             if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, hair, face or weights to review.") }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.

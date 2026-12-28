@@ -15045,6 +15045,10 @@ pub struct CharacterStudioEditTool<'a> {
     pub height_meters: Option<f64>,
     /// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
     pub iris_color: Option<Vector>,
+    /// Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.
+    pub lip_gloss: Option<f64>,
+    /// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
+    pub lip_tint: Option<f64>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
@@ -15067,6 +15071,8 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("hairTips", &self.hair_tips);
         out.optional("heightMeters", &self.height_meters);
         out.optional("irisColor", &self.iris_color);
+        out.optional("lipGloss", &self.lip_gloss);
+        out.optional("lipTint", &self.lip_tint);
         out.optional("profilePhoto", &self.profile_photo);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);

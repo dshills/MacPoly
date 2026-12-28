@@ -5716,10 +5716,26 @@ private actor CharacterStudioPreview {
     let initialAppearance: StudioPortraitAppearance
     private(set) var appearance: StudioPortraitAppearance
     enum Attribute: String, CaseIterable {
-        case age = "Age", tone = "Skin Tone"
+        case age = "Age", tone = "Skin Tone", tint = "Lip tint", gloss = "Lip gloss"
         var path: WritableKeyPath<StudioPortraitAppearance, Double> {
-            self == .age ? \.age : \.skinTone
+            switch self {
+            case .age: \.age
+            case .tone: \.skinTone
+            case .tint: \.lipTint
+            case .gloss: \.lipGloss
+            }
         }
+        var labels: (key: String, low: String, high: String) {
+            switch self {
+            case .age: ("age", "Younger", "Older")
+            case .tone: ("skinTone", "Deeper", "Lighter")
+            case .tint: ("lipTint", "Pale", "Rose")
+            case .gloss: ("lipGloss", "Matte", "Glossy")
+            }
+        }
+    }
+    var attributes: [Attribute] {
+        appearance.hasLipFinish ? Attribute.allCases : [.age, .tone]
     }
     var protectedAttributes = Set<Attribute>()
     var irisLocked = false
@@ -5733,7 +5749,7 @@ private actor CharacterStudioPreview {
     }
 
     func adjust(_ attribute: Attribute, to value: Double) {
-        guard supportsPhotos, !comparing, !protectedAttributes.contains(attribute),
+        guard supportsPhotos, !comparing, attributes.contains(attribute), !protectedAttributes.contains(attribute),
               StudioPortraitAppearance.range.contains(value), appearance[keyPath: attribute.path] != value else { return }
         appearance[keyPath: attribute.path] = value
         refined = false

@@ -1113,6 +1113,11 @@ public struct StudioCranialDepth: Sendable {
 public struct StudioPortraitAppearance: Equatable, Sendable {
     public var age: Double
     public var skinTone: Double
+    public var lipTint: Double
+    public var lipGloss: Double
+    public let hasLipFinish: Bool
+    private static let tintKey = "Studio.LipTint"
+    private static let glossKey = "Studio.LipGloss"
     /// Linear RGB on the paired iris surfaces. No extra stored appearance property.
     public var irisColor: SIMD3<Double>?
 
@@ -1226,6 +1231,9 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         age = read(Self.ageKey)
         skinTone = read(Self.toneKey)
+        lipTint = read(Self.tintKey)
+        lipGloss = read(Self.glossKey)
+        hasLipFinish = Self.canFinishLips(in: scene, person: person)
         if let depth = StudioCranialDepth(in: scene, person: person),
            let groom = scene.grooms[depth.hair], groom.segmentCount > 0,
            let data = scene.objects[depth.hair]?.kind.meshData,
@@ -1242,6 +1250,24 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             let color = material.baseColorFactor
             irisColor = SIMD3(color.x, color.y, color.z)
         }
+    }
+
+    // The dedicated lip atlas carries the grooves. Leave it bound, even
+    // when a complexion edit in the same transaction rebuilds the face.
+    private static func canFinishLips(in scene: DocumentSnapshot, person: ObjectID) -> Bool {
+        guard let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 13,
+              let id = body.materialSlots[6], let m = scene.materials[id],
+              let skin = body.materialSlots[0], let image = m.baseColorTexture?.imageID,
+              image != scene.materials[skin]?.baseColorTexture?.imageID,
+              m.shaderGraph == nil, m.normalTexture != nil,
+              m.roughnessFactor > 0, m.roughnessFactor < 1,
+              (0..<3).allSatisfy({ m.baseColorFactor[$0] > 0 && m.baseColorFactor[$0] < 1 }),
+              scene.objectsUsingMaterial(id) == [person], body.materialSlots.filter({ $0 == id }).count == 1
+        else { return false }
+        let channels: Set<AnimatedChannel> = [.baseRed, .baseGreen, .baseBlue, .roughness]
+        func driven(_ path: AnimatedPath) -> Bool { path.owner == id.rawValue && channels.contains(path.channel) }
+        guard let animation = scene.propertyAnimation else { return true }
+        return !animation.curves.contains { driven($0.target) } && !animation.drivers.contains { driven($0.target) }
     }
 
     private static func scatter(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
@@ -1279,6 +1305,12 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         guard [age, skinTone, start.age, start.skinTone].allSatisfy(Self.range.contains) else {
             throw PolyCoreError.invalidOperation("Age and Skin Tone are relative values between −1 and 1.")
         }
+        let lipsChanged = start.lipTint != lipTint || start.lipGloss != lipGloss
+        if lipsChanged {
+            guard start.hasLipFinish, [lipTint, lipGloss, start.lipTint, start.lipGloss].allSatisfy(Self.range.contains) else {
+                throw PolyCoreError.invalidOperation("Use lip tint and gloss from −1 to 1 on an independent mapped lip material without color or roughness animation.")
+            }
+        }
         guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
               let depth = StudioCranialDepth(in: scene, person: person),
               let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 13,
@@ -1303,7 +1335,8 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             if next != groom { edits.append(.setGroom(objectID: depth.hair, groom: next)) }
         }
         for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone),
-                                  (Self.lusterKey, shine, priorShine)] where value != old {
+                                  (Self.lusterKey, shine, priorShine),
+                                  (Self.tintKey, lipTint, start.lipTint), (Self.glossKey, lipGloss, start.lipGloss)] where value != old {
             let property = CustomProperty(objectID: person, key: key, value: value)
             guard !animation.curves.contains(where: { $0.target == property.path }),
                   !animation.drivers.contains(where: { $0.target == property.path || $0.variables.values.contains(property.path) }) else {
@@ -1312,7 +1345,7 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             animation.custom.removeAll { $0.path == property.path }
             if value != 0 { animation.custom.append(property) }
         }
-        if age != start.age || skinTone != start.skinTone || shine != priorShine {
+        if age != start.age || skinTone != start.skinTone || shine != priorShine || lipsChanged {
             edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation))
         }
         if irisColor != start.irisColor {
@@ -1424,10 +1457,8 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
         }
 
-        if age == start.age && skinTone == start.skinTone {
-            return .batch(commands: edits, label: "Edit portrait appearance")
-        }
-        for slot in [0, 1, 6, 12] {
+        let skinChanged = age != start.age || skinTone != start.skinTone
+        for slot in [0, 1, 6, 12] where skinChanged || (slot == 6 && lipsChanged) {
             guard let id = body.materialSlots[slot] else { continue }
             var m = try unique(id, person)
             if let atlas, slot == 0 || slot == 6, m.baseColorTexture?.imageID == atlas.was {
@@ -1442,6 +1473,16 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
             if slot == 0 {
                 m.roughnessFactor = shift(m.roughnessFactor, (age - start.age) * 0.52)
+            }
+            if slot == 6 && lipsChanged {
+                // Concentrate rose pigment without clipping the highlight or
+                // baking the underlying skin tone into a second texture.
+                let delta = lipTint - start.lipTint
+                let strength = SIMD3<Double>(-0.80, -1.74, -0.92)
+                for channel in 0..<3 {
+                    m.baseColorFactor[channel] = shift(m.baseColorFactor[channel], delta * strength[channel])
+                }
+                m.roughnessFactor = shift(m.roughnessFactor, -1.12 * (lipGloss - start.lipGloss))
             }
             if scene.materials[id] != m { edits.append(.updateMaterial(material: m)) }
         }

@@ -14,7 +14,7 @@ TURNS = [(0, 0, 1), (-34, 12, 1.28), (65, -9, 1.14)]
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False, numbers=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False, numbers=False, lips=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -203,6 +203,23 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                 applied = call("apply", checkpoint=review["checkpoint"], accept=True)
                 assert call("inspect", character="Iona")["state"]["face"]["irisColor"] == target
                 return applied["semanticHash"]
+            if lips:
+                def finish(data):
+                    return data["face"]["lipTint"], data["face"]["lipGloss"]
+                for fields in (dict(lipTint=1.0001), dict(lipGloss=-1.1), dict(lipGloss="rose"),
+                               dict(lipGloss=.75, frontPhoto="Front", profilePhoto="Side")):
+                    rejected = ask("tools/call", dict(name="character_studio_review",
+                                   arguments=dict(character="Iona", **fields)))
+                    assert rejected.get("isError")
+                proposal = call("review", character="Iona", lipTint=.68, lipGloss=.55)
+                assert finish(proposal["before"]) == (0, 0)
+                assert finish(proposal["after"]) == (.68, .55)
+                assert finish(call("inspect", character="Iona")["state"]) == (0, 0)
+                accepted = call("apply", checkpoint=proposal["checkpoint"], accept=True)
+                assert finish(call("inspect", character="Iona")["state"]) == (.68, .55)
+                partial = call("review", character="Iona", lipGloss=-.8, skinTone=.1)
+                assert finish(partial["after"]) == (.68, -.8)
+                return accepted["semanticHash"]
             if appearance:
                 def pair(data):
                     return data["face"]["age"], data["face"]["skinTone"]
@@ -271,16 +288,18 @@ def compare_glance(source, saved, native):
     assert [x for x in a if x['path'] != 'scene.json'] == [x for x in b if x['path'] != 'scene.json']
 
 
-def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, revisits=None, numbers=False):
+def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, revisits=None, numbers=False, lips=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze, revisits=revisits, numbers=numbers)
+        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze, revisits=revisits, numbers=numbers, lips=lips)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
         if pins:
             settings = 'weights={"Cheek contour":0.5}'
+        if lips:
+            settings = "lip_tint=.68, lip_gloss=.55"
         if numbers:
             settings = 'weights={"Cheek contour":0.70125}'
         if tint:
@@ -395,6 +414,9 @@ def compare_pixels(folder, lighting=False, turn=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[-1] == "--lips":
+        compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), lips=True)
+        sys.exit(0)
     if sys.argv[-1] == "--numbers":
         compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), numbers=True)
         sys.exit(0)

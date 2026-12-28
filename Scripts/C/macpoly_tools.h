@@ -10953,6 +10953,8 @@ typedef struct {
     const char *hair_tips; /* Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
     mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
     mp_vector iris_color; /* Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
+    mp_number lip_gloss; /* Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve. */
+    mp_number lip_tint; /* Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
@@ -10973,6 +10975,8 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_text(&w, "hairTips", settings.hair_tips);
     mp_set_number(&w, "heightMeters", settings.height_meters);
     mp_set_vector(&w, "irisColor", settings.iris_color);
+    mp_set_number(&w, "lipGloss", settings.lip_gloss);
+    mp_set_number(&w, "lipTint", settings.lip_tint);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);

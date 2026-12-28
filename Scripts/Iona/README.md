@@ -752,3 +752,21 @@ on `character_studio_edit` and `scene.tools.character_studio_edit`.
 Use `cranialDepthMM` or the Python argument `cranial_depth_mm` for depth
 in millimeters. Use `--numbers` in both portrait checks with the gaze
 project to compare a precise cheek edit, including save and reopen.
+
+### Lip finish
+
+In Scene portrait → Appearance, Lip tint goes from pale to rose and Lip
+gloss from matte to glossy. These are relative adjustments. Zero returns
+to the underlying pigment and roughness, including any Skin Tone changes.
+The lock protects each slider from direct edits and resets in this
+session. The face atlas, lip grooves, smile curves and skin weights stay
+intact. The controls require independent textured lips with a separate
+color map, a normal map and unanimated color and roughness. Materials
+with a custom shader are left alone.
+
+Use `character_studio_review` with `lipTint` and `lipGloss`, or script with
+`scene.tools.character_studio_edit(character="Iona", lip_tint=.68, lip_gloss=.55)`.
+The tool range is −1 to 1, corresponding to −100 to +100 in the panel.
+Omit a value to preserve it. Both portrait checks accept `--lips` on
+the glance study. They compare editable packages, material isolation,
+locks, rejected settings, history and restoration after reopening.

@@ -8754,6 +8754,10 @@ export interface CharacterStudioEditTool {
   readonly heightMeters?: number;
   /** Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
   readonly irisColor?: Vector;
+  /** Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve. */
+  readonly lipGloss?: number;
+  /** Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
+  readonly lipTint?: number;
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
   readonly profilePhoto?: string;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
