@@ -14,7 +14,7 @@ TURNS = [(0, 0, 1), (-34, 12, 1.28), (65, -9, 1.14)]
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False, numbers=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -140,8 +140,8 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                 redo = tool("scene_redo", {})["semanticHash"]
                 assert undo != redo
                 return redo
-            if pins or revisits:
-                weight = .72 if revisits else .5
+            if pins or revisits or numbers:
+                weight = .70125 if numbers else (.72 if revisits else .5)
                 def cheek():
                     return next(k['weight'] for k in call("inspect", character="Iona")["state"]["shapeKeys"]
                                 if k["name"] == "Cheek contour")
@@ -271,16 +271,18 @@ def compare_glance(source, saved, native):
     assert [x for x in a if x['path'] != 'scene.json'] == [x for x in b if x['path'] != 'scene.json']
 
 
-def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, revisits=None):
+def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, revisits=None, numbers=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze, revisits=revisits)
+        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze, revisits=revisits, numbers=numbers)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
         if pins:
             settings = 'weights={"Cheek contour":0.5}'
+        if numbers:
+            settings = 'weights={"Cheek contour":0.70125}'
         if tint:
             settings = 'hair_roots="#B1937C", hair_tips="#FFF3E1"'
         if strands:
@@ -393,6 +395,9 @@ def compare_pixels(folder, lighting=False, turn=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[-1] == "--numbers":
+        compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), numbers=True)
+        sys.exit(0)
     if sys.argv[-1] == "--review":
         cli, source, native = (Path(arg).resolve() for arg in sys.argv[1:4])
         compare(cli, source, native, revisits=native.parent)

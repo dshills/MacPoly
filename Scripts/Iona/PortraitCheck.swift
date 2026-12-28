@@ -27,6 +27,7 @@ import PolyEvaluation
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
         let turn = CommandLine.arguments.last == "--turn"
+        let numbers = CommandLine.arguments.last == "--numbers"
         let review = CommandLine.arguments.last == "--review"
         let lighting = CommandLine.arguments.last == "--lighting"
         let gaze = CommandLine.arguments.last == "--gaze"
@@ -55,7 +56,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || turn || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || numbers || turn || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -169,6 +170,68 @@ import PolyEvaluation
             precondition(portrait.orbit == nil && portrait.threeViews)
             precondition(editor.committedSnapshot.semanticHash() == original)
             print("PASS orbit, drag, range, zoom, camera geometry, reset, exit and angles without edits")
+            return
+        }
+        if numbers {
+            portrait.region = .cheeks
+            portrait.frame = 48
+            let cheek = portrait.keys.firstIndex { $0.name == "Cheek contour" }!
+            let lip = portrait.keys.firstIndex { $0.name == "Lip projection" }!
+            let skull = portrait.baseCount - 1
+            precondition(portrait.keys[skull].id == nil)
+            portrait.enterNumber(skull)
+            portrait.acceptNumber(skull)
+            precondition(portrait.values == initial && !portrait.changed)
+            portrait.enterNumber(skull)
+            for bad in ["", "183.999", "210.01", "1e3", "NaN", "189.2mm", "1.2.3"] {
+                portrait.numberText = bad
+                portrait.acceptNumber(skull)
+                precondition(portrait.parsedNumber == nil && portrait.numberIndex == skull && !portrait.changed)
+            }
+            portrait.numberText = "195.25"
+            precondition(portrait.parsedNumber == 195.25)
+            portrait.numberIndex = nil
+            try await capture("Initial")
+            try await press("number.\(cheek)")
+            precondition(portrait.numberIndex == cheek)
+            portrait.numberText = "70.125"
+            try await capture("Input")
+            try await press("cancelNumber")
+            precondition(portrait.numberIndex == nil && !portrait.changed)
+            try await press("lock.\(cheek)")
+            portrait.enterNumber(cheek)
+            precondition(portrait.numberIndex == nil)
+            try await press("lock.\(cheek)")
+            try await press("number.\(cheek)")
+            for bad in ["-0.01", "100.00005", "0x5", "33%", "4 2", "Infinity"] {
+                portrait.numberText = bad
+                portrait.acceptNumber(cheek)
+                precondition(portrait.parsedNumber == nil && !portrait.changed)
+            }
+            portrait.numberText = " 70.125 "
+            portrait.acceptNumber(lip)
+            precondition(portrait.numberIndex == cheek && !portrait.changed)
+            try await Task.sleep(for: .milliseconds(250))
+            try await press("setNumber")
+            precondition(portrait.values[cheek] == 0.70125 && portrait.numberIndex == nil)
+            try await capture("Exact")
+            precondition(portrait.ready)
+            try await press("number.\(cheek)")
+            precondition(!portrait.ready)
+            try await press("lock.\(cheek)")
+            precondition(portrait.numberIndex == nil && portrait.ready)
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let hash = after.semanticHash()
+            precondition(after.clips == scene.clips && after.propertyAnimation == scene.propertyAnimation && hash != original)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(!reopened.isReadOnly && reopened.semanticHash() == hash)
+            print("PASS precise percentages, mm, rejected input, lock, undo and reopen", hash)
             return
         }
         if review {

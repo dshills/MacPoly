@@ -737,3 +737,18 @@ the parting at 512 × 640, with the face stationary between the old and new
 renders. It compares luma to four neighboring pixels, checks brightness and
 compares eye, mouth and hair-hidden controls. It is specific to this camera
 and fixture. Start new Quick sequences after changing the raster renderer.
+
+### Exact face values
+
+Click a gold number beside a sculpt or photo weight to enter a percentage,
+including fractions. Cranial depth takes millimeters. Press Return or Set
+to review it, or Escape to discard the number. Values outside the displayed
+range leave the face untouched. Locking the control, changing region or
+choosing Original dismisses an unfinished number. Apply to Scene uses the
+last confirmed preview.
+
+A weight of 70.125% corresponds to `0.70125` in the `weights` dictionary
+on `character_studio_edit` and `scene.tools.character_studio_edit`.
+Use `cranialDepthMM` or the Python argument `cranial_depth_mm` for depth
+in millimeters. Use `--numbers` in both portrait checks with the gaze
+project to compare a precise cheek edit, including save and reopen.

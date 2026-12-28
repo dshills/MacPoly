@@ -5518,8 +5518,10 @@ private actor CharacterStudioPreview {
     private let painter = StudioPortraitPainter()
     var camera: ObjectID
     var frame: Int
-    var locked = Set<Int>()
-    var comparing = false
+    var locked = Set<Int>() {
+        didSet { if let numberIndex, locked.contains(numberIndex) { self.numberIndex = nil } }
+    }
+    var comparing = false { didSet { if comparing { numberIndex = nil } } }
     var refined = false
     private(set) var values: [Double]
     struct SurfacePin: Identifiable, Sendable, Equatable {
@@ -5598,7 +5600,7 @@ private actor CharacterStudioPreview {
             }
         }
     }
-    var region: Region = .all
+    var region: Region = .all { didSet { if region != oldValue { numberIndex = nil } } }
     var regions: [Region] {
         Region.allCases.filter { area in
             area == .all || keys.prefix(baseCount).contains { Region.of($0.name) == area }
@@ -5706,7 +5708,7 @@ private actor CharacterStudioPreview {
         refined = false
         problem = nil
     }
-    var page: Page = .sculpt
+    var page: Page = .sculpt { didSet { if page != oldValue { numberIndex = nil } } }
     var photoPage: Bool {
         get { page == .photos }
         set { page = newValue ? .photos : .sculpt }
@@ -5805,6 +5807,7 @@ private actor CharacterStudioPreview {
             if photoIndices.isEmpty {
                 keys.append(contentsOf: fit.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: 0) })
             }
+            numberIndex = nil
             staged = fit
             values = Array(values.prefix(baseCount)) + fit.map(\.weight)
             fitRevision += 1
@@ -5911,17 +5914,51 @@ private actor CharacterStudioPreview {
     }
     var changed: Bool { !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
-    var ready: Bool { !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
+    var ready: Bool { numberIndex == nil && !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
+
+    var numberIndex: Int?
+    var numberText = ""
+    private var initialNumberText = ""
+
+    func enterNumber(_ index: Int) {
+        guard keys.indices.contains(index), !comparing, !loading, !stale, !locked.contains(index) else { return }
+        let displayed = values[index] * (keys[index].id == nil ? 1 : 100)
+        numberText = displayed.formatted(.number.grouping(.never).precision(.fractionLength(0...6)))
+        initialNumberText = numberText
+        numberIndex = index
+    }
+
+    // Percent for blend weights, millimeters for depth. Never let a partial
+    // input update the scene, or clip an out-of-range number to the endpoint.
+    var parsedNumber: Double? {
+        guard let i = numberIndex, keys.indices.contains(i), !comparing, !loading, !stale, !locked.contains(i) else { return nil }
+        let raw = numberText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw == initialNumberText { return values[i] }
+        let normalized = raw.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
+        guard !normalized.isEmpty, normalized.allSatisfy({ $0.isNumber || $0 == "." }),
+              let shown = Double(normalized), shown.isFinite else { return nil }
+        let value = keys[i].id == nil ? shown : shown / 100
+        guard keys[i].range.contains(value) else { return nil }
+        return value
+    }
+
+    func acceptNumber(_ index: Int) {
+        guard numberIndex == index, let amount = parsedNumber else { return }
+        numberIndex = nil
+        set(index, amount)
+    }
 
     func set(_ index: Int, _ value: Double) {
         guard !comparing, values.indices.contains(index), !locked.contains(index),
               keys[index].range.contains(value), values[index] != value else { return }
         refined = false
         problem = nil
+        if numberIndex == index { numberIndex = nil }
         values[index] = value
     }
 
     func reset() {
+        numberIndex = nil
         let indices = photoPage ? Array(photoIndices) : sculptIndices
         for i in indices { set(i, keys[i].weight) }
     }

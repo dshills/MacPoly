@@ -4059,6 +4059,7 @@ private struct StudioSculptPin: View {
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingNumber: Int?
     private let gold = Color(red: 0.95, green: 0.75, blue: 0.54)
 
     var body: some View {
@@ -4124,6 +4125,8 @@ struct StudioScenePortraitView: View {
             HStack {
                 if portrait.stale {
                     Text("Scene changed. Close and reopen the portrait.").foregroundStyle(.orange)
+                } else if portrait.numberIndex != nil {
+                    Text("Confirm the value or cancel it before applying.").foregroundStyle(gold)
                 } else if portrait.pendingPhotos {
                     Text("Fit or clear the selected files in Photo fit before applying.").foregroundStyle(gold)
                 } else if let message = portrait.problem {
@@ -4733,10 +4736,25 @@ struct StudioScenePortraitView: View {
             HStack {
                 Text(key.name).foregroundStyle(portrait.showPins && portrait.activePin == key.name ? gold : Color.primary)
                 Spacer()
-                if key.id == nil {
-                    Text("\(value.wrappedValue, specifier: "%.1f") mm").monospacedDigit()
+                if portrait.numberIndex == index {
+                    Button { portrait.numberIndex = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Cancel value")
+                        .accessibilityIdentifier("studio.profile.cancelNumber")
                 } else {
-                    Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                    Button {
+                        portrait.enterNumber(index)
+                    } label: {
+                        HStack(spacing: 3) {
+                            let amount = value.wrappedValue * (key.id == nil ? 1 : 100)
+                            Text(amount.formatted(.number.precision(.fractionLength(0...3))) + (key.id == nil ? " mm" : "%"))
+                                .monospacedDigit()
+                            Image(systemName: "pencil").font(.caption)
+                        }
+                    }.buttonStyle(.plain).foregroundStyle(protected ? Color.secondary : gold)
+                        .disabled(protected || portrait.comparing || portrait.loading || portrait.stale)
+                        .accessibilityIdentifier("studio.profile.number.\(index)")
+                        .accessibilityLabel("Enter " + key.name)
+                        .help("Enter an exact value for " + key.name)
                 }
                 Button {
                     if protected { portrait.locked.remove(index) } else { portrait.locked.insert(index) }
@@ -4748,9 +4766,24 @@ struct StudioScenePortraitView: View {
                     .disabled(protected || portrait.comparing || value.wrappedValue == key.weight)
                     .accessibilityLabel("Restore " + key.name)
             }
-            Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
-                .disabled(protected || portrait.comparing)
-                .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
+            if portrait.numberIndex == index {
+                HStack(spacing: 5) {
+                    TextField(key.name, text: $portrait.numberText)
+                        .focused($editingNumber, equals: index).onAppear { editingNumber = index }
+                        .onSubmit { portrait.acceptNumber(index) }
+                        .onExitCommand { portrait.numberIndex = nil }
+                        .accessibilityIdentifier("studio.profile.numberField")
+                    Text(key.id == nil ? "184–210 mm" : "0–100%").font(.caption)
+                        .foregroundStyle(portrait.parsedNumber == nil ? Color.orange : .secondary)
+                    Button("Set") { portrait.acceptNumber(index) }
+                        .disabled(portrait.parsedNumber == nil)
+                        .accessibilityIdentifier("studio.profile.setNumber")
+                }
+            } else {
+                Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
+                    .disabled(protected || portrait.comparing)
+                    .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
+            }
         }
     }
 }
