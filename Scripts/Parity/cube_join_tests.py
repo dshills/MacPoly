@@ -1,0 +1,52 @@
+"""Fault injection for the independent cube checks. No Blender process required."""
+import copy
+import unittest
+
+from cube_join import check, steps
+
+
+class CubeTests(unittest.TestCase):
+    def setUp(self):
+        self.box = dict(size=2, x=0)
+        self.row = dict(vertices=[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+                                  [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]],
+                        faces=[[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5],
+                               [2, 3, 7, 6], [3, 0, 4, 7]])
+
+    def testTranslatedAndReordered(self):
+        for vertex in self.row["vertices"]:
+            vertex[0] += 15
+        self.row["faces"].reverse()
+        self.assertEqual(check([dict(size=2, x=15)], self.row),
+                         dict(vertices=8, edges=12, faces=6, area=24, volume=8))
+
+    def testBadFace(self):
+        for face in ([0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 3, 1], [0, 3, 2, -1], [4, 5, 6, 7]):
+            with self.subTest(face=face), self.assertRaises(ValueError):
+                self.row["faces"][0] = face
+                check([self.box], self.row)
+
+    def testLostOrCorruptedVertex(self):
+        for replacement in ([], [[-1, -1, -1]], [[-1, 1, float("nan")]]):
+            row = copy.deepcopy(self.row)
+            row["vertices"][-1:] = replacement
+            with self.assertRaises(ValueError):
+                check([self.box], row)
+
+    def testWrongSurvivor(self):
+        with self.assertRaises(ValueError):
+            check([dict(size=2, x=4)], self.row)
+
+    def testLinkOrder(self):
+        boxes = [self.box, dict(size=1, x=4)]
+        for pair in (boxes, boxes[::-1]):
+            edits = steps(pair, True)
+            self.assertEqual([e["settings"]["size"] for e in edits if e.get("kind") == "primitiveCube"],
+                             [b["size"] for b in pair])
+            self.assertEqual([(e["from"], e["toSocket"]) for e in edits if e.get("to") == "Join"],
+                             [("Move 0" if pair[0]["x"] else "Box 0", "GeometryA"),
+                              ("Move 1" if pair[1]["x"] else "Box 1", "GeometryB")])
+
+
+if __name__ == "__main__":
+    unittest.main()

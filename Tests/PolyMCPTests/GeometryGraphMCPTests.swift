@@ -23,6 +23,26 @@ final class GeometryGraphMCPTests: XCTestCase {
 
     private func step(_ values: [String: JSONValue]) -> JSONValue { .object(values) }
 
+    func testCubeSizeClampsAndMalformedBatchRollsBack() async throws {
+        let (host, tools, name) = try setUp()
+        func add(_ size: JSONValue) -> JSONValue {
+            step(["do": "add", "kind": "primitiveCube", "name": "Box", "settings": .object(["size": size])])
+        }
+        let before = await host.readSnapshot()
+        let refused = await tools.callTool(name: "geo_nodes_edit_graph", arguments: [
+            "object": .string(name), "steps": .array([add(.double(8)), add("bad")])])
+        XCTAssertTrue(refused.isError)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged, before)
+        let made = await tools.callTool(name: "geo_nodes_edit_graph", arguments: [
+            "object": .string(name), "steps": .array([add(.double(0)),
+                step(["do": "connect", "from": "Box", "to": "Group Output"])])])
+        XCTAssertFalse(made.isError, "\(made)")
+        let after = await host.readSnapshot()
+        let graph = try XCTUnwrap(after.objects.values.first { $0.name == name }?.kind.meshData?.geometryGraph)
+        XCTAssertEqual(graph.nodes.first { $0.name == "Box" }?.parameters["size"], .float(1e-5))
+    }
+
     func testAGraphIsBuiltOfferedSetAndShared() async throws {
         let (host, tools, name) = try setUp()
         let built = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": .string(name), "steps": .array([

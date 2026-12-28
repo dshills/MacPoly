@@ -76,3 +76,31 @@ The live Blender 5.3.0 catalogue lists Cube, Index, Object Info, Join Geometry a
 ### Separate Blender measurements
 
 On the M4 Pro at `1c7252926`, Blender 5.3.0 build `02f0899d78e3` reproduced all 54 [axis selection references](PARITY_AXIS_SELECTION.md) byte for byte. The extended [curve spacing comparison](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) at `2077bbb50` matched positions and forward directions in 24 of 24 cases across 4,256 placements. Maximum position error was 0.00006104 model units on Links. Roll around the tangent, attribute transfer, performance and the five Q13 comparisons above remain open.
+
+### Cube sizes and Join Geometry order
+
+In the native Geometry Nodes editor, add **Shapes → Cube** and enter **Size**. A new Cube now uses the catalog default of 2, up from 1 in the old native card. The editor accepts a typed value beyond the old slider range of 0.1 to 4. A saved explicit size stays as authored until edited. Existing vector sizes retain separate fields. Direct scalar edits use the catalog limits of 0.00001 to 1,000,000. Exposed inputs can impose narrower limits.
+
+For MCP, call `geo_nodes_edit_graph` with the object name and these `steps`. For Python, use `scene.tools.geo_nodes_edit_graph(object="Cube", steps=steps)` in a session with `tools.run`. The same edits work in both clients.
+
+```json
+[
+  {"do":"add","kind":"primitiveCube","name":"Box","settings":{"size":8}},
+  {"do":"connect","from":"Box","to":"Group Output"}
+]
+```
+
+To combine two displaced cubes, connect them to **Join Geometry** in order, using `GeometryA` then `GeometryB`. The [comparison](../Scripts/Parity/cube_join.py) uses `geo_nodes_edit_fields` (Python `scene.tools.geo_nodes_edit_fields`) on **Delete Geometry** with face selection **Index < 6** to test which cube survives. Blender places each newly connected link above the previous link. The test matches the displayed input order.
+
+After a Debug build for testing, run the following commands with a fresh output directory.
+
+```sh
+python3 -B Scripts/Parity/cube_join_tests.py
+python3 -B Scripts/Parity/cube_join.py --out .build/parity/cube-join
+```
+
+The probe reopens native editor, MCP and Python projects, checks native undo and rejects a nonnumeric size through both automation clients. It verifies the eight distinct corners, six outward quads, paired edges, area and signed volume of each cube. The independent expectations are 6s² and s³ for side length s. The native path drives the editor controller directly. Pointer interaction, UVs, subdivisions and overlapping inputs remain unverified.
+
+All nine shared cases matched on the three MacPoly paths and Blender 5.3.0 build `02f0899d78e3`. These include sides 0.125, 1, 3.5 and 8, the MacPoly default against an explicit Blender side of 2, and both join orders with and without deleting the first six faces. The joined surface area was 73.59375 and the volume was 42.876953125. Deletion left exactly the second input in both orders.
+
+Zero is an intentional difference. Blender returned eight coincident points and six collapsed quads at zero. Each MacPoly path saved and evaluated 0 and −1 as 0.00001 and 2,000,000 as 1,000,000. These three boundary cases are excluded from the nine shared matches.

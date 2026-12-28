@@ -44,7 +44,7 @@ struct GeometryValueControl: View {
                         var next = v
                         next[i] = fit(number)
                         if next != v { change(.vec3(next), false) }
-                    }), format: .number.precision(.fractionLength(0...4)))
+                    }), format: .number.precision(.fractionLength(0...5)))
                     .textFieldStyle(.roundedBorder).accessibilityLabel("\(title) \(["X", "Y", "Z"][i])")
                 }
             }
@@ -108,7 +108,7 @@ struct GeometryValueControl: View {
             TextField(title, value: Binding(get: { x }, set: { number in
                 let next = make(fit(step == nil ? number : number.rounded()))
                 if next != value { change(next, false) }
-            }), format: .number.precision(.fractionLength(0...4)).grouping(.never))
+            }), format: .number.precision(.fractionLength(0...5)).grouping(.never))
             .textFieldStyle(.roundedBorder).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit()
             .frame(width: 58).accessibilityLabel("\(title) value")
         }

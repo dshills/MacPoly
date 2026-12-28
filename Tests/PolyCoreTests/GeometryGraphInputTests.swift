@@ -2,6 +2,28 @@ import XCTest
 @testable import PolyCore
 
 final class GeometryGraphInputTests: XCTestCase {
+    func testCubeSizeEditsRespectTheCatalogWithoutRewritingOldNodes() throws {
+        let cube = GeometryNode.fresh(.primitiveCube)
+        let target = GeometryGraphInput.Target(cube.id, key: "size")
+        let graph = GeometryNodeGraph(nodes: [cube], links: [], formatVersion: 2)
+        XCTAssertEqual(cube.setting("size"), .float(2))
+        XCTAssertNil(cube.parameters["size"])
+        func edited(_ value: NodeValue) -> NodeValue? {
+            graph.setting(value, for: target).nodes[0].parameters["size"]
+        }
+        XCTAssertEqual(edited(.int(8)), .float(8))
+        XCTAssertEqual(edited(.float(0)), .float(1e-5))
+        XCTAssertEqual(edited(.float(2e6)), .float(1e6))
+        XCTAssertEqual(edited(.vec3([-1, 3.5, 1e7])), .vec3([1e-5, 3.5, 1e6]))
+        XCTAssertNil(edited(.bool(true)))
+        XCTAssertNil(edited(.float(.nan)))
+        XCTAssertNil(edited(.vec3([1, .infinity, 0])))
+        var legacy = graph
+        legacy.nodes[0].parameters = ["height": .float(1.4)]
+        XCTAssertEqual(legacy.setting(.string("bad"), for: target), legacy)
+        XCTAssertNil(legacy.nodes[0].parameters["size"])
+    }
+
     private func graph() -> (GeometryNodeGraph, line: NodeID, turn: NodeID) {
         let line = GeometryNode.fresh(.curveLine), tube = GeometryNode.fresh(.curveToMesh)
         var turn = GeometryNode.fresh(.translateInstances)
