@@ -205,14 +205,23 @@ final class StoredValueFlow {
 
     typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
-    /// The values of several meshes one after the other. A name that is on different kinds of parts ends up on the first kind.
+    /// Append mesh values in geometry order, keeping the first mesh type for each name.
     static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
         var kinds: [String: (GeometryFieldDomain, GeometryFieldType)] = [:]
         for part in parts {
             for (name, layer) in part.values?.layers ?? [:] where kinds[name] == nil { kinds[name] = (layer.domain, layer.column.type ?? .float) }
         }
         for part in parts {
-            for (name, value) in part.whole where kinds[name] == nil { kinds[name] = (.face, value.fieldType ?? .float) }
+            // Realized instance values live on vertices, including loose ones.
+            // A same-name face layer still supplies the data, averaged at each
+            // incident vertex by adapt below. Mesh-only names stay unchanged.
+            for (name, value) in part.whole {
+                if let (domain, type) = kinds[name] {
+                    if domain == .face { kinds[name] = (.vertex, type) }
+                } else {
+                    kinds[name] = (.vertex, value.fieldType ?? .float)
+                }
+            }
         }
         var result: [String: StoredMeshValues.Layer] = [:]
         for (name, (domain, type)) in kinds {
@@ -292,7 +301,7 @@ final class StoredValueFlow {
         return result
     }
 
-    /// The value of a copy goes to all its faces, unless the shared mesh had a value of that name itself.
+    /// A copy supplies a value only where the prototype has no layer of that name.
     private func realize(_ node: GeometryNode) throws -> Held {
         var result = try upstream(node, ["Geometry"])
         guard let link = links[node.id]?.first(where: { $0.toSocket == "Geometry" }), let target = mesh(node.id) else { return result }

@@ -202,6 +202,68 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testRealizedInstanceNamesUseVerticesAndPreferPrototypeValues() throws {
+        let loose = try MeshHandle.buildFromRaw(positions: [[-4, 0, 0], [-5, 2, 1], [-6, -1, 3]],
+                                                faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let box = MeshHandle.cube()
+        let faceTags = [1.0, 2, 3, 4, 8, 16]
+        // Compute incident face means directly from the source topology.
+        let means = box.vertices.map { vertex -> Double in
+            var tags = [Double]()
+            for (i, face) in box.faces.enumerated() {
+                let start = Int(face.cornerStart)
+                if box.corners[start..<(start + Int(face.cornerCount))].contains(where: { $0.vertexID == vertex.id }) {
+                    tags.append(faceTags[i])
+                }
+            }
+            XCTAssertEqual(tags.count, 3)
+            return tags.reduce(0, +) / 3
+        }
+        for input in [loose, box] {
+            for tagged in [false, true] {
+                let instanceTag = input === loose ? 77.25 : 99.5
+                let tags = input === loose ? [3.25, 6.5, 9.75] : faceTags
+                let domain = input === loose ? "vertex" : "face"
+                let expected = tagged ? (input === loose ? tags : means) : Array(repeating: instanceTag, count: input.vertexCount)
+                for copyFirst in [false, true] {
+                    var chain = Chain()
+                    var prototype = chain.add(.groupInput)
+                    if tagged {
+                        for (index, value) in tags.enumerated() {
+                            let field = GeometryFieldProgram(nodes: [
+                                .init("i", .index), .init("row", .constant, value: .int(index)),
+                                .init("pick", .equal, inputs: ["a": "i", "b": "row"]),
+                                .init("tag", .constant, value: .float(value))
+                            ], outputs: ["selection": "pick", "value": "tag"])
+                            prototype = chain.add(.storeValue, ["name": .string("Tag"), "on": .string(domain)], field,
+                                                  from: [(prototype, "Geometry", "Geometry")])
+                        }
+                    }
+                    let line = chain.add(.curveLine, ["end": .vec3([1, 0, 0])], from: [])
+                    let origin = chain.add(.curveToPoints, ["count": .int(1)], from: [(line, "Curve", "Curve")])
+                    chain.add(.instanceOnPoints, from: [(origin, "Points", "Points"), (prototype, "Geometry", "Instance")])
+                    let copy = chain.add(.storeValue, ["name": .string("Tag"), "on": .string("instance"), "value": .float(instanceTag)])
+                    let direct = chain.add(.primitiveCube, from: [])
+                    chain.add(.joinGeometry, from: [(copyFirst ? direct : copy, "Geometry", "GeometryB"),
+                                                   (copyFirst ? copy : direct, "Geometry", "GeometryA")])
+                    chain.add(.realizeInstances)
+                    chain.add(.groupOutput)
+                    let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2)
+                    try graph.validateForEvaluation()
+                    let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+                    let layer = try XCTUnwrap(result.held?.mesh?.layers["Tag"])
+                    XCTAssertEqual(layer.domain, .vertex, "Prototype \(domain), tagged \(tagged), copy first \(copyFirst)")
+                    let values = Array(repeating: 0.0, count: 8) + expected
+                    XCTAssertEqual(result.mesh.vertexCount, values.count)
+                    guard layer.domain == .vertex else { continue }
+                    for (i, value) in values.enumerated() {
+                        XCTAssertEqual(try XCTUnwrap(layer.column[i].floatValue), value, accuracy: 1e-12)
+                    }
+                }
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])
