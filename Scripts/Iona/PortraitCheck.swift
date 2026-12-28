@@ -26,6 +26,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let lighting = CommandLine.arguments.last == "--lighting"
         let gaze = CommandLine.arguments.last == "--gaze"
         let expression = CommandLine.arguments.last == "--expression"
         let pins = CommandLine.arguments.last == "--pins"
@@ -52,7 +53,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -98,6 +99,63 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if lighting {
+            let clip = scene.shownClip!
+            precondition(portrait.hasStudyLights && portrait.lighting == nil && !portrait.changed)
+            portrait.frame = 48
+            let eyes = portrait.gazeControl!
+            var missing = scene
+            let sun = scene.clips.values.first { $0.name == "Light • Sun" }!
+            missing.clips[sun.id] = nil
+            let denied = try? StudioPortraitLighting.sun.preview(in: missing, clipID: clip.id)
+            precondition(denied == nil)
+            var ambiguous = scene
+            ambiguous.clips[sun.id]?.name = "Light • Studio"
+            precondition(!StudioPortraitLighting.available(in: ambiguous, clip: clip))
+            var dynamic = scene
+            let target = sun.tracks.firstIndex { if case .lightIntensity = $0.target { true } else { false } }!
+            dynamic.clips[sun.id]?.tracks[target].keyframes.append(.init(tick: clip.tick(atFrame: 4), value: .scalar(3.5)))
+            precondition(!StudioPortraitLighting.available(in: dynamic, clip: clip))
+            try await capture("Scene")
+            let look = portrait.poseValue(eyes)
+            precondition(look == SIMD2(0.58, 0.21))
+            for (i, light) in StudioPortraitLighting.allCases.enumerated() {
+                try await press("light." + light.rawValue)
+                try await capture("Light-\(i)")
+                precondition(!portrait.changed && !portrait.ready && portrait.lighting == light && portrait.poseValue(eyes) == look)
+                let lit = try light.preview(in: scene, clipID: clip.id)
+                precondition(lit.objects == scene.objects && lit.propertyAnimation == scene.propertyAnimation)
+                let study = scene.clips.values.first { $0.name == "Light • " + light.label }!
+                let edited = lit.clips[clip.id]!
+                for (a,b) in zip(clip.tracks, edited.tracks) {
+                    if case .lightIntensity = a.target {
+                        let lamp = study.tracks.first { $0.target == a.target }!
+                        precondition(b.keyframes.first?.value == lamp.keyframes.first?.value)
+                        precondition(a.keyframes.first?.id == b.keyframes.first?.id)
+                    } else { precondition(a == b) }
+                }
+            }
+            try await press("light.scene")
+            try await capture("Restored")
+            precondition(portrait.lighting == nil && !portrait.changed && !portrait.ready)
+            try await press("light.sun")
+            portrait.set(2, 0.3)
+            try await capture("SunEdit")
+            try await press("apply")
+            let after = editor.committedSnapshot
+            precondition(after.clips == scene.clips && after.propertyAnimation == scene.propertyAnimation)
+            let hash = after.semanticHash()
+            precondition(hash != original)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == hash && reopened.clips == scene.clips && !reopened.isReadOnly)
+            print("PASS light previews, gaze and track identity, incompatible rigs, applied shape, history and reopen", hash)
+            return
         }
         if gaze {
             let eyes = portrait.gazeControl!, actor = portrait.person, clip = scene.shownClip!

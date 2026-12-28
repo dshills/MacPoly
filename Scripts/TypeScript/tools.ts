@@ -4353,8 +4353,10 @@ export interface RenderFrameTool {
   readonly includeBase64Image?: boolean;
   /** File path for the PNG. */
   readonly outputPath?: string;
-  /** Fitted scene portrait name or UUID for portraitMode. Preview only. */
+  /** Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
   readonly portraitCharacter?: string;
+  /** With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. */
+  readonly portraitLighting?: "studio" | "sun" | "side";
   /** With portraitCharacter, hide fitted hair, show clay skin and lips, or both. */
   readonly portraitMode?: "bare" | "clay" | "bareClay";
   /** Path tracer quality. spp, bounces and denoise still win. */

@@ -1849,3 +1849,61 @@ enum PortraitReflection {
         return result
     }
 }
+
+/// Borrow only the authored lamp intensities from the portrait studies.
+/// Switching the active clip instead would also replace the gaze, expression
+/// and camera move that the artist is trying to compare.
+public enum StudioPortraitLighting: String, CaseIterable, Sendable {
+    case studio, sun, side
+
+    public var label: String {
+        switch self {
+        case .studio: "Studio"
+        case .sun: "Sun"
+        case .side: "Side"
+        }
+    }
+
+    private static func levels(_ clip: AnimationClip, in scene: DocumentSnapshot) -> [ObjectID: Double]? {
+        guard clip.action?.layers.isEmpty != false else { return nil }
+        var values = [ObjectID: Double]()
+        for track in clip.tracks {
+            guard case .lightIntensity(let lamp) = track.target else { continue }
+            guard scene.objects[lamp]?.kind.lightData != nil, values[lamp] == nil,
+                  track.keyframes.count == 1, let first = track.keyframes.first,
+                  case .scalar(let gain) = first.value, gain.isFinite, gain >= 0,
+                  clip.action?.channels.contains(where: { $0.trackID == track.id && !$0.modifiers.isEmpty }) != true
+            else { return nil }
+            values[lamp] = gain
+        }
+        guard !values.isEmpty, values.values.contains(where: { $0 > 0 }) else { return nil }
+        return values
+    }
+
+    private func intensities(in scene: DocumentSnapshot, target: AnimationClip) -> [ObjectID: Double]? {
+        let matches = scene.clips.values.filter { $0.name == "Light • " + label }
+        guard matches.count == 1, let source = matches.first,
+              let levels = Self.levels(source, in: scene), let current = Self.levels(target, in: scene),
+              levels.keys == current.keys else { return nil }
+        return levels
+    }
+
+    public static func available(in scene: DocumentSnapshot, clip: AnimationClip) -> Bool {
+        allCases.allSatisfy { $0.intensities(in: scene, target: clip) != nil }
+    }
+
+    public func preview(in scene: DocumentSnapshot, clipID: ClipID) throws -> DocumentSnapshot {
+        guard var clip = scene.clips[clipID], Self.available(in: scene, clip: clip),
+              let values = intensities(in: scene, target: clip) else {
+            throw PolyCoreError.invalidOperation("Use a portrait with matching static lamp keys in Studio, Sun, Side and the selected take.")
+        }
+        for i in clip.tracks.indices {
+            if case .lightIntensity(let lamp) = clip.tracks[i].target, let gain = values[lamp] {
+                clip.tracks[i].keyframes[0].value = .scalar(gain)
+            }
+        }
+        var copy = scene
+        copy.clips[clipID] = clip
+        return copy
+    }
+}

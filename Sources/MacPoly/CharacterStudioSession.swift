@@ -5431,6 +5431,7 @@ private actor CharacterStudioPreview {
         var angles: [ObjectID] = []
         var hideHair = false
         var clay = false
+        var lighting: StudioPortraitLighting?
         var poses: [Int: [UUID: SIMD2<Double>]] = [:]
 
         func focusing(_ id: ObjectID) -> View {
@@ -5457,6 +5458,8 @@ private actor CharacterStudioPreview {
     let angleCameras: [ObjectID]
     var hideHair = false
     var clay = false
+    let hasStudyLights: Bool
+    var lighting: StudioPortraitLighting?
     var threeViews = false {
         didSet {
             if threeViews, let first = angleCameras.first, !angleCameras.contains(camera) { camera = first }
@@ -5812,6 +5815,7 @@ private actor CharacterStudioPreview {
             ?? shots.first { scene.objects[$0]?.name.hasSuffix("Silhouette") == true } ?? first
         let clip = editor.activeClip
         let frames = (clip?.startFrame ?? 0)...(clip?.endFrame ?? 0)
+        hasStudyLights = clip.map { StudioPortraitLighting.available(in: scene, clip: $0) } ?? false
         span = frames
         frame = min(frames.upperBound, max(frames.lowerBound, editor.currentFrame))
         request = editor.history.request
@@ -5839,7 +5843,7 @@ private actor CharacterStudioPreview {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision,
-             angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, poses: comparing ? [:] : stagedPoses)
+             angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, poses: comparing ? [:] : stagedPoses)
     }
     var changed: Bool { !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -5970,6 +5974,9 @@ private actor StudioPortraitPainter {
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
         scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
+        if let light = sample.lighting, let take = scene.shownClip {
+            scene = try light.preview(in: scene, clipID: take.id)
+        }
         var images: [ObjectID: StudioScenePortrait.Preview] = [:]
         // Apply the staged commands once. Evaluate the individual cameras so camera-dependent
         // modifiers and animated transforms see the right view, even in the small previews.

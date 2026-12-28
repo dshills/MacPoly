@@ -13,7 +13,7 @@ EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -50,15 +50,21 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
             if angles:
                 def picture(camera, **options):
                     return ask("tools/call", dict(name="render_frame", arguments=dict(
-                        camera=camera, clip="Light • Studio", frame=24, samples=4, width=512,
+                        camera=camera, clip="Light • Studio", frame=48 if lighting else 24, samples=4, width=512,
                         height=640, includeBase64Image=True, **options)))
                 assert picture("Missing portrait camera").get("isError")
+                if lighting:
+                    assert picture(CAMERAS[0], portraitLighting="sun").get("isError")
+                    assert picture(CAMERAS[0], portraitCharacter="Iona", portraitLighting="noon").get("isError")
+                    assert picture(CAMERAS[0], portraitCharacter="Iona", portraitLighting="sun", viewLight="Studio").get("isError")
                 if inspection:
                     assert picture(CAMERAS[0], portraitMode="bare").get("isError")
                     assert picture(CAMERAS[0], portraitCharacter="missing", portraitMode="bare").get("isError")
                     assert picture(CAMERAS[0], portraitCharacter="Iona", portraitMode="bad").get("isError")
                 for i, camera in enumerate(CAMERAS):
-                    if inspection:
+                    if lighting:
+                        result = picture(CAMERAS[0], portraitCharacter="Iona", portraitLighting=LIGHTS[i])
+                    elif inspection:
                         result = picture(CAMERAS[0], portraitCharacter="Iona", portraitMode=MODES[i])
                     else:
                         result = picture(camera)
@@ -297,40 +303,45 @@ def compare(cli, source, native, photos=False, appearance=False, iris=False, str
 
 
 MODES = ["bare", "bareClay", "clay"]
+LIGHTS = ["studio", "sun", "side"]
 
 
-def check_angles(cli, source, folder, inspection=False):
+def check_angles(cli, source, folder, inspection=False, lighting=False):
     """Compare decoded pixels. The AppKit capture has its own PNG encoding."""
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         root = Path(tmp)
         project = shutil.copytree(source, root / "angles.macpoly")
-        verify(cli, project, angles=folder, inspection=inspection)
+        verify(cli, project, angles=folder, inspection=inspection, lighting=lighting)
         code = root / "angles.py"
         code.write_text(f"""import macpoly
 from pathlib import Path
 with macpoly.script("Portrait views", needs=["tools.run"]) as scene:
-    for i, camera in enumerate({([CAMERAS[0]] * 3 if inspection else CAMERAS)!r}):
+    for i, camera in enumerate({([CAMERAS[0]] * 3 if inspection or lighting else CAMERAS)!r}):
         options = dict(portrait_character="Iona", portrait_mode={MODES!r}[i]) if {inspection!r} else {{}}
-        view = scene.tools.render_frame(camera=camera, clip="Light • Studio", frame=24,
+        if {lighting!r}:
+            options = dict(portrait_character="Iona", portrait_lighting={LIGHTS!r}[i])
+        view = scene.tools.render_frame(camera=camera, clip="Light • Studio", frame={48 if lighting else 24},
                                         samples=4, width=512, height=640, include_base64_image=True, **options)
-        assert view["camera"] == camera and view["frame"] == 24
+        assert view["camera"] == camera and view["frame"] == {48 if lighting else 24}
         Path({str(folder)!r}, f"script-{{i}}.png").write_bytes(view.pictures[0].data)
 """)
         subprocess.run([cli, "script", "run", code, "--project", project, "--preview",
                         "--libraries", scripts, "--allow", "tools.run", "--json"], check=True)
-    compare_pixels(folder)
+    compare_pixels(folder, lighting)
 
 
-def compare_pixels(folder):
+def compare_pixels(folder, lighting=False):
     def pixels(name):
         data = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", folder / name,
                                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         assert len(data) == 512 * 640 * 3
         return data
+    if lighting:
+        assert pixels("Scene-render.png") == pixels("Light-0-render.png") == pixels("Restored-render.png")
     views = set()
     for i, camera in enumerate(CAMERAS):
-        native = pixels(f"View-{i}.png")
+        native = pixels(f"Light-{i}-render.png" if lighting else f"View-{i}.png")
         assert native == pixels(f"mcp-{i}.png") == pixels(f"script-{i}.png"), camera
         views.add(native)
     assert len(views) == 3
@@ -338,8 +349,8 @@ def compare_pixels(folder):
 
 
 if __name__ == "__main__":
-    if sys.argv[-1] in ("--angles", "--inspection"):
-        check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]), inspection=sys.argv[-1] == "--inspection")
+    if sys.argv[-1] in ("--angles", "--inspection", "--lighting"):
+        check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]), inspection=sys.argv[-1] == "--inspection", lighting=sys.argv[-1] == "--lighting")
         sys.exit(0)
     if sys.argv[-1] in ("--orbit", "--regions"):
         EDITS.update({"Lid contour": .35, "Orbital fold": .45, "Iris scale": .55, "Lash curl": .65})

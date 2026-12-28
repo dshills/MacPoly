@@ -16880,7 +16880,16 @@
             "type" : "string"
           },
           "portraitCharacter" : {
-            "description" : "Fitted scene portrait name or UUID for portraitMode. Preview only.",
+            "description" : "Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.",
+            "type" : "string"
+          },
+          "portraitLighting" : {
+            "description" : "With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.",
+            "enum" : [
+              "studio",
+              "sun",
+              "side"
+            ],
             "type" : "string"
           },
           "portraitMode" : {

@@ -679,7 +679,8 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_frame",
             description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode. Preview only."),
+                "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only."),
+                "portraitLighting": MCPSchemaBuilder.string("With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.", enumValues: ["studio", "sun", "side"]),
                 "portraitMode": MCPSchemaBuilder.string("With portraitCharacter, hide fitted hair, show clay skin and lips, or both.", enumValues: ["bare", "clay", "bareClay"]),
                 "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),
                 "height": MCPSchemaBuilder.integer("Pixels, like width."),

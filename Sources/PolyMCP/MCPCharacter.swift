@@ -877,14 +877,31 @@ extension MCPToolRegistry {
     }
 
     func portraitInspection(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
-        guard args["portraitCharacter"] != nil || args["portraitMode"] != nil else { return scene }
-        guard let character = args["portraitCharacter"]?.stringValue,
-              let mode = args["portraitMode"]?.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
-            throw Self.refused("Give both portraitCharacter and portraitMode (bare, clay or bareClay).")
+        let lighting = args["portraitLighting"]
+        let inspection = args["portraitMode"]
+        guard args["portraitCharacter"] != nil || inspection != nil || lighting != nil else { return scene }
+        guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil else {
+            throw Self.refused("Give portraitCharacter with portraitMode or portraitLighting.")
         }
         let figure = try studioFigure(character, in: scene)
-        return try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
-                                                 hideHair: mode != "clay", clay: mode != "bare")
+        var copy = scene
+        if let inspection {
+            guard let mode = inspection.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
+                throw Self.refused("Choose bare, clay or bareClay for portraitMode.")
+            }
+            copy = try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
+                                                     hideHair: mode != "clay", clay: mode != "bare")
+        }
+        if let lighting {
+            guard let name = lighting.stringValue, let light = StudioPortraitLighting(rawValue: name),
+                  args["viewLight"] == nil, let take = args["clip"]?.stringValue, !take.isEmpty,
+                  inspection != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                throw Self.refused("Choose a fitted portrait, a clip and studio, sun or side lighting. Omit viewLight.")
+            }
+            let id = try resolveClip(take, in: scene).id
+            copy = try light.preview(in: copy, clipID: id)
+        }
+        return copy
     }
 
     private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {

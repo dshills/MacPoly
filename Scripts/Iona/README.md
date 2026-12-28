@@ -642,3 +642,33 @@ scene.tools.face_slider_edit(
 At 30 fps this keys frames 45, 48, 54 and 58. The response includes
 `frames`. The native and automation portrait checks accept `--gaze`.
 They compare curve values and timing because the new keys have unique IDs.
+
+### Light comparisons
+
+In Scene portrait use **Studio**, **Sun** or **Side** under View to
+compare the same expression and camera under three light setups. **Scene**
+restores the take's own lighting. The rig uses authored intensity keys from
+**Light • Studio**, **Light • Sun** and **Light • Side**. All three
+studies and the target take need a matching set of static lamp intensity
+tracks. Duplicates, animation on those intensities, missing tracks and
+layered takes are unsupported. The light buttons are hidden if the set
+does not match. Other animated properties, including the camera and gaze,
+stay on the current take. Neither Apply to Scene nor undo saves a preview
+light choice. To edit lights use the scene's own lamp tracks.
+
+In MCP `render_frame` supply `portraitCharacter`, `clip` and
+`portraitLighting` with `studio`, `sun` or `side`. The choice can be
+combined with `portraitMode` for clay or hair inspection. Omit `viewLight`.
+For a local script with `tools.run` permission, the equivalent call is
+
+```python
+scene.tools.render_frame(
+    camera="11   Gaze front", clip="Light • Studio", frame=48,
+    portrait_character="Iona", portrait_lighting="sun",
+    width=512, height=640, samples=4)
+```
+
+Run both portrait checks with `--lighting` on the project from
+`--gaze`. The checks compare the same frame and camera in Studio,
+MCP and scripting, and verify that editing the lips in Sun keeps
+the original lighting and performance when reopened.

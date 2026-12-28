@@ -6412,8 +6412,10 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
-	// Fitted scene portrait name or UUID for portraitMode. Preview only.
+	// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
 	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
+	// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
+	PortraitLighting *string `json:"portraitLighting,omitempty"`
 	// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
 	PortraitMode *string `json:"portraitMode,omitempty"`
 	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.

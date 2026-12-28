@@ -4066,7 +4066,7 @@ struct StudioScenePortraitView: View {
         VStack(spacing: 0) {
             HStack {
                 Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
-                Text("Scene portrait").foregroundStyle(.secondary)
+                Text(portrait.lighting.map { $0.label + " preview" } ?? "Scene portrait").foregroundStyle(.secondary)
                 Spacer()
                 if portrait.supportsPhotos {
                     Toggle("Hide hair", isOn: $portrait.hideHair)
@@ -4249,6 +4249,20 @@ struct StudioScenePortraitView: View {
                            in: Double(portrait.span.lowerBound)...Double(portrait.span.upperBound), step: 1)
                         .accessibilityLabel("Frame")
                 }
+            }
+            if portrait.supportsPhotos && portrait.hasStudyLights {
+                HStack(spacing: 5) {
+                    Text("Light").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Scene") { portrait.lighting = nil }
+                        .disabled(portrait.lighting == nil)
+                        .accessibilityIdentifier("studio.profile.light.scene")
+                    ForEach(StudioPortraitLighting.allCases, id: \.self) { light in
+                        Button(light.label) { portrait.lighting = light }
+                            .disabled(portrait.lighting == light)
+                            .accessibilityIdentifier("studio.profile.light." + light.rawValue)
+                    }
+                }.help("Compare lamp intensity presets without switching takes. Preview only.")
             }
             Divider()
             if portrait.supportsPhotos {
