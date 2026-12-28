@@ -241,3 +241,21 @@ The red and blue lights now strike at a cosine of 3/5. An index of refraction of
 On the M4 Pro, all 64 additional geometric picks and 64 Metal ID checks passed. All 384 red and 128 blue samples met the brightness prediction, and all 512 culled samples stayed transparent. Independent ray–triangle intersections placed every sample on the intended face within the clip planes.
 
 These checks cover flat faces and the offscreen viewport draw path. Pointer interaction, display presentation and agreement with Blender’s rendered colors remain unverified.
+
+## Reusing the same copies on two branches
+
+A shelf assembly can use one pair of unit boxes twice. In the Geometry Nodes editor, place the boxes at X = 0 and 3 with **Curve Line → Curve to Points → Instance on Points**. Set Count to 2 and turn off Follow Point Direction. Store **Index** as `Slot` on copies. Send that pair to two **Transform** nodes with X translations of −6 and +6. On their outputs use **Store Value** on copies to set `Side` to 2 and 5 respectively. Connect both to **Join Geometry**.
+
+Use another two points at X = 0 and 24. Add **Store Value on Points** with **Index** as `Bank`, then instance the joined assembly on these points. **Realize Instances** can flatten it at once or in two passes, first with Depth 1 and then with Realize All. Swapping the Join sockets changes copy order. The values should stay on their own boxes.
+
+When two inputs share a placement ID, the A copy keeps it and the B copy receives a distinct ID derived from the join node. Other IDs stay unchanged. In existing graphs that reuse placements, a selection or random field based on the old shared ID may change on the B branch. Previously one branch could inherit the other branch’s values or lose stored data during partial realization.
+
+For MCP use `geo_nodes_edit_graph` and `geo_nodes_edit_fields`. For scripting use `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. The [probe](../Scripts/Parity/geometry_shelves.py) contains the exact steps and index fields. After building the Debug app and CLI, choose a new output directory and run
+
+```sh
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" python3 -B Scripts/Parity/geometry_shelves.py --out .build/parity/shelves
+```
+
+The editor controller applies each serialized MCP graph to a fresh document and checks undo. The probe reopens editor, MCP and Python projects and rejects an empty attribute name through both automation routes. The controller check does not exercise pointer interaction.
+
+For each socket order and realization mode, the [Blender graph](../Scripts/Parity/geometry_shelves_blender.py) and MacPoly must satisfy the same independent calculation. Each box center is at `24 × Bank + translation + 3 × Slot` on X. All eight corners are half a unit from the center on each axis. The expected output has 64 distinct corners with three tags each, 96 edges and 48 faces. The CPU test also realizes just copies 1 and 2, verifies the other six remain shared and checks the final result after a second pass.

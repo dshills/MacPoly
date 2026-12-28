@@ -1,0 +1,86 @@
+import AppKit
+import simd
+import PolyCore
+import PolyStorage
+@testable import PolyEvaluation
+@testable import MacPoly
+
+/// Exercise the native graph controller with the authored, serialized graph.
+/// Each route starts with the same disposable, unmodified Cube.
+@main @MainActor
+struct ShelvesProbe {
+    struct Capture: Encodable {
+        let edges: Int
+        let faces: Int
+        let rows: [[Double]]
+    }
+
+    static func read(_ url: URL) throws -> (GeometryNodeGraph, MeshHandle) {
+        let scene = try PackageReader().read(at: url).snapshot
+        guard let data = scene.objects.values.first(where: { $0.name == "Cube" })?.kind.meshData,
+              let graph = data.geometryGraph, let mesh = scene.meshes[data.meshID] else {
+            throw PolyCoreError.invalidOperation("Missing shelf graph in \(url.lastPathComponent)")
+        }
+        return (graph, mesh)
+    }
+
+    static func capture(_ url: URL) throws -> Capture {
+        let (graph, input) = try read(url)
+        let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+        let mesh = result.mesh
+        let positions = Dictionary(uniqueKeysWithValues: mesh.vertices.map { v in
+            (v.id, SIMD3(v.position.x, v.position.y, v.position.z))
+        })
+        var volume = 0.0
+        for face in mesh.faces {
+            let quad = (0..<face.cornerCount).compactMap { positions[mesh.corners[Int(face.cornerStart + $0)].vertexID] }
+            guard quad.count == 4 else { throw PolyCoreError.invalidOperation("Expected shelf quads") }
+            volume += simd_dot(quad[0], simd_cross(quad[1], quad[2]) + simd_cross(quad[2], quad[3])) / 6
+        }
+        guard result.instanceSets.isEmpty, Set(result.realizedSources.map(\.stableID)).count == 8,
+              abs(volume - 8) < 1e-10 else {
+            throw PolyCoreError.invalidOperation("Expected eight distinct realized unit boxes")
+        }
+        let labels = try ["Slot", "Side", "Bank"].map { name in
+            guard let layer = result.held?.mesh?.layers[name], layer.domain == .vertex,
+                  layer.column.count == mesh.vertexCount else {
+                throw PolyCoreError.invalidOperation("Missing vertex values for \(name)")
+            }
+            return layer.column
+        }
+        let rows = mesh.vertices.enumerated().map { i, v in
+            [v.position.x, v.position.y, v.position.z] + labels.compactMap { $0[i].floatValue }
+        }
+        return Capture(edges: mesh.edgeCount, faces: mesh.faceCount, rows: rows)
+    }
+
+    static func main() throws {
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+        let scene = DocumentSnapshot.makeDefault()
+        if CommandLine.arguments[2] == "source" {
+            _ = try PackageWriter().write(snapshot: scene, to: folder.appendingPathComponent("source.macpoly"))
+            return
+        }
+        precondition(ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1")
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApp.finishLaunching()
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        guard let host = scene.objects.values.first(where: { $0.name == "Cube" })?.id else {
+            throw PolyCoreError.invalidOperation("No source Cube")
+        }
+        for i in 0..<4 {
+            let (graph, _) = try read(folder.appendingPathComponent("mcp-\(i).macpoly"))
+            editor.changeGeometryGraph(graph, for: host, moving: false)
+            guard editor.canUndo else { throw PolyCoreError.invalidOperation("Graph edit failed") }
+            _ = try PackageWriter().write(snapshot: editor.snapshot, to: folder.appendingPathComponent("editor-\(i).macpoly"))
+            _ = try editor.performUndoThrowing()
+            guard editor.snapshot == scene, !editor.canUndo else {
+                throw PolyCoreError.invalidOperation("Undo changed the source")
+            }
+        }
+        for route in ["editor", "mcp", "python"] {
+            let rows = try (0..<4).map { try capture(folder.appendingPathComponent("\(route)-\($0).macpoly")) }
+            try JSONEncoder().encode(rows).write(to: folder.appendingPathComponent("\(route).json"), options: .withoutOverwriting)
+        }
+    }
+}
