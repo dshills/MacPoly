@@ -49,3 +49,16 @@ The latest follow-up adds five more candidate routes on this sample.
 | [Connect Vertex Path](PARITY_EDGE_ROUTE.md) | Ordered waypoints with an unambiguous forward route. |
 
 With both flags the audit now contains 263 scoped candidates. Another **17,949 IDs await review**. These are sampled workflows with known limitations. Zero operations qualify from the review.
+
+## Selection and Geometry Nodes
+
+The [editing review](../Fixtures/Parity/Catalogue/editing.json) adds five mesh selection operators, 17 geometry nodes and three instance transforms. Each row names an implementation, an XCTest and the comparison still needed. Use the same flags on both commands to include these decisions alongside the earlier reviews.
+
+```sh
+python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --editing --out .build/parity/editing
+python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --editing --verify .build/parity/editing
+```
+
+The combined inventory has **288 candidates and 17,924 unreviewed IDs**. Options and sockets keep their own status. Running `Scripts/check.sh unit` checks the source and test references without requiring Blender.
+
+On the M4 Pro at `1c7252926`, Blender 5.3.0 build `02f0899d78e3` reproduced all 54 [axis selection references](PARITY_AXIS_SELECTION.md) byte for byte. The [curve spacing comparison](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) with Debug libraries matched 20 of 20 cases across 4,224 placements. Maximum position error was 0.00006104 model units on Links. These checks leave orientation, attribute transfer, performance and the other nodes open.

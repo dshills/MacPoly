@@ -111,6 +111,29 @@ class InventoryDeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inv.extend_modeling(combined, group, cat)
 
+    def testEditingReviewValidatesEveryLocatorWithoutCreditingSockets(self):
+        group = inv.modeling_group("editing")
+        rows = {key: {"state": "unreviewed", "test": fields[0]} for key, fields in group["rows"].items()}
+        cat = {**self.cat, "rows": rows}
+        prior = inv.modeling_group()
+        combined = inv.extend_modeling(prior, group, cat, include_nodes=True)
+        self.assertEqual(len(combined["rows"]) - len(prior["rows"]), 25)
+        cache = {}
+        for key, fields in group["rows"].items():
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.review["rows"])
+                _, evidence = inv.proposal(key, fields, cat, cache)
+                self.assertEqual(evidence[1]["kind"], "test")
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(prior, group, cat)
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(combined, group, cat, include_nodes=True)
+        for key in ("socket:GeometryNodeCurveToPoints.in.Count", "node:ShaderNodeValue"):
+            fields = group["rows"]["node:GeometryNodeCurveToPoints"]
+            rows[key] = {"state": "unreviewed", "test": fields[0]}
+            with self.assertRaises(ValueError):
+                inv.extend_modeling(prior, {"rows": {key: fields}}, cat, include_nodes=True)
+
     def testModelingCannotChangePriorCasesOrCreditOptions(self):
         mesh = "operator:mesh.select_more"
         option = "option:mesh.select_more.use_face_step"

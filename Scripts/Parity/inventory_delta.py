@@ -125,27 +125,28 @@ def overlay(review, followup):
     return {**review, "rows": {**review["rows"], **followup["rows"]}}
 
 
-def modeling_group():
-    data = read_review(catalogue.FIXTURES / "modeling.json")
-    if catalogue.digest(data) != (catalogue.FIXTURES / "modeling.sha256").read_text().strip():
-        raise ValueError("modeling review changed, reconcile IDs and anchors before re-pinning")
+def modeling_group(name="modeling"):
+    data = read_review(catalogue.FIXTURES / f"{name}.json")
+    if catalogue.digest(data) != (catalogue.FIXTURES / f"{name}.sha256").read_text().strip():
+        raise ValueError(f"{name} review changed, reconcile IDs and anchors before re-pinning")
     return data
 
 
-def extend_modeling(review, group, cat):
-    """Add first-review mesh operators only. A candidate never implies option coverage."""
+def extend_modeling(review, group, cat, *, include_nodes=False):
+    """Only accept first reviews. Never credit neighboring options or sockets."""
+    prefixes = ("operator:mesh.", "node:GeometryNode") if include_nodes else ("operator:mesh.",)
     for key, fields in group["rows"].items():
         prior = cat["rows"].get(key)
-        if (not key.startswith("operator:mesh.") or key in review["rows"] or not prior
+        if (not key.startswith(prefixes) or key in review["rows"] or not prior
                 or prior["state"] != "unreviewed"):
-            raise ValueError(f"expected a new, unreviewed mesh operator: {key}")
+            raise ValueError(f"expected a new, unreviewed modeling ID: {key}")
         if (not isinstance(fields, list) or len(fields) != len(COLUMNS) or fields[0] != prior["test"]
                 or not isinstance(fields[4], str) or not fields[4].startswith("Tests/")):
             raise ValueError(f"retain P00 assignment and supply a native test for {key}")
     return {**review, "rows": {**review["rows"], **group["rows"]}}
 
 
-def generate(baseline, *, followup=False, modeling=False):
+def generate(baseline, *, followup=False, modeling=False, editing=False):
     ref = catalogue.load(baseline / "reference.json")
     cat = catalogue.load(baseline / "catalogue.json")
     catalogue.verify(ref, cat, catalogue.load(BASE), catalogue.load(catalogue.FIXTURES / "review.json"))
@@ -159,6 +160,8 @@ def generate(baseline, *, followup=False, modeling=False):
         if followup:
             group = overlay(group, read_review(catalogue.FIXTURES / "modeling_followup.json"))
         review = extend_modeling(review, group, cat)
+    if editing:
+        review = extend_modeling(review, modeling_group("editing"), cat, include_nodes=True)
     return reconcile(ref, cat, review)
 
 
@@ -180,11 +183,12 @@ def main():
     parser.add_argument("baseline", type=Path, help="verified P00 reference.json and catalogue.json directory")
     parser.add_argument("--followup", action="store_true", help="Include candidate routes added after P16")
     parser.add_argument("--modeling", action="store_true", help="Add independently reviewed mesh operators")
+    parser.add_argument("--editing", action="store_true", help="Add selection and Geometry Nodes reviews")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out", type=Path, help="new evidence directory")
     mode.add_argument("--verify", type=Path, help="recompute against this tree and compare")
     args = parser.parse_args()
-    files = generate(args.baseline, followup=args.followup, modeling=args.modeling)
+    files = generate(args.baseline, followup=args.followup, modeling=args.modeling, editing=args.editing)
     if args.out:
         publish(files, args.out)
     else:
