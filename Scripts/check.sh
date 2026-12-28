@@ -17,7 +17,7 @@ Usage: Scripts/check.sh <subcommand>
 
 Subcommands:
   docs       Check guides, examples, media and version references. Add --site to verify the local web build
-  unit       Build Debug (MacPoly-CPU) and run deterministic CPU test bundles via xcrun xctest
+  unit       Check parity inventory links, build Debug (MacPoly-CPU) and run CPU test bundles via xcrun xctest
   metal      Verify Metal GPU availability, build Debug (MacPoly-Metal), run GPU & integration tests
   recovery   Run storage & job recovery/fault-injection tests inside a disposable temp directory
   exchange   Run PolyExchangeTests and validate Examples/Windmill.glb & Examples/Tower.obj
@@ -194,6 +194,13 @@ PY
 
 cmd_unit() {
     echo "=== MacPoly Check: unit ==="
+    local inventory_log="$LOGS_DIR/unit-inventory.log"
+    if ! (python3 -B Scripts/Parity/catalogue_tests.py &&
+          python3 -B Scripts/Parity/inventory_delta_tests.py) >"$inventory_log" 2>&1; then
+        cat "$inventory_log" >&2
+        write_failed_gate_json "unit" "inventory_failed" "$inventory_log" "$REPORTS_DIR/unit.json"
+        return 1
+    fi
     ensure_project
     local build_log="$LOGS_DIR/unit-build.log"
     echo "Building MacPoly-CPU (Debug) into $DERIVED_DATA..."

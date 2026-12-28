@@ -30,7 +30,7 @@ The [generator](../Scripts/Parity/inventory_delta.py) first verifies both P00 sn
 
 | Generated file | Contents |
 | --- | --- |
-| `summary.json` | Reference build and digests, state transitions, phase and kind counts, evidence types, checks executed and qualification count |
+| `summary.json` | Reference build and digests, state transitions, phase and kind counts, evidence types, checks executed and qualification count. `unreviewedByKind` and `unreviewedByTest` each partition the remaining IDs once. |
 | `inventory.json` | Every ID, proposed state, scoped action or gap, remaining work, primary owner and shared Q oracle |
 | `delta.json` | The 218 explicit decisions, including original and proposed rows, raw Blender metadata and native evidence |
 

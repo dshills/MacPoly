@@ -14,6 +14,12 @@ FIXTURE = catalogue.FIXTURES / "p15"
 BASE = catalogue.FIXTURES / "lock.json"
 COLUMNS = ("test", "action", "remaining", "source", "check")
 STATES = {"candidate", "gap", "unreviewed"}
+# The pinned P15 review predates the second testPressure… method. Resolve only
+# that historical locator to the original test and still require a unique hit.
+CHECK_LOCATORS = {
+    "Tests/PolyMetalTests/DrawingRendererTests.swift#testPressure":
+        "func testPressureOcclusionAndTrackedMatte()",
+}
 
 
 def read_review(path=FIXTURE / "review.json"):
@@ -31,6 +37,8 @@ def anchor(spec, role, cache):
     path, needle = spec.split("#")
     if role == "source":
         path = catalogue.current_source(path)
+    elif role == "check":
+        needle = CHECK_LOCATORS.get(spec, needle)
     parts = Path(path).parts
     roots = ("Sources",) if role == "source" else ("Tests", "Scripts", "docs")
     if not needle.strip() or not parts or parts[0] not in roots or ".." in parts:
@@ -92,6 +100,7 @@ def reconcile(ref, cat, review):
     states = Counter(row["state"] for row in rows.values())
     if set(states) - STATES or rows.keys() != ref["entries"].keys():
         raise ValueError("inventory scope or state changed")
+    unreviewed = {key: row for key, row in rows.items() if row["state"] == "unreviewed"}
     delta = dict(schema=1, reference=cat["reference"], baseline=catalogue.digest(cat),
                  review=catalogue.digest(review), rows=changes)
     inventory = dict(schema=1, reference=cat["reference"], tests=cat["tests"], rows=rows)
@@ -100,6 +109,8 @@ def reconcile(ref, cat, review):
                    inventory=catalogue.digest(inventory), delta=catalogue.digest(delta),
                    total=len(rows), reviewed=len(changes), untouched=len(rows) - len(changes),
                    reviewedByPhase=phases, reviewedByState=reviewed, transitions=transitions,
+                   unreviewedByKind=Counter(key.split(":", 1)[0] for key in unreviewed),
+                   unreviewedByTest=Counter(row["test"] for row in unreviewed.values()),
                    states=states, reviewedByKind=kinds, relatedEvidence=checks, qualified=0, checksRun=0)
     return {"summary.json": summary, "inventory.json": inventory, "delta.json": delta}
 

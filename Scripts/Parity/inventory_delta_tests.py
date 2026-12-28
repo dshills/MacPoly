@@ -15,7 +15,7 @@ class InventoryDeltaTests(unittest.TestCase):
         self.other = "modifier:ARRAY"
         self.review = inv.read_review()
         self.cat = {"tests": inv.catalogue.assignments(), "reference": "example", "rows": {
-            self.key: {"state": "candidate"}, self.other: {"state": "unreviewed"}}}
+            self.key: {"state": "candidate"}, self.other: {"state": "unreviewed", "test": "Q08"}}}
         self.ref = {"entries": {self.key: {"label": "Mirror"}, self.other: {"label": "Array"}},
                     "version": "test", "build": "fixture"}
 
@@ -39,6 +39,19 @@ class InventoryDeltaTests(unittest.TestCase):
         old.update("operator:" + op for op in p00["fileMenu"])
         self.assertFalse(old - set(rows))
         self.assertFalse({f"Q{n:02}" for n in range(3, 33)} - {v[0] for v in rows.values()})
+
+    def testDrawingLocatorStillRequiresTheOriginalPressureTest(self):
+        locator = self.review["rows"]["rna:GreasePencilDrawing"][4]
+        self.assertEqual(locator, "Tests/PolyMetalTests/DrawingRendererTests.swift#testPressure")
+        declaration = "func testPressureOcclusionAndTrackedMatte() throws {"
+        self.assertEqual(inv.anchor(locator, "check", {})["text"], declaration)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(inv, "ROOT", Path(tmp).resolve()):
+            path = inv.ROOT / locator.split("#")[0]
+            path.parent.mkdir(parents=True)
+            for count in (0, 2):
+                path.write_text("func testPressureOther() {}\n" + (declaration + "\n") * count)
+                with self.assertRaisesRegex(ValueError, f"found {count}"):
+                    inv.anchor(locator, "check", {})
 
     def testFollowupOnlyRevisitsIndividualGapsAndResolvesTests(self):
         before = deepcopy(self.review)
@@ -111,6 +124,8 @@ class InventoryDeltaTests(unittest.TestCase):
         self.assertEqual(files["inventory.json"]["rows"][option], rows[option])
         self.assertEqual(files["summary.json"]["qualified"], 0)
         self.assertEqual(files["summary.json"]["checksRun"], 0)
+        self.assertEqual(files["summary.json"]["unreviewedByKind"], {"option": 1})
+        self.assertEqual(files["summary.json"]["unreviewedByTest"], {"Q11": 1})
         for key, value in [(option, fields), ("operator:mesh.invalid", fields),
                            (mesh, ["Q10", *fields[1:]]), (mesh, [*fields[:4], "docs/scope.md#Example"])]:
             with self.assertRaises(ValueError):
