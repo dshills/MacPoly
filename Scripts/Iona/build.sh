@@ -24,6 +24,18 @@ elif [[ "${1:-}" == eyes ]]; then
 elif [[ "${1:-}" == gossamer ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Flax,Gossamer}.swift)
     tool=gossamerpass
+elif [[ "${1:-}" == wrinkles ]]; then
+    sources=(Scripts/Iona/Expression/main.swift)
+    tool=wrinklepass
+elif [[ "${1:-}" == dermis ]]; then
+    sources=(Scripts/Iona/Dermis/main.swift)
+    tool=dermispass
+elif [[ "${1:-}" == brows ]]; then
+    sources=(Scripts/Iona/Brows/main.swift)
+    tool=browpass
+elif [[ "${1:-}" == orbit ]]; then
+    sources=(Scripts/Iona/Orbit/main.swift)
+    tool=orbitpass
 elif [[ "${1:-}" == review ]]; then
     sources=(-parse-as-library Scripts/Iona/Review.swift)
     tool=review

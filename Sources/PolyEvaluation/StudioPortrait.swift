@@ -1,3 +1,4 @@
+import os
 import Foundation
 import PolyCore
 import simd
@@ -953,7 +954,7 @@ public struct StudioCranialDepth: Sendable {
               abs(figure.height * figure.head - 0.2408) < 0.000001,
               let data = actor.kind.meshData, let binding = data.skinBinding,
               scene.skeletons[binding.skeletonID]?.carrier?.objectID == person,
-              let mesh = scene.meshes[data.meshID], mesh.vertexCount == 39170,
+              let mesh = scene.meshes[data.meshID], Self.supportsDepth(mesh),
               ["Jaw contour", "Nose projection", "Lip projection"].allSatisfy({ label in
                   data.shapeKeys.filter { $0.name == label }.count == 1
               }) else { return nil }
@@ -978,6 +979,28 @@ public struct StudioCranialDepth: Sendable {
         chin = origin
         body = person
         hair = cap.id
+    }
+
+    // The eyebrow pass appends tapered, six-ring tubes. Only the original
+    // head is calibrated. Verify that the extra geometry is isolated from
+    // the cage and entirely in front of the cranial displacement field.
+    private static func supportsDepth(_ mesh: MeshHandle) -> Bool {
+        let original = 39_170
+        if mesh.vertexCount == original { return true }
+        let extra = mesh.vertexCount - original
+        guard extra == 960 * 18, mesh.faceCount > 960 * 30 else { return false }
+        let hairs = mesh.vertices.suffix(extra)
+        guard hairs.allSatisfy({ $0.position.z > 0 }) else { return false }
+        let ids = Set(hairs.map(\.id))
+        let corners = mesh.corners
+        let start = mesh.faceCount - 960 * 30
+        for (i, f) in mesh.faces.enumerated() {
+            if i >= start && (f.cornerCount != 3 || !(14...18).contains(f.materialSlot)) { return false }
+            for j in f.cornerStart..<(f.cornerStart + f.cornerCount) {
+                if ids.contains(corners[Int(j)].vertexID) != (i >= start) { return false }
+            }
+        }
+        return true
     }
 
     public func edit(in scene: DocumentSnapshot, to target: Double) throws -> DocumentCommand {
@@ -1294,5 +1317,200 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
         }
         return output
+    }
+}
+
+// Expression relief is an opt-in layer on the fitted Iona UV layout. The
+// document retains the neutral maps. Derive both maps from that source on
+// every change of pose, never from a previously deformed frame.
+final class PortraitCreases: Sendable {
+    private struct Stamp: Sendable {
+        let pixel: Int
+        let band: Int
+        let shade, dx, dy: Double
+    }
+    private struct Source: Sendable {
+        let color, normal: String
+        let phase: Double
+        let pigment, surface: [UInt8]
+        let stamps: [Stamp]
+    }
+    private struct Last: Sendable {
+        let source: Source
+        let weights: [Double]
+        let color, normal: Data
+    }
+    // A single-entry cache, private to the evaluator. No actor or material
+    // identifiers in the cached pixels. Playback order cannot change a pose.
+    private let cache = OSAllocatedUnfairLock<Last?>(initialState: nil)
+    func clear() { cache.withLock { $0 = nil } }
+
+    private static func unit(_ v: Double) -> Double { v.isFinite ? max(0, min(1, v)) : 0 }
+    private static func activation(_ v: Double) -> Double {
+        let t = unit(v)
+        return t * (2 - t)
+    }
+
+    func project(_ scene: DocumentSnapshot, pose: EvaluatedPose,
+                 skeletons: [SkeletonID: EvaluatedSkeleton], reuse: Bool) -> [ImageID: ImageResource] {
+        guard let custom = scene.propertyAnimation?.custom, !custom.isEmpty else { return scene.images }
+        var result = scene.images
+        for control in custom where control.path.key == "Studio.ExpressionWrinkles" {
+            let id = ObjectID(rawValue: control.path.owner)
+            let strength = Self.unit(pose.propertyValues[control.path] ?? control.value)
+            func setting(_ name: String) -> Double? {
+                let key = CustomProperty(objectID: id, key: name, value: 0).path
+                return pose.propertyValues[key] ?? custom.first(where: { $0.path == key })?.value
+            }
+            guard strength > 0, let phase = setting("Studio.CreasePhase"), (0...6.29).contains(phase),
+                  let maturity = setting("Studio.CreaseDetail"),
+                  let body = scene.objects[id]?.kind.meshData, let binding = body.skinBinding,
+                  body.materialSlots.count >= 7, let skin = body.materialSlots[0], let lips = body.materialSlots[6],
+                  let m = scene.materials[skin], let diffuse = m.baseColorTexture, let normal = m.normalTexture,
+                  diffuse.uvLayerID == normal.uvLayerID, diffuse.imageID != normal.imageID,
+                  let source = scene.images[diffuse.imageID], let bump = scene.images[normal.imageID],
+                  source.width == 2048, source.height == 2048, bump.width == 2048, bump.height == 2048,
+                  !source.isMissingOrCorrupt, !bump.isMissingOrCorrupt,
+                  scene.objectsUsingMaterial(skin) == [id], scene.objectsUsingMaterial(lips) == [id],
+                  Set(scene.materialsUsingImage(source.id)).isSubset(of: [skin, lips]),
+                  scene.materialsUsingImage(bump.id) == [skin] else { continue }
+            let weights = SkinningEvaluator.correctedWeights(
+                shapeKeys: body.shapeKeys, skeleton: scene.skeletons[binding.skeletonID],
+                evaluated: skeletons[binding.skeletonID], pose: pose)
+            func key(_ name: String) -> Double {
+                guard let i = body.shapeKeys.firstIndex(where: { $0.name == name }) else { return 0 }
+                return Self.unit(weights[i])
+            }
+            let age = Self.unit(maturity + (setting("Studio.Age") ?? 0) * 0.55)
+            let amount = strength * (0.50 + 0.64 * age)
+            var bands: [Double] = []
+            for side in ["Left", "Right"] {
+                let lift = 0.62 * key("browInnerUp") + 0.75 * key("browOuterUp" + side)
+                let lower = key("browDown" + side)
+                let smile = key("mouthSmile" + side)
+                let blink = key("eyeBlink" + side)
+                let squint = key("eyeSquint" + side)
+                // Closing the lids gently compresses the lower rim. Squinting
+                // and lifting the cheek pinch the outer canthus much more.
+                bands += [Self.activation(lift * 2.8 - lower),
+                          Self.activation(lower - lift),
+                          Self.activation(0.23 * blink + 0.87 * squint + 1.27 * smile),
+                          Self.activation(0.52 * blink + 0.76 * squint + 0.92 * smile),
+                          Self.activation(smile * 1.55)]
+            }
+            let drives = bands.map { $0 * amount }
+            guard drives.contains(where: { $0 > 0.0001 }),
+                  let maps = resolve(source, bump, phase: phase, weights: drives, reuse: reuse) else { continue }
+            func image(_ base: ImageResource, _ bytes: Data) -> ImageResource {
+                ImageResource(id: base.id, name: base.name, format: .png, width: 2048, height: 2048, encodedBytes: bytes)
+            }
+            result[source.id] = image(source, maps.color)
+            result[bump.id] = image(bump, maps.normal)
+        }
+        return result
+    }
+
+    private func resolve(_ pigment: ImageResource, _ surface: ImageResource, phase: Double,
+                         weights: [Double], reuse: Bool) -> Last? {
+        let base: Source
+        if reuse, let last = cache.withLock({ $0 }), last.source.phase == phase,
+           last.source.color == pigment.sha256, last.source.normal == surface.sha256 {
+            if last.weights == weights { return last }
+            base = last.source
+        } else {
+            guard let color = ColorService.decodeRGBA8(data: pigment.encodedBytes, isSRGB: true),
+                  let normal = ColorService.decodeRGBA8(data: surface.encodedBytes, isSRGB: false),
+                  color.width == 2048, color.height == 2048, normal.width == 2048, normal.height == 2048 else { return nil }
+            base = Source(color: pigment.sha256, normal: surface.sha256, phase: phase, pigment: color.bytes,
+                          surface: normal.bytes, stamps: Self.stencil(phase))
+        }
+        var rgb = base.pigment, n = base.surface
+        for s in base.stamps {
+            let power = weights[s.band]
+            if power == 0 { continue }
+            let i = s.pixel
+            let shade = s.shade * power
+            rgb[i] = UInt8(clamping: Int((Double(rgb[i]) * (1 - 0.79 * shade)).rounded()))
+            rgb[i+1] = UInt8(clamping: Int((Double(rgb[i+1]) * (1 - shade)).rounded()))
+            rgb[i+2] = UInt8(clamping: Int((Double(rgb[i+2]) * (1 - 1.08 * shade)).rounded()))
+            let x = Double(n[i]) - 127.5 + s.dx * power
+            let y = Double(n[i+1]) - 127.5 + s.dy * power
+            let z = max(1, Double(n[i+2]) - 127.5)
+            let scale = 127.5 / sqrt(x*x + y*y + z*z)
+            n[i] = UInt8(clamping: Int((127.5 + x*scale).rounded()))
+            n[i+1] = UInt8(clamping: Int((127.5 + y*scale).rounded()))
+            n[i+2] = UInt8(clamping: Int((127.5 + z*scale).rounded()))
+        }
+        guard let c = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(rgb), width: 2048, height: 2048).get(),
+              let b = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(n), width: 2048, height: 2048, isSRGB: false).get()
+        else { return nil }
+        let next = Last(source: base, weights: weights, color: c, normal: b)
+        if reuse { cache.withLock { $0 = next } }
+        return next
+    }
+
+    // Trace curved folds in rest-space millimetres. Differentiate across
+    // the crease to tilt the tangent normal, with a low ridge on each bank.
+    // Left on the character is +X. V increases toward the forehead.
+    private static func stencil(_ phase: Double) -> [Stamp] {
+        let pitch = 192.64 / 2048.0
+        var marks: [Stamp] = []
+        for side in [1.0, -1.0] {
+            let offset = side > 0 ? 0 : 5
+            let p = phase + (side > 0 ? 0 : 0.8)
+            func line(_ zone: Int, _ start: Double, _ end: Double, _ width: Double, _ depth: Double,
+                      vertical: Bool = false, center: (Double) -> Double) {
+                for k in Int(start / pitch)...Int(end / pitch) {
+                    let a = (Double(k) + 0.5) * pitch
+                    let u = Self.unit((a-start)/(end-start))
+                    let fade = start == 0 ? 1 - u*u : pow(max(0, sin(.pi*u)), 0.85)
+                    let waviness = 0.053*sin(a*1.71 + p) + 0.024*sin(a*3.31 + p)
+                    let line = center(a) + waviness
+                    let slope = (center(a+pitch) - center(a-pitch)) / (2*pitch)
+                    let r = width * (1 + 0.13*sin(a*0.76 + p))
+                    let amount = depth * fade * (0.85 + 0.11*sin(a*0.9+p) + 0.04*cos(3*a))
+                    let lo = Int((line-3*r)/pitch), hi = Int((line+3*r)/pitch)
+                    for j in lo...hi {
+                        let x = vertical ? j : k, y = vertical ? k : j
+                        let col = side > 0 ? 1024+x : 1023-x
+                        let row = 2047-y
+                        guard x >= 0, (0..<2048).contains(col), (0..<2048).contains(row) else { continue }
+                        let t = ((Double(j)+0.5)*pitch-line)/r
+                        let core = exp(-t*t)
+                        let bank = exp(-pow((abs(t)-1.5)/0.66,2))
+                        let shade = amount * (0.116*core - 0.014*bank)
+                        let tilt = -44.0*amount*(2*t*core + 0.44*(abs(t)-1.5)*bank*(t < 0 ? -1 : 1))
+                        let dx = tilt * side * (vertical ? 1 : -slope)
+                        let dy = tilt * (vertical ? -slope : 1)
+                        marks.append(Stamp(pixel: 4*(row*2048+col), band: offset+zone, shade: shade, dx: dx, dy: dy))
+                    }
+                }
+            }
+            func forehead(_ x: Double) -> Double {
+                0.0034*x*x - 0.57*sin(0.155*side*x+phase)
+            }
+            line(0, 0, 39, 0.35, 0.75) { 152.3 + forehead($0) }
+            line(0, 0, 44, 0.39, 0.88) { 158.1 + forehead($0) + 0.52*sin(0.27*side*$0) }
+            line(0, 0, 34, 0.28, 0.50) { 164.5 + forehead($0) - 0.83*cos(0.17*side*$0) }
+            line(1, 125, 148, 0.42, 0.70, vertical: true) { 4.2 + 0.019*pow($0-134,2) }
+            func canthus(_ x: Double) -> Double { 118 - 0.6*sin(p+0.38*(x-46)) }
+            line(2, 45, 58, 0.24, 0.75) { canthus($0) + 0.25*($0-46) }
+            line(2, 44, 62, 0.31, 0.87) { canthus($0) - 0.16*($0-46) - 0.8 }
+            line(2, 45, 61, 0.26, 0.70) { canthus($0) - 0.53*($0-46) - 1.6 }
+            line(2, 48, 59, 0.21, 0.52) { canthus($0) - 0.92*($0-46) - 2.8 }
+            func lower(_ x: Double) -> Double {
+                107 + 0.019*pow(x-33,2) + 0.14*(x-33) + 0.21*sin(0.41*side*x+p)
+            }
+            line(3, 19, 48, 0.39, 0.70, center: lower)
+            line(3, 23, 46, 0.25, 0.47) { lower($0)-2.1-0.13*($0-33) }
+            func smile(_ y: Double) -> Double {
+                let h = 78-y
+                return 16 + 0.73*h - 0.0087*h*h + 0.19*sin(h*0.29+p)
+            }
+            line(4, 48, 80, 1.05, 0.90, vertical: true, center: smile)
+            line(4, 54, 72, 0.36, 0.24, vertical: true) { smile($0)+2.25 }
+            line(4, 42, 54, 0.55, 0.36, vertical: true) { 27-0.27*($0-49) }
+        }
+        return marks
     }
 }

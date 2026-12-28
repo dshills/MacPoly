@@ -358,6 +358,7 @@ public final class SceneEvaluator: Sendable {
     public let priority: ResourcePriority
     public let particles: ParticlePlayback
     private let scheduler: MeshBranchScheduler
+    private let portraitCreases = PortraitCreases()
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
     private let meshMotions = MeshMotionPlayback()
     private let roundedMeshes = RoundedMeshes()
@@ -386,6 +387,7 @@ public final class SceneEvaluator: Sendable {
 
     /// Clears all derived stack and display mesh caches.
     public func clearCaches() {
+        portraitCreases.clear()
         surfaceDiagnostics.clear()
         meshMotions.clear()
         roundedMeshes.clear()
@@ -1331,7 +1333,7 @@ public final class SceneEvaluator: Sendable {
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
             materials: materials,
-            images: snapshot.images,
+            images: portraitCreases.project(snapshot, pose: pose, skeletons: skeletons, reuse: !reference),
             sceneBounds: sceneBounds,
             hasBlockingErrors: hasBlockingErrors,
             diagnostics: diagnostics,

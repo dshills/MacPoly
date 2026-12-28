@@ -5579,7 +5579,11 @@ private actor CharacterStudioPreview {
               !editor.hasActivePreview, editor.personMayEdit() else {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
-        let shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
+        var shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
+        // Expose the complete optional eye set together. Keep depth last for photo fitting.
+        let eyes = ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"]
+        let orbital = eyes.compactMap { name in body.shapeKeys.first { $0.name == name } }
+        if orbital.count == eyes.count { shapes += orbital }
         let photoKeys = StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
         let ids = Set((shapes + photoKeys).map(\.id))
         let animated = scene.clips.values.contains { clip in

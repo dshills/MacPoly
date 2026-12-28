@@ -160,3 +160,61 @@ Set `CASCADE=1` to sweep one side behind the shoulder. Add `CONTOUR=1` to append
 The `LIPS=1` pass uses Cascade as input and skips hair fitting. It adds a single depth-only offset field to the lips and their supporting loops. The mouth corners taper into the cheek, with the existing smile curves intact. Camera 07 shows both `Side` at frame 0 and `SideSmile` at frame 78.
 
 The review checks source and package rest vertices by stable ID and compares evaluated meshes at 0, 36, 37, 78 and 119. Set `CHECK_ONLY=1` for the comparison without additional renders. For the native replay and MCP/script coverage see [Character Studio parity](../../docs/CHARACTER_STUDIO_PARITY.md).
+
+## Eye anatomy
+
+This is a local geometry pass on the calibrated Iona master or an existing fit on the same cage. Preserve the input package and use a fresh output folder.
+
+```sh
+bash Scripts/Iona/build.sh orbit
+.build/orbitpass "$source" "$destination" Iona
+```
+
+The tool adds camera **08 Orbit** and four unit-range shape keys. Use **File → Character Studio → Scene portrait → Sculpt**. The native editor recognizes all four together so older projects keep their controls. The new inner corner is part of Lid contour. A warm tint on the skin atlas and the corrected Photo eyes fit are independent of those four sliders. The blink correction is separate. **Lid contour** narrows the lid opening at the corners. **Orbital fold** shapes the upper fold and lower roll. **Iris scale** progressively contracts the iris and pupil from their original size. **Lash curl** bends the upper fringe while anchoring the roots.
+
+For photo fits, set `ORBIT_LANDMARKS` to the local Vision front landmark JSON (one face with `le` and `re` eye outlines, both in image pixels). The Orbit tool measures the opening after combining the original full-weight Photo eyes fit with Lid contour. It uses the mean height-to-width ratio of the two reference eyes to restore up to 2.8 mm of lost aperture, moving the eyelids and attached lash roots together. Without landmarks the tool uses a conservative 0.27 ratio on fitted scenes. The unfitted master only gets the shared anatomy pass. This is an offline fitting step. The new offsets are editable in Photo fit → Photo eyes. Inspect the blink after changing the fit.
+
+The fitted blink keeps both track IDs and timing. The pass measures the vertical compression of each eye from the active Photo eyes offsets, then adjusts the two blink shapes to avoid moving the lid through the lower rim. This correction is calculated when building the project. For a different photo fit, run the tool on that fit’s original pre-orbit scene. The generator assumes the master’s rest space, 39,170 vertices, optical slots and 112 six-ring lashes. It is not an importer for arbitrary meshes.
+
+Use `--save-only` to skip rendering. For matched renders set `ORBIT_BASELINE` to a scratch package path to save the unmodified face with the same new camera. Compare at frame 0 and inspect closure at frames 35–38 of Iona Idle. For the native and automation checks, follow the [focused local check](#focused-local-check) with the newly generated package and a fresh scratch folder. Both commands take `--orbit` instead of `--appearance`. MCP and Python use the ordinary named shape weights.
+
+### Fitted brow strands
+
+Start with one of the four fitted orbit projects. Supply the same frontal image and its six-point-per-brow Vision JSON from calibration. The PNG and landmark coordinates must have matching dimensions and orientation. Write a separate package.
+
+```sh
+bash Scripts/Iona/build.sh brows
+.build/browpass Orbit.macpoly Strands.macpoly Input-Front.json Input-Front.png
+```
+
+The fitter samples nine cross-sections per brow against local forehead luminance. The two sides contribute to a shared arch, thickness, taper and shaft width. A deterministic distribution gives the sides different hairs. The five fibre materials take their hue from the fitted scalp. The skin atlas blends adjacent forehead texture over the old painted marks, retaining a soft shadow under the growth. The old transparent ribbon stays inside the head to preserve its IDs.
+
+Each brow has 480 tapered triangular tubes. Each of the six rings per shaft inherits the projected skin triangle’s head weights and barycentric shape deltas. The new vertices share the existing face controls and animation. Adjust the five Brow materials for colour or edit the geometry on the body. These are mesh strands without independent groom guides or a dynamics solver. The specialized cranial depth control expects the original cage or the fitted cage with its intact isolated strands. The fitter verifies the reopened semantic hash, original shape offsets, skin influences and clip identities. An Orbit close-up on the original and output at 1200 × 720 shows the full brow. Frame 36 shows closure.
+
+### Fitted skin
+
+Use the same per-photo registration output as the strand fit, keeping the original package untouched.
+
+```sh
+bash Scripts/Iona/build.sh dermis
+.build/dermispass Strands.macpoly Skin.macpoly Registration/fit.json
+```
+
+The local batch tool expects a neutral Age setting and the original square 1024 maps from the strand projects. It produces three 2048 maps on the existing UVs. The source complexion supplies pigment and freckles. Procedural pore relief and fine lines use rest coordinates in millimetres, with regional strength derived from the fit’s contrast and hair cues. These cues are artistic weights. They cannot establish a subject's age or reproduce individual pores from a photograph. The new skin and lips still share the pigment atlas. The lips keep their normal texture. The mesh, rig, expression keys and clip remain unchanged.
+
+In File → Character Studio → Scene portrait, use Appearance to adjust Age or Skin Tone. The existing character_studio_review and character_studio_edit tools and scene.tools.character_studio_edit script call use the same relative values. Age zero is the generated baseline. The pore and roughness maps stay fixed when moving the sliders. Use the material editor for strength changes. Run the PortraitCheck.swift and check-portrait.py appearance checks on disposable copies of the resulting project.
+
+### Expression lines on registered skin
+
+Run after the skin pass with the same registration JSON. Use separate output paths.
+
+```sh
+bash Scripts/Iona/build.sh wrinkles
+.build/wrinklepass Skin.macpoly Expression.macpoly Registration/fit.json
+.build/wrinklepass --verify Expression.macpoly Skin.macpoly Registration/fit.json
+.build/wrinklepass --drives Expression.macpoly
+```
+
+The batch writes three custom properties on Iona. Studio.ExpressionWrinkles is a strength from 0 to 1. Studio.CreaseDetail is a relative response estimated from the same cues as the skin pass. Studio.CreasePhase aligns the pattern to the fitted maps. They use the existing property and animation formats. The batch expects the fitted 2048-square maps on the original UV layout. It does not process arbitrary UVs.
+
+With this evaluator, brow lift, frown, blink, squint and smile weights drive the wrinkle bands independently on the two sides. Age modifies the response. These are pigment and tangent-normal changes in the render packet, without geometry displacement. At zero strength the saved maps pass through. Missing or shared maps outside the skin and lips are skipped to avoid changing other materials. Old readers that do not implement this evaluation and exports using only stored images show the underlying static skin.

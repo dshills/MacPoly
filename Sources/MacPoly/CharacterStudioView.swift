@@ -4161,7 +4161,15 @@ struct StudioScenePortraitView: View {
                         .disabled(portrait.comparing || !portrait.changed)
                         .accessibilityIdentifier("studio.profile.reset")
                 }
-                ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                if portrait.baseCount > 4 {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                        }.padding(.trailing, 8)
+                    }
+                } else {
+                    ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                }
                 Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

@@ -22,6 +22,7 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
+        let orbit = CommandLine.arguments.last == "--orbit"
         let photos = CommandLine.arguments.count == 5
         if photos {
             // Supply the file URLs at the same boundary used by the two
@@ -41,8 +42,8 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
-        precondition(abs(initial[3] - 189.3791411514164) < 1e-8)
+        precondition((checkLook || orbit || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
         let original = scene.semanticHash()
@@ -87,6 +88,31 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if orbit {
+            portrait.page = .sculpt
+            portrait.camera = portrait.cameras.first { scene.objects[$0]?.name.hasSuffix("Orbit") == true }!
+            precondition(portrait.baseCount == 8 && initial[3...6].allSatisfy { $0 == 1 })
+            try await capture("Eyes")
+            let target = [0.7, 0.9, 0.6, 0.35, 0.45, 0.55, 0.65, 202.5]
+            for i in target.indices { portrait.set(i, target[i]) }
+            try await capture("Adjusted")
+            precondition(portrait.ready && editor.committedSnapshot.semanticHash() == original)
+            try await press("apply")
+            let edited = editor.committedSnapshot
+            let hash = edited.semanticHash()
+            precondition(hash != original && edited.clips == scene.clips)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: edited, to: copy)
+            let saved = try PackageReader().read(at: copy).snapshot
+            let reopened = try StudioScenePortrait(DocumentEditorState(initialSnapshot: saved))
+            precondition(!saved.isReadOnly && saved.semanticHash() == hash)
+            precondition(zip(reopened.values, target).allSatisfy { abs($0 - $1) < 1e-7 })
+            print("PASS orbit controls, undo, redo, reopen", hash)
+            return
         }
         if checkLook {
             portrait.page = .appearance

@@ -73,7 +73,7 @@ def verify(cli, project, photos=False, appearance=False):
                 return applied["semanticHash"]
             before = weights()
             assert abs(before[0] - 189.3791411514164) < 1e-8
-            assert before[1] == {"Jaw contour": 1, "Nose projection": 1, "Lip projection": .2}
+            assert before[1] == {k: .2 if k == "Lip projection" else 1 for k in EDITS}
             for depth in (183.9, 210.1, "wrong"):
                 denied = ask("tools/call", dict(name="character_studio_review",
                              arguments=dict(character="Iona", cranialDepthMM=depth, weights=EDITS)))
@@ -120,5 +120,7 @@ def compare(cli, source, native, photos=False, appearance=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[-1] == "--orbit":
+        EDITS.update({"Lid contour": .35, "Orbital fold": .45, "Iris scale": .55, "Lash curl": .65})
     photos = sys.argv[-1] == "--photos"
     compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance")
