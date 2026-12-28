@@ -12440,6 +12440,10 @@ type CharacterStudioEditTool struct {
 	HairFlyaways *float64 `json:"hairFlyaways,omitempty"`
 	// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
 	HairLuster *float64 `json:"hairLuster,omitempty"`
+	// Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+	HairRoots *string `json:"hairRoots,omitempty"`
+	// Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+	HairTips *string `json:"hairTips,omitempty"`
 	// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
 	HeightMeters *float64 `json:"heightMeters,omitempty"`
 	// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.

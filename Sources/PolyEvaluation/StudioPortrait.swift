@@ -1086,6 +1086,93 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
     /// Linear RGB on the paired iris surfaces. No extra stored appearance property.
     public var irisColor: SIMD3<Double>?
 
+    /// A single editable sRGB multiplier along the V coordinate shared by
+    /// the fitted undercoat and the moving guide tubes. White keeps the dye beneath.
+    public struct Tint: Equatable, Sendable {
+        public var roots = SIMD3<UInt8>(repeating: 255)
+        public var tips = SIMD3<UInt8>(repeating: 255)
+        public init() {}
+
+        private static let width = 8, height = 256
+
+        private static func id(_ host: ObjectID) -> ImageID {
+            var bytes = host.rawValue.uuid
+            bytes.0 ^= 0xdb
+            bytes.1 ^= 0x5b
+            return ImageID(rawValue: UUID(uuid: bytes))
+        }
+
+        private static func title(_ hash: String) -> String { "Studio strand tint • " + hash.prefix(16) }
+
+        private static func binding(_ id: ImageID) -> TextureBinding {
+            TextureBinding(imageID: id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        }
+
+        fileprivate static func read(_ scene: DocumentSnapshot, host: ObjectID) -> Self? {
+            let map = id(host)
+            guard let slots = scene.objects[host]?.kind.meshData?.materialSlots, !slots.isEmpty,
+                  let first = slots[0], let sample = scene.materials[first] else { return nil }
+            let bound = sample.baseColorTexture != nil
+            // All layers must still be independent and identically mapped.
+            let expected = bound ? binding(map) : nil
+            var users = Set<MaterialID>()
+            for slot in slots {
+                guard let slot, users.insert(slot).inserted, let m = scene.materials[slot],
+                      m.hairRoughness > 0, m.shaderGraph == nil, m.realSize == nil,
+                      m.baseColorTexture == expected, scene.objectsUsingMaterial(slot) == [host],
+                      m.allTextureBindings.filter({ $0.imageID == map }).count == (bound ? 1 : 0),
+                      !m.allTextureBindings.contains(where: { $0.udimTiles?.values.contains(map) == true })
+                else { return nil }
+            }
+            guard let image = scene.images[map] else { return bound ? nil : Self() }
+            guard image.name == title(image.sha256), !image.isMissingOrCorrupt,
+                  image.width == width, image.height == height,
+                  Set(scene.materialsUsingImage(map)).isSubset(of: users),
+                  scene.environment.hdriImageID != map,
+                  !scene.referencePictures.contains(where: { $0.imageID == map }),
+                  let decoded = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: true),
+                  decoded.width == width, decoded.height == height else { return nil }
+            let b = decoded.bytes
+            var tint = Self()
+            tint.roots = SIMD3(b[0], b[1], b[2])
+            tint.tips = SIMD3(b[b.count-4], b[b.count-3], b[b.count-2])
+            guard b == tint.pixels() else { return nil }
+            return bound ? tint : Self()
+        }
+
+        private func pixels() -> [UInt8] {
+            var bytes = [UInt8]()
+            bytes.reserveCapacity(Self.width * Self.height * 4)
+            let a = SIMD3<Float>(roots) / 255, b = SIMD3<Float>(tips) / 255
+            for row in 0..<Self.height {
+                // V is zero at the root. Hold the root color through the
+                // part, then blend in linear light for a soft transition.
+                let t = min(1, max(0, (Float(row) / Float(Self.height - 1) - 0.04) / 0.82))
+                let w = t * t * (3 - 2 * t)
+                var rgba: [UInt8] = [0, 0, 0, 255]
+                for c in 0..<3 {
+                    let x = ColorService.sRGBToLinear(a[c]), y = ColorService.sRGBToLinear(b[c])
+                    rgba[c] = ColorService.linearToSRGB8(x + (y - x) * w)
+                }
+                for _ in 0..<Self.width { bytes.append(contentsOf: rgba) }
+            }
+            return bytes
+        }
+
+        fileprivate func install(in scene: DocumentSnapshot, host: ObjectID,
+                                 edits: inout [DocumentCommand]) throws -> TextureBinding? {
+            if self == Self() { return nil }
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels()), width: Self.width,
+                                                      height: Self.height, isSRGB: true).get()
+            let map = Self.id(host), hash = ImageResource.computeSHA256Hex(png)
+            let image = ImageResource(id: map, name: Self.title(hash), sha256: hash, format: .png,
+                                      width: Self.width, height: Self.height, encodedBytes: png)
+            if scene.images[map] == nil { edits.append(.addImage(image: image)) }
+            else if scene.images[map]?.sha256 != hash { edits.append(.relinkImage(imageID: map, newImage: image)) }
+            return Self.binding(map)
+        }
+    }
+
     public struct Strands: Equatable, Sendable {
         public let guideCount: Int
         public let maxChildren: Int
@@ -1093,6 +1180,7 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         public var clump: Double
         public var flyaways: Double
         public var luster: Double
+        public var tint: Tint?
 
         public var count: Int { guideCount * (1 + children) }
     }
@@ -1117,7 +1205,8 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             let cost = groom.segmentCount / (1 + groom.children)
             strands = Strands(guideCount: groom.guides.count, maxChildren: min(16, 500_000 / cost - 1),
                               children: groom.children, clump: Double(groom.clump),
-                              flyaways: Double(groom.shape.frizz), luster: read(Self.lusterKey))
+                              flyaways: Double(groom.shape.frizz), luster: read(Self.lusterKey),
+                              tint: Tint.read(scene, host: depth.hair))
         }
         if let material = Self.iris(in: scene, person: person) {
             let color = material.baseColorFactor
@@ -1254,12 +1343,21 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             atlas = (image, try skinImage(in: scene, bound: image, original: start.age == 0, users: users, edits: &edits))
         }
 
-        if age != start.age || shine != priorShine {
+        let tintChanged = strands?.tint != start.strands?.tint
+        var binding: TextureBinding?
+        if tintChanged {
+            guard let target = strands?.tint, start.strands?.tint != nil else {
+                throw PolyCoreError.invalidOperation("Restore independent strand materials and the unpainted Studio tint before editing the gradient.")
+            }
+            binding = try target.install(in: scene, host: depth.hair, edits: &edits)
+        }
+        if age != start.age || shine != priorShine || tintChanged {
             // Independently lift the highlights and the lowlights of the fitted
             // ribbons. A positive offset introduces silver in stages.
             for (slot, id) in hair.materialSlots.enumerated() {
                 guard let id else { continue }
                 var m = try unique(id, depth.hair)
+                if tintChanged { m.baseColorTexture = binding }
                 if shine != priorShine {
                     let path = AnimatedPath(id.rawValue, .roughness)
                     guard m.hairRoughness > 0, m.shaderGraph == nil,

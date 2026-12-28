@@ -4196,7 +4196,9 @@ struct StudioScenePortraitView: View {
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
             if portrait.page == .hair, let style = portrait.view.appearance.strands {
-                strandControls(style)
+                ScrollView {
+                    strandControls(style).padding(.trailing, 8)
+                }
             } else if portrait.page == .appearance {
                 appearanceControls
             } else if portrait.photoPage {
@@ -4231,6 +4233,48 @@ struct StudioScenePortraitView: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    private func strandTint(_ style: StudioPortraitAppearance.Strands, _ tint: StudioPortraitAppearance.Tint) -> some View {
+        typealias RGB = SIMD3<UInt8>
+        func color(_ c: RGB) -> Color {
+            Color(.sRGB, red: Double(c.x) / 255, green: Double(c.y) / 255, blue: Double(c.z) / 255)
+        }
+        func put(_ roots: RGB, _ tips: RGB) {
+            var next = style
+            next.tint?.roots = roots
+            next.tint?.tips = tips
+            portrait.styleHair(next)
+        }
+        func well(_ label: String, roots: Bool) -> some View {
+            ColorPicker(label, selection: Binding(get: { color(roots ? tint.roots : tint.tips) }, set: { value in
+                let c = value.resolve(in: EnvironmentValues())
+                let rgb = RGB(ColorService.linearToSRGB8(c.linearRed), ColorService.linearToSRGB8(c.linearGreen),
+                              ColorService.linearToSRGB8(c.linearBlue))
+                put(roots ? rgb : tint.roots, roots ? tint.tips : rgb)
+            }), supportsOpacity: false)
+            .accessibilityIdentifier(roots ? "studio.profile.hairRoots" : "studio.profile.hairTips")
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                well("Roots", roots: true)
+                LinearGradient(colors: [color(tint.roots), color(tint.tips)], startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 6).clipShape(Capsule())
+                well("Tips", roots: false)
+            }
+            HStack {
+                Button("Honey") { put([177, 147, 124], [255, 243, 225]) }
+                    .accessibilityIdentifier("studio.profile.honey")
+                Button("Copper") { put([126, 79, 61], [255, 167, 110]) }
+                    .accessibilityIdentifier("studio.profile.copper")
+                Spacer()
+                Button("Clear tint") { put(.init(repeating: 255), .init(repeating: 255)) }
+                    .disabled(tint == .init())
+                    .accessibilityIdentifier("studio.profile.clearTint")
+            }
+            Text("The tint filters the existing hair color. White keeps it unchanged.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -4272,6 +4316,12 @@ struct StudioScenePortraitView: View {
             strandSlider("Grouping", "hairClump", style, \.clump)
             strandSlider("Flyaways", "hairFlyaways", style, \.flyaways)
             strandSlider("Luster", "hairLuster", style, \.luster, range: -1...1)
+            if let tint = style.tint {
+                strandTint(style, tint)
+            } else {
+                Text("To tint, restore the original unshared hair materials and strand maps.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use Path trace to check the highlights.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(portrait.comparing || portrait.loading)

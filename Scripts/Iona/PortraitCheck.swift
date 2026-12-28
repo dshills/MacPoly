@@ -22,6 +22,7 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
+        let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
         let angles = CommandLine.arguments.last == "--angles"
@@ -46,7 +47,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || irises || hair || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -175,6 +176,71 @@ import PolyEvaluation
             precondition(!saved.isReadOnly && saved.semanticHash() == hash)
             precondition(zip(reopened.values, target).allSatisfy { abs($0 - $1) < 1e-7 })
             print("PASS orbit controls, undo, redo, reopen", hash)
+            return
+        }
+        if tint {
+            let actor = portrait.person
+            let saved = portrait.appearance
+            precondition(saved.strands?.tint == StudioPortraitAppearance.Tint())
+            portrait.page = .hair
+            portrait.frame = 24
+            try await capture("Saved")
+            try await press("copper")
+            try await press("clearTint")
+            precondition(!portrait.changed)
+            try await press("honey")
+            try await capture("Honey")
+            let proposed = portrait.appearance
+            precondition(proposed.strands?.tint?.roots == SIMD3<UInt8>(177, 147, 124))
+            precondition(proposed.strands?.tint?.tips == SIMD3<UInt8>(255, 243, 225))
+            precondition(portrait.ready)
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let hash = after.semanticHash()
+            let host = scene.objects.values.first { $0.name == "01   Strand hair" }!
+            let slots = Set(host.kind.meshData!.materialSlots.compactMap { $0 })
+            precondition(hash != original && scene.objects == after.objects && scene.clips == after.clips)
+            precondition(scene.propertyAnimation == after.propertyAnimation && scene.grooms == after.grooms)
+            let images = Set(after.images.keys).subtracting(scene.images.keys)
+            precondition(images.count == 1)
+            let map = images.first!
+            let resource = after.images[map]!
+            let bytes = ColorService.decodeRGBA8(data: resource.encodedBytes, isSRGB: true)!.bytes
+            precondition(bytes.prefix(4).elementsEqual([177, 147, 124, 255]))
+            precondition(bytes.suffix(4).elementsEqual([255, 243, 225, 255]))
+            for (id, m) in scene.materials {
+                var check = m
+                if slots.contains(id) {
+                    check.baseColorTexture = TextureBinding(imageID: map, wrapS: .clampToEdge, wrapT: .clampToEdge)
+                }
+                precondition(check == after.materials[id])
+            }
+            var artist = after
+            artist.materials[slots.first!]?.baseColorTexture?.wrapT = .repeat
+            precondition(StudioPortraitAppearance(in: artist, person: actor).strands?.tint == nil)
+            let refused = try? saved.edit(in: artist, person: actor)
+            precondition(refused == nil)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(!reopened.isReadOnly && reopened.semanticHash() == hash)
+            precondition(StudioPortraitAppearance(in: reopened, person: actor) == proposed)
+            let clear = try saved.edit(in: reopened, person: actor)
+            let restored = try DocumentReducer.apply(command: clear, to: reopened, selection: .init(),
+                                                       nextRevision: reopened.revision).get().snapshot
+            precondition(restored.materials == scene.materials && restored.grooms == scene.grooms)
+            let again = try proposed.edit(in: restored, person: actor)
+            let retinted = try DocumentReducer.apply(command: again, to: restored, selection: .init(),
+                                                      nextRevision: restored.revision).get().snapshot
+            // Opening a package populates originalRelativePath on each image.
+            // Compare the rebind to that same open, then check the saved pixels against the original.
+            precondition(retinted.materials == after.materials && retinted.images == reopened.images)
+            precondition(retinted.images[map]?.encodedBytes == resource.encodedBytes)
+            precondition(retinted.semanticHash() == hash)
+            print("PASS root and tip samples, shared ramp, edited binding refusal, history, reopen and reuse", hash)
             return
         }
         if hair {

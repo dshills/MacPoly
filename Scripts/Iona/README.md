@@ -511,3 +511,23 @@ the guide limit), `hairClump` 0.625, `hairFlyaways` 0.06 and `hairLuster`
 `scene.tools.character_studio_edit(character="Iona", hair_children=5, hair_clump=.625, hair_flyaways=.06, hair_luster=.65)`.
 Omit any field to keep its current value. Grouping and Flyaways take 0–1,
 Luster takes −1 to +1. Run the two portrait checks with `--strands`.
+
+### Root and tip tint
+
+In **Scene portrait → Hair**, choose separate **Roots** and **Tips** colors,
+start from **Honey** or **Copper**, or **Clear tint**. The gradient filters
+the current strand palette. White leaves the original color visible.
+Moving the hair, changing its density or adding silver with Age keeps the
+gradient attached. All fitted hair slots use the same small texture, with
+V running from zero at each root to one at the tip. Clear removes the
+bindings and leaves the image available for reuse. The controls become
+unavailable on an artist-modified binding, a custom texture or shader, or
+materials shared with other objects.
+
+On a supported portrait, `character_studio_inspect` returns `hairRoots`
+and `hairTips` under `state.face`. Both are sRGB hex colors. In MCP use
+`character_studio_review` with `"hairRoots":"#B1937C","hairTips":"#FFF3E1"`
+then `character_studio_apply` for Honey. In Python use
+`scene.tools.character_studio_edit(character="Iona", hair_roots="#B1937C", hair_tips="#FFF3E1")`.
+Omit an endpoint to preserve it, or set both to `#FFFFFF` to clear.
+Use both portrait checks with `--tint` on an untinted strand portrait.

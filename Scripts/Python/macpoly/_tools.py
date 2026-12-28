@@ -6347,7 +6347,7 @@ class Tools:
         """
         return self._run('character_studio_add', {"recipe": recipe, "translation": translation})
 
-    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, height_meters: float | None = None, iris_color: Vector | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
         """Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
 
         character: Body or armature name or UUID from character_studio_inspect.
@@ -6358,10 +6358,12 @@ class Tools:
         hair_clump: Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
         hair_flyaways: Iona strand portrait only. Variation along the loose fibers from 0 to 1.
         hair_luster: Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
+        hair_roots: Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+        hair_tips: Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
         height_meters: Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
         iris_color: Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
         profile_photo: Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
         skin_tone: Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
         weights: Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
         """
-        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "heightMeters": height_meters, "irisColor": iris_color, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})
+        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})

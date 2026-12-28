@@ -10935,6 +10935,8 @@ typedef struct {
     mp_number hair_clump; /* Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
     mp_number hair_flyaways; /* Iona strand portrait only. Variation along the loose fibers from 0 to 1. */
     mp_number hair_luster; /* Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky). */
+    const char *hair_roots; /* Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
+    const char *hair_tips; /* Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
     mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
     mp_vector iris_color; /* Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
@@ -10953,6 +10955,8 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_number(&w, "hairClump", settings.hair_clump);
     mp_set_number(&w, "hairFlyaways", settings.hair_flyaways);
     mp_set_number(&w, "hairLuster", settings.hair_luster);
+    mp_set_text(&w, "hairRoots", settings.hair_roots);
+    mp_set_text(&w, "hairTips", settings.hair_tips);
     mp_set_number(&w, "heightMeters", settings.height_meters);
     mp_set_vector(&w, "irisColor", settings.iris_color);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);

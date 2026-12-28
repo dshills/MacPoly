@@ -628,6 +628,8 @@ extension MCPToolRegistry {
                     "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
+                    "hairRoots": S.string("Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
+                    "hairTips": S.string("Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
                     "hairChildren": S.integer("Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren."),
                     "hairClump": S.number("Iona strand portrait only. Group ends together from 0 (open) to 1 (tight)."),
                     "hairFlyaways": S.number("Iona strand portrait only. Variation along the loose fibers from 0 to 1."),
@@ -750,6 +752,13 @@ extension MCPToolRegistry {
                     face["hairClump"] = .double(style.clump)
                     face["hairFlyaways"] = .double(style.flyaways)
                     face["hairLuster"] = .double(style.luster)
+                    if let tint = style.tint {
+                        func text(_ rgb: SIMD3<UInt8>) -> JSONValue {
+                            .string(String(format: "#%02X%02X%02X", Int(rgb.x), Int(rgb.y), Int(rgb.z)))
+                        }
+                        face["hairRoots"] = text(tint.roots)
+                        face["hairTips"] = text(tint.tips)
+                    }
                 }
                 if let iris = appearance.irisColor { face["irisColor"] = .from(iris) }
                 face["cranialDepthMM"] = .double(depth.millimeters)
@@ -892,7 +901,7 @@ extension MCPToolRegistry {
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
         var photoFit: [ShapeKey]?
-        let styling = ["hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
+        let styling = ["hairRoots", "hairTips", "hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
         if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
             guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
                   args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
@@ -969,6 +978,21 @@ extension MCPToolRegistry {
                 if let input = args["hairLuster"] {
                     guard let shine = input.doubleValue else { throw Self.refused("Use a number for hairLuster.") }
                     style.luster = shine
+                }
+                if args["hairRoots"] != nil || args["hairTips"] != nil {
+                    guard var tint = style.tint else { throw Self.refused("Restore the original hair maps before tinting this portrait.") }
+                    func color(_ name: String, saved: SIMD3<UInt8>) throws -> SIMD3<UInt8> {
+                        guard let input = args[name] else { return saved }
+                        guard let value = input.stringValue, value.utf8.count == 7, value.hasPrefix("#"),
+                              value.dropFirst().allSatisfy(\.isHexDigit),
+                              let code = UInt32(value.dropFirst(), radix: 16) else {
+                            throw Self.refused("Use #RRGGBB for \(name), for example #B28A70.")
+                        }
+                        return SIMD3(UInt8(code >> 16), UInt8((code >> 8) & 255), UInt8(code & 255))
+                    }
+                    tint.roots = try color("hairRoots", saved: tint.roots)
+                    tint.tips = try color("hairTips", saved: tint.tips)
+                    style.tint = tint
                 }
                 look.strands = style
             }

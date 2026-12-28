@@ -15016,6 +15016,10 @@ pub struct CharacterStudioEditTool<'a> {
     pub hair_flyaways: Option<f64>,
     /// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
     pub hair_luster: Option<f64>,
+    /// Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+    pub hair_roots: Option<&'a str>,
+    /// Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+    pub hair_tips: Option<&'a str>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
     /// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
@@ -15038,6 +15042,8 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("hairClump", &self.hair_clump);
         out.optional("hairFlyaways", &self.hair_flyaways);
         out.optional("hairLuster", &self.hair_luster);
+        out.optional("hairRoots", &self.hair_roots);
+        out.optional("hairTips", &self.hair_tips);
         out.optional("heightMeters", &self.height_meters);
         out.optional("irisColor", &self.iris_color);
         out.optional("profilePhoto", &self.profile_photo);
