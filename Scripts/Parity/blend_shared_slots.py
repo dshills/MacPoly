@@ -65,6 +65,40 @@ def blender(mode, root):
                     faceSlots=[p.material_index for p in a.data.polygons])
 
     check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
+    if mode in ("Links", "LinksReturned"):
+        if mode == "Links":
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            left = bpy.context.object
+            left.name, left.data.name = "Left", "Panel"
+            left.data.materials.append(material("Enamel", (.25, .5, .75)))
+            left.data.materials.append(material("Trim", (.875, .25, .125)))
+            left.data.polygons[1].material_index = 1
+            right = bpy.data.objects.new("Right", left.data)
+            bpy.context.scene.collection.objects.link(right)
+            # The first user's override changes the mesh default on export.
+            left.material_slots[0].link = "OBJECT"
+            left.material_slots[0].material = material("Accent", (.5, .875, .25))
+            # The second override is indistinguishable from DATA by value.
+            right.material_slots[1].link = "OBJECT"
+            right.material_slots[1].material = left.data.materials[1]
+            save(mode)
+
+        def link_sample(name):
+            scene = load(name)
+            a, b = (scene.objects[k] for k in ("Left", "Right"))
+            check(a.data == b.data and a.data.name == "Panel", "lost shared mesh")
+            check([p.material_index for p in a.data.polygons] == [0, 1, 0, 0, 0, 0], "wrong face indices")
+            return {obj.name: [(s.link, s.material.name) for s in obj.material_slots] for obj in (a, b)}
+
+        before = link_sample(mode)
+        mesh = bpy.context.scene.objects["Left"].data
+        mesh.materials[0] = material("Repaint", (.5, .25, .125))
+        mesh.materials[1] = material("Border", (.125, .25, .5))
+        save(mode + "Edit")
+        after = link_sample(mode + "Edit")
+        (root / (mode + ".json")).write_text(json.dumps(dict(before=before, after=after)))
+        return
     if mode == "Source":
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
@@ -157,7 +191,30 @@ def main():
             error = max(math.dist(x, y) for x, y in zip(a["vertices"], b["vertices"]))
             check(error < 1e-5, error)
             results[stage] = dict(slots=b["slots"], positions=len(b["vertices"]), maxErrorMeters=error)
+        # No animation, modifiers or unrelated conversion losses in this control.
+        links = reference("Links")
+        source, native_doc, returned = root / "Links.blend", root / "Links.macpoly", root / "LinksReturned.blend"
+        original = source.read_bytes()
+        losses = json.loads(native("inspect", source))["conversionLosses"]
+        expected = [("Left", 1, "OBJECT to DATA"), ("Right", 1, "DATA to OBJECT"), ("Right", 2, "OBJECT to DATA")]
+        check(len(losses) == len(expected), ("expected three named link losses", losses))
+        for name, slot, change in expected:
+            prefix = f"Object {name}, mesh Panel, material slot {slot} "
+            check(any(item.startswith(prefix) and change in item for item in losses), (prefix, change, losses))
+        native("convert", source, native_doc, code=4)
+        check(not native_doc.exists(), "published material link changes without approval")
+        approved = json.loads(native("convert", source, native_doc, "--accept-losses"))
+        check(approved["conversionLosses"] == losses, "inspection and conversion disagree")
+        native("save", native_doc, returned, "--accept-losses")
+        copy = reference("LinksReturned")
+        check(original == source.read_bytes(), "mutated material link fixture")
+        for stage, paint, trim in (("before", None, None), ("after", "Repaint", "Border")):
+            check(links[stage] == dict(Left=[["OBJECT", "Accent"], ["DATA", trim or "Trim"]],
+                                       Right=[["DATA", paint or "Enamel"], ["OBJECT", "Trim"]]), links)
+            check(copy[stage] == dict(Left=[["DATA", paint or "Accent"], ["DATA", trim or "Trim"]],
+                                      Right=[["OBJECT", "Enamel"], ["DATA", trim or "Trim"]]), copy)
         report = dict(version=baseline["version"], build=baseline["build"], results=results,
+                      linkChanges=dict(source=links, returned=copy, losses=losses, refusedWithoutApproval=True),
                       cliSHA256=hashlib.sha256(args.cli.read_bytes()).hexdigest(),
                       refusedWithoutApproval=True, conversionLosses=read["conversionLosses"], saveLosses=write["losses"])
         with args.output.open("x") as output:

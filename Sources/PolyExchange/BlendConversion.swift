@@ -84,7 +84,10 @@ extension BlendProject {
                 guard let (meshID,slots) = meshes[ref], let mesh = doc.meshes[meshID] else {
                     throw ExchangeError.invalidInput("Missing mesh.")
                 }
-                let assigned = try r.materialSlots(defaults:slots,materials:materials)
+                var assigned = slots
+                for (index,link) in try r.materialOverrides(slotCount:slots.count) {
+                    assigned[index] = materials[link]
+                }
                 let modifiers = try r.modifiers(solidify:solidify)
                 guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:modifiers),
                       projected <= evaluatedLeft else {
@@ -227,19 +230,19 @@ extension BlendRecord {
         return try Transform.decompose(matrix:matrix)
     }
 
-    fileprivate func materialSlots(defaults:[MaterialID?], materials:[UInt64:MaterialID]) throws -> [MaterialID?] {
-        guard try pointer("matbits") != 0 else { return defaults }
+    // Absence means DATA. An explicit zero address means OBJECT with no material.
+    func materialOverrides(slotCount:Int) throws -> [Int:UInt64] {
+        guard try pointer("matbits") != 0 else { return [:] }
         let count = try int("totcol")
         let flags = try target("matbits")
-        try BlendLimits.check(count == defaults.count && count <= flags.length && flags.schema == 0,
+        try BlendLimits.check(count == slotCount && count >= 0 && count <= flags.length && flags.schema == 0,
                               "Inconsistent object material slot flags.")
-        var result = defaults
+        var result = [Int:UInt64]()
         for i in 0..<count {
             guard try archive.value(flags.start+i,UInt8.self) != 0 else { continue }
             let pointers = try target("mat")
             try BlendLimits.check(pointers.schema == 0 && count*8 <= pointers.length)
-            let link = try archive.value(pointers.start+i*8,UInt64.self)
-            result[i] = materials[link]
+            result[i] = try archive.value(pointers.start+i*8,UInt64.self)
         }
         return result
     }

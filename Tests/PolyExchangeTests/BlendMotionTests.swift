@@ -311,6 +311,78 @@ final class BlendMotionTests: XCTestCase {
                        [doc.materials[shared]?.name,"Copper",nil,nil])
     }
 
+    func testBrokenMaterialLinksStayInspectableButNeverConvert() throws {
+        let plan = BlendSavePlan(DocumentSnapshot.makeDefault())
+        var bytes = try BlendWriter(plan:plan).encode()
+        let archive = try BlendArchive(bytes)
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "OB" })
+        let record = try archive.record(block)
+        XCTAssertEqual(try record.short("type"),1)
+        bytes[try record.field("totcol")] = 2
+        let damaged = try BlendProject(source:URL(fileURLWithPath:"Broken.blend"),data:bytes)
+        XCTAssertTrue(damaged.inventory.conversionLosses.contains { $0.contains("Cube has unreadable material links") })
+        XCTAssertThrowsError(try damaged.convert(acceptLosses:true))
+    }
+
+    func testMaterialLinkLossesPreserveEffectiveSlotsAndObjectOrder() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let shared = try XCTUnwrap(data.materialSlots.first ?? nil)
+        let copper = MaterialResource(name:"Copper")
+        doc.materials[copper.id] = copper
+        doc.meshNames[data.meshID] = "Panel"
+        doc.objects = [base.id:base]
+        doc.renderSettings.activeCameraID = nil
+        data.materialSlots = [copper.id,shared,nil,nil]
+        doc.objects[base.id]?.kind = .mesh(data)
+        data.materialSlots = [shared,shared,nil,copper.id]
+        let twin = SceneObject(name:"A Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objects[twin.id] = twin
+        doc.objectOrder = [base.id,twin.id]
+        doc.collections[twin.collectionID]?.objectIDs = doc.objectOrder
+
+        // Construct a Blender source with links the native model cannot encode.
+        // The second and third slots are explicit overrides matching DATA, even
+        // when both are empty. Slot four is an ordinary distinct override.
+        var plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked)
+        let source = URL(fileURLWithPath:"Links.blend")
+        let clean = try BlendProject(source:source,data:BlendWriter(plan:plan).encode())
+        XCTAssertTrue(clean.inventory.conversionLosses.isEmpty)
+        _ = try clean.convert()
+        XCTAssertEqual(plan.meshes.count,1)
+        plan.meshes[0].slots[0] = shared
+        plan.slotOverrides[base.id] = Data([1,0,0,0])
+        plan.slotOverrides[twin.id] = Data([0,1,1,1])
+        let project = try BlendProject(source:source,data:BlendWriter(plan:plan).encode())
+        let losses = project.inventory.conversionLosses
+        XCTAssertEqual(losses.count,3)
+        for (name,slots,change) in [("Cube","slot 1","OBJECT to DATA"),
+                                    ("A Twin","slot 1","DATA to OBJECT"),("A Twin","slots 2, 3","OBJECT to DATA")] {
+            XCTAssertTrue(losses.contains { $0.hasPrefix("Object \(name), mesh Panel, material \(slots) ") && $0.contains(change) })
+        }
+        XCTAssertThrowsError(try project.convert()) { error in
+            guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(losses.allSatisfy { message.contains($0) })
+        }
+        let converted = try project.convert(acceptLosses:true)
+        let objects = converted.objectOrder.compactMap { converted.objects[$0] }
+        XCTAssertEqual(objects.map(\.name), ["Cube","A Twin"])
+        let first = try XCTUnwrap(objects.first?.kind.meshData)
+        let second = try XCTUnwrap(objects.last?.kind.meshData)
+        XCTAssertEqual(first.meshID,second.meshID)
+        XCTAssertEqual(converted.meshNames[first.meshID],"Panel")
+        XCTAssertEqual(first.materialSlots.map { $0.flatMap { converted.materials[$0]?.name } },
+                       ["Copper","Default Material",nil,nil])
+        XCTAssertEqual(second.materialSlots.map { $0.flatMap { converted.materials[$0]?.name } },
+                       ["Default Material","Default Material",nil,"Copper"])
+        let saved = BlendSavePlan(converted)
+        XCTAssertFalse(saved.report.isBlocked)
+        XCTAssertNil(saved.slotOverrides[try XCTUnwrap(objects.first).id])
+        XCTAssertEqual(saved.slotOverrides[try XCTUnwrap(objects.last).id],Data([1,0,0,1]))
+    }
+
     func testDistinctSharedMeshSlotOverrides() throws {
         var doc = DocumentSnapshot.makeDefault()
         let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })

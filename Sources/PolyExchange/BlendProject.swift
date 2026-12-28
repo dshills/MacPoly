@@ -62,6 +62,7 @@ public struct BlendProject {
         var resources = [BlendInventory.Resource](), tables = [String:Int]()
         var paths = [String:Binding](), losses = Set<String>()
         var owners = [Int:String]()
+        var firstOverrides = [UInt64:[Int:UInt64]]()
         var totalPathBytes = 0
         var surfaces = [UInt64:BlendSurfaceRecord]()
         var proceduralNodes = [Int:Set<String>]()
@@ -133,6 +134,16 @@ public struct BlendProject {
                 if type == "Object" {
                     if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
                         losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
+                    }
+                    if block.code == "OB", try record.short("type") == 1 {
+                        // Keep the original available for inspection and source-copy
+                        // edits. Conversion still validates every slot after approval.
+                        do {
+                            try record.inventoryMaterialLinks(owner:String(owner.dropFirst(2)),
+                                                              first:&firstOverrides,losses:&losses)
+                        } catch {
+                            losses.insert("Object \(owner.dropFirst(2)) has unreadable material links. "+ExchangeError.plainText(error))
+                        }
                     }
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
@@ -331,5 +342,47 @@ private extension BlendRecord {
             first = level
         }
         return true
+    }
+}
+
+private extension BlendRecord {
+    // Conversion and BlendSavePlan both visit local objects in file order.
+    // Saving makes the first user's effective bindings the mesh defaults.
+    func inventoryMaterialLinks(owner:String, first:inout [UInt64:[Int:UInt64]], losses:inout Set<String>) throws {
+        let ref = try pointer("data")
+        guard let block = try? archive.target(ref,scope:-1), block.code == "ME" else { return }
+        let mesh = try archive.record(block)
+        guard mesh.layout.name == "Mesh" else { return }
+        let count = try mesh.short("totcol")
+        guard count <= BlendSavePlan.maximumMaterialSlots else {
+            losses.insert("Object \(owner) exceeds the Blender export limit of \(BlendSavePlan.maximumMaterialSlots) material slots.")
+            return
+        }
+        let overrides = try materialOverrides(slotCount:count)
+        if first[ref] == nil { first[ref] = overrides }
+        guard let defaults = first[ref], !defaults.isEmpty || !overrides.isEmpty else { return }
+        let slots = try mesh.target("mat")
+        try BlendLimits.check(slots.length == count*8)
+        // Unchanged DATA links never need inspection. Include the first user's
+        // overrides because a later DATA link can become an OBJECT override.
+        var toData = [Int](), toObject = [Int]()
+        for index in Set(defaults.keys).union(overrides.keys) {
+            let material = try archive.value(slots.start+index*8,UInt64.self)
+            let saved = defaults[index] ?? material
+            if let value = overrides[index] {
+                if value == saved { toData.append(index+1) }
+            } else if saved != material {
+                toObject.append(index+1)
+            }
+        }
+        guard !toData.isEmpty || !toObject.isEmpty else { return }
+        let name = try mesh.nested("id").string("name").dropFirst(2)
+        for (indices,change) in [(toData,"OBJECT to DATA"),(toObject,"DATA to OBJECT")] where !indices.isEmpty {
+            let numbers = indices.sorted().prefix(8).map(String.init).joined(separator:", ")
+            let more = indices.count > 8 ? " and \(indices.count-8) more" : ""
+            let label = indices.count == 1 ? "slot" : "slots"
+            losses.insert("Object \(owner), mesh \(name), material \(label) \(numbers)\(more) — Blender export changes the link from \(change). "
+                + "Material assignments survive but mesh edits can affect different objects.")
+        }
     }
 }

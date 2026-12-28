@@ -123,6 +123,8 @@ extension BlendLimits {
 }
 
 struct BlendSavePlan {
+    static let maximumMaterialSlots = 256
+
     /// The projected document. The caller's snapshot stays unchanged.
     private(set) var doc: DocumentSnapshot
     var objects = [SceneObject]()
@@ -406,7 +408,7 @@ struct BlendSavePlan {
                     errors.insert("Use valid polygon meshes within one million total corners and 500,000 vertices per mesh.")
                     return
                 }
-                guard data.materialSlots.count <= 256, data.materialSlots.compactMap({$0}).allSatisfy({doc.materials[$0] != nil}),
+                guard data.materialSlots.count <= Self.maximumMaterialSlots, data.materialSlots.compactMap({$0}).allSatisfy({doc.materials[$0] != nil}),
                       mesh.faces.allSatisfy({ $0.cornerCount <= 4096 && $0.materialSlot < max(1,data.materialSlots.count) }) else {
                     errors.insert("Check face sizes, material references and slot counts.")
                     continue
