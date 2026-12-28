@@ -4023,6 +4023,11 @@ struct StudioScenePortraitView: View {
                 Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
                 Text("Scene portrait").foregroundStyle(.secondary)
                 Spacer()
+                if !portrait.angleCameras.isEmpty {
+                    Toggle("Three views", isOn: $portrait.threeViews)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
+                        .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
+                }
                 Toggle("Original", isOn: $portrait.comparing)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
                 Toggle("Path trace", isOn: $portrait.refined)
@@ -4032,8 +4037,13 @@ struct StudioScenePortraitView: View {
             HStack(spacing: 0) {
                 ZStack {
                     Color.black.opacity(0.55)
-                    if let image = portrait.image {
-                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    VStack(spacing: 6) {
+                        if let image = portrait.image {
+                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                        }
+                        if portrait.threeViews {
+                            angleStrip.disabled(portrait.displayed != request)
+                        }
                     }
                     if portrait.displayed != request && portrait.problem == nil {
                         ProgressView().padding(14).background(.regularMaterial, in: Circle())
@@ -4125,10 +4135,43 @@ struct StudioScenePortraitView: View {
         }
     }
 
+    private var angleStrip: some View {
+        HStack(spacing: 16) {
+            ForEach(portrait.angleCameras.indices, id: \.self) { i in
+                let id = portrait.angleCameras[i]
+                let current = portrait.camera == id
+                Button {
+                    portrait.camera = id
+                } label: {
+                    VStack(spacing: 3) {
+                        ZStack {
+                            Color.black
+                            if let image = portrait.images[id] {
+                                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            }
+                        }
+                        .frame(width: 88, height: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(current ? gold : .clear, lineWidth: 2))
+                        Text(["Front", "Three-quarter", "Profile"][i])
+                            .font(.caption.weight(.medium)).foregroundStyle(current ? gold : .white)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("studio.profile.angle.\(i)")
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 7)
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
-            Picker("Camera", selection: $portrait.camera) {
+            Picker("Camera", selection: Binding(get: { portrait.camera }, set: { id in
+                if !portrait.angleCameras.contains(id) { portrait.threeViews = false }
+                portrait.camera = id
+            })) {
                 ForEach(portrait.cameras, id: \.self) { id in
                     Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
                 }

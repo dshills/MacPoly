@@ -22,6 +22,7 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
+        let angles = CommandLine.arguments.last == "--angles"
         let regions = CommandLine.arguments.last == "--regions"
         let orbit = CommandLine.arguments.last == "--orbit" || regions
         let photos = CommandLine.arguments.count == 5
@@ -43,7 +44,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -89,6 +90,40 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if angles {
+            let ids = portrait.angleCameras
+            precondition(ids.count == 3 && ids[0] == portrait.camera)
+            let incomplete = Array(ids.dropLast())
+            precondition(StudioScenePortrait.portraitAngles(in: scene, shots: incomplete).isEmpty)
+            precondition(StudioScenePortrait.portraitAngles(in: scene, shots: ids + [ids[1]]).isEmpty)
+            portrait.frame = 24
+            portrait.region = .eyes
+            try await press("angles")
+            try await capture("Matched")
+            precondition(portrait.threeViews && portrait.images.count == 3 && !portrait.ready)
+            let saved = portrait.images
+            for i in ids.indices {
+                let image = saved[ids[i]]!
+                try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+                    .write(to: output.appending(path: "View-\(i).png"))
+            }
+            try await press("angle.2")
+            try await capture("Profile")
+            precondition(portrait.camera == ids[2] && portrait.image === saved[ids[2]])
+            portrait.set(8, 0.15)
+            try await capture("Sculpt")
+            precondition(portrait.ready && ids.allSatisfy { portrait.images[$0] !== saved[$0] })
+            try await press("angle.1")
+            try await press("original")
+            try await capture("Original")
+            precondition(portrait.image === saved[ids[1]] && !portrait.ready)
+            try await press("original")
+            try await capture("Changed")
+            precondition(portrait.ready && portrait.camera == ids[1])
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            print("PASS matched shots, switching, staged edit and comparison without changing the scene")
+            return
         }
         if orbit {
             portrait.page = .sculpt

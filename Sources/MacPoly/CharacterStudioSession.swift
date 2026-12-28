@@ -5428,6 +5428,13 @@ private actor CharacterStudioPreview {
         var appearance: StudioPortraitAppearance
         var refined = false
         var fitRevision = 0
+        var angles: [ObjectID] = []
+
+        func focusing(_ id: ObjectID) -> View {
+            var copy = self
+            copy.camera = id
+            return copy
+        }
     }
 
     private static let labels = ["Jaw contour", "Nose projection", "Lip projection"]
@@ -5444,6 +5451,26 @@ private actor CharacterStudioPreview {
     private(set) var keys: [Control]
     private let depth: StudioCranialDepth?
     let cameras: [ObjectID]
+    let angleCameras: [ObjectID]
+    var threeViews = false {
+        didSet {
+            if threeViews, let first = angleCameras.first, !angleCameras.contains(camera) { camera = first }
+        }
+    }
+
+    // A complete, unambiguous set of authored cameras. Never guess a profile from the scene order.
+    static func portraitAngles(in scene: DocumentSnapshot, shots: [ObjectID]) -> [ObjectID] {
+        let rigs = [["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"],
+                    ["01   Face", "02   Three quarter", "03   Profile"]]
+        for names in rigs {
+            let ids = names.compactMap { name -> ObjectID? in
+                let matches = shots.filter { scene.objects[$0]?.name == name }
+                return matches.count == 1 ? matches.first : nil
+            }
+            if ids.count == names.count { return ids }
+        }
+        return []
+    }
     let span: ClosedRange<Int>
     private let request: HistoryRequest
     private weak var editor: DocumentEditorState?
@@ -5454,10 +5481,11 @@ private actor CharacterStudioPreview {
     var comparing = false
     var refined = false
     private(set) var values: [Double]
-    private(set) var image: CGImage?
+    private(set) var images: [ObjectID: CGImage] = [:]
+    var image: CGImage? { displayed.flatMap { images[$0.camera] } }
     private(set) var displayed: View?
-    // Keep only the previous shot for quick Original / edit comparisons.
-    @ObservationIgnored private var previous: (View, CGImage, DocumentCommand)?
+    // Keep one previous set for instant Original / edit comparisons.
+    @ObservationIgnored private var previous: (View, [ObjectID: CGImage], DocumentCommand)?
     @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
 
@@ -5642,6 +5670,7 @@ private actor CharacterStudioPreview {
         let shots = scene.objectOrder.filter { scene.objects[$0]?.kind.cameraData != nil }
         guard let first = shots.first else { throw PolyCoreError.invalidOperation("Add a portrait camera to the scene first.") }
         cameras = shots
+        angleCameras = Self.portraitAngles(in: scene, shots: shots)
         camera = shots.first { $0 == scene.renderSettings.activeCameraID }
             ?? shots.first { scene.objects[$0]?.name.hasSuffix("Silhouette") == true } ?? first
         let clip = editor.activeClip
@@ -5672,7 +5701,8 @@ private actor CharacterStudioPreview {
 
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
-             appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision)
+             appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision,
+             angles: threeViews ? angleCameras : [])
     }
     var changed: Bool { appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -5711,7 +5741,13 @@ private actor CharacterStudioPreview {
         guard sample == view else { return }
         problem = nil
         if displayed == sample { return }
-        if let previous, previous.0 == sample {
+        // Switching the large view doesn't invalidate the other two raster previews.
+        if !sample.refined, images[sample.camera] != nil, displayed?.focusing(sample.camera) == sample {
+            displayed = sample
+            return
+        }
+        if let previous, previous.0 == sample || (!sample.refined && previous.1[sample.camera] != nil
+            && previous.0.focusing(sample.camera) == sample) {
             show(previous.1, command: previous.2, for: sample)
             return
         }
@@ -5737,10 +5773,10 @@ private actor CharacterStudioPreview {
         }
     }
 
-    private func show(_ result: CGImage, command: DocumentCommand, for sample: View) {
-        if let displayed, let image, let reviewed { previous = (displayed, image, reviewed) }
+    private func show(_ result: [ObjectID: CGImage], command: DocumentCommand, for sample: View) {
+        if let displayed, let reviewed { previous = (displayed, images, reviewed) }
         reviewed = command
-        image = result
+        images = result
         displayed = sample
     }
 
@@ -5766,11 +5802,24 @@ private actor StudioPortraitPainter {
         try depth.edit(in: base, to: target)
     }
 
-    func draw(_ base: DocumentSnapshot, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> CGImage {
+    func draw(_ base: DocumentSnapshot, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> [ObjectID: CGImage] {
         try Task.checkCancellation()
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
-        scene.renderSettings.activeCameraID = sample.camera
+        var images: [ObjectID: CGImage] = [:]
+        // Apply the staged commands once. Evaluate the individual cameras so camera-dependent
+        // modifiers and animated transforms see the right view, even in the small previews.
+        for camera in [sample.camera] + sample.angles.filter({ $0 != sample.camera }) {
+            try Task.checkCancellation()
+            scene.renderSettings.activeCameraID = camera
+            var angle = sample.focusing(camera)
+            angle.refined = sample.refined && camera == sample.camera
+            images[camera] = try render(scene, angle)
+        }
+        return images
+    }
+
+    private func render(_ scene: DocumentSnapshot, _ sample: StudioScenePortrait.View) throws -> CGImage {
         let packet = evaluator.evaluate(snapshot: scene, clipID: scene.shownClip?.id,
                                         frame: sample.frame, quality: .full,
                                         cameraObjectID: sample.camera, aspectRatio: 0.8)

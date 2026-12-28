@@ -1,5 +1,6 @@
 """Check the edited Iona portrait through local MCP and scripting against PortraitCheck's result."""
 import json
+import base64
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +10,10 @@ import tempfile
 EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 
 
-def verify(cli, project, photos=False, appearance=False):
+CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
+
+
+def verify(cli, project, photos=False, appearance=False, angles=None):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -43,6 +47,18 @@ def verify(cli, project, photos=False, appearance=False):
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
+            if angles:
+                def picture(camera):
+                    return ask("tools/call", dict(name="render_frame", arguments=dict(
+                        camera=camera, clip="Light • Studio", frame=24, samples=4, width=512,
+                        height=640, includeBase64Image=True)))
+                assert picture("Missing portrait camera").get("isError")
+                for i, camera in enumerate(CAMERAS):
+                    result = picture(camera)
+                    assert not result.get("isError"), str(result)[:400]
+                    image = next(c for c in result["content"] if c["type"] == "image")
+                    (angles / f"mcp-{i}.png").write_bytes(base64.b64decode(image["data"]))
+                return
             if appearance:
                 def pair(data):
                     return data["face"]["age"], data["face"]["skinTone"]
@@ -119,7 +135,47 @@ def compare(cli, source, native, photos=False, appearance=False):
         print("Matching scene and weights", digest)
 
 
+def check_angles(cli, source, folder):
+    """Compare decoded pixels. The AppKit capture has its own PNG encoding."""
+    scripts = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        root = Path(tmp)
+        project = shutil.copytree(source, root / "angles.macpoly")
+        verify(cli, project, angles=folder)
+        code = root / "angles.py"
+        code.write_text(f"""import macpoly
+from pathlib import Path
+with macpoly.script("Portrait views", needs=["tools.run"]) as scene:
+    for i, camera in enumerate({CAMERAS!r}):
+        view = scene.tools.render_frame(camera=camera, clip="Light • Studio", frame=24,
+                                        samples=4, width=512, height=640, include_base64_image=True)
+        assert view["camera"] == camera and view["frame"] == 24
+        Path({str(folder)!r}, f"script-{{i}}.png").write_bytes(view.pictures[0].data)
+""")
+        subprocess.run([cli, "script", "run", code, "--project", project, "--preview",
+                        "--libraries", scripts, "--allow", "tools.run", "--json"], check=True)
+    compare_pixels(folder)
+
+
+def compare_pixels(folder):
+    def pixels(name):
+        data = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", folder / name,
+                                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        assert len(data) == 512 * 640 * 3
+        return data
+    views = set()
+    for i, camera in enumerate(CAMERAS):
+        native = pixels(f"View-{i}.png")
+        assert native == pixels(f"mcp-{i}.png") == pixels(f"script-{i}.png"), camera
+        views.add(native)
+    assert len(views) == 3
+    print("PASS three distinct camera views, identical RGB through Studio, MCP and scripting")
+
+
 if __name__ == "__main__":
+    if sys.argv[-1] == "--angles":
+        check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]))
+        sys.exit(0)
     if sys.argv[-1] in ("--orbit", "--regions"):
         EDITS.update({"Lid contour": .35, "Orbital fold": .45, "Iris scale": .55, "Lash curl": .65})
     if sys.argv[-1] == "--regions":

@@ -436,3 +436,32 @@ For a selective reset send the original weights only for the unlocked
 shapes in the region. Omitted keys keep their values. Both use the existing
 named weights interface. Run both portrait checks above with `--regions`
 on the eye study project to compare the saved edits.
+
+### Three views
+
+Choose **File → Character Studio… → Scene portrait… → Three views**.
+Click a thumbnail to enlarge the front, three-quarter or profile shot.
+They follow the same frame, expression and pending edits. **Original**
+compares against the saved appearance. **Path trace** refines only the
+large picture. Choosing another camera leaves the three-view layout.
+This changes neither the scene’s active camera nor the timeline.
+
+The panel uses the complete Gaze front, three-quarter and profile rig
+(11–13), falling back to Face, Three quarter and Profile (01–03). If a
+set is incomplete or ambiguous, the regular camera picker still works.
+
+For MCP, use `render_frame` for each camera. For the same three images
+from a Python script with `tools.run` on the current project copy, use
+
+```python
+for name in ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]:
+    shot = scene.tools.render_frame(camera=name, clip="Light • Studio", frame=24,
+                                    width=512, height=640, samples=4, include_base64_image=True)
+    png = shot.pictures[0].data
+```
+
+Use the scene’s clip, camera names and frame. MCP spells the last setting
+`includeBase64Image`. To compare a variation, apply it on a scratch copy.
+Run PortraitCheck with `--angles` and give check-portrait.py the same
+source project, the capture directory and `--angles`. The check uses
+ffmpeg to compare decoded RGB for all three views.
