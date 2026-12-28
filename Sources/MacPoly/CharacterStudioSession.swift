@@ -5461,6 +5461,32 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
 
+    enum Region: String, CaseIterable {
+        case all = "All", eyes = "Eyes", nose = "Nose", cheeks = "Cheeks", profile = "Profile"
+
+        static func of(_ name: String) -> Self {
+            switch name {
+            case "Lid contour", "Orbital fold", "Iris scale", "Lash curl", "Canthal tilt", "Orbital support":
+                .eyes
+            case "Nose projection", "Nasal contour", "Nostril roll": .nose
+            case "Cheek contour", "Upper cheek blend": .cheeks
+            default: .profile
+            }
+        }
+    }
+    var region: Region = .all
+    var regions: [Region] {
+        Region.allCases.filter { area in
+            area == .all || keys.prefix(baseCount).contains { Region.of($0.name) == area }
+        }
+    }
+    var sculptIndices: [Int] {
+        (0..<baseCount).filter { region == .all || Region.of(keys[$0].name) == region }
+    }
+    var canRestoreSculpt: Bool {
+        !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
+    }
+
     enum Page { case sculpt, photos, appearance }
     var page: Page = .sculpt
     var photoPage: Bool {
@@ -5580,10 +5606,21 @@ private actor CharacterStudioPreview {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
         var shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
-        // Expose the complete optional eye set together. Keep depth last for photo fitting.
-        let eyes = ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"]
-        let orbital = eyes.compactMap { name in body.shapeKeys.first { $0.name == name } }
-        if orbital.count == eyes.count { shapes += orbital }
+        // Keep the original indices stable. Optional passes are independent
+        // pairs, and cranial depth remains the last non-photo control.
+        let passes = [
+            ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"],
+            ["Canthal tilt", "Orbital support"],
+            ["Nasal contour", "Cheek contour"],
+            ["Nostril roll", "Upper cheek blend"]
+        ]
+        for pass in passes {
+            let members = pass.compactMap { name -> ShapeKey? in
+                let matches = body.shapeKeys.filter { $0.name == name }
+                return matches.count == 1 ? matches.first : nil
+            }
+            if members.count == pass.count { shapes += members }
+        }
         let photoKeys = StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
         let ids = Set((shapes + photoKeys).map(\.id))
         let animated = scene.clips.values.contains { clip in
@@ -5605,8 +5642,8 @@ private actor CharacterStudioPreview {
         let shots = scene.objectOrder.filter { scene.objects[$0]?.kind.cameraData != nil }
         guard let first = shots.first else { throw PolyCoreError.invalidOperation("Add a portrait camera to the scene first.") }
         cameras = shots
-        camera = shots.first { scene.objects[$0]?.name.hasSuffix("Silhouette") == true }
-            ?? shots.first { $0 == scene.renderSettings.activeCameraID } ?? first
+        camera = shots.first { $0 == scene.renderSettings.activeCameraID }
+            ?? shots.first { scene.objects[$0]?.name.hasSuffix("Silhouette") == true } ?? first
         let clip = editor.activeClip
         let frames = (clip?.startFrame ?? 0)...(clip?.endFrame ?? 0)
         span = frames
@@ -5650,7 +5687,8 @@ private actor CharacterStudioPreview {
     }
 
     func reset() {
-        for i in keys.indices where photoPage == photoIndices.contains(i) { set(i, keys[i].weight) }
+        let indices = photoPage ? Array(photoIndices) : sculptIndices
+        for i in indices { set(i, keys[i].weight) }
     }
 
     private func command(_ sample: View) -> DocumentCommand {

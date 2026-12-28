@@ -4155,20 +4155,29 @@ struct StudioScenePortraitView: View {
                 photoControls
             } else {
                 HStack {
-                    Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                    if portrait.baseCount > 4 {
+                        Picker("Face region", selection: $portrait.region) {
+                            ForEach(portrait.regions, id: \.self) { area in Text(area.rawValue).tag(area) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("studio.profile.region")
+                    } else {
+                        Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                    }
                     Spacer()
                     Button("Reset unlocked") { portrait.reset() }
-                        .disabled(portrait.comparing || !portrait.changed)
+                        .help("Restore the unlocked controls in the selected region.")
+                        .disabled(!portrait.canRestoreSculpt)
                         .accessibilityIdentifier("studio.profile.reset")
                 }
                 if portrait.baseCount > 4 {
                     ScrollView {
                         VStack(spacing: 14) {
-                            ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                            ForEach(portrait.sculptIndices, id: \.self) { index in control(index) }
                         }.padding(.trailing, 8)
-                    }
+                    }.id(portrait.region)
                 } else {
-                    ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                    ForEach(portrait.sculptIndices, id: \.self) { index in control(index) }
                 }
                 Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -417,3 +417,22 @@ scale**, **Lash curl**, **Canthal tilt** and **Orbital support** between 0
 and 1. They use the same MCP and script weight operation as above. To see
 the exact earlier version, open the original package. Setting weights to
 zero retains the new surfaces and their materials.
+
+### Regional sculpting
+
+Open the saved project. Choose File → Character Studio → Scene portrait → Sculpt.
+Select Eyes, Nose, Cheeks or Profile to work with that region, or All to see
+every available control. The camera initially follows the project's active
+camera. Lock a slider before using Reset unlocked. Reset applies only to
+the displayed region and leaves the other regions and photo fit alone.
+Apply to Scene commits the whole edit with one undo. The filter and locks
+are temporary editing aids. Older projects show only their available groups.
+
+For automation use `character_studio_inspect` to read the original weights.
+For example, review `{"character":"Iona","weights":{"Orbital support":0.85,"Upper cheek blend":0.77}}`
+with `character_studio_review`, then approve with `character_studio_apply`.
+A script can call `scene.tools.character_studio_edit(character="Iona", weights={"Orbital support":.85, "Upper cheek blend":.77})`.
+For a selective reset send the original weights only for the unlocked
+shapes in the region. Omitted keys keep their values. Both use the existing
+named weights interface. Run both portrait checks above with `--regions`
+on the eye study project to compare the saved edits.

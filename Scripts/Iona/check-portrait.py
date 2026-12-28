@@ -120,7 +120,10 @@ def compare(cli, source, native, photos=False, appearance=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[-1] == "--orbit":
+    if sys.argv[-1] in ("--orbit", "--regions"):
         EDITS.update({"Lid contour": .35, "Orbital fold": .45, "Iris scale": .55, "Lash curl": .65})
+    if sys.argv[-1] == "--regions":
+        EDITS.update({"Canthal tilt": .75, "Orbital support": .85, "Nasal contour": .25,
+                      "Cheek contour": .52, "Nostril roll": .48, "Upper cheek blend": .77})
     photos = sys.argv[-1] == "--photos"
     compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance")

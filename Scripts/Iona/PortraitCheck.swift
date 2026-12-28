@@ -22,7 +22,8 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
-        let orbit = CommandLine.arguments.last == "--orbit"
+        let regions = CommandLine.arguments.last == "--regions"
+        let orbit = CommandLine.arguments.last == "--orbit" || regions
         let photos = CommandLine.arguments.count == 5
         if photos {
             // Supply the file URLs at the same boundary used by the two
@@ -91,10 +92,35 @@ import PolyEvaluation
         }
         if orbit {
             portrait.page = .sculpt
-            portrait.camera = portrait.cameras.first { scene.objects[$0]?.name.hasSuffix("Orbit") == true }!
-            precondition(portrait.baseCount == 8 && initial[3...6].allSatisfy { $0 == 1 })
-            try await capture("Eyes")
-            let target = [0.7, 0.9, 0.6, 0.35, 0.45, 0.55, 0.65, 202.5]
+            var target = [0.7, 0.9, 0.6, 0.35, 0.45, 0.55, 0.65]
+            if regions {
+                precondition(portrait.camera == scene.renderSettings.activeCameraID)
+                precondition(portrait.baseCount == 14 && portrait.regions.count == 5)
+                portrait.region = .eyes
+                portrait.frame = 24
+                precondition(portrait.sculptIndices == Array(3...8))
+                try await capture("Eyes")
+                portrait.set(1, 0.5)
+                portrait.set(3, 0.1)
+                portrait.set(4, 0.2)
+                try await press("lock.3")
+                try await press("reset")
+                precondition(portrait.values[3] == 0.1 && portrait.values[4] == 1 && portrait.values[1] == 0.5)
+                precondition(!portrait.canRestoreSculpt)
+                try await press("lock.3")
+                portrait.region = .nose
+                precondition(portrait.sculptIndices == [1, 9, 11])
+                portrait.reset()
+                precondition(portrait.values[1] == 1 && portrait.values[3] == 0.1)
+                portrait.region = .cheeks
+                precondition(portrait.sculptIndices == [10, 12])
+                target += [0.75, 0.85, 0.25, 0.52, 0.48, 0.77]
+            } else {
+                portrait.camera = portrait.cameras.first { scene.objects[$0]?.name.hasSuffix("Orbit") == true }!
+                precondition(portrait.baseCount == 8 && initial[3...6].allSatisfy { $0 == 1 })
+                try await capture("Eyes")
+            }
+            target.append(202.5)
             for i in target.indices { portrait.set(i, target[i]) }
             try await capture("Adjusted")
             precondition(portrait.ready && editor.committedSnapshot.semanticHash() == original)
