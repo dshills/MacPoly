@@ -277,6 +277,40 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testMixedSharedMeshSlotsOverrideOnlyDifferentBindings() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let shared = try XCTUnwrap(data.materialSlots.first ?? nil)
+        let copper = MaterialResource(name:"Copper")
+        doc.materials[copper.id] = copper
+        data.materialSlots = [shared,shared,nil,shared]
+        doc.objects[base.id]?.kind = .mesh(data)
+        data.materialSlots = [shared,copper.id,nil,nil]
+        let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objectOrder.append(twin.id)
+        doc.objects[twin.id] = twin
+        doc.collections[twin.collectionID]?.objectIDs.append(twin.id)
+
+        let plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked)
+        let bytes = try BlendWriter(plan:plan).encode()
+        let project = try BlendProject(source:URL(fileURLWithPath:"Mixed.blend"),data:bytes)
+        let archive = project.archive
+        let address = try XCTUnwrap(plan.addresses[twin.id])
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "OB" && $0.address == UInt64(address) })
+        let object = try archive.record(block)
+        let flags = try object.target("matbits"), pointers = try object.target("mat")
+        XCTAssertEqual(Array(archive.data[flags.start..<(flags.start+4)]),[0,1,0,1])
+        let copperAddress = try XCTUnwrap(plan.materialAddresses[copper.id])
+        XCTAssertEqual(try (0..<4).map { try archive.value(pointers.start+8*$0,UInt64.self) },
+                       [0,UInt64(copperAddress),0,0])
+        let result = try project.convert(acceptLosses:true)
+        let copy = try XCTUnwrap(result.objects.values.first { $0.name == twin.name }?.kind.meshData)
+        XCTAssertEqual(copy.materialSlots.map { $0.flatMap { result.materials[$0]?.name } },
+                       [doc.materials[shared]?.name,"Copper",nil,nil])
+    }
+
     func testDistinctSharedMeshSlotOverrides() throws {
         var doc = DocumentSnapshot.makeDefault()
         let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })

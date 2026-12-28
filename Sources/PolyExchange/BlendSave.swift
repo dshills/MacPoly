@@ -131,7 +131,7 @@ struct BlendSavePlan {
     var addresses = [ObjectID:Int]()
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
-    var slotOverrides = Set<ObjectID>()
+    var slotOverrides = [ObjectID:Data]()
     /// Named maps and image blocks per material slot. See BlendSurfacePlan.
     var surfaceMaps = [MaterialID:[BlendSurface.Slot:SurfaceMap]]()
     var packedImages = [PackedImage]()
@@ -388,7 +388,9 @@ struct BlendSavePlan {
                        !data.materialSlots.compactMap({ $0 }).allSatisfy({ doc.materials[$0] != nil }) {
                         errors.insert("Shared meshes require the same slot count and existing materials.")
                     } else if existing != data.materialSlots {
-                        slotOverrides.insert(id)
+                        // Blender resolves each slot separately. Leave shared slots
+                        // on the mesh so editing one still updates every linked user.
+                        slotOverrides[id] = Data(zip(existing,data.materialSlots).map { $0 == $1 ? 0 : 1 })
                     }
                     continue
                 }
