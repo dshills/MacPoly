@@ -297,3 +297,5 @@ Each trial warms up once and then renders full 48 × 48 frames in blocks of eigh
 | 196608 | 88 | 96 | 6.83% | 6.48% |
 
 On an M4 Pro, all 87,552 overlapping pixel averages agreed exactly. At the same sample count the median of the four paired throughput ratios was 1.110. At 12 seconds the medians were 80 and 92 samples per pixel, grain 0.000464 and 0.000432, and relative image RMSE 6.98% and 6.53% against the same Cycles holdout. Concurrent CPU tests affected wall time, especially in the third pair. The measurements apply to this Debug CPU fixture only. Per-channel equality, optimized builds and GPU throughput require separate checks.
+
+The M1 mini repeated the same 48 × 48 room at a fixed 64 samples per pixel, with two rows in flight. Each arm64 Debug build ran one warmup and nine measurements cycling through starts 0, 64 and 128. From `4f4ea6a68` to `aa250e046`, median frame time fell from 6.314 to 5.430 seconds (14.0%). Median tracing time fell from 5.761 to 4.877 seconds. Preparation took 0.551 and 0.552 seconds respectively. All 6,912 saved mean RGB intensities agreed exactly.
