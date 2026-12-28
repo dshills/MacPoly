@@ -44,25 +44,48 @@ private struct RayBounds: Sendable {
 
 private struct QueryRay {
     let origin, direction, reciprocal: Point
+    let finiteReciprocal: Bool
 
     init(_ origin: Point, _ direction: Point) {
         self.origin = origin
         self.direction = direction
         reciprocal = 1 / direction
+        finiteReciprocal = finitePoint(reciprocal)
+    }
+
+    // Subtraction, reciprocal and product can round opposite endpoints
+    // apart, even when an edge or finite clip plane is hit exactly.
+    // Allow rounding slack only while pruning. Triangles still enforce
+    // the caller's original interval, including the nearest accepted hit.
+    @inline(__always) private func separated(_ start: Float, _ stop: Float) -> Bool {
+        stop < start && start - stop > abs(start) * (8 * Float.ulpOfOne)
     }
 
     @inline(__always) func entry(_ box: RayBounds, near: Float, far: Float) -> Float {
+        // Test all three slabs together on ordinary oblique rays. Preserve
+        // the inclusive parallel case (including origins on the plane)
+        // without multiplying a zero separation by an infinite reciprocal.
+        if finiteReciprocal {
+            let a = (box.lo - origin) * reciprocal
+            let b = (box.hi - origin) * reciprocal
+            let start = max(near, simd_reduce_max(simd_min(a, b)))
+            let stop = min(far, simd_reduce_min(simd_max(a, b)))
+            return separated(start, stop) ? .infinity : start
+        }
         var start = near, stop = far
         for axis in 0..<3 {
             if direction[axis] == 0 {
                 if origin[axis] < box.lo[axis] || origin[axis] > box.hi[axis] { return .infinity }
                 continue
             }
-            let a = (box.lo[axis] - origin[axis]) * reciprocal[axis]
-            let b = (box.hi[axis] - origin[axis]) * reciprocal[axis]
+            // A tiny nonzero direction may also overflow its reciprocal.
+            let inv = reciprocal[axis]
+            let lo = box.lo[axis] - origin[axis], hi = box.hi[axis] - origin[axis]
+            let a = inv.isFinite ? lo * inv : lo / direction[axis]
+            let b = inv.isFinite ? hi * inv : hi / direction[axis]
             start = max(start, min(a, b))
             stop = min(stop, max(a, b))
-            if stop < start { return .infinity }
+            if separated(start, stop) { return .infinity }
         }
         return start
     }
@@ -218,6 +241,7 @@ private struct RayInstance: Sendable {
 struct CPURayScene: Sendable {
     private let prototypes: [RayPrototype]
     private let instances: [RayInstance]
+    private let instanceBounds: [RayBounds]
     private let hierarchy: RayHierarchy
     private let repeating: [MaterialID: RealSize]
     private let lease: ResourceLease
@@ -241,17 +265,20 @@ struct CPURayScene: Sendable {
         let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
             + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
         var hashes = Set<String>()
-        var bytes = 0
+        var bytes = 0, placementCount = 0
         for (host, placements) in hosts where host.renderVisible && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else {
                 throw PolyCoreError.invalidOperation("Missing display mesh for '\(host.name)'.")
             }
-            bytes += (placements?.count ?? 1) * 256
+            placementCount += placements?.count ?? 1
             if hashes.insert(mesh.renderCacheKey).inserted { bytes += mesh.displayMesh.indexCount / 3 * 120 }
         }
+        bytes += placementCount * 256
         lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes), priority: .background,
                                                   documentID: packet.documentID)
         var meshes = [RayPrototype](), instances = [RayInstance](), boxes = [RayBounds]()
+        instances.reserveCapacity(placementCount)
+        boxes.reserveCapacity(placementCount)
         var lookup = [String: Int]()
         for (host, placements) in hosts where host.renderVisible && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
@@ -294,6 +321,7 @@ struct CPURayScene: Sendable {
             } else { try append(nil) }
         }
         self.instances = instances
+        instanceBounds = boxes
         prototypes = meshes
         hierarchy = try RayHierarchy(boxes: boxes, isCancelled: isCancelled)
     }
@@ -336,7 +364,11 @@ struct CPURayScene: Sendable {
               simd_length_squared(direction) > 0 else { return nil }
         var distance = far
         var result: CPURayHit?
-        hierarchy.visit(QueryRay(origin, direction), near: near, far: &distance) { index, nearest in
+        let world = QueryRay(origin, direction)
+        hierarchy.visit(world, near: near, far: &distance) { index, nearest in
+            // A leaf can contain six unrelated placements. Reject misses
+            // before transforming the ray or opening the shared mesh.
+            guard world.entry(instanceBounds[index], near: near, far: nearest).isFinite else { return }
             let instance = instances[index]
             let mesh = prototypes[instance.mesh]
             // Do not normalize after applying the inverse. This preserves the

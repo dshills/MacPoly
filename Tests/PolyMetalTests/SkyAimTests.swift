@@ -428,6 +428,7 @@ final class SkyAimTests: XCTestCase {
         XCTAssertEqual(pane.glossShare(at: pane.center, normal: [1,0,0], alpha: 1), 0)
     }
 
+    #if DEBUG
     func testDistantWindowRaysReachBothFacesDespiteSmallWeights() throws {
         // At 100 m a 0.36 m² target has density ≥ 27,777 per steradian.
         // Weight per aimed ray falls below the ordinary termination cutoff.
@@ -439,6 +440,8 @@ final class SkyAimTests: XCTestCase {
         XCTAssertGreaterThan(transmitted.count, 100)
         XCTAssertTrue(transmitted.allSatisfy { $0.after.x > 0 && $0.after.x < 1e-4 })
     }
+
+    #endif
 
     func testCPUWindowProposalPreservesLightAndReducesGrain() throws {
         let plan = PathTraceTilePlan(width: 48, height: 48, tileSize: 48, cropY: 23, cropHeight: 2)
@@ -465,6 +468,45 @@ final class SkyAimTests: XCTestCase {
         XCTAssertLessThan(aimed.grain, plain.grain * 0.28)
     }
 
+    /// An opt-in timing run. Only entire 48 x 48 passes finished before the
+    /// deadline count. Both versions use the same first sample and two rows
+    /// in flight. Record the next pass too so the verifier can check the cutoff.
+    private func timedWindow(_ room: RenderPacket, output: URL) throws {
+        let env = ProcessInfo.processInfo.environment
+        let budget = try XCTUnwrap(Double(env["MACPOLY_WINDOW_SECONDS"] ?? "10"))
+        let start = try XCTUnwrap(Int(env["MACPOLY_WINDOW_START"] ?? "0"))
+        guard budget.isFinite, budget > 0, budget <= 600, (0...1_000_000).contains(start) else {
+            return XCTFail("Invalid CPU window trial settings")
+        }
+        let tracer = CPUPathTracer(), side = 48, batch = 8
+        let settings = PathTracerSettings(samplesPerPixel: batch, maxBounces: 4, enableDenoiser: false)
+        func draw(_ first: Int) throws -> [Float] {
+            var pixels = [Float]()
+            pixels.reserveCapacity(side * side)
+            for y in stride(from: 0, to: side, by: 2) {
+                let plan = PathTraceTilePlan(width: side, height: side, tileSize: side,
+                                             cropY: y, cropHeight: 2, sampleStart: first)
+                try tracer.renderTiles(packet: room, settings: settings, plan: plan) { tile in
+                    pixels.append(contentsOf: tile.beauty.map { ($0.x + $0.y + $0.z) / 3 })
+                }
+            }
+            return pixels
+        }
+        _ = try draw(start)
+        var frames = [[Float]](), ends = [Double]()
+        let clock = ProcessInfo.processInfo
+        let begin = clock.systemUptime
+        repeat {
+            frames.append(try draw(start + frames.count * batch))
+            ends.append(clock.systemUptime - begin)
+        } while ends.last! <= budget
+        XCTAssertGreaterThan(frames.count, 1)
+        XCTAssertTrue(frames.allSatisfy { $0.count == side * side && $0.allSatisfy { $0.isFinite && $0 >= 0 } })
+        let result: [String: Any] = ["seconds": budget, "start": start, "batch": batch,
+                                     "ends": ends, "frames": frames, "side": side]
+        try JSONSerialization.data(withJSONObject: result).write(to: output, options: .withoutOverwriting)
+    }
+
     /// CPU reference with the glossy window proposal. The CPU integrator
     /// always evaluates the full sample count, so no 16-sample blocks are needed.
     func testGlossThroughGlassCPUReference() throws {
@@ -473,6 +515,9 @@ final class SkyAimTests: XCTestCase {
         }
         let light: Float = 204.0 / 512.0
         let room = try windowRoom(metallic: 1, roughness: 0.65, uniformSky: light)
+        if ProcessInfo.processInfo.environment["MACPOLY_WINDOW_SECONDS"] != nil {
+            return try timedWindow(room, output: URL(fileURLWithPath: path))
+        }
         let tracer = CPUPathTracer(), side = 48
         var rows = [[String: Any]]()
         for spp in [64, 768] {

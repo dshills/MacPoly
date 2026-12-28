@@ -711,6 +711,8 @@ private struct CPUIntegrator: Sendable {
         var clearStep = false
         func scoreTransmitted(until surface: RGB?) {
             guard let segment = transmitted else { return }
+            transmitted = nil
+            guard hasAreaLight else { return }
             let distance = surface.map { simd_distance($0, segment.origin) } ?? Float.infinity
             let light = throughput * areaRadiance(origin: segment.origin, direction: d,
                                                         distance: distance, receiver: segment.receiver)
@@ -723,7 +725,6 @@ private struct CPUIntegrator: Sendable {
             recordPanels(light, direct: bounce == 1) {
                 throughput * areaRadiance(origin: segment.origin, direction: d, distance: distance, receiver: segment.receiver, group: $0)
             }
-            transmitted = nil
         }
         // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
         var waiting: (hit: CPUVolumeTracer.Hit, place: RGB, way: RGB, weight: RGB)?
@@ -901,7 +902,10 @@ private struct CPUIntegrator: Sendable {
             var multiplier = RGB.one
             let rough = max(m.rough,sqrt(minAlpha))
             let a = rough*rough
-            if calibrated {
+            // A fully transmissive surface with no explicit lights takes
+            // the interface branch below and never reads the opaque fit.
+            let glassOnly = calibrated && m.glass == 1 && packet.lights.isEmpty
+            if calibrated && !glassOnly {
                 let fit = CalibratedGloss.directionalFit(cosine: min(1,nv), roughness: rough)
                 // Kulla-Conty multiple-scattering compensation. Integrate
                 // Schlick over the hemisphere, then sum repeated reflections.
@@ -1015,9 +1019,9 @@ private struct CPUIntegrator: Sendable {
                     result.recordIndirect(limited(radiance), from:firstLobe)
                 }
             }
-            let fresnel = surfaceFresnel(min(1,nv))
+            let fresnel = glassOnly ? RGB.zero : surfaceFresnel(min(1,nv))
             var pr = min(1,max(0.001,fresnel.max()))
-            if calibrated {
+            if calibrated && !glassOnly {
                 let spec = max(0.0001,simd_reduce_add(fresnel)/3)
                 let diffuse = max(0.0001,simd_reduce_add(color)*(1-layerF)/3)*(1-m.metal)
                 pr = m.metal >= 1 ? 1 : min(0.95,max(0.08,spec/(diffuse+spec)))

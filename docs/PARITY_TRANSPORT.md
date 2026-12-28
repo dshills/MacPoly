@@ -271,3 +271,29 @@ The capture and comparison commands above accept both historical CPU reports and
 | Metal relative image RMSE at 768 samples | 1.582% | 1.582% |
 
 These are equal-sample comparisons. Extra paths survive through glass, so a fixed render-time comparison may give different results. The measurements cover a rough metal wall, one clear pane and a uniform sky. CPU diffuse paths still use their original sampler.
+
+### CPU window renders at the same deadline
+
+The CPU tracer now tests each placement’s world bounds before transforming a ray into a shared mesh. Oblique rays test three slabs together. Parallel rays retain an explicit on-plane check. Bounds allow a small rounding margin, while triangles still apply the exact near and far limits. The integrator skips area-light scoring when there are no panels and avoids the opaque reflection fit for fully transmissive glass without explicit lamps.
+
+The independent ray tests compare hits with six box planes. A separate two-box test targets a scaled face at exactly t = 100 and its grazing edge. The first optimization missed both because world-space reciprocals rounded the entry up. The corrected traversal finds them and rejects the face at the previous representable far limit.
+
+To compare with the earlier CPU path, build the tracked `MacPoly-Focused-MetalTests` scheme for testing in Debug in two checkouts. Use `4f4ea6a68` with only the updated `Tests/PolyMetalTests/SkyAimTests.swift` timing harness for the baseline. Keep each checkout’s `.build/DerivedData` separate. Use the 24-seed holdout from above and a fresh results directory.
+
+```sh
+bundle=.build/DerivedData/Build/Products/Debug/PolyMetalTests.xctest
+python3 -B Scripts/Parity/window_budget_tests.py
+python3 -B Scripts/Parity/window_budget.py "$baseline/$bundle" "$bundle" \
+  "$out/holdout/report.json" "$out/window-budget" --seconds 12
+```
+
+Each trial warms up once and then renders full 48 × 48 frames in blocks of eight samples per pixel, two rows at a time. The measured time includes preparation and tracing. It excludes writing the report. The first block past the deadline is recorded and excluded. The order alternates between baseline first and candidate first. The verifier rejects any mismatch in an overlapping block’s linear RGB average at any pixel.
+
+| First sample | Before spp | After spp | Before relative RMSE | After relative RMSE |
+|---:|---:|---:|---:|---:|
+| 0 | 80 | 88 | 6.96% | 6.58% |
+| 65536 | 80 | 80 | 7.01% | 7.01% |
+| 131072 | 56 | 96 | 8.25% | 6.25% |
+| 196608 | 88 | 96 | 6.83% | 6.48% |
+
+On an M4 Pro, all 87,552 overlapping pixel averages agreed exactly. At the same sample count the median of the four paired throughput ratios was 1.110. At 12 seconds the medians were 80 and 92 samples per pixel, grain 0.000464 and 0.000432, and relative image RMSE 6.98% and 6.53% against the same Cycles holdout. Concurrent CPU tests affected wall time, especially in the third pair. The measurements apply to this Debug CPU fixture only. Per-channel equality, optimized builds and GPU throughput require separate checks.
