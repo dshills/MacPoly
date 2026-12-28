@@ -5,6 +5,9 @@ import PolyEvaluation
 
 public struct PathTraceTile: Sendable {
     public let x, y, width, height: Int
+    // x and y locate the output within its crop. Dithering needs the original
+    // film origin even when this tile was restored from a checkpoint.
+    var filmOrigin: SIMD2<Int>
     public let beauty, albedo, normal: [SIMD4<Float>]
     public let depth: [Float]
     public let rgba8: [UInt8]
@@ -16,6 +19,7 @@ public struct PathTraceTile: Sendable {
     public init(x: Int, y: Int, width: Int, height: Int, beauty: [SIMD4<Float>],
                 albedo: [SIMD4<Float>], normal: [SIMD4<Float>], depth: [Float],
                 rgba8: [UInt8], passes: [String: [SIMD4<Float>]] = [:], shaderAOVs: [ShaderAOV] = []) {
+        filmOrigin = SIMD2(x, y)
         self.x = x
         self.y = y
         self.width = width
@@ -166,7 +170,7 @@ public extension PathTraceTilePlan {
                 metrics.peakTileBytes = max(metrics.peakTileBytes, budget)
                 try autoreleasepool {
                     let url = directory?.appendingPathComponent("\(y)-\(x).mptile")
-                    let tile: PathTraceTile
+                    var tile: PathTraceTile
                     let t0 = ProcessInfo.processInfo.systemUptime
                     if let url, let cached = PathTraceTile.load(url, work: work, limit: budget),
                        cached.shaderAOVs == shader.outputs {
@@ -187,6 +191,7 @@ public extension PathTraceTilePlan {
                         metrics.firstTileMilliseconds = metrics.preparationMilliseconds + (t2 - start) * 1000
                     }
                     guard !isCancelled() else { throw CancellationError() }
+                    tile.filmOrigin = SIMD2(work.filmX, work.filmY)
                     try consume(tile)
                     metrics.outputMilliseconds += (ProcessInfo.processInfo.systemUptime - t2) * 1000
                 }

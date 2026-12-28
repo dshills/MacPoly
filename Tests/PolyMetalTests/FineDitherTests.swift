@@ -1,4 +1,6 @@
+import CryptoKit
 import Metal
+import PolyEvaluation
 import PolyCore
 import XCTest
 @testable import PolyMetal
@@ -33,6 +35,52 @@ final class FineDitherTests: XCTestCase {
             let s = level(i % width) / 255
             let light = s <= 0.04045 ? s / 12.92 : powf((s + 0.055) / 1.055, 2.4)
             return SIMD4(light, light, light, 1)
+        }
+    }
+
+    func testFilmColorFollowsTheCameraPixelAcrossCropsAndCheckpoints() throws {
+        // A constant display LUT produces a half-level in every channel. Only
+        // the position of the dither pattern can affect these opaque pixels.
+        let cube = Array(repeating: Float(0.5), count: 17 * 17 * 17 * 3).withUnsafeBytes { Data($0) }
+        let digest = SHA256.hash(data: cube).map { String(format: "%02x", $0) }.joined()
+        let config = try JSONDecoder().decode(FilmColorConfiguration.self, from: JSONSerialization.data(withJSONObject: [
+            "version": 1, "workingSpace": "Linear Rec.709", "display": "sRGB", "view": "Test", "look": "",
+            "configDigest": digest, "dependencyDigests": ["plain": digest], "dimension": 17,
+            "roles": ["scene_linear": "Linear Rec.709", "data": "Non-Color"], "exposure": 0,
+            "cubeDigest": digest, "cube": cube.base64EncodedString()] as [String: Any]))
+        try config.validate()
+        let packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(), frame: 0, quality: .full)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (left, top) in [(13, 7), (-3, -1)] {
+            let plan = PathTraceTilePlan(width: 64, height: 48, tileSize: 16, overscan: 4,
+                                         cropX: left, cropY: top, cropWidth: 36, cropHeight: 29)
+            for expectedResumed in [0, 6] {
+                var seen = 0, mismatches = 0
+                let metrics = try plan.render(packet: packet, settings: .init(), engine: "test",
+                    checkpointDirectory: folder, consume: { tile in
+                        let bytes = tile.displayRGBA8(using: config)
+                        XCTAssertTrue(tile.rgba8.allSatisfy { $0 == 17 })
+                        XCTAssertEqual(tile.displayRGBA8(using: nil), tile.rgba8)
+                        for i in tile.beauty.indices {
+                            let x = left + tile.x + i % tile.width, y = top + tile.y + i / tile.width
+                            let expected: UInt8 = ((118 * x + 81 * y) & 255) < 128 ? 127 : 128
+                            if !bytes[4*i..<(4*i+4)].elementsEqual([expected, expected, expected, 255]) {
+                                mismatches += 1
+                            }
+                            seen += 1
+                        }
+                    }, trace: { work in
+                        let count = work.width * work.height
+                        let pixels = Array(repeating: SIMD4<Float>(0, 0, 0, 1), count: count)
+                        return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
+                            beauty: pixels, albedo: pixels, normal: pixels, depth: Array(repeating: 1, count: count),
+                            rgba8: Array(repeating: 17, count: count * 4))
+                    })
+                XCTAssertEqual(metrics.resumedTiles, expectedResumed)
+                XCTAssertEqual(seen, 36 * 29)
+                XCTAssertEqual(mismatches, 0)
+            }
         }
     }
 

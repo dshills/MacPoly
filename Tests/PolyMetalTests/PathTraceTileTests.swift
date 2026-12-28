@@ -425,6 +425,8 @@ final class PathTraceTileTests: XCTestCase {
             XCTAssertEqual(seen, 145 * 111)
             XCTAssertEqual(restart.resumedTiles, 2)
             XCTAssertEqual(restart.completedTiles, 6)
+            if denoise { XCTAssertGreaterThan(restart.denoiseMilliseconds, 0) }
+            else { XCTAssertEqual(restart.denoiseMilliseconds, 0) }
             XCTAssertEqual(restart.blasBuilds, 0)
             XCTAssertLessThanOrEqual(restart.peakTileBytes, plan.memoryLimitBytes)
         }

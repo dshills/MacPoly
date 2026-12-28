@@ -1173,10 +1173,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         guard !isCancelled() else { throw CancellationError() }
 
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
-        let postStart = ProcessInfo.processInfo.systemUptime
+        // Count only filter work. Display resolve and lens effects also run
+        // with denoising disabled and stay in the tile rendering time.
+        var filterMilliseconds = 0.0
         recovery.progress()
         var cleaned: (any MTLTexture)?
         if let cleaner = tile?.cleaner, let first = firstHalf {
+            let filterStart = ProcessInfo.processInfo.systemUptime
             var second = film()
             second.subtract(first, share: Float(half) / Float(spp))
             let pixels = try cleaner.filter.denoise(first, second, width: width, height: height, scale: cleaner.scale, isCancelled: isCancelled)
@@ -1186,6 +1189,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16)
             }
             cleaned = texture
+            filterMilliseconds = (ProcessInfo.processInfo.systemUptime - filterStart) * 1000
         }
         var tileColor: any MTLTexture = accumBeauty
         // The separate passes stay without glow.
@@ -1208,6 +1212,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             var finalLinearBeauty: any MTLTexture = cleaned ?? accumBeauty
             tileColor = accumBeauty
             if cleaned == nil, settings.enableDenoiser {
+                let filterStart = ProcessInfo.processInfo.systemUptime
+                defer { filterMilliseconds += (ProcessInfo.processInfo.systemUptime - filterStart) * 1000 }
                 let denoiseA = try makeTexture(
                     pixelFormat: .rgba32Float,
                     width: width,
@@ -1289,9 +1295,8 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         guard !isCancelled() else { throw CancellationError() }
         if let tile {
-            let elapsed = (ProcessInfo.processInfo.systemUptime - postStart) * 1000
             return .tile(readTile(tile, beauty: settings.enableAOVExport || !tile.linesInColor ? tileColor : finalLinearBeauty, albedo: aovAlbedo,
-                                  normal: aovNormal, depth: aovDepth, display: outRGBA8, passes: passes), elapsed)
+                                  normal: aovNormal, depth: aovDepth, display: outRGBA8, passes: passes), filterMilliseconds)
         }
         // Read back resolved 8-bit sRGB RGBA bytes and encode color-tagged PNG
         var rgba8 = [UInt8](repeating: 0, count: width * height * 4)
