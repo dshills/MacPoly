@@ -105,7 +105,7 @@ public struct BlendProject {
                 if (linked || overrides), (type == "ID" || type == "Material"), name.hasPrefix("MA") {
                     excludedMaterials[block.address] = String(name.dropFirst(2))
                 }
-                if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
+                if linked || type == "Library" { losses.insert("Links remain external. Slot warnings assume no library access. An authorized root can copy direct armature rest data and static material values.") }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
                 case "bAction": losses.insert("Object transform actions share one timeline. Animated parent offsets become editable empties. Euler, fixed-axis angle and quaternion curves become sampled shortest-arc keys. A single full-strength Hold strip per object and seamless repeats including partial cycles become timed keys. One actor with Nothing strips keeps its compatible NLA layers. Bake unsupported strips, actions and drivers before conversion. Unassigned actions stay in Blender.")
@@ -362,7 +362,7 @@ private extension BlendRecord {
 }
 
 private extension BlendRecord {
-    // Match importRigs' modifier gates without opening an external library or
+    // Match the rig importer’s modifier gates without opening an external library or
     // evaluating the weights a second time during inspection.
     func mayImportSkin() throws -> Bool {
         guard try short("deformflag") & 1 != 0, try nested("modifier").int("mode") & 3 != 0,
@@ -417,7 +417,7 @@ private extension BlendRecord {
             }
             var effective = slots
             for (index,value) in overrides { effective[index] = value }
-            // Conversion imports local material records only. All other
+            // Without library access only local materials transfer. All other
             // references collapse to the same assignment as an empty slot.
             var missing = [String](), omitted = 0
             for index in effective.indices where effective[index] != 0 && !materials.contains(effective[index]) {

@@ -19,6 +19,29 @@ struct BlendTexture: Equatable {
     }
 }
 
+extension BlendRecord {
+    /// The source inventory cannot review losses in unopened libraries. Only
+    /// accept static constants from a direct material, never another dependency.
+    func linkedMaterial() throws -> MaterialResource {
+        let name = try nested("id").string("name").dropFirst(2)
+        let unsupported = ExchangeError.unsupportedFeature(
+            "Linked material \(name) requires static factors or a single constant Principled surface.")
+        // Compact libraries written by MacPoly omit animation fields.
+        func isStatic(_ record: BlendRecord) throws -> Bool {
+            try record.layout.fields["adt"] == nil || record.pointer("adt") == 0
+        }
+        guard layout.name == "Material", try isStatic(self) else { throw unsupported }
+        if try pointer("nodetree") != 0 {
+            let tree = try archive.record(target("nodetree"))
+            guard tree.layout.name == "bNodeTree", try isStatic(tree),
+                  try tree.list("links",expected:"bNodeLink").count == 1 else { throw unsupported }
+        }
+        let surface = try BlendSurfaceRecord(self)
+        guard surface.losses.isEmpty, surface.material.shaderGraph == nil else { throw unsupported }
+        return surface.material
+    }
+}
+
 /// A Principled surface reduced to MacPoly's material terms. Reading never
 /// touches pixels, so an inventory can report the same losses as a conversion.
 struct BlendSurfaceRecord {

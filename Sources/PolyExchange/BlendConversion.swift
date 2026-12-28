@@ -39,6 +39,18 @@ extension BlendProject {
         }
         try BlendLimits.check((!objects.isEmpty || !doc.textBlocks.isEmpty) && objects.count <= 100_000,
                               "No editable local objects or texts, or too many objects.")
+        // Reserve an ID before assigning mesh and object slots. Only effective
+        // assignments need resolving when the authorized library is opened.
+        var linked = [UInt64:MaterialID]()
+        if libraryRoot != nil {
+            for block in a.blocks where block.code == "ID" {
+                let ref = try a.record(block)
+                guard try ref.string("name").hasPrefix("MA"), try ref.pointer("override_library") == 0 else { continue }
+                let id = MaterialID()
+                linked[block.address] = id
+                materials[block.address] = id
+            }
+        }
         var cornersLeft = 12_000_000
         var evaluatedLeft = BlendLimits.evaluatedCorners
         for b in a.blocks where b.code == "OB" {
@@ -149,7 +161,17 @@ extension BlendProject {
         }
         images.resolveMaps(in:&doc)
         try BlendUDIM.restore(in:&doc)
-        let hosts = try importRigs(objects:&objects,document:&doc,libraryRoot:libraryRoot)
+        if !linked.isEmpty {
+            var used = Set<MaterialID>()
+            for object in doc.objects.values {
+                guard let mesh = object.kind.meshData else { continue }
+                for case let id? in mesh.materialSlots where doc.materials[id] == nil { used.insert(id) }
+            }
+            linked = linked.filter { used.contains($0.value) }
+        }
+        let hosts = try importRigsAndLibraries(objects:&objects,document:&doc,libraryRoot:libraryRoot,linkedMaterials:linked)
+        try BlendLimits.check(linked.values.allSatisfy { doc.materials[$0] != nil },
+                              "An assigned material is missing from its Blender library.")
         for id in doc.objectOrder {
             var visited = Set<ObjectID>(), current: ObjectID? = id
             while let next = current {

@@ -65,7 +65,36 @@ def blender(mode, root):
                     faceSlots=[p.material_index for p in a.data.polygons])
 
     check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
-    if mode in ("Library", "LibraryReturned"):
+    if mode == "Collision":
+        # The same ID name in two archives and locally denotes three materials.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        other = root / "Other.blend"
+        bpy.data.libraries.write(str(other), {material("Green", (.875, .125, .25))}, fake_user=True)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        green = material("Green", (.125, .5, .25))
+        tree = green.node_tree
+        tree.links.new(tree.nodes.new("ShaderNodeTexNoise").outputs["Color"],
+                       tree.nodes.get("Principled BSDF").inputs["Base Color"])
+        bpy.data.libraries.write(str(root / "Procedural.blend"),
+                                 {green, material("Border", (.5, .125, .75))}, fake_user=True)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        mesh = bpy.context.object.data
+        mesh.materials.append(material("Green", (.125, .25, .875)))
+        for path in (root / "Palette.blend", other):
+            with bpy.data.libraries.load(str(path), link=True) as (_, imported):
+                imported.materials = ["Green"]
+            mesh.materials.append(imported.materials[0])
+        save(mode)
+        scene = load(mode)
+        slots = scene.objects[0].material_slots
+        check([s.material.name for s in slots] == ["Green"] * 3, "expected three namesakes")
+        check([s.material.library is None for s in slots] == [True, False, False], "wrong local material")
+        colors = [list(s.material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value)
+                  for s in slots]
+        (root / "Collision.json").write_text(json.dumps(colors))
+        return
+    if mode in ("Library", "LibraryReturned", "LibraryAuthorized"):
         if mode == "Library":
             bpy.ops.wm.read_factory_settings(use_empty=True)
             path = str(root / "Palette.blend")
@@ -203,12 +232,69 @@ def check_library_values(source, returned):
         check(returned[stage] == dict(Left=mesh, Right=user), returned)
 
 
+def check_authorized(reference, native, root, inventory):
+    source, library = root / "Library.blend", root / "Palette.blend"
+    package, returned = root / "Authorized.macpoly", root / "LibraryAuthorized.blend"
+    flags = ("--accept-losses", "--library-root", root)
+
+    def refused(path, code=3, options=flags):
+        native("convert", path, package, *options, code=code)
+        check(not package.exists(), "refused library conversion published a package")
+
+    refused(source, 4, ("--library-root", root))
+    for path in (b"//../evil.blend", b"/absolute.blend"):
+        data = source.read_bytes()
+        token = b"//Palette.blend"
+        check(data.count(token) == 1 and len(path) == len(token), "unexpected library path layout")
+        bad = root / "Invalid.blend"
+        bad.write_bytes(data.replace(token, path))
+        refused(bad)
+    colors = [[.125, .25, .875, 1], [.125, .5, .25, 1], [.875, .125, .25, 1]]
+    check(reference("Collision") == colors, "Blender did not author three distinct colors")
+    collision = root / "Collision.macpoly"
+    native("convert", root / "Collision.blend", collision, *flags)
+    items = [json.loads(f.read_text()) for f in (collision / "materials").glob("*.json")]
+    by_id = {m["id"]: m for m in items}
+    slots = json.loads((collision / "scene.json").read_text())["objects"][0]["materialSlots"]
+    check(len(items) == len(set(m["name"] for m in items)) == 3 and by_id[slots[0]]["name"] == "Green", items)
+    check([by_id[slot]["baseColorFactor"] for slot in slots] == colors, "mixed up namesakes")
+    offline = library.rename(root / "Palette.tmp")
+    refused(source)
+    library.symlink_to(offline)
+    refused(source)
+    library.unlink()
+    for substitute, code in (("Other.blend", 3), ("Procedural.blend", 4)):
+        library.write_bytes((root / substitute).read_bytes())
+        refused(source, code)
+    offline.replace(library)
+
+    check(json.loads(native("convert", source, package, *flags)) == inventory, "source inventory changed")
+    objects = json.loads((package / "scene.json").read_text())["objects"]
+    check([o["name"] for o in objects] == ["Left", "Right"] and objects[0]["meshID"] == objects[1]["meshID"],
+          "lost mesh sharing")
+    values = [json.loads(f.read_text()) for f in (package / "materials").glob("*.json")]
+    expected = {"Green": [.125, .5, .25, 1], "Border": [.5, .125, .75, 1], "Local": [.5, .25, .125, 1]}
+    check(len(values) == 3 and {v["name"]: v["baseColorFactor"] for v in values} == expected, values)
+    ids = {v["name"]: v["id"] for v in values}
+    check(objects[0]["materialSlots"] == [ids["Green"], ids["Local"], None, None, ids["Local"], None], objects)
+    check(objects[1]["materialSlots"] == [None, ids["Border"], None, ids["Green"], None, ids["Local"]], objects)
+    native("save", package, returned, "--accept-losses")
+    observed = reference("LibraryAuthorized")
+    for stage, paint in (("before", None), ("after", "Paint")):
+        defaults = ["Green", "Local", None, None, "Local", None] if not paint else [paint] * 6
+        right = [["OBJECT", None], ["OBJECT", "Border"], ["DATA", paint],
+                 ["OBJECT", "Green"], ["OBJECT", None], ["OBJECT", "Local"]]
+        check(observed[stage] == dict(Left=[["DATA", n] for n in defaults], Right=right), observed)
+    return dict(colors=expected, namesakes=colors, returned=observed, refusals=7)
+
+
 def check_library(reference, native, root):
     baseline = reference("Library")
     source, library = root / "Library.blend", root / "Palette.blend"
     package, returned = root / "Library.macpoly", root / "LibraryReturned.blend"
     original, palette = source.read_bytes(), library.read_bytes()
     inventory = json.loads(native("inspect", source))
+    authorized = check_authorized(reference, native, root, inventory)
     offline = library.rename(root / "Palette.offline")
     check(json.loads(native("inspect", source)) == inventory, "inspection depends on external library")
     losses = inventory["conversionLosses"]
@@ -243,7 +329,7 @@ def check_library(reference, native, root):
     check(source.read_bytes() == original and offline.read_bytes() == palette and not library.exists(),
           "mutated input or recreated missing library")
     return dict(source=baseline, returned=observed, losses=losses, refusedWithoutApproval=True,
-                offlineInventoryMatched=True, nativeAssignmentsMatched=True)
+                offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized)
 
 
 def main():

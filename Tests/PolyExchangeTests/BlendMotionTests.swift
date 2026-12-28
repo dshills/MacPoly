@@ -337,6 +337,29 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertThrowsError(try project.convert(acceptLosses:true))
     }
 
+    func testStaticLibrarySurfaceReadsCompactPrincipledAndRejectsDisconnectedOutput() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.materials.keys.first)
+        doc.materials[id]?.baseColorFactor = [0.125,0.5,0.875,1]
+        doc.materials[id]?.metallicFactor = 0.625
+        doc.materials[id]?.roughnessFactor = 0.25
+        var bytes = try BlendWriter(plan:.init(doc)).encode()
+        let a = try BlendArchive(bytes)
+        let block = try XCTUnwrap(a.blocks.first { $0.code == "MA" })
+        let record = try a.record(block)
+        let material = try record.linkedMaterial()
+        XCTAssertEqual(material.baseColorFactor,[0.125,0.5,0.875,1])
+        XCTAssertEqual(material.metallicFactor,0.625)
+        XCTAssertEqual(material.roughnessFactor,0.25)
+        let tree = try a.record(record.target("nodetree"))
+        let first = try tree.nested("links").field("first")
+        bytes.replaceSubrange(first..<(first+8),with:Data(count:8))
+        let damaged = try BlendArchive(bytes)
+        XCTAssertThrowsError(try damaged.record(block).linkedMaterial()) { error in
+            guard case ExchangeError.unsupportedFeature = error else { return XCTFail("Expected an unsupported shader") }
+        }
+    }
+
     func testExcludedMaterialsCompareAsEmptyBindings() throws {
         var doc = DocumentSnapshot.makeDefault()
         let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
