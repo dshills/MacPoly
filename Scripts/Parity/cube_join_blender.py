@@ -36,7 +36,8 @@ def capture(boxes, dropFirst):
     # Blender inserts each new link above the last on a multi-input socket.
     for box in reversed(boxes):
         cube = new("GeometryNodeMeshCube")
-        cube.inputs["Size"].default_value = (box["size"],) * 3
+        size = box["size"]
+        cube.inputs["Size"].default_value = size if isinstance(size, list) else (size,) * 3
         for axis in "XYZ":
             cube.inputs["Vertices " + axis].default_value = 2
         socket = cube.outputs["Mesh"]

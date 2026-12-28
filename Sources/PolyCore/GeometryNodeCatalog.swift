@@ -130,7 +130,8 @@ public extension GeometryNodeKind {
         switch self {
         case .groupInput: "This object's own mesh."
         case .groupOutput: "The result shown on the object."
-        case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus:
+        case .primitiveCube: "Make a cube with one size or a box with separate X, Y and Z dimensions."
+        case .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus:
             "Makes a new \(title.lowercased())."
         case .curveSpline: "Makes a tube along a spiral."
         case .transform: "Moves, turns and scales everything that comes in."
@@ -210,7 +211,7 @@ public extension GeometryNodeKind {
         let far = -1e6...1e6, size = 1e-5...1e6
         switch self {
         case .groupInput, .groupOutput, .boundingBox, .convexHull, .triangulate, .flipFaces, .joinGeometry: return []
-        case .primitiveCube: return [P("size", "Size", .float(2), size)]
+        case .primitiveCube: return [P("size", "Size", .float(2), size, help: "Use one number or [x, y, z]. An exposed input keeps its original type.")]
         case .primitiveSphere: return [P("radius", "Radius", .float(1), size), P("segments", "Segments", .int(24), 3...256),
                                        P("rings", "Rings", .int(12), 3...128)]
         case .primitiveCone, .primitiveCylinder:

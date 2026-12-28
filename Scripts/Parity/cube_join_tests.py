@@ -20,6 +20,15 @@ class CubeTests(unittest.TestCase):
         self.assertEqual(check([dict(size=2, x=15)], self.row),
                          dict(vertices=8, edges=12, faces=6, area=24, volume=8))
 
+    def testSeparateDimensionsAndWrongAxes(self):
+        for point in self.row["vertices"]:
+            point[1] *= 2
+            point[2] *= 4
+        result = check([dict(size=[2, 4, 8], x=0)], self.row)
+        self.assertEqual((result["area"], result["volume"]), (112, 64))
+        with self.assertRaises(ValueError):
+            check([dict(size=[2, 8, 4], x=0)], self.row)
+
     def testBadFace(self):
         for face in ([0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 3, 1], [0, 3, 2, -1], [4, 5, 6, 7]):
             with self.subTest(face=face), self.assertRaises(ValueError):

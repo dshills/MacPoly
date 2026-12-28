@@ -181,6 +181,18 @@ struct GeometryNodeSettings: View {
                 Button("Use Object Origin as Pivot") { change("pivot", .vec3(.zero), false) }
                     .help("This older node turns each copy in place. Set a pivot to orbit around one point.")
             }
+            if node.kind == .primitiveCube,
+               graph?.inputs.contains(where: { $0.targets.contains(.init(node.id, key: "size")) }) != true {
+                if let axes = node.setting("size").vec3Value {
+                    Button("Use X for All Axes") { change("size", .float(axes.x), false) }
+                        .help("Set all three sides to the X length and show a single size.")
+                        .accessibilityIdentifier("macpoly.nodeEditor.cube.uniform")
+                } else if let side = node.setting("size").floatValue {
+                    Button("Separate X, Y, Z") { change("size", .vec3(.init(repeating: side)), false) }
+                        .help("Start with the current size on each axis.")
+                        .accessibilityIdentifier("macpoly.nodeEditor.cube.separate")
+                }
+            }
             GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
                 if node.kind.storesValue, setting.key == "name" {
                     StoredValueNameField(title: setting.label, name: node.setting("name").stringValue ?? "", names: []) { change("name", .string($0), false) }

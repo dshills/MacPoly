@@ -79,7 +79,7 @@ On the M4 Pro at `1c7252926`, Blender 5.3.0 build `02f0899d78e3` reproduced all 
 
 ### Cube sizes and Join Geometry order
 
-In the native Geometry Nodes editor, add **Shapes → Cube** and enter **Size**. A new Cube now uses the catalog default of 2, up from 1 in the old native card. The editor accepts a typed value beyond the old slider range of 0.1 to 4. A saved explicit size stays as authored until edited. Existing vector sizes retain separate fields. Direct scalar edits use the catalog limits of 0.00001 to 1,000,000. Exposed inputs can impose narrower limits.
+In the native Geometry Nodes editor, add **Shapes → Cube** and enter **Size**. A new MacPoly Cube uses the catalog default of 2. Blender 5.3.0 starts at 1. Enter the same value when comparing them. The editor accepts a typed value beyond the old slider range of 0.1 to 4. A saved explicit size stays as authored until edited. Choose **Separate X, Y, Z** to edit three lengths, starting from the current side. **Use X for All Axes** copies X to Y and Z and returns to one size. Undo restores the previous dimensions. Direct edits constrain each length to 0.00001 through 1,000,000. A size exposed on the object keeps its type and can have narrower limits. Hide that input before changing its type.
 
 For MCP, call `geo_nodes_edit_graph` with the object name and these `steps`. For Python, use `scene.tools.geo_nodes_edit_graph(object="Cube", steps=steps)` in a session with `tools.run`. The same edits work in both clients.
 
@@ -90,6 +90,8 @@ For MCP, call `geo_nodes_edit_graph` with the object name and these `steps`. For
 ]
 ```
 
+For a box, use `"settings":{"size":[2,4,8]}` in the add step or call the same tool with `[{"do":"set","node":"Box","settings":{"size":[2,4,8]}}]`. A single number restores equal sides. MCP `geo_nodes_catalog` and Python `scene.tools.geo_nodes_catalog(search="Cube")` describe both forms. The existing steps schema accepts either form. A vector with the wrong number of components rejects the entire edit.
+
 To combine two displaced cubes, connect them to **Join Geometry** in order, using `GeometryA` then `GeometryB`. The [comparison](../Scripts/Parity/cube_join.py) uses `geo_nodes_edit_fields` (Python `scene.tools.geo_nodes_edit_fields`) on **Delete Geometry** with face selection **Index < 6** to test which cube survives. Blender places each newly connected link above the previous link. The test matches the displayed input order.
 
 After a Debug build for testing, run the following commands with a fresh output directory.
@@ -99,8 +101,8 @@ python3 -B Scripts/Parity/cube_join_tests.py
 python3 -B Scripts/Parity/cube_join.py --out .build/parity/cube-join
 ```
 
-The probe reopens native editor, MCP and Python projects, checks native undo and rejects a nonnumeric size through both automation clients. It verifies the eight distinct corners, six outward quads, paired edges, area and signed volume of each cube. The independent expectations are 6s² and s³ for side length s. The native path drives the editor controller directly. Pointer interaction, UVs, subdivisions and overlapping inputs remain unverified.
+The probe reopens native editor, MCP and Python projects, checks native undo and rejects a two-component size through both automation clients. It verifies the eight distinct corners, six outward quads, paired edges, area and signed volume of each cube. For dimensions x, y and z, the independent expectations are 2(xy + yz + zx) and xyz. The native path drives the editor controller directly. Pointer interaction, UVs, subdivisions and overlapping inputs remain unverified.
 
-All nine shared cases matched on the three MacPoly paths and Blender 5.3.0 build `02f0899d78e3`. These include sides 0.125, 1, 3.5 and 8, the MacPoly default against an explicit Blender side of 2, and both join orders with and without deleting the first six faces. The joined surface area was 73.59375 and the volume was 42.876953125. Deletion left exactly the second input in both orders.
+All twelve shared cases matched on the three MacPoly paths and Blender 5.3.0 build `02f0899d78e3`. These include sides 0.125, 1, 3.5 and 8, the MacPoly default against an explicit Blender side of 2, both join orders with and without deleting the first six faces, and three unequal boxes. The 0.125 × 1 × 3.5 box had area 8.125 and signed volume 0.4375. Both 2 × 4 × 8 and 8 × 2 × 4 had area 112 and volume 64. Corner checks distinguish the two orientations. The joined surface area was 73.59375 and the volume was 42.876953125. Deletion left exactly the second input in both orders.
 
-Zero is an intentional difference. Blender returned eight coincident points and six collapsed quads at zero. Each MacPoly path saved and evaluated 0 and −1 as 0.00001 and 2,000,000 as 1,000,000. These three boundary cases are excluded from the nine shared matches.
+Zero is an intentional difference. Blender returned eight coincident points and six collapsed quads at zero. Each MacPoly path saved and evaluated 0 and −1 as 0.00001 and 2,000,000 as 1,000,000. Mixed vector inputs also exercised both bounds. These five boundary cases are excluded from the twelve shared matches.

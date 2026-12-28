@@ -19,9 +19,11 @@ CASES = [dict(boxes=boxes, dropFirst=False) for boxes in SINGLE]
 CASES += [dict(boxes=boxes, dropFirst=drop) for drop in (False, True) for boxes in (PAIR, PAIR[::-1])]
 
 
+CASES += [dict(boxes=[dict(size=xyz, x=0)], dropFirst=False)
+          for xyz in ([0.125, 1, 3.5], [2, 4, 8], [8, 2, 4])]
 SHARED = len(CASES)
 # Blender permits collapsed cubes. MacPoly promises positive editable dimensions.
-CASES += [dict(boxes=[dict(size=size, x=0)], dropFirst=False) for size in (0, -1, 2e6)]
+CASES += [dict(boxes=[dict(size=size, x=0)], dropFirst=False) for size in (0, -1, 2e6, [4, 0, 1], [2e6, -2, 1])]
 
 
 def require(ok, message):
@@ -41,17 +43,23 @@ def cross(a, b):
     return tuple(a[i-2] * b[i-1] - a[i-1] * b[i-2] for i in range(3))
 
 
+def dimensions(box):
+    size = box["size"]
+    return size if isinstance(size, list) else [size] * 3
+
+
 def check(boxes, row):
     """Inspect every oriented polygon without relying on vertex or input order."""
     vertices = list(map(tuple, row["vertices"]))
     faces = row["faces"]
     expected = {}
     for box in boxes:
-        h, x = box["size"] / 2, box["x"]
-        corners = [(x + dx, y, z) for dx, y, z in product((-h, h), repeat=3)]
+        half = [side / 2 for side in dimensions(box)]
+        x = box["x"]
+        corners = [(x + dx, y, z) for dx, y, z in product(*[(-h, h) for h in half])]
         for axis in range(3):
             for sign in (-1, 1):
-                plane = (x if axis == 0 else 0) + sign * h
+                plane = (x if axis == 0 else 0) + sign * half[axis]
                 side = frozenset(p for p in corners if p[axis] == plane)
                 expected[side] = tuple(sign if i == axis else 0 for i in range(3))
     require(len(vertices) == len(set(vertices)) == 8 * len(boxes), "vertex count or duplicates")
@@ -73,8 +81,9 @@ def check(boxes, row):
     require(len(edges) == 24 * len(boxes) and
             all(n == edges[j, i] == 1 for (i, j), n in edges.items()), "unpaired edge")
     area, volume = math.fsum(areas), math.fsum(volumes) / 6
-    require(math.isclose(area, sum(6 * b["size"] ** 2 for b in boxes), rel_tol=1e-12), "surface area")
-    require(math.isclose(volume, sum(b["size"] ** 3 for b in boxes), rel_tol=1e-12), "signed volume")
+    expected_area = sum(2 * (x*y + y*z + z*x) for x, y, z in map(dimensions, boxes))
+    require(math.isclose(area, expected_area, rel_tol=1e-12), "surface area")
+    require(math.isclose(volume, sum(math.prod(dimensions(b)) for b in boxes), rel_tol=1e-12), "signed volume")
     return dict(vertices=len(vertices), edges=len(edges) // 2, faces=len(faces), area=area, volume=volume)
 
 
@@ -118,7 +127,7 @@ def run(work, derived, blender):
     subprocess.run([exe, work, "create"], env=env, check=True, timeout=60)
     project = work / "source.macpoly"
     script = work / "edit.py"
-    invalid = steps([dict(size="not a length", x=0)], False)
+    invalid = steps([dict(size=[1, 2], x=0)], False)
     refusal = mcp(cli, project, [("geo_nodes_edit_graph", dict(object="Cube", steps=invalid))], expect_error=True)
     require(refusal[0]["isError"], "MCP accepted invalid size")
     script.write_text('import macpoly\nwith macpoly.script("Bad size", needs=["tools.run"]) as scene:\n'
@@ -159,7 +168,8 @@ def run(work, derived, blender):
         require(len(rows) == count, f"{name} missing captures")
         results[name] = []
         for i, (case, row) in enumerate(zip(CASES, rows)):
-            boxes = [dict(box, size=min(1e6, max(1e-5, box["size"]))) for box in case["boxes"]]
+            boxes = [dict(box, size=[min(1e6, max(1e-5, x)) for x in dimensions(box)])
+                     for box in case["boxes"]]
             if name != "blender":
                 require(row["sizes"] == [b["size"] for b in boxes], f"{name} case {i}: saved size")
             try:

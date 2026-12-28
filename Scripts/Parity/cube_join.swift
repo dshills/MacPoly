@@ -9,7 +9,21 @@ import PolyStorage
 @main @MainActor
 struct CubeJoinProbe {
     struct Box: Decodable {
-        let size, x: Double
+        struct Size: Decodable {
+            let value: NodeValue
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let side = try? container.decode(Double.self) {
+                    value = .float(side)
+                } else {
+                    let xyz = try container.decode([Double].self)
+                    guard xyz.count == 3 else { throw PolyCoreError.invalidOperation("Expected three dimensions") }
+                    value = .vec3(SIMD3(xyz))
+                }
+            }
+        }
+        let size: Size
+        let x: Double
         let useDefault: Bool?
     }
     struct Sample: Decodable {
@@ -24,7 +38,7 @@ struct CubeJoinProbe {
     struct Capture: Encodable {
         let vertices: [[Double]]
         let faces: [[Int]]
-        let sizes: [Double]
+        let sizes: [[Double]]
     }
 
     static func graph(_ sample: Sample) -> GeometryNodeGraph {
@@ -64,7 +78,7 @@ struct CubeJoinProbe {
         var graph = GeometryNodeGraph(nodes: nodes, links: links, formatVersion: 2)
         for (box, cube) in zip(sample.boxes, nodes.filter({ $0.kind == .primitiveCube })) {
             if box.useDefault == true { continue }
-            graph = graph.setting(.float(box.size), for: .init(cube.id, key: "size"))
+            graph = graph.setting(box.size.value, for: .init(cube.id, key: "size"))
         }
         return graph
     }
@@ -80,7 +94,12 @@ struct CubeJoinProbe {
         let faces = mesh.faces.map { face in
             (0..<face.cornerCount).map { indices[mesh.corners[Int(face.cornerStart + $0)].vertexID]! }
         }
-        let sizes = graph.nodes.filter { $0.kind == .primitiveCube }.compactMap { $0.setting("size").floatValue }
+        let sizes = try graph.nodes.filter { $0.kind == .primitiveCube }.map { node -> [Double] in
+            let stored = node.setting("size")
+            if let v = stored.vec3Value { return [v.x, v.y, v.z] }
+            guard let side = stored.floatValue else { throw PolyCoreError.invalidOperation("Missing size") }
+            return [side, side, side]
+        }
         return Capture(vertices: mesh.vertices.map { [$0.position.x, $0.position.y, $0.position.z] }, faces: faces, sizes: sizes)
     }
 
