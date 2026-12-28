@@ -135,20 +135,42 @@ def blender(mode, root):
         after = hidden_sample(mode + "Edit")
         (root / (mode + ".json")).write_text(json.dumps(dict(before=before, after=after)))
         return
-    if mode in ("Library", "LibraryReturned", "LibraryAuthorized"):
-        if mode == "Library":
-            bpy.ops.wm.read_factory_settings(use_empty=True)
+    if mode in ("Library", "LibraryReturned", "LibraryAuthorized", "Panel", "PanelReturned"):
+        panel = mode.startswith("Panel")
+        if mode in ("Library", "Panel"):
             path = str(root / "Palette.blend")
-            bpy.data.libraries.write(path, {material("Green", (.125, .5, .25)),
-                                            material("Border", (.5, .125, .75))}, fake_user=True)
+            if not panel:
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                bpy.data.libraries.write(path, {material("Green", (.125, .5, .25)),
+                                                material("Border", (.5, .125, .75))}, fake_user=True)
             bpy.ops.wm.read_factory_settings(use_empty=True)
-            with bpy.data.libraries.load(path, link=True) as (_, imported):
+            scene = bpy.context.scene
+            if panel:
+                mesh = bpy.data.meshes.new("Tile")
+                mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2), (0, 2, 3)])
+                left = bpy.data.objects.new("Left", mesh)
+                scene.collection.objects.link(left)
+                for face in mesh.polygons:
+                    face.use_smooth = True
+                save("Smooth")
+                mesh.normals_split_custom_set([(0, .6, .8)] * 3 + [(.6, 0, .8)] * 3)
+                save("Split")
+                scene.frame_start, scene.frame_end, scene.render.fps = 1, 13, 24
+                for frame, x in ((1, 0), (7, 1.5), (13, -.5)):
+                    left.location.x = x
+                    left.keyframe_insert(data_path="location", index=0, frame=frame)
+                curve, = left.animation_data.action.layers[0].strips[0].channelbags[0].fcurves
+                for key in curve.keyframe_points:
+                    key.interpolation = "LINEAR"
+                scene.frame_set(1)
+            else:
+                bpy.ops.mesh.primitive_cube_add(size=1)
+                left = bpy.context.object
+                left.name, left.data.name = "Left", "Tile"
+            with bpy.data.libraries.load(path, link=True, relative=panel) as (_, imported):
                 imported.materials = ["Green", "Border"]
             green, border = imported.materials
             local = material("Local", (.5, .25, .125))
-            bpy.ops.mesh.primitive_cube_add(size=1)
-            left = bpy.context.object
-            left.name, left.data.name = "Left", "Tile"
             for value in (green, local, None, None, local, None):
                 left.data.materials.append(value)
             for i, face in enumerate(left.data.polygons):
@@ -166,12 +188,31 @@ def blender(mode, root):
             for obj in (a, b):
                 for slot in obj.material_slots:
                     if slot.material:
-                        linked = mode == "Library" and slot.material.name in ("Green", "Border")
+                        linked = mode in ("Library", "Panel") and slot.material.name in ("Green", "Border")
                         check(bool(slot.material.library) == linked, (name, "wrong source", slot.material.name))
-            check([face.material_index for face in a.data.polygons] == list(range(6)), "wrong tile face indices")
+            indices = [0, 1] if panel else list(range(6))
+            check([face.material_index for face in a.data.polygons] == indices, "wrong tile face indices")
+            if panel:
+                check(a.animation_data and a.animation_data.action, "missing panel action")
+                check(all(face.use_smooth for face in a.data.polygons), "lost smooth shading")
+                check(a.data.has_custom_normals == (mode == "Panel"), "unexpected split normal state")
+                normals = [list(item.vector) for item in a.data.corner_normals]
+                intended = [(0, .6, .8)] * 3 + [(.6, 0, .8)] * 3
+                expected = intended if mode == "Panel" else [(0, 0, 1)] * 6
+                check(len(normals) == 6 and max(map(math.dist, normals, expected)) < 5e-5, normals)
+                errors = []
+                for i in range(25):
+                    scene.frame_set(1 + i // 2, subframe=(i % 2) / 2)
+                    x = i / 8 if i <= 12 else 1.5 - (i - 12) / 6
+                    errors.append(math.dist(a.matrix_world.translation, (x, 0, 0)))
+                check(max(errors) < 1e-5, errors)
+                scene.frame_set(1)
+                samples[name] = dict(normals=normals, maxMotionError=max(errors),
+                                     maxNormalChange=max(map(math.dist, normals, intended)))
             return {obj.name: [(s.link, s.material.name if s.material else None) for s in obj.material_slots]
                     for obj in (a, b)}
 
+        samples = {}
         before = library_sample(mode)
         mesh = bpy.context.scene.objects["Left"].data
         paint = material("Paint", (.125, .5, .75))
@@ -179,7 +220,10 @@ def blender(mode, root):
             mesh.materials[index] = paint
         save(mode + "Edit")
         after = library_sample(mode + "Edit")
-        (root / (mode + ".json")).write_text(json.dumps(dict(before=before, after=after)))
+        result = dict(before=before, after=after)
+        if panel:
+            result["samples"] = samples
+        (root / (mode + ".json")).write_text(json.dumps(result))
         return
     if mode in ("Links", "LinksReturned"):
         if mode == "Links":
@@ -328,6 +372,35 @@ def check_authorized(reference, native, root, inventory):
     return dict(colors=expected, namesakes=colors, returned=observed, refusals=7)
 
 
+def check_panel(reference, native, root):
+    # Isolate the normal warning from the animation and library disclosures.
+    baseline = reference("Panel")
+    smooth, split = root / "Smooth.blend", root / "Split.blend"
+    check(not json.loads(native("inspect", smooth))["conversionLosses"], "false smooth warning")
+    native("convert", smooth, root / "Smooth.macpoly")
+    warning, = json.loads(native("inspect", split))["conversionLosses"]
+    check(warning.startswith("Mesh Tile has custom split normals."), warning)
+    declined = root / "Split.macpoly"
+    native("convert", split, declined, code=4)
+    check(not declined.exists(), "published custom normal loss without approval")
+    source, package = root / "Panel.blend", root / "Panel.macpoly"
+    original = source.read_bytes()
+    inventory = json.loads(native("inspect", source))
+    check(inventory["conversionLosses"].count(warning) == 1, inventory["conversionLosses"])
+    native("convert", source, package, "--library-root", root, code=4)
+    check(not package.exists(), "published unapproved panel")
+    approved = json.loads(native("convert", source, package, "--accept-losses", "--library-root", root))
+    check(approved == inventory, "panel inventory changed")
+    native("save", package, root / "PanelReturned.blend", "--accept-losses")
+    observed = reference("PanelReturned")
+    for stage, defaults in (("before", ["Green", "Local", None, None, "Local", None]), ("after", ["Paint"] * 6)):
+        expected = dict(Left=[["DATA", n] for n in defaults],
+                        Right=[["OBJECT", n] for n in (None, "Border", None, "Green", None, "Local")])
+        check(baseline[stage] == observed[stage] == expected, (baseline, observed))
+    check(original == source.read_bytes(), "changed panel source")
+    return dict(source=baseline, returned=observed, warning=warning, refusedWithoutApproval=True)
+
+
 def check_hidden(reference, native, root):
     # Assert the intended bindings independently of Blender, then expose DATA,
     # save a separate copy and verify the reopened bindings in each case.
@@ -395,6 +468,7 @@ def check_library(reference, native, root):
     inventory = json.loads(native("inspect", source))
     authorized = check_authorized(reference, native, root, inventory)
     hidden = check_hidden(reference, native, root)
+    panel = check_panel(reference, native, root)
     offline = library.rename(root / "Palette.offline")
     check(json.loads(native("inspect", source)) == inventory, "inspection depends on external library")
     losses = inventory["conversionLosses"]
@@ -428,7 +502,7 @@ def check_library(reference, native, root):
     check(source.read_bytes() == original and offline.read_bytes() == palette and not library.exists(),
           "mutated input or recreated missing library")
     return dict(source=baseline, returned=observed, losses=losses, refusedWithoutApproval=True,
-                offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized, hidden=hidden)
+                offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized, hidden=hidden, panel=panel)
 
 
 def main():

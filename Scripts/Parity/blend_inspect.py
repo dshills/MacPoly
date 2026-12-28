@@ -164,12 +164,14 @@ def run(derived, blender, work):
     os.environ["SDKROOT"] = subprocess.check_output(
         ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True, timeout=15).strip()
     probe = build_probe(derived, work, Path(__file__).with_suffix(".swift"))
-    shared, hidden = work / "Shared", work / "Hidden"
+    shared = work / "Shared"
     shared.mkdir()
-    hidden.mkdir()
     result = check_fixture(cli, probe, blender, shared, "Library")
-    (hidden / "Palette.blend").write_bytes((shared / "Palette.blend").read_bytes())
-    result["hidden"] = check_fixture(cli, probe, blender, hidden, "Hidden")
+    for mode in ("Hidden", "Panel"):
+        case = work / mode
+        case.mkdir()
+        (case / "Palette.blend").write_bytes((shared / "Palette.blend").read_bytes())
+        result[mode.lower()] = check_fixture(cli, probe, blender, case, mode)
     return result
 
 
@@ -185,7 +187,7 @@ def check_fixture(cli, probe, blender, work, mode):
         require(result.returncode == code, (args, result.returncode, result.stdout[-1200:], result.stderr[-1200:]))
         return result.stdout
 
-    # Both fixtures produce a source and a separate Blender edit. Keep
+    # Each fixture produces a source and a separate Blender edit. Keep
     # all inputs immutable while probing the application.
     call(blender, "-b", "--factory-startup", "--disable-autoexec", "--offline-mode", "-t", "1",
          "--python-exit-code", "1", "--python", fixture, "--", mode, work, timeout=90)
@@ -202,7 +204,11 @@ def check_fixture(cli, probe, blender, work, mode):
                                           and 'slot 1 (DATA) “Green”' in line for line in losses), losses)
     else:
         linked_names = ("Green", "Border")
-        require(len(losses) == 3, losses)
+        if mode == "Panel":
+            require(len(losses) == 5 and any(line.startswith("Mesh Tile has custom split normals.") for line in losses)
+                    and any("Object transform actions" in line for line in losses), losses)
+        else:
+            require(len(losses) == 3, losses)
         for name, binding in (("Left", "slot 1 (DATA) “Green”"), ("Right", "slot 2 (OBJECT) “Border”"),
                               ("Right", "slot 4 (OBJECT) “Green”")):
             require(any(line.startswith(f"Object {name}, mesh Tile ") and binding in line for line in losses), losses)

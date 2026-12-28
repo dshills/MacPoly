@@ -4,6 +4,12 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
+## Custom split normals
+
+When Blender 5.3 stores custom split normals on a mesh, the [inspection and conversion routes](PARITY_BLEND_INSPECT.md) now name that mesh once, even if several objects share it. Conversion needs loss approval. MacPoly recalculates shading normals from the geometry, smooth faces and sharp edges. Keep the original Blender file to preserve artist-authored corner directions. A UV layer named `custom_normal` does not trigger the warning.
+
+The [shared-slot probe](#editing-a-shared-material-after-export) also tests an animated two-triangle panel with two linked materials, one local material and explicit empty overrides. It assigns the first triangle the unit direction (0, 0.6, 0.8) and the other (0.6, 0, 0.8). Blender 5.3.0 reopened the source within 0.000033 of those directions. After approved conversion and export, all six corners pointed along (0, 0, 1), a 36.87° difference from the intended directions. Repainting and reopening preserved each object's expected assignment and motion. The largest position error against the specified linear motion was below 0.00000004 m across 25 samples. A separate smooth panel converted without approval. Adding only custom split normals required approval and refusal left no package.
+
 ## Materials and packed images
 
 Every material becomes a Principled node tree, and the same patterns are read back:

@@ -392,6 +392,14 @@ extension BlendRecord {
         }
     }
 
+    func meshAttributes() throws -> BlendBlock {
+        let storage = try nested("attribute_storage")
+        let attributes = try storage.target("dna_attributes")
+        try BlendLimits.check(attributes.count == storage.int("dna_attributes_num") &&
+                              attributes.count <= 512 && archive.layouts[attributes.schema].name == "Attribute")
+        return attributes
+    }
+
     func mesh(materials:[UInt64:MaterialID],cornersLeft:inout Int) throws -> (MeshHandle,[MaterialID?]) {
         let a = archive
         let vertices = try int("totvert"), faces = try int("totpoly"), loops = try int("totloop")
@@ -408,10 +416,7 @@ extension BlendRecord {
             previous = current
         }
         try BlendLimits.check(previous == loops)
-        let storage = try nested("attribute_storage")
-        let attributes = try storage.target("dna_attributes")
-        try BlendLimits.check(attributes.count == storage.int("dna_attributes_num") &&
-                              attributes.count <= 512 && a.layouts[attributes.schema].name == "Attribute")
+        let attributes = try meshAttributes()
         var positions = [SIMD3<Double>](), indices = [UInt32](), slots: [UInt32]?
         var uvs = [(String,[SIMD2<Float>])]()
         let edges = try int("totedge")

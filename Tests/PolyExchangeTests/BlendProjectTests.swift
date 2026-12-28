@@ -17,6 +17,56 @@ final class BlendProjectTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:dir.path),["source.blend"])
     }
 
+    func testSplitNormalReviewDistinguishesUVNamesAndWarnsOncePerMesh() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let left = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let data = try XCTUnwrap(left.kind.meshData)
+        let right = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objects = [left.id:left,right.id:right]
+        doc.objectOrder = [left.id,right.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        doc.renderSettings.activeCameraID = nil
+        let mesh = try XCTUnwrap(doc.meshes[data.meshID])
+        doc.meshes[data.meshID] = try mesh.renamingLayer(0,color:false,name:"custom_normal")
+        doc.meshNames[data.meshID] = "Panel"
+        let source = URL(fileURLWithPath:"Panel.blend")
+        let original = try BlendWriter(plan:.init(doc)).encode()
+        let uv = try BlendProject(source:source,data:original)
+        XCTAssertTrue(uv.inventory.conversionLosses.isEmpty)
+        XCTAssertEqual(try uv.convert().meshes.values.first?.uvLayers.first?.name,"custom_normal")
+
+        // Give the descriptor Blender's INT16_2D corner type. Use the existing
+        // four-byte-per-corner payload as a stand-in for the omitted values.
+        let archive = uv.archive
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "ME" })
+        let table = try archive.record(block).meshAttributes()
+        let entries = try (0..<table.count).map { try archive.record(table,$0) }
+        func attribute(_ name:String) throws -> BlendRecord {
+            try XCTUnwrap(entries.first {
+                let label = try $0.target("name")
+                return try archive.string(label.start,label.length) == name
+            })
+        }
+        let normals = try attribute("custom_normal")
+        var bytes = original
+        bytes[try normals.field("data_type")] = 2
+        let dest = try normals.field("data"), src = try attribute(".corner_vert").field("data")
+        bytes.replaceSubrange(dest..<(dest+8),with:original[src..<(src+8)])
+        let project = try BlendProject(source:source,data:bytes)
+        XCTAssertEqual(project.inventory.conversionLosses.count,1)
+        XCTAssertTrue(project.inventory.conversionLosses.first?.hasPrefix("Mesh Panel has custom split normals.") == true)
+        XCTAssertThrowsError(try project.convert()) { error in
+            guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("Expected loss refusal") }
+            XCTAssertTrue(message.contains("custom split normals"))
+        }
+        let approved = try project.convert(acceptLosses:true)
+        XCTAssertEqual(approved.objects.count,2)
+        XCTAssertEqual(approved.meshes.count,1)
+        XCTAssertEqual(approved.meshes.values.first?.faceCount,mesh.faceCount)
+        bytes[try normals.field("domain")] = 1
+        XCTAssertTrue(try BlendProject(source:source,data:bytes).inventory.conversionLosses.isEmpty)
+    }
+
     func testUnsupportedVersionAndArchitecture() throws {
         try rejected(Data("BLENDER-v410".utf8),contains:"Unsupported Blender version")
         try rejected(Data("BLENDER17-01v0600".utf8),contains:"Unsupported Blender version")

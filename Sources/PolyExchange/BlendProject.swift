@@ -231,12 +231,20 @@ public struct BlendProject {
             guard let block = try? a.target(ref,scope:-1), block.code == "ME" else { continue }
             let mesh = try a.record(block)
             guard mesh.layout.name == "Mesh" else { continue }
+            let name = String(try mesh.nested("id").string("name").dropFirst(2))
+            do {
+                if try mesh.hasCustomSplitNormals() {
+                    losses.insert("Mesh \(name) has custom split normals. Conversion recalculates normals from the mesh. Keep the Blender source for the original shading.")
+                }
+            } catch {
+                losses.insert("Mesh \(name) has unreadable attributes. " + ExchangeError.plainText(error))
+            }
             do {
                 try mesh.inventoryMaterialLinks(users:users,materials:localMaterials,excluded:excludedMaterials,
                                                 possibleSkin:possibleSkin,losses:&losses)
             } catch {
                 // Keep the source inspectable. Conversion checks the arrays again.
-                losses.insert("Mesh \(try mesh.nested("id").string("name").dropFirst(2)) has unreadable material links. "
+                losses.insert("Mesh \(name) has unreadable material links. "
                               + ExchangeError.plainText(error))
             }
         }
@@ -372,6 +380,19 @@ private extension BlendRecord {
               try host.short("type") == 25 else { return false }
         let id = try host.nested("id")
         return try id.pointer("lib") == 0 && id.pointer("override_library") == 0
+    }
+
+    // Blender 5.3 stores custom split normals as INT16_2D on the corner
+    // domain. A UV map can have the same name. Inspect only the descriptor.
+    func hasCustomSplitNormals() throws -> Bool {
+        let attributes = try meshAttributes()
+        for index in 0..<attributes.count {
+            let item = try archive.record(attributes,index)
+            guard try item.short("data_type") == 2, try item.byte("domain") == 3 else { continue }
+            let name = try item.target("name")
+            if try archive.string(name.start,name.length) == "custom_normal" { return true }
+        }
+        return false
     }
 
     // Splitting a mesh changes which users share subsequent DATA edits,
