@@ -11249,6 +11249,23 @@
       "summary" : "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools."
     },
     {
+      "changes" : false,
+      "name" : "inspect_blend",
+      "settings" : {
+        "properties" : {
+          "path" : {
+            "description" : "Path to the local .blend file to inspect.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "path"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed."
+    },
+    {
       "changes" : true,
       "name" : "import_scene",
       "settings" : {

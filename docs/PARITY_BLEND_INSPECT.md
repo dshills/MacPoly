@@ -10,7 +10,26 @@ Use **File → Inspect Blender Project…** or drop a Blender file into a MacPol
 
 Run `macpoly blend inspect Library.blend` to read the inventory, including `conversionLosses` and `sourceSHA256`. The CLI can convert a reviewed file with `macpoly blend convert Library.blend Converted.macpoly --accept-losses`. Omit the approval flag when checking refusal. With known losses, conversion exits with code 4 and leaves no package.
 
-At revision `b566fa844`, MCP and the generated scripting tools have no equivalent for inspecting or converting a Blender project. `import_scene` excludes `.blend`. The MCP `export_blend` tool and Python `scene.tools.export_blend()` review the current native scene for [export](PARITY_BLEND.md#save-a-new-blender-scene). That report cannot recover the original file's material links.
+The same inspection works through MCP and scripting. Both return the CLI inventory, including the complete list of resources and editable controls. Neither runs embedded code, opens linked libraries, imports objects or writes a copy. Check `sourceSHA256` when comparing reports for a file that might have changed.
+
+| Route | Inspect the source |
+| --- | --- |
+| Native | **File → Inspect Blender Project…** and select `Library.blend` |
+| MCP | Find `inspect_blend` with `tools_find`. Call it with `{"path":"/path/to/Library.blend"}` |
+| Python | `scene.tools.inspect_blend(path="Library.blend").result` |
+
+A script needs `tools.run` and access to the folder containing the source. Relative paths start beside the script. Confined scripts cannot use this file tool. A CLI script can inspect in preview mode with `--allow tools.run --files /path/to/folder --preview`.
+
+```python
+import macpoly
+
+with macpoly.script("Check linked materials", needs=["tools.run"]) as scene:
+    report = scene.tools.inspect_blend(path="Library.blend").result
+    for warning in report["conversionLosses"]:
+        print(warning)
+```
+
+For conversion, use the native dialog or `macpoly blend convert`. MCP and the scripting bindings only inspect a Blender source file. The separate `export_blend` tool reviews the current native scene for [export](PARITY_BLEND.md#save-a-new-blender-scene).
 
 ## Disposable AppKit check
 
@@ -24,8 +43,8 @@ python3 -B Scripts/Parity/blend_inspect.py
 
 Use `--derived-data` to select a different Debug build and `--blender` to select the Blender executable. The probe builds a temporary executable from the app's Debug objects with its own entry point. It uses private preferences and recovery data, disables the Metal viewport and prohibits activation. The native inspection subprocess has a 30-second timeout.
 
-The probe generates [the shared-slot fixture](PARITY_BLEND.md#editing-a-shared-material-after-export) in a temporary folder. It checks the native review against the complete CLI warning list with the library present and again with it offline. Both runs must identify Green in Left's first mesh slot, Border and Green in Right's second and fourth object slots, and Right's link changes in slots 1, 3 and 4. The CLI must refuse unapproved conversion.
+The probe generates [the shared-slot fixture](PARITY_BLEND.md#editing-a-shared-material-after-export) in a temporary folder. It checks the native review against the complete CLI warning list and compares the full MCP and Python inventories to the CLI. It runs with the library present and again with it offline. It checks discovery, refusal of a truncated file and conversion settings, and refusal when either the tool permission or the folder grant is missing. Both runs must identify Green in Left's first mesh slot, Border and Green in Right's second and fourth object slots, and Right's link changes in slots 1, 3 and 4. The CLI must refuse unapproved conversion.
 
 Only inside the disposable process, the probe intercepts `NSAlert.runModal()` during `StudioWindowController.inspectBlend`. It captures the controller's read-only text and returns the response for the Cancel button. The check covers document contents, revision, selection, undo count, edited state and file integrity. It does not show a dialog, drive the file picker, click a physical button or exercise the approved native conversion path.
 
-The check passed on the Debug app and CLI built from `b566fa844` with Blender 5.3.0. The two native reviews matched all four CLI warnings in order. Both Cancel responses left the document and files unchanged, and the probe observed no activation or new package.
+With Blender 5.3.0, the two native reviews matched all four CLI warnings in order. The complete inventories from stdio MCP and the Python binding matched the CLI in both library states. Both Cancel responses left the document and files unchanged, and the probe observed no activation or new package.

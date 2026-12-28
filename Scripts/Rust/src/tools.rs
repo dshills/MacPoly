@@ -4730,6 +4730,18 @@ impl Fields for MeshPaintColorsTool<'_> {
     }
 }
 
+/// The settings of `Tools::inspect_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct InspectBlendTool<'a> {
+    /// Path to the local .blend file to inspect.
+    pub path: &'a str,
+}
+impl Fields for InspectBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
 /// The settings of `Tools::import_scene`.
 #[derive(Clone, Copy, Default)]
 pub struct ImportSceneTool<'a> {
@@ -15660,6 +15672,11 @@ impl Tools<'_> {
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
         self.0.tool("mesh_paint_colors", &settings)
+    }
+
+    /// Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+    pub fn inspect_blend(&self, settings: InspectBlendTool) -> Result<ToolReply> {
+        self.0.tool("inspect_blend", &settings)
     }
 
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.

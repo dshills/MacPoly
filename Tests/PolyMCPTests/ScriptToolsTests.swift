@@ -258,6 +258,30 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(try refusal(&plain, "object_add_primitive", #"{"kind":"cube"}"#).code, "not_permitted")
     }
 
+    func testBlendInspectionRequiresToolsAndTheSourceFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let settings = #"{"path":"Source.blend"}"#
+        let scene = DocumentSnapshot.makeDefault()
+        var denied = try session(scene, folder: folder, permissions: "[]")
+        XCTAssertEqual(try refusal(&denied, "inspect_blend", settings).code, "not_permitted")
+        asked.removeAll()
+        var granted = try session(scene, folder: folder, permissions: #"["tools.run"]"#)
+        allowsFolders = false
+        XCTAssertEqual(try refusal(&granted, "inspect_blend", settings).code, "not_permitted")
+        XCTAssertEqual(asked.last, .folder(folder.standardizedFileURL))
+        allowsFolders = true
+        try tool(&granted, "export_blend", #"{"outputPath":"Source.blend","acceptLosses":true}"#)
+        let inventory = try XCTUnwrap(try tool(&granted, "inspect_blend", settings)["result"] as? [String:Any])
+        XCTAssertEqual((inventory["sourceSHA256"] as? String)?.count, 64)
+        XCTAssertFalse(try XCTUnwrap(inventory["conversionLosses"] as? [String]).isEmpty)
+        _ = try send(&granted, "session.finish", "{}")
+        XCTAssertEqual(granted.outcome()?.changesProject, false)
+        let confined = MCPScriptTools(folder: folder, isConfined: true)
+        XCTAssertThrowsError(try confined.prepare("inspect_blend", settings: Data(settings.utf8))) {
+            XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted)
+        }
+    }
+
     func testFilesAskOncePerFolder() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var session = try session(.makeDefault(), folder: folder)

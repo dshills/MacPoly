@@ -75,7 +75,7 @@ enum ConfinedTools {
     static let refused = Set("""
         character_studio_export character_studio_open character_studio_save
         cad_link_load cad_link_refresh cad_link_return
-        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz match_video
+        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz inspect_blend match_video
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html
         scene_export_turntable_frames_manifest uv_layout_image

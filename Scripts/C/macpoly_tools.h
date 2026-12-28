@@ -3426,6 +3426,16 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
 }
 
 typedef struct {
+    const char *path; /* Required. Path to the local .blend file to inspect. */
+} mp_tool_inspect_blend_settings;
+/* Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed. */
+static inline mp_tool_reply mp_tool_inspect_blend(mp_scene *scene, mp_tool_inspect_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "inspect_blend", mp_end(&w));
+}
+
+typedef struct {
     mp_texts paths; /* Required. Files to read, at most 64. */
     const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
     mp_flag add_new; /* With earlier replace, also add objects that only the file has now (default true). */

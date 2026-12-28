@@ -23,6 +23,37 @@ final class SceneFileToolTests: XCTestCase {
         }
     }
 
+    func testInspectBlendReportsTheSharedInventoryWithoutImportOrPublication() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Scene.blend"), output = root.appendingPathComponent("copy.macpoly")
+        try BlendSave.write(snapshot: .makeDefault(), to: file, acceptLosses: true)
+        let bytes = try Data(contentsOf: file)
+        let broken = root.appendingPathComponent("Broken.blend")
+        try bytes.prefix(40).write(to: broken)
+        let scene = DocumentSnapshot.makeEmpty(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        XCTAssertEqual(MCPToolGuide.search("inspect blender project").first?.name, "inspect_blend")
+        XCTAssertEqual(MCPToolGuide.annotations(for: "inspect_blend")["readOnlyHint"], .bool(true))
+        let args: [String:JSONValue] = ["path": .string(file.path)]
+        let inspected = await registry.callTool(name: "inspect_blend", arguments: args)
+        let expected = try JSONEncoder().encode(BlendProject(from: file).inventory)
+        XCTAssertFalse(inspected.isError)
+        XCTAssertEqual(inspected.answer, try JSONDecoder().decode(JSONValue.self, from: expected))
+        for bad: [String:JSONValue] in [[:], ["path": .bool(false)], ["path": .string(broken.path)],
+            ["path": .string(file.path), "outputPath": .string(output.path)],
+            ["path": .string(file.path), "acceptLosses": .bool(true)]] {
+            let rejected = await registry.callTool(name: "inspect_blend", arguments: bad)
+            XCTAssertTrue(rejected.isError, "\(bad)")
+        }
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.semanticHash(), scene.semanticHash())
+        XCTAssertEqual(unchanged.revision, scene.revision)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
     func testAChangedFileReplacesItsEarlierImport() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = folder.appendingPathComponent("Crate.glb")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

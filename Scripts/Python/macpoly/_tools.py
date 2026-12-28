@@ -1966,6 +1966,13 @@ class Tools:
         """
         return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "lineWeight": line_weight, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
+    def inspect_blend(self, *, path: str) -> Any:
+        """Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+
+        path: Path to the local .blend file to inspect.
+        """
+        return self._run('inspect_blend', {"path": path})
+
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 

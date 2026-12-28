@@ -4028,6 +4028,17 @@ func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error)
 	return t.scene.Tool("mesh_paint_colors", settings)
 }
 
+// InspectBlendTool holds the settings of Tools.InspectBlend.
+type InspectBlendTool struct {
+	// Path to the local .blend file to inspect.
+	Path string `json:"path"`
+}
+
+// InspectBlend: Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+func (t Tools) InspectBlend(settings InspectBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("inspect_blend", settings)
+}
+
 // ImportSceneTool holds the settings of Tools.ImportScene.
 type ImportSceneTool struct {
 	// Files to read, at most 64.

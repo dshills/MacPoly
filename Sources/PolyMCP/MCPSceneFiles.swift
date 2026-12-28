@@ -8,6 +8,11 @@ extension MCPToolRegistry {
     static let sceneFileSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         return [
+            MCPToolSchema(name: "inspect_blend",
+                description: "Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.",
+                inputSchema: S.object(properties: [
+                    "path": S.string("Path to the local .blend file to inspect.")
+                ], required: ["path"])),
             MCPToolSchema(name: "import_scene",
                 description: "Import one or more scene files of any supported kind (" + SceneImportPlan.extensions.map { "." + $0 }.joined(separator: ", ") + ") the way the app's import window does: " +
                     "characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. " +
@@ -44,6 +49,14 @@ extension MCPToolRegistry {
     }()
 
     private static func location(_ path: String) -> URL { URL(fileURLWithPath: (path as NSString).expandingTildeInPath) }
+
+    func handleInspectBlend(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let source = Self.location(try requireString("path", in: args))
+        let inventory = try BlendProject(from: source).inventory
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return .init(content: [.text(String(decoding: try encoder.encode(inventory), as: UTF8.self))])
+    }
 
     func handleImportScene(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let paths = args["paths"]?.arrayValue?.compactMap(\.stringValue) ?? []
