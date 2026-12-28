@@ -171,3 +171,27 @@ On Blender 5.3.0 (`02f0899d78e3`), the reference mean was **0.00664174**, with a
 The square room, isotropic wall, centered orthographic film and uniform sky predict equal light at reflected and quarter-turned pixels. The final column measures each frame average against its own symmetry-group average, independently of Blender. The holdout itself departs from symmetry by 0.000056 RMS. Asymmetry can arise from noise or directional error. A uniform brightness offset preserves the symmetry.
 
 With Metal frames unchanged, replacing the three unfiltered Cycles trials with the holdout reduced relative RMSE from 8.91% to 2.07%. The original Cycles frames themselves differ from the holdout by 8.81%. Most of the earlier Metal discrepancy is consistent with reference noise. In the two-trial Metal check, the mean residual product was 7.48 × 10⁻⁹, of which the brightness product contributed 7.98 × 10⁻⁹. The remaining −4.98 × 10⁻¹⁰ gives no positive evidence of a repeating spatial pattern. The noisier CPU comparison returned a centered product of 3.84 × 10⁻⁸, versus 1.45 × 10⁻⁸ in the same-engine Cycles control. Resolving small spatial effects requires more independent native trials. These measurements do not identify which engine better approximates the physical scene.
+
+### Does the wall conserve energy?
+
+A white furnace replaces the room with uniform unit illumination and a perfectly reflecting white metal. Multiple scattering should return unit radiance at every view angle. This check needs no Blender reference, GPU or scene render. From a trusted checkout on macOS with Swift and Python 3, run
+
+```sh
+mkdir -p .build
+python3 Scripts/Parity/window_energy.py > .build/windowEnergy.json
+python3 Scripts/Parity/window_energy_tests.py
+```
+
+The probe interprets the checked-out `CalibratedGloss.directionalFit` and metal compensation expressions from `CPUPathTracer.swift` with Swift Float inputs. It checks that the Metal source appears in its embedded copy. It does not execute the Metal kernel. A changed Swift source layout may require updating the probe.
+
+The independent reference integrates the unit-Fresnel isotropic GGX reflection term with height-correlated Smith masking. For view cosine μ and α equal to squared roughness, the single-scatter energy E(μ) is the outgoing-hemisphere integral of D × G₂ / (4μ) over solid angle. The cosine average A integrates 2μE(μ) from zero to one. The reference evaluates azimuth analytically and applies Gauss–Legendre quadrature across the mirror lobe. Doubling the order from 64 to 128 changed the grid energies by at most 1.89 × 10⁻¹⁰. The tests independently integrate azimuth at selected angles and verify the fully rough solution E(μ) = 1 − μ ln(1 + 1/μ). The numerical convergence check is separate from the renderer errors reported below.
+
+| Roughness | View cosine | White furnace return | Error vs unit radiance |
+|---:|---:|---:|---:|
+| 0.14 | 0.01 | 1.044459 | +4.45% |
+| 0.65 | 1.00 | 1.025517 | +2.55% |
+| 1.00 | 1.00 | 0.933136 | −6.69% |
+
+The first and last rows are the extrema among 64 sampled combinations at revision `b566fa844`. The middle row uses the window wall’s roughness and orthographic viewing direction. At that point the fit estimates E = 0.745588 and A = 0.777841. Integration gives E = 0.764613 and A = 0.756720.
+
+For the actual 0.45 gray metal, keep MacPoly’s Schlick average tint T = 0.45 + 0.55/21 and repeated-scattering gain 1 + T A (1/E − 1) / (1 − T (1 − A)). Substituting the integrated energies gives a gain of 1.125467. The current gain of 1.141342 is **1.41% higher**. This could explain much of the +1.32% Metal and +1.34% CPU differences observed above. It isolates the first wall reflection. The gray gain still depends on MacPoly’s scattering model, and the furnace check says nothing about refraction at the pane or the full path distribution. The sign change across the grid argues against a global exposure adjustment.
