@@ -3966,7 +3966,7 @@ func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
 
 // FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
 type FaceSliderEditTool struct {
-	// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
+	// add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. One of: add, move, glance, rename, place, remove, blink.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`

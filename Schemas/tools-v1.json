@@ -11094,10 +11094,11 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off.",
+            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y.",
             "enum" : [
               "add",
               "move",
+              "glance",
               "rename",
               "place",
               "remove",

@@ -1,6 +1,7 @@
 // Offscreen integration check. Arguments are a read-only Iona project and a scratch directory.
 import AppKit
 import SwiftUI
+import simd
 import PolyCore
 import PolyStorage
 import PolyExchange
@@ -25,6 +26,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let gaze = CommandLine.arguments.last == "--gaze"
         let expression = CommandLine.arguments.last == "--expression"
         let pins = CommandLine.arguments.last == "--pins"
         let inspect = CommandLine.arguments.last == "--inspection"
@@ -50,7 +52,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -96,6 +98,74 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if gaze {
+            let eyes = portrait.gazeControl!, actor = portrait.person, clip = scene.shownClip!
+            let target = SIMD2<Double>(0.58, 0.21)
+            let glanceFrames = [45, 48, 54, 58]
+            var alternate = scene
+            alternate.clips[clip.id]?.fps = 60
+            let fast = try alternate.faceGlance(eyes.id, of: actor, to: target, clipID: clip.id, frame: 48)
+            precondition(fast.map(\.frame) == [42, 48, 60, 68])
+            let size = CGSize(width: 282, height: 144)
+            let pad = CharacterStudioSession.GazePad(size)
+            for bad in [Int.min, 1, 141, Int.max] {
+                let denied = try? scene.faceGlance(eyes.id, of: actor, to: target, clipID: clip.id, frame: bad)
+                precondition(denied == nil)
+            }
+            portrait.page = .gaze
+            portrait.hideHair = true
+            portrait.frame = 48
+            try await capture("Rest")
+            portrait.dragGaze(.init(x: 999, y: 999), in: size)
+            precondition(portrait.poseValue(eyes) == SIMD2(1, -1))
+            portrait.dragGaze(.init(x: Double.nan, y: 0), in: size)
+            precondition(portrait.poseValue(eyes) == SIMD2(1, -1))
+            portrait.dragGaze(pad.point(target), in: size)
+            try await capture("Aim")
+            precondition(portrait.poseValue(eyes) == target)
+            try await press("centerGaze")
+            precondition(portrait.poseValue(eyes) == .zero)
+            portrait.dragGaze(pad.point(target), in: size)
+            try await capture("Arrival")
+            try await press("glance")
+            try await capture("Glance")
+            precondition(portrait.stagedPoses.keys.sorted() == glanceFrames && portrait.poseCount == 4)
+            let again = try? portrait.proposedGlance()
+            precondition(again == nil)
+            try await press("discardGaze")
+            precondition(portrait.poseCount == 0 && !portrait.changed)
+            try await capture("Restored")
+            portrait.dragGaze(pad.point(target), in: size)
+            try await capture("Set")
+            try await press("glance")
+            try await capture("Hold")
+            try await press("gazeFrame.58")
+            try await capture("Return")
+            precondition(portrait.frame == 58 && portrait.poseValue(eyes) == eyes.value)
+            try await press("apply")
+            let edited = editor.committedSnapshot
+            let hash = edited.semanticHash()
+            precondition(hash != original && scene.objects == edited.objects && scene.clips == edited.clips && scene.grooms == edited.grooms)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: edited, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == hash && !reopened.isReadOnly)
+            let clash = try? reopened.faceGlance(eyes.id, of: actor, to: -target, clipID: clip.id, frame: 49)
+            precondition(clash == nil)
+            let curves = reopened.propertyAnimation!.curves
+            precondition(curves.count == scene.propertyAnimation!.curves.count + 2)
+            for curve in scene.propertyAnimation!.curves { precondition(curves.contains(curve)) }
+            for (f, amount) in [(0, 0.0), (45, 0), (46, 1.0/3), (48, 1), (54, 1), (56, 0.5), (58, 0), (143, 0)] {
+                let sample = AnimationEvaluator.evaluateWithDiagnostics(snapshot: reopened, clipID: clip.id,
+                    tick: clip.tick(atFrame: f)).pose
+                precondition(simd_length(sample.value(of: eyes, on: actor) - target * amount) < 1e-8)
+            }
+            print("PASS gaze pad, center, glance timing, guard, discard, frame jump, undo, redo and reopen", hash)
+            return
         }
         if expression {
             let actor = portrait.person

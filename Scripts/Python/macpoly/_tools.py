@@ -1931,10 +1931,10 @@ class Tools:
         """
         return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "group": group, "inverted": inverted, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
 
-    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, key_only: bool | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
+    def face_slider_edit(self, *, action: Literal["add", "move", "glance", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, key_only: bool | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 
-        action: add makes sliders for keys that have none. blink turns automatic blinking on or off.
+        action: add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y.
         object: Mesh object name or UUID.
         clip: With move: write a keyframe into this clip.
         frame: Frame of the keyframe. Needs clip.

@@ -4261,10 +4261,15 @@ struct StudioScenePortraitView: View {
                     }
                     if !portrait.expressions.isEmpty {
                         Text("Expression").tag(StudioScenePortrait.Page.expression)
+                        if portrait.gazeControl != nil {
+                            Text("Gaze").tag(StudioScenePortrait.Page.gaze)
+                        }
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .expression {
+            if portrait.page == .gaze, let eyes = portrait.gazeControl {
+                gazeControls(eyes)
+            } else if portrait.page == .expression {
                 expressionControls
             } else if portrait.page == .hair, let style = portrait.view.appearance.strands {
                 ScrollView {
@@ -4312,6 +4317,80 @@ struct StudioScenePortraitView: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private func gazeControls(_ eyes: FaceControl) -> some View {
+        let glance = Result { try portrait.proposedGlance() }
+        let point = portrait.poseValue(eyes)
+        let frames = portrait.stagedPoses.compactMap { $0.value[eyes.id] == nil ? nil : $0.key }.sorted()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("AIM AT FRAME \(portrait.frame)").font(.caption.bold()).foregroundStyle(gold)
+                    Spacer()
+                    Button("Center") { portrait.pose(eyes.id, value: .zero) }
+                        .accessibilityIdentifier("studio.profile.centerGaze")
+                }
+                GeometryReader { box in
+                    let pad = CharacterStudioSession.GazePad(box.size)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.3))
+                        Path { path in
+                            for step in -2...2 {
+                                let t = Double(step) / 2
+                                path.move(to: pad.point([t, -1]))
+                                path.addLine(to: pad.point([t, 1]))
+                                path.move(to: pad.point([-1, t]))
+                                path.addLine(to: pad.point([1, t]))
+                            }
+                        }.stroke(.white.opacity(0.14), lineWidth: 1)
+                        Circle().stroke(.white.opacity(0.6)).frame(width: 9, height: 9)
+                        if let point {
+                            Path { path in
+                                path.move(to: pad.mid)
+                                path.addLine(to: pad.point(point))
+                            }.stroke(gold.opacity(0.7), lineWidth: 1.5)
+                            Circle().fill(gold).frame(width: 17, height: 17)
+                                .overlay(Circle().stroke(.white, lineWidth: 2)).position(pad.point(point))
+                        }
+                    }.contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged {
+                            portrait.dragGaze($0.location, in: box.size)
+                        })
+                        .accessibilityLabel("Aim both eyes from the front")
+                        .accessibilityIdentifier("studio.profile.aimGaze")
+                }.frame(height: 144)
+                if let point { expressionPad(eyes, point) }
+                Divider()
+                switch glance {
+                case .success(let points):
+                    Text("Start at \(points[0].frame), arrive at \(points[1].frame), hold to \(points[2].frame) and return at \(points[3].frame).")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Button("Make a glance") { portrait.stageGlance() }
+                        .accessibilityIdentifier("studio.profile.glance")
+                case .failure(let error):
+                    Text(error.localizedDescription).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !frames.isEmpty {
+                    HStack {
+                        Text("Gaze keys").font(.caption.bold())
+                        Spacer()
+                        Button("Discard gaze") { portrait.discardGaze() }
+                            .accessibilityIdentifier("studio.profile.discardGaze")
+                    }
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(frames, id: \.self) { f in
+                                Button(String(f)) { portrait.frame = f }
+                                    .disabled(f == portrait.frame)
+                                    .accessibilityIdentifier("studio.profile.gazeFrame." + String(f))
+                            }
+                        }
+                    }
+                }
+            }.padding(.trailing, 8)
+        }.disabled(point == nil || portrait.comparing || portrait.loading || portrait.stale)
     }
 
     private var expressionControls: some View {

@@ -4646,7 +4646,7 @@ impl Fields for ShapeKeyEditTool<'_> {
 /// The settings of `Tools::face_slider_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct FaceSliderEditTool<'a> {
-    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
+    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. One of: add, move, glance, rename, place, remove, blink.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,

@@ -2724,8 +2724,8 @@ export interface ShapeKeyEditTool {
 }
 
 export interface FaceSliderEditTool {
-  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. */
-  readonly action: "add" | "move" | "rename" | "place" | "remove" | "blink";
+  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. */
+  readonly action: "add" | "move" | "glance" | "rename" | "place" | "remove" | "blink";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** With move: write a keyframe into this clip. */

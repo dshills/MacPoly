@@ -317,6 +317,39 @@ public extension DocumentSnapshot {
         return .batch(commands: [set, .setPropertyAnimation(animation)], label: "Key \(controls[i].name)")
     }
 
+    /// First glance on an unkeyed two-axis control. Keep the same direction before
+    /// and after the gesture, including outside the keyed span. An existing take
+    /// may have custom tangents, so never splice a template into one of its curves.
+    func faceGlance(_ id: UUID, of objectID: ObjectID, to point: SIMD2<Double>,
+                    clipID: ClipID, frame: Int) throws -> [(frame: Int, value: SIMD2<Double>)] {
+        guard let clip = clips[clipID], let control = objects[objectID]?.kind.meshData?.faceControls.first(where: { $0.id == id }),
+              control.reach.x == (-1.0...1.0), control.reach.y == (-1.0...1.0), point != control.value else {
+            throw PolyCoreError.invalidOperation("Choose a new direction on a two-axis face control.")
+        }
+        if let reason = keyEditRefusal(clipID: clipID) { throw PolyCoreError.invalidOperation(reason) }
+        let fps = clip.preciseFPS
+        guard fps.isFinite, (0.1...10000).contains(fps) else {
+            throw PolyCoreError.invalidOperation("Choose a clip with a supported frame rate.")
+        }
+        let enter = max(1, Int((fps * 0.10).rounded()))
+        let hold = max(1, Int((fps * 0.20).rounded()))
+        let exit = max(1, Int((fps * 0.13).rounded()))
+        let start = frame.subtractingReportingOverflow(enter)
+        let end = frame.addingReportingOverflow(hold + exit)
+        guard !start.overflow, !end.overflow,
+              start.partialValue >= clip.startFrame, end.partialValue <= clip.endFrame else {
+            throw PolyCoreError.invalidOperation("Leave room for the approach and return inside the clip.")
+        }
+        guard propertyAnimation?.curves.contains(where: {
+            $0.clipID == clipID && $0.target.owner == objectID.rawValue &&
+            $0.target.element == id && $0.target.channel.isFaceControl && !$0.keys.isEmpty
+        }) != true else {
+            throw PolyCoreError.invalidOperation("This control already has keys in this clip. Edit them individually.")
+        }
+        _ = try movingFaceControl(id, of: objectID, to: point, key: (clipID, clip.tick(atFrame: frame)), keyOnly: true)
+        return [(start.partialValue, control.value), (frame, point), (frame + hold, point), (end.partialValue, control.value)]
+    }
+
     func isFaceControlKeyed(_ id: UUID, of objectID: ObjectID, clip: ClipID, tick: Int64? = nil) -> Bool {
         propertyAnimation?.curves.contains { curve in
             curve.clipID == clip && curve.target.channel.isFaceControl && curve.target.element == id && curve.target.owner == objectID.rawValue

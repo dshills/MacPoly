@@ -611,3 +611,34 @@ for f, x, y in [(61, .03, .78), (80, -.11, .42)]:
 Run the native and automation portrait checks with `--expression`
 on the same Light • Studio project. The fixture uses existing keys
 so their IDs are the same in independent saves.
+
+### Gaze and glance
+
+In **Scene portrait → Gaze**, click or drag to aim both eyes in the
+character's front view. Right and up are positive. Use **Center** to
+stage zero or adjust either slider for precision. The portrait must
+have a single undriven two-axis Look control and an editable, unlayered
+clip. Scrub to an arrival frame before aiming.
+
+For the first glance on a take, choose **Make a glance**. The eyes leave
+their resting direction about 100 ms before arrival, hold for 200 ms
+and return in about 130 ms. Times round to whole frames, with at least
+one frame per segment. Four ordinary editable keys appear on each axis.
+Jump to a staged frame to adjust it, use **Discard gaze** to remove just
+the pending eye changes, or **Apply to Scene** to save all staged edits
+in one undo step. The template requires room on the timeline and no prior
+keys for this slider in the clip. For an already animated gaze, edit
+individual frames using the same pad or the key-only move command.
+
+MCP and scripts use `face_slider_edit`. For example, run this with
+`tools.run` permission on a copy of Iona.
+
+```python
+scene.tools.face_slider_edit(
+    action="glance", object="Iona", slider="Look", clip="Light • Studio",
+    frame=48, x=.58, y=.21)
+```
+
+At 30 fps this keys frames 45, 48, 54 and 58. The response includes
+`frames`. The native and automation portrait checks accept `--gaze`.
+They compare curve values and timing because the new keys have unique IDs.

@@ -13,7 +13,7 @@ EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -66,7 +66,7 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                     image = next(c for c in result["content"] if c["type"] == "image")
                     (angles / f"mcp-{i}.png").write_bytes(base64.b64decode(image["data"]))
                 return
-            if expression:
+            if expression or gaze:
                 def tool(name, args, refuse=False):
                     reply = ask("tools/call", dict(name=name, arguments=args))
                     if refuse:
@@ -74,6 +74,33 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                         return
                     assert not reply.get("isError"), str(reply)[:340]
                     return reply.get("structuredContent") or json.loads(reply["content"][0]["text"])
+                if gaze:
+                    args = dict(clip="Light • Studio", object="Iona")
+                    def curves():
+                        return {c['curve']: c for c in tool("animation_curves", args)['curves']}
+                    before = curves()
+                    patch = dict(args, slider="Look", action="glance", x=.58, y=.21, frame=48)
+                    for bad in (dict(patch, frame=0), dict(patch, frame=142), dict(patch, keyOnly=True),
+                                dict(patch, y=1.2), dict(patch, slider="Open Mouth"), dict(patch, x=0, y=0)):
+                        tool("face_slider_edit", bad, True)
+                    response = tool("face_slider_edit", patch)
+                    assert response['frames'] == [45, 48, 54, 58]
+                    assert [response['keyed'][a] for a in 'xy'] == [.58, .21]
+                    tool("face_slider_edit", patch, True)
+                    after = curves()
+                    assert all(after[k] == v for k, v in before.items())
+                    new = [after[k] for k in after.keys() - before.keys()]
+                    assert len(new) == 2
+                    assert {c['property'] for c in new} == {'faceControlX', 'faceControlY'}
+                    for c in new:
+                        value = .58 if c['property'] == 'faceControlX' else .21
+                        assert [k['value'] for k in c['keys']] == [0, value, value, 0]
+                        assert [k['tick'] for k in c['keys']] == [924000*f for f in response['frames']]
+                    tool("scene_undo", {})
+                    assert curves() == before
+                    digest = tool("scene_redo", {})["semanticHash"]
+                    assert curves() == after
+                    return digest
                 actor = next(o for o in json.loads((Path(project) / 'scene.json').read_text())['objects']
                              if o['name'] == 'Iona')
                 rest = next(c['value'] for c in actor['faceControls'] if c['name'] == 'Smile')
@@ -198,12 +225,33 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
             server.stdin.close()
 
 
-def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False):
+def compare_glance(source, saved, native):
+    # Keep generated UUIDs for editing, compare all the authored data.
+    original = json.loads((source / "scene.json").read_text())
+    actor = next(o for o in original['objects'] if o['name'] == 'Iona')
+    eyes = next(c['id'] for c in actor['faceControls'] if c['name'] == 'Look')
+    def read(project):
+        scene = json.loads((project / "scene.json").read_text())
+        curves = scene["propertyAnimation"]["curves"]
+        for axis, target in zip("XY", [.58, .21]):
+            key = dict(owner=actor['id'].upper(), element=eyes, channel="faceControl" + axis)
+            curve, = [c for c in curves if c['target'] == key and c['clipID'] == scene["activeClipID"]]
+            assert [k["tick"] for k in curve["keys"]] == [924000*f for f in [45, 48, 54, 58]]
+            assert [k["value"]["scalar"]["_0"] for k in curve["keys"]] == [0, target, target, 0]
+            assert all(k["interpolation"] == "linear" for k in curve["keys"])
+            curves.remove(curve)
+        assert scene == original
+        return json.loads((project / "manifest.json").read_text())["inventory"]
+    a, b = read(saved), read(native)
+    assert [x for x in a if x['path'] != 'scene.json'] == [x for x in b if x['path'] != 'scene.json']
+
+
+def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression)
+        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
         if pins:
@@ -223,9 +271,17 @@ def compare(cli, source, native, photos=False, appearance=False, iris=False, str
                             '    for f,x,y in [(61,.03,.78),(80,-.11,.42)]:\n'
                             '        scene.tools.face_slider_edit(object="Iona",action="move",slider="Smile",'
                             'clip="Light • Studio",frame=f,x=x,y=y,key_only=True)\n')
+        if gaze:
+            code.write_text('import macpoly\nwith macpoly.script("Glance", needs=["tools.run"]) as scene:\n'
+                            '    scene.tools.face_slider_edit(object="Iona", action="glance", slider="Look", '
+                            'clip="Light • Studio", frame=48, x=.58, y=.21)\n')
         saved = path / "script.macpoly"
         output = subprocess.check_output([cli, "script", "run", code, "--project", project, "--output", saved,
                                           "--libraries", scripts, "--allow", "tools.run", "--json"])
+        if gaze:
+            compare_glance(source, saved, native)
+            print("PASS gaze curves in native, MCP and script, new identifiers per take")
+            return
         assert json.loads(output)["documentHash"] == digest
         def inventory(package):
             return json.loads((package / "manifest.json").read_text())["inventory"]
@@ -291,4 +347,4 @@ if __name__ == "__main__":
         EDITS.update({"Canthal tilt": .75, "Orbital support": .85, "Nasal contour": .25,
                       "Cheek contour": .52, "Nostril roll": .48, "Upper cheek blend": .77})
     photos = sys.argv[-1] == "--photos"
-    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance", iris=sys.argv[-1] == "--iris", strands=sys.argv[-1] == "--strands", tint=sys.argv[-1] == "--tint", pins=sys.argv[-1] == "--pins", expression=sys.argv[-1] == "--expression")
+    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance", iris=sys.argv[-1] == "--iris", strands=sys.argv[-1] == "--strands", tint=sys.argv[-1] == "--tint", pins=sys.argv[-1] == "--pins", expression=sys.argv[-1] == "--expression", gaze=sys.argv[-1] == "--gaze")

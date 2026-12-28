@@ -5549,10 +5549,10 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance, hair, expression }
+    enum Page { case sculpt, photos, appearance, hair, expression, gaze }
 
     var expressions: [FaceControl] {
-        guard let clip = original.shownClip, clip.action?.layers.isEmpty != false,
+        guard let clip = original.shownClip, original.keyEditRefusal(clipID: clip.id) == nil, clip.action?.layers.isEmpty != false,
               let data = original.objects[person]?.kind.meshData else { return [] }
         let driven = original.propertyAnimation?.drivers.filter {
             $0.target.owner == person.rawValue && $0.target.channel.isFaceControl
@@ -5577,6 +5577,49 @@ private actor CharacterStudioPreview {
         stagedPoses[frame, default: [:]][id] = value
         refined = false
         problem = nil
+    }
+
+    var gazeControl: FaceControl? {
+        let eyes = expressions.filter {
+            $0.name == "Look" && $0.reach.x == (-1.0...1.0) && $0.reach.y == (-1.0...1.0)
+        }
+        return eyes.count == 1 ? eyes.first : nil
+    }
+
+    func dragGaze(_ location: CGPoint, in size: CGSize) {
+        guard let eyes = gazeControl, location.x.isFinite, location.y.isFinite else { return }
+        let point = CharacterStudioSession.GazePad(size).gaze(location)
+        pose(eyes.id, value: (point * 100).rounded(.toNearestOrAwayFromZero) / 100)
+    }
+
+    typealias Glance = [(frame: Int, value: SIMD2<Double>)]
+    func proposedGlance() throws -> Glance {
+        guard let eyes = gazeControl, let point = stagedPoses[frame]?[eyes.id],
+              let clip = original.shownClip else {
+            throw PolyCoreError.invalidOperation("Aim the eyes to set an arrival point.")
+        }
+        guard !stagedPoses.contains(where: { $0.key != frame && $0.value[eyes.id] != nil }) else {
+            throw PolyCoreError.invalidOperation("Jump to a staged gaze key to fine-tune it.")
+        }
+        return try original.faceGlance(eyes.id, of: person, to: point, clipID: clip.id, frame: frame)
+    }
+
+    func stageGlance() {
+        guard !loading, !stale, !comparing, displayed?.frame == frame,
+              let eyes = gazeControl, let glance = try? proposedGlance() else { return }
+        for point in glance { stagedPoses[point.frame, default: [:]][eyes.id] = point.value }
+        problem = nil
+        refined = false
+    }
+
+    func discardGaze() {
+        guard !loading, !comparing, let eyes = gazeControl else { return }
+        for f in Array(stagedPoses.keys) {
+            stagedPoses[f]?[eyes.id] = nil
+            if stagedPoses[f]?.isEmpty == true { stagedPoses[f] = nil }
+        }
+        problem = nil
+        refined = false
     }
 
     func discardPose(_ id: UUID? = nil) {
