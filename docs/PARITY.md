@@ -2,6 +2,18 @@
 
 [Implementation plan](../specs/BLENDER_PARITY_PLAN.md) · [Acceptance](../specs/BLENDER_PARITY_ACCEPTANCE.md) · [Historical audit](BLENDER_COMPARISON.md)
 
+## When a Blender comparison disagrees
+
+Keep compatibility and correctness as separate results. Record the Blender build, input, units, coordinate system and settings. Choose an expected result from the workflow or an independent calculation before comparing outputs. Preserve the smallest failing input and measure both applications against that expectation.
+
+| Case | Independent check | Compatibility check |
+| --- | --- | --- |
+| [Curve placement](PARITY_GEOMETRY_SOCKETS.md) | Two perpendicular unit directions bisect at 45°. Scaling the path and spacing together leaves directions unchanged. | Compare instance axes and positions, accounting for each application's forward axis. |
+| [Glass](PARITY_TRANSPORT.md) | For transmission through a smooth, parallel pane in air, check Snell refraction, Fresnel probabilities and cancellation of the two index factors. | Compare linear images with Filter Glossy both off and on. A closer match alone cannot establish optical accuracy. |
+| [Shared materials](PARITY_BLEND.md#editing-a-shared-material-after-export) | Write down which objects should respond to a mesh edit. Verify object order, sharing and assignments, including empty overrides. | Reopen the exported file in Blender and edit the shared material. Matching the initial view can hide broken links. |
+
+If both applications fail an independent check, keep the case open even when their outputs match. If only Blender fails, verify the setup and repeat on another build when available. Keep the independently verified behavior in MacPoly and document any compatibility difference. If there is no independent expectation, report the observed difference and leave correctness unresolved. These checks do not change the release thresholds.
+
 ## P00 · Baseline tools integrated, qualification open
 
 Run from the repository root on an Apple silicon Mac with Xcode, XcodeGen, Python 3 and Blender 5.3.0 build `02f0899d78e3`. Use a fresh run directory and an idle machine. Preserve all output including failed trials outside the checkout when archiving a campaign. Do not overwrite the historical audit. See [catalogue review](PARITY_CATALOGUE.md) for the inventory lock and [fixture decisions](PARITY_DECISIONS.md) for risk investigations and reproduction steps.
