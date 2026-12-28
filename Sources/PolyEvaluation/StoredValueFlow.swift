@@ -205,23 +205,30 @@ final class StoredValueFlow {
 
     typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
+    // Higher-priority domains retain more detail when the same float name
+    // reaches a join on two domains. The order of the inputs must not decide.
+    private static let floatPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
+
     /// Append mesh values in geometry order, keeping the first mesh type for each name.
     static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
-        var kinds: [String: (GeometryFieldDomain, GeometryFieldType)] = [:]
-        for part in parts {
-            for (name, layer) in part.values?.layers ?? [:] where kinds[name] == nil { kinds[name] = (layer.domain, layer.column.type ?? .float) }
+        var kinds: [String: (domain: GeometryFieldDomain, type: GeometryFieldType)] = [:]
+        func include(_ name: String, _ domain: GeometryFieldDomain, _ type: GeometryFieldType) {
+            let target = domain == .instance ? GeometryFieldDomain.vertex : domain
+            guard let first = kinds[name] else {
+                kinds[name] = (target, type)
+                return
+            }
+            // Preserve the existing face-to-vertex rule for non-float copies.
+            let promoteCopy = domain == .instance && first.domain == .face
+            let promoteFloat = first.type == .float && type == .float
+                && floatPriority[target, default: 0] > floatPriority[first.domain, default: 0]
+            if promoteCopy || promoteFloat { kinds[name] = (target, first.type) }
         }
         for part in parts {
-            // Realized instance values live on vertices, including loose ones.
-            // A same-name face layer still supplies the data, averaged at each
-            // incident vertex by adapt below. Mesh-only names stay unchanged.
-            for (name, value) in part.whole {
-                if let (domain, type) = kinds[name] {
-                    if domain == .face { kinds[name] = (.vertex, type) }
-                } else {
-                    kinds[name] = (.vertex, value.fieldType ?? .float)
-                }
-            }
+            for (name, layer) in part.values?.layers ?? [:] { include(name, layer.domain, layer.column.type ?? .float) }
+        }
+        for part in parts {
+            for (name, value) in part.whole { include(name, .instance, value.fieldType ?? .float) }
         }
         var result: [String: StoredMeshValues.Layer] = [:]
         for (name, (domain, type)) in kinds {

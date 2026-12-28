@@ -264,6 +264,96 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testFloatLayerDomainsOnJoinedMeshesAndRealizedCopies() throws {
+        typealias Domain = GeometryFieldDomain
+        let cube = MeshHandle.cube()
+        let edges = cube.edges.map { [$0.v0, $0.v1] }
+        let faces = cube.faces.map { face in
+            (0..<face.cornerCount).map { cube.corners[Int(face.cornerStart + $0)].vertexID }
+        }
+        let sizes: [Domain: Int] = [.face: 6, .edge: 12, .vertex: 8, .corner: 24]
+
+        // Reconstruct each expected sample from incidence alone. On this cube,
+        // two faces meet at an edge and each vertex touches three of each kind.
+        func samples(_ source: Domain, _ target: Domain, _ offset: Double) -> [Double] {
+            func mean(_ indices: [Int], _ count: Int) -> Double {
+                XCTAssertEqual(indices.count, count)
+                return indices.map { offset + Double($0) }.reduce(0, +) / Double(count)
+            }
+            if source == target { return (0..<sizes[source]!).map { offset + Double($0) } }
+            switch target {
+            case .edge:
+                return edges.map { edge in mean(faces.indices.filter { i in edge.allSatisfy(faces[i].contains) }, 2) }
+            case .vertex:
+                let parts = source == .face ? faces : edges
+                return cube.vertices.map { v in mean(parts.indices.filter { parts[$0].contains(v.id) }, 3) }
+            case .corner:
+                return faces.enumerated().flatMap { i, face in
+                    face.map { id -> Double in
+                        if source == .face { return offset + Double(i) }
+                        if source == .vertex { return offset + Double(cube.vertices.firstIndex { $0.id == id }!) }
+                        return mean(edges.indices.filter { edges[$0].contains(id) && edges[$0].allSatisfy(face.contains) }, 2)
+                    }
+                }
+            default: XCTFail("Unexpected destination domain"); return []
+            }
+        }
+
+        func check(_ a: Domain, _ b: Domain?, target: Domain, copyFirst: Bool = false) throws {
+            var chain = Chain()
+            let source = chain.add(.groupInput)
+            func tag(_ domain: Domain, _ offset: Double) -> NodeID {
+                let field = GeometryFieldProgram(nodes: [
+                    .init("i", .index), .init("offset", .constant, value: .float(offset)),
+                    .init("tag", .add, inputs: ["a": "i", "b": "offset"])
+                ], outputs: ["value": "tag"])
+                return chain.add(.storeValue, ["name": .string("Tag"), "on": .string(domain.rawValue)], field,
+                                 from: [(source, "Geometry", "Geometry")])
+            }
+            let first = tag(a, 10)
+            var left = first, right = source
+            var expected = samples(a, target, 10)
+            if let b {
+                right = tag(b, 100)
+                expected += samples(b, target, 100)
+            } else {
+                let line = chain.add(.curveLine, ["end": .vec3([1, 0, 0])], from: [])
+                let origin = chain.add(.curveToPoints, ["count": .int(1)], from: [(line, "Curve", "Curve")])
+                chain.add(.instanceOnPoints, from: [(origin, "Points", "Points"), (first, "Geometry", "Instance")])
+                left = chain.add(.storeValue, ["name": .string("Tag"), "on": .string("instance"), "value": .float(99.5)])
+                if !copyFirst { swap(&left, &right) }
+                expected = Array(repeating: 0, count: sizes[target]!) + expected
+            }
+            chain.add(.joinGeometry, from: [(right, "Geometry", "GeometryB"), (left, "Geometry", "GeometryA")])
+            if b == nil { chain.add(.realizeInstances) }
+            chain.add(.groupOutput)
+            let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2)
+            try graph.validateForEvaluation()
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: cube).get()
+            let layer = try XCTUnwrap(result.held?.mesh?.layers["Tag"])
+            let label = "\(a) and \(b?.rawValue ?? "instance"), copy first \(copyFirst)"
+            XCTAssertEqual(layer.domain, target, label)
+            guard layer.domain == target else { return }
+            let count = try XCTUnwrap(layer.column.count)
+            XCTAssertEqual(count, expected.count, label)
+            for i in 0..<min(count, expected.count) {
+                XCTAssertEqual(try XCTUnwrap(layer.column[i].floatValue), expected[i], accuracy: 1e-12, "\(label), row \(i)")
+            }
+        }
+
+        let pairs: [(Domain, Domain)] = [(.face, .edge), (.face, .vertex), (.edge, .vertex),
+                                        (.face, .corner), (.edge, .corner), (.vertex, .corner)]
+        for (low, high) in pairs {
+            try check(low, high, target: high)
+            try check(high, low, target: high)
+        }
+        for domain in [Domain.face, .edge, .vertex, .corner] {
+            for copyFirst in [false, true] {
+                try check(domain, nil, target: domain == .corner ? .corner : .vertex, copyFirst: copyFirst)
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])
