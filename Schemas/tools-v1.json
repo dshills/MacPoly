@@ -29922,6 +29922,15 @@
             "description" : "Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.",
             "type" : "number"
           },
+          "irisColor" : {
+            "description" : "Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
           "profilePhoto" : {
             "description" : "Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.",
             "type" : "string"

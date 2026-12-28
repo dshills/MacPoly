@@ -15010,6 +15010,8 @@ pub struct CharacterStudioEditTool<'a> {
     pub front_photo: Option<&'a str>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
+    /// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
+    pub iris_color: Option<Vector>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
@@ -15025,6 +15027,7 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("face", &self.face);
         out.optional("frontPhoto", &self.front_photo);
         out.optional("heightMeters", &self.height_meters);
+        out.optional("irisColor", &self.iris_color);
         out.optional("profilePhoto", &self.profile_photo);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);

@@ -1083,6 +1083,8 @@ public struct StudioCranialDepth: Sendable {
 public struct StudioPortraitAppearance: Equatable, Sendable {
     public var age: Double
     public var skinTone: Double
+    /// Linear RGB on the paired iris surfaces. No extra stored appearance property.
+    public var irisColor: SIMD3<Double>?
     public static let range = -1.0...1.0
     private static let ageKey = "Studio.Age"
     private static let toneKey = "Studio.SkinTone"
@@ -1093,6 +1095,33 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         age = read(Self.ageKey)
         skinTone = read(Self.toneKey)
+        if let material = Self.iris(in: scene, person: person) {
+            let color = material.baseColorFactor
+            irisColor = SIMD3(color.x, color.y, color.z)
+        }
+    }
+
+    private static func scatter(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
+        rgb * 0.83 + SIMD3(0.018, 0.018, 0.017)
+    }
+
+    // Recognize the optical pass by its paired stroma maps and calibrated response.
+    // Never replace a hand-wired emission, animated color or shared eye material.
+    private static func iris(in scene: DocumentSnapshot, person: ObjectID) -> MaterialResource? {
+        guard let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 21,
+              body.shapeKeys.contains(where: { $0.name == "Iris scale" }),
+              let id = body.materialSlots[5], let m = scene.materials[id],
+              m.shaderGraph == nil, m.baseColorTexture != nil, m.baseColorTexture == m.emissiveTexture,
+              scene.objectsUsingMaterial(id) == [person], body.materialSlots.filter({ $0 == id }).count == 1
+        else { return nil }
+        let c = m.baseColorFactor
+        guard simd_length(m.emissiveFactor - scatter(SIMD3(c.x, c.y, c.z))) < 1e-7 else { return nil }
+        let channels: Set<AnimatedChannel> = [.baseRed, .baseGreen, .baseBlue, .emissionRed, .emissionGreen, .emissionBlue]
+        func drivesColor(_ path: AnimatedPath) -> Bool { path.owner == id.rawValue && channels.contains(path.channel) }
+        if let animation = scene.propertyAnimation,
+           animation.curves.contains(where: { drivesColor($0.target) })
+            || animation.drivers.contains(where: { drivesColor($0.target) }) { return nil }
+        return m
     }
 
     public static func reliefID(_ person: ObjectID) -> ShapeKeyID {
@@ -1125,7 +1154,21 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             animation.custom.removeAll { $0.path == property.path }
             if value != 0 { animation.custom.append(property) }
         }
-        if self != start { edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation)) }
+        if age != start.age || skinTone != start.skinTone {
+            edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation))
+        }
+        if irisColor != start.irisColor {
+            guard let rgb = irisColor, (0..<3).allSatisfy({ (0...1).contains(rgb[$0]) }),
+                  var iris = Self.iris(in: scene, person: person) else {
+                throw PolyCoreError.invalidOperation("Use three linear color values from 0 to 1 and an independent, unanimated portrait iris with its original maps.")
+            }
+            iris.baseColorFactor = SIMD4(rgb, iris.baseColorFactor.w)
+            iris.emissiveFactor = Self.scatter(rgb)
+            edits.append(.updateMaterial(material: iris))
+        }
+        if age == start.age && skinTone == start.skinTone {
+            return .batch(commands: edits, label: "Edit portrait iris")
+        }
 
         // Work in log odds, so moving either direction stays in gamut without
         // clipping the original channels or quantizing the material on each edit.

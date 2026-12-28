@@ -22,6 +22,7 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
+        let irises = CommandLine.arguments.last == "--iris"
         let angles = CommandLine.arguments.last == "--angles"
         let regions = CommandLine.arguments.last == "--regions"
         let orbit = CommandLine.arguments.last == "--orbit" || regions
@@ -44,7 +45,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || irises || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -173,6 +174,72 @@ import PolyEvaluation
             precondition(!saved.isReadOnly && saved.semanticHash() == hash)
             precondition(zip(reopened.values, target).allSatisfy { abs($0 - $1) < 1e-7 })
             print("PASS orbit controls, undo, redo, reopen", hash)
+            return
+        }
+        if irises {
+            let old = portrait.initialAppearance
+            let actor = portrait.person
+            let slot = scene.objects[actor]!.kind.meshData!.materialSlots[5]!
+            precondition(old.irisColor != nil)
+            portrait.page = .appearance
+            portrait.frame = 24
+            portrait.camera = portrait.angleCameras[0]
+            portrait.tintIris([1.01, 0.3, 0])
+            precondition(!portrait.changed)
+            try await capture("Saved")
+            try await press("lock.irisColor")
+            portrait.tintIris(.zero)
+            precondition(!portrait.changed)
+            try await press("lock.irisColor")
+            try await press("iris.Umber")
+            try await press("restoreIris")
+            precondition(!portrait.changed)
+            try await press("iris.Hazel")
+            precondition(portrait.appearance.irisColor == SIMD3(0.204, 0.144, 0.052))
+            try await capture("Hazel")
+            precondition(portrait.ready)
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let edited = after.semanticHash()
+            precondition(original != edited && scene.clips == after.clips && scene.objects == after.objects)
+            precondition(scene.propertyAnimation == after.propertyAnimation && scene.images == after.images)
+            let material = after.materials[slot]!
+            var expected = scene.materials[slot]!
+            expected.baseColorFactor = SIMD4(0.204, 0.144, 0.052, 1)
+            expected.emissiveFactor = SIMD3(0.204, 0.144, 0.052) * 0.83 + SIMD3(0.018, 0.018, 0.017)
+            precondition(material == expected && scene.materials.keys.allSatisfy {
+                $0 == slot || scene.materials[$0] == after.materials[$0]
+            })
+            var artist = scene
+            artist.materials[slot]?.emissiveFactor = .zero
+            var unsafe = StudioPortraitAppearance(in: artist, person: actor)
+            precondition(unsafe.irisColor == nil)
+            unsafe.irisColor = .one
+            let refused = try? unsafe.edit(in: artist, person: actor)
+            precondition(refused == nil)
+            artist = scene
+            var duplicate = scene.objects[actor]!.kind.meshData!
+            duplicate.materialSlots[6] = slot
+            artist.objects[actor]?.kind = .mesh(duplicate)
+            precondition(StudioPortraitAppearance(in: artist, person: actor).irisColor == nil)
+            artist = scene
+            let driven = PropertyDriver(target: AnimatedPath(slot.rawValue, .emissionBlue), expression: "0.1")
+            artist.propertyAnimation = PropertyAnimation(drivers: [driven])
+            precondition(StudioPortraitAppearance(in: artist, person: actor).irisColor == nil)
+            let track = PropertyCurve(clipID: scene.renderSettings.activeClipID!,
+                                      target: AnimatedPath(slot.rawValue, .baseRed),
+                                      keys: [Keyframe(tick: 0, value: .scalar(0.5))])
+            artist.propertyAnimation = PropertyAnimation(curves: [track])
+            precondition(StudioPortraitAppearance(in: artist, person: actor).irisColor == nil)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == edited)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == edited && !reopened.isReadOnly)
+            precondition(StudioPortraitAppearance(in: reopened, person: actor) == portrait.appearance)
+            print("PASS iris, locks, restore, artist protection, undo, redo, reopen", edited)
             return
         }
         if checkLook {

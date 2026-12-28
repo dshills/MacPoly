@@ -5530,6 +5530,15 @@ private actor CharacterStudioPreview {
         }
     }
     var protectedAttributes = Set<Attribute>()
+    var irisLocked = false
+
+    func tintIris(_ rgb: SIMD3<Double>) {
+        guard supportsPhotos, !comparing, !irisLocked, appearance.irisColor != nil,
+              appearance.irisColor != rgb, (0..<3).allSatisfy({ (0...1).contains(rgb[$0]) }) else { return }
+        appearance.irisColor = rgb
+        refined = false
+        problem = nil
+    }
 
     func adjust(_ attribute: Attribute, to value: Double) {
         guard supportsPhotos, !comparing, !protectedAttributes.contains(attribute),

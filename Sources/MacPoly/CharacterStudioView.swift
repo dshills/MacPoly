@@ -4229,6 +4229,52 @@ struct StudioScenePortraitView: View {
         }
     }
 
+    private func irisControls(_ rgb: SIMD3<Double>) -> some View {
+        let choices: [(String, SIMD3<Double>)] = [
+            ("Slate", [0.125, 0.172, 0.205]), ("Blue", [0.094, 0.229, 0.354]),
+            ("Jade", [0.092, 0.20, 0.132]), ("Hazel", [0.204, 0.144, 0.052]),
+            ("Amber", [0.256, 0.106, 0.028]), ("Umber", [0.095, 0.036, 0.019])
+        ]
+        func tint(_ c: SIMD3<Double>) -> Color {
+            Color(.sRGBLinear, red: c.x, green: c.y, blue: c.z)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Iris color").fontWeight(.medium)
+                Spacer()
+                ColorPicker("Iris color", selection: Binding(get: { tint(rgb) }, set: { color in
+                    let c = color.resolve(in: EnvironmentValues())
+                    portrait.tintIris(simd_clamp(SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue)), .zero, .one))
+                }), supportsOpacity: false)
+                .labelsHidden().disabled(portrait.irisLocked)
+                .accessibilityIdentifier("studio.profile.irisColor")
+                Button { portrait.irisLocked.toggle() } label: {
+                    Image(systemName: portrait.irisLocked ? "lock.fill" : "lock.open")
+                }
+                .buttonStyle(.plain).foregroundStyle(portrait.irisLocked ? gold : Color.secondary)
+                .accessibilityLabel(portrait.irisLocked ? "Unlock iris color" : "Lock iris color")
+                .accessibilityIdentifier("studio.profile.lock.irisColor")
+                Button {
+                    if let c = portrait.initialAppearance.irisColor { portrait.tintIris(c) }
+                } label: { Image(systemName: "arrow.counterclockwise") }
+                .disabled(portrait.irisLocked || rgb == portrait.initialAppearance.irisColor)
+                .accessibilityLabel("Restore iris color")
+                .accessibilityIdentifier("studio.profile.restoreIris")
+            }
+            HStack(spacing: 12) {
+                ForEach(choices.indices, id: \.self) { index in
+                    let choice = choices[index]
+                    Button { portrait.tintIris(choice.1) } label: {
+                        Circle().fill(tint(choice.1)).frame(width: 28, height: 28)
+                            .overlay(Circle().stroke(rgb == choice.1 ? gold : Color.white.opacity(0.25), lineWidth: 2))
+                    }
+                    .buttonStyle(.plain).help(choice.0).accessibilityLabel(choice.0)
+                    .accessibilityIdentifier("studio.profile.iris." + choice.0)
+                }
+            }.disabled(portrait.irisLocked)
+        }
+    }
+
     private var appearanceControls: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("APPEARANCE").font(.caption.bold()).foregroundStyle(gold)
@@ -4268,7 +4314,9 @@ struct StudioScenePortraitView: View {
                     }.font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if let iris = portrait.view.appearance.irisColor { irisControls(iris) }
             Button("Restore saved values") {
+                if let iris = portrait.initialAppearance.irisColor { portrait.tintIris(iris) }
                 for item in StudioScenePortrait.Attribute.allCases {
                     portrait.adjust(item, to: portrait.initialAppearance[keyPath: item.path])
                 }

@@ -8726,6 +8726,8 @@ export interface CharacterStudioEditTool {
   readonly frontPhoto?: string;
   /** Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
   readonly heightMeters?: number;
+  /** Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
+  readonly irisColor?: Vector;
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
   readonly profilePhoto?: string;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */

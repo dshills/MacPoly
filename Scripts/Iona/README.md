@@ -465,3 +465,23 @@ Use the scene’s clip, camera names and frame. MCP spells the last setting
 Run PortraitCheck with `--angles` and give check-portrait.py the same
 source project, the capture directory and `--angles`. The check uses
 ffmpeg to compare decoded RGB for all three views.
+
+### Iris color
+
+On the optical Iona portraits, open **Scene portrait → Appearance → Iris color**.
+Pick one of the six swatches or click the color well for a custom tint.
+The arrow recalls the color at the start of the edit. The iris lock also
+protects against **Restore saved values**. Original shows the starting color.
+The two irises share the same material. The color affects its base and
+scattered light together, leaving the mapped fibers, pupil, cornea, eye
+whites, skin, hair and motion intact. A custom shader, independent emission,
+shared material or keyed or driven pigment makes this control unavailable.
+
+Read `state.face.irisColor` from `character_studio_inspect`. When present,
+pass a linear RGB triplet in 0–1 to `character_studio_review` as
+`"irisColor":[0.204,0.144,0.052]` for Hazel, then use `character_studio_apply`
+with the returned checkpoint. In Python the equivalent is
+`scene.tools.character_studio_edit(character="Iona", iris_color=(.204,.144,.052))`.
+Omit the setting to keep the current color. The material itself stores
+the result. No new scene version is required. Run both Iona portrait
+checks with `--iris` to compare the saved scene and exercise refusal cases.
