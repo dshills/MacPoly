@@ -3,6 +3,48 @@ import PolyCore
 import PolyGeometry
 import simd
 
+// Native slots describe what an object displays. Preserve Blender's separate
+// mesh defaults and explicit links, including overrides with the same value.
+struct BlendSlotLinks: Codable {
+    static let key = "scene:blendSlotLinksV1"
+
+    struct User: Codable {
+        let id: ObjectID
+        let flags: String
+    }
+
+    let mesh: MeshID
+    var defaults: [MaterialID?]
+    var users = [User]()
+
+    static func encode(_ links:[Self]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(links)
+    }
+
+    static func read(_ fields:[String:Data]) -> [Self]? {
+        if fields.isEmpty { return [] }
+        // Only recognize the precise payload we write. Unknown nested fields
+        // and future versions still require the unsupported-data refusal.
+        guard fields.count == 1, let raw = fields[key], raw.count <= 48 * 1024 * 1024,
+              let links = try? JSONDecoder().decode([Self].self,from:raw),
+              (1...4096).contains(links.count) else { return nil }
+        var meshes = Set<MeshID>(), owners = Set<ObjectID>()
+        for entry in links {
+            guard meshes.insert(entry.mesh).inserted, !entry.users.isEmpty,
+                  (1...BlendSavePlan.maximumMaterialSlots).contains(entry.defaults.count) else { return nil }
+            for user in entry.users {
+                guard owners.insert(user.id).inserted, owners.count <= 4096,
+                      user.flags.utf8.count == entry.defaults.count, user.flags.contains("1"),
+                      user.flags.utf8.allSatisfy({ $0 == 48 || $0 == 49 }) else { return nil }
+            }
+        }
+        guard (try? encode(links)) == raw else { return nil }
+        return links
+    }
+}
+
 extension BlendProject {
     /// Conversion always creates a new document. A caller must review the
     /// losses on this inventory before accepting unsupported Blender data.
@@ -13,6 +55,7 @@ extension BlendProject {
         var doc = DocumentSnapshot.makeEmpty(name:"Blender conversion")
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
+        var slotLinks = [MeshID:BlendSlotLinks]()
         var actionUsers = [(ObjectID,BlendRecord)](), shapeUsers = [(ObjectID,BlendRecord)]()
         var opticalUsers = [BlendOpticalAction]()
         var images = BlendImages()
@@ -97,8 +140,11 @@ extension BlendProject {
                     throw ExchangeError.invalidInput("Missing mesh.")
                 }
                 var assigned = slots
-                for (index,link) in try r.materialOverrides(slotCount:slots.count) {
-                    assigned[index] = materials[link]
+                let overrides = try r.materialOverrides(slotCount:slots.count)
+                for (index,link) in overrides { assigned[index] = materials[link] }
+                if !overrides.isEmpty, objects.count <= 4096, slots.count <= BlendSavePlan.maximumMaterialSlots {
+                    let flags = slots.indices.map { overrides[$0] == nil ? "0" : "1" }.joined()
+                    slotLinks[meshID,default:.init(mesh:meshID,defaults:slots)].users.append(.init(id:id,flags:flags))
                 }
                 let modifiers = try r.modifiers(solidify:solidify)
                 guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:modifiers),
@@ -189,6 +235,14 @@ extension BlendProject {
         }
         doc.foldBlenderHelpers(hosts:Set(hosts.map(\.object)))
         for rig in doc.skeletons.values { try rig.validateRig() }
+        if !slotLinks.isEmpty {
+            var links = slotLinks.values.sorted { $0.mesh < $1.mesh }
+            for i in links.indices {
+                // Never resolve a linked material solely to fill a hidden default.
+                links[i].defaults = links[i].defaults.map { $0.flatMap { doc.materials[$0] == nil ? nil : $0 } }
+            }
+            doc.unknownOptionalJSON[BlendSlotLinks.key] = try BlendSlotLinks.encode(links)
+        }
         return doc
     }
 }

@@ -385,12 +385,14 @@ final class BlendMotionTests: XCTestCase {
             XCTAssertEqual(missing.count,1)
             XCTAssertTrue(missing.first?.contains("slot 1 (DATA) “Default Material”") == true)
             XCTAssertFalse(missing.first?.contains("Twin") == true)
-            XCTAssertTrue(losses.contains { $0.contains("Twin,") && $0.contains("OBJECT to DATA") })
+            XCTAssertFalse(losses.contains { $0.contains("OBJECT to DATA") })
             let converted = try project.convert(acceptLosses:true)
             XCTAssertTrue(converted.materials.isEmpty)
             let saved = BlendSavePlan(converted)
             XCTAssertFalse(saved.report.isBlocked)
-            XCTAssertTrue(saved.slotOverrides.isEmpty)
+            let copy = try XCTUnwrap(converted.objects.values.first { $0.name == "Twin" })
+            XCTAssertEqual(saved.slotOverrides[copy.id],Data([1]))
+            XCTAssertEqual(saved.meshes.first?.slots,[nil])
         }
     }
 
@@ -417,7 +419,7 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertEqual(copy.materialSlots,Array(repeating:nil,count:12))
     }
 
-    func testSharedMeshLinkPredictionsAccountForShapeAndSkinCopies() throws {
+    func testSharedMeshLinksSurviveShapeAndSkinCopies() throws {
         for skin in [false,true] {
             var doc = DocumentSnapshot.makeDefault()
             let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
@@ -448,20 +450,25 @@ final class BlendMotionTests: XCTestCase {
             plan.slotOverrides[base.id] = Data([1,0])
             plan.slotOverrides[twin.id] = Data([0,1])
             let project = try BlendProject(source:URL(fileURLWithPath:"Split.blend"),data:BlendWriter(plan:plan).encode())
-            let losses = project.inventory.conversionLosses.filter { $0.hasPrefix("Object Twin, mesh ") }
+            let losses = project.inventory.conversionLosses.filter { $0.contains("separate mesh cop") }
             XCTAssertEqual(losses.count,1,"\(losses)")
-            XCTAssertFalse(losses.contains { $0.contains("DATA to OBJECT") })
-            if skin {
-                XCTAssertTrue(losses.contains { $0.contains("depends on whether imported skin weights") })
-            } else {
-                XCTAssertTrue(losses.contains { $0.contains("slot 2 ") && $0.contains("OBJECT to DATA") })
+            XCTAssertTrue(losses.first?.contains(skin ? "skin weights" : "shape keys") == true)
+            func verify(_ saved:BlendSavePlan) throws {
+                let a = try XCTUnwrap(saved.objects.first { $0.name == base.name })
+                let b = try XCTUnwrap(saved.objects.first { $0.name == "Twin" })
+                XCTAssertEqual(saved.slotOverrides[a.id],Data([1,0]))
+                XCTAssertEqual(saved.slotOverrides[b.id],Data([0,1]))
+                for mesh in saved.meshes {
+                    XCTAssertEqual(mesh.slots.map { $0.flatMap { saved.doc.materials[$0]?.name } },
+                                   ["Default Material","Default Material"])
+                }
             }
             let converted = try project.convert(acceptLosses:true)
             XCTAssertEqual(converted.meshes.count,1)
             let saved = BlendSavePlan(converted)
             XCTAssertFalse(saved.report.isBlocked,saved.report.errors.description)
             XCTAssertEqual(saved.meshes.count,2)
-            XCTAssertTrue(saved.slotOverrides.isEmpty)
+            try verify(saved)
 
             // Dormant armature modifiers and absolute keys do not split the mesh.
             let archive = project.archive
@@ -474,17 +481,15 @@ final class BlendMotionTests: XCTestCase {
                 }
             }
             let plain = try BlendProject(source:project.source,data:dormant)
-            let unchanged = plain.inventory.conversionLosses.filter { $0.hasPrefix("Object Twin, mesh ") }
-            XCTAssertEqual(unchanged.count,1,"\(unchanged)")
-            XCTAssertTrue(unchanged.contains { $0.contains("slot 1 ") && $0.contains("DATA to OBJECT") })
+            XCTAssertFalse(plain.inventory.conversionLosses.contains { $0.contains("separate mesh cop") })
             let plainPlan = try BlendSavePlan(plain.convert(acceptLosses:true))
             XCTAssertFalse(plainPlan.report.isBlocked)
             XCTAssertEqual(plainPlan.meshes.count,1)
-            XCTAssertEqual(Array(plainPlan.slotOverrides.values),[Data([1,1])])
+            try verify(plainPlan)
         }
     }
 
-    func testMaterialLinkLossesPreserveEffectiveSlotsAndObjectOrder() throws {
+    func testMaterialLinksPreserveExplicitOverridesDefaultsAndOrder() throws {
         var doc = DocumentSnapshot.makeDefault()
         let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
         var data = try XCTUnwrap(base.kind.meshData)
@@ -516,17 +521,8 @@ final class BlendMotionTests: XCTestCase {
         plan.slotOverrides[base.id] = Data([1,0,0,0])
         plan.slotOverrides[twin.id] = Data([0,1,1,1])
         let project = try BlendProject(source:source,data:BlendWriter(plan:plan).encode())
-        let losses = project.inventory.conversionLosses
-        XCTAssertEqual(losses.count,3)
-        for (name,slots,change) in [("Cube","slot 1","OBJECT to DATA"),
-                                    ("A Twin","slot 1","DATA to OBJECT"),("A Twin","slots 2, 3","OBJECT to DATA")] {
-            XCTAssertTrue(losses.contains { $0.hasPrefix("Object \(name), mesh Panel, material \(slots) ") && $0.contains(change) })
-        }
-        XCTAssertThrowsError(try project.convert()) { error in
-            guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("\(error)") }
-            XCTAssertTrue(losses.allSatisfy { message.contains($0) })
-        }
-        let converted = try project.convert(acceptLosses:true)
+        XCTAssertTrue(project.inventory.conversionLosses.isEmpty)
+        let converted = try project.convert()
         let objects = converted.objectOrder.compactMap { converted.objects[$0] }
         XCTAssertEqual(objects.map(\.name), ["Cube","A Twin"])
         let first = try XCTUnwrap(objects.first?.kind.meshData)
@@ -539,8 +535,85 @@ final class BlendMotionTests: XCTestCase {
                        ["Default Material","Default Material",nil,"Copper"])
         let saved = BlendSavePlan(converted)
         XCTAssertFalse(saved.report.isBlocked)
-        XCTAssertNil(saved.slotOverrides[try XCTUnwrap(objects.first).id])
-        XCTAssertEqual(saved.slotOverrides[try XCTUnwrap(objects.last).id],Data([1,0,0,1]))
+        XCTAssertEqual(saved.meshes.first?.slots,[second.materialSlots[0],first.materialSlots[1],nil,nil])
+        XCTAssertEqual(saved.slotOverrides[try XCTUnwrap(objects.first).id],Data([1,0,0,0]))
+        XCTAssertEqual(saved.slotOverrides[try XCTUnwrap(objects.last).id],Data([0,1,1,1]))
+    }
+
+    func testHiddenDefaultsAndExplicitEmptiesAfterNativeEdits() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let hidden = try XCTUnwrap(data.materialSlots.first ?? nil)
+        data.materialSlots = [nil,nil]
+        doc.objects[base.id]?.kind = .mesh(data)
+        var source = BlendSavePlan(doc)
+        source.meshes[0].slots = [hidden,nil]
+        source.slotOverrides[base.id] = Data([1,0])
+        let project = try BlendProject(source:URL(fileURLWithPath:"Hidden.blend"),data:BlendWriter(plan:source).encode())
+        let converted = try project.convert(acceptLosses:true)
+        let object = try XCTUnwrap(converted.objects.values.first { $0.name == base.name })
+        let material = try XCTUnwrap(converted.materials.keys.first)
+        let current = try XCTUnwrap(object.kind.meshData)
+        XCTAssertEqual(current.materialSlots,[nil,nil])
+        let unchanged = BlendSavePlan(converted)
+        XCTAssertFalse(unchanged.report.isBlocked)
+        XCTAssertEqual(unchanged.meshes.first?.slots,[material,nil])
+        XCTAssertEqual(unchanged.slotOverrides[object.id],Data([1,0]))
+
+        var edited = converted, updated = current
+        updated.materialSlots = [material,material]
+        edited.objects[object.id]?.kind = .mesh(updated)
+        let reassigned = BlendSavePlan(edited)
+        XCTAssertFalse(reassigned.report.isBlocked)
+        XCTAssertEqual(reassigned.slotOverrides[object.id],Data([1,1]))
+        let reloaded = try BlendProject(source:project.source,data:BlendWriter(plan:reassigned).encode()).convert(acceptLosses:true)
+        let result = try XCTUnwrap(reloaded.objects.values.first { $0.name == base.name }?.kind.meshData)
+        XCTAssertEqual(result.materialSlots.map { $0.flatMap { reloaded.materials[$0]?.name } },
+                       ["Default Material","Default Material"])
+
+        edited = converted
+        edited.materials[material] = nil
+        let removed = BlendSavePlan(edited)
+        XCTAssertFalse(removed.report.isBlocked)
+        XCTAssertTrue(removed.report.losses.contains { $0.contains("mesh default was removed") })
+        XCTAssertEqual(removed.meshes.first?.slots,[nil,nil])
+        XCTAssertEqual(removed.slotOverrides[object.id],Data([1,0]))
+
+        for resize in [true,false] {
+            edited = converted
+            updated = current
+            if resize {
+                updated.materialSlots.append(material)
+            } else {
+                let replacement = MeshHandle.cube()
+                edited.meshes[updated.meshID] = nil
+                edited.meshes[replacement.meshID] = replacement
+                updated.meshID = replacement.meshID
+            }
+            edited.objects[object.id]?.kind = .mesh(updated)
+            let changed = BlendSavePlan(edited)
+            XCTAssertFalse(changed.report.isBlocked,changed.report.errors.description)
+            XCTAssertTrue(changed.report.losses.contains { $0.contains("mesh or slot count") })
+            XCTAssertEqual(changed.meshes.first?.slots,updated.materialSlots)
+            XCTAssertTrue(changed.slotOverrides.isEmpty)
+        }
+
+        edited = converted
+        edited.unknownOptionalJSON["scene:future"] = Data("true".utf8)
+        XCTAssertTrue(BlendSavePlan(edited).report.isBlocked)
+        let raw = try XCTUnwrap(converted.unknownOptionalJSON[BlendSlotLinks.key])
+        let valid = String(decoding:raw,as:UTF8.self)
+        let user = BlendSlotLinks.User(id:object.id,flags:"10")
+        for invalid in [Data("[]".utf8),
+                        Data(valid.replacingOccurrences(of:"\"10\"",with:"\"12\"").utf8),
+                        Data(valid.replacingOccurrences(of:"\"10\"",with:"\"1\"").utf8),
+                        Data(valid.replacingOccurrences(of:"\"flags\":",with:"\"extra\":1,\"flags\":").utf8),
+                        try BlendSlotLinks.encode([.init(mesh:current.meshID,defaults:[nil,nil],users:[user,user])])] {
+            edited = converted
+            edited.unknownOptionalJSON[BlendSlotLinks.key] = invalid
+            XCTAssertTrue(BlendSavePlan(edited).report.isBlocked)
+        }
     }
 
     func testDistinctSharedMeshSlotOverrides() throws {

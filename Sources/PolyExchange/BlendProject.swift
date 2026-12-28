@@ -374,8 +374,8 @@ private extension BlendRecord {
         return try id.pointer("lib") == 0 && id.pointer("override_library") == 0
     }
 
-    // Users are local objects in file order. Save normally takes the first
-    // user's effective bindings as defaults, but each split mesh gets its own.
+    // Splitting a mesh changes which users share subsequent DATA edits,
+    // even when every material and OBJECT link survives.
     func inventoryMaterialLinks(users:[Int], materials:Set<UInt64>, excluded:[UInt64:String],
                                 possibleSkin:Set<Int>, losses:inout Set<String>) throws {
         let count = try short("totcol")
@@ -405,8 +405,12 @@ private extension BlendRecord {
                 maySplit = true
             }
         }
-        var defaults = [UInt64]()
-        for (position,scope) in users.enumerated() {
+        if split {
+            losses.insert("Mesh \(name) has shape keys. Blender export gives each user a separate mesh copy.")
+        } else if maySplit {
+            losses.insert("Mesh \(name) may need separate mesh copies on Blender export depending on imported skin weights.")
+        }
+        for scope in users {
             let object = try archive.record(archive.blocks[scope])
             let owner = String(try object.nested("id").string("name").dropFirst(2))
             let overrides: [Int:UInt64]
@@ -426,33 +430,11 @@ private extension BlendRecord {
                     let label = excluded[effective[index]].map { "“\($0)”" } ?? "unknown material"
                     missing.append("slot \(index+1) (\(link)) \(label)")
                 } else { omitted += 1 }
-                effective[index] = 0
             }
             if !missing.isEmpty {
                 let more = omitted > 0 ? " and \(omitted) more" : ""
                 losses.insert("Object \(owner), mesh \(name) — unavailable materials become empty slots. Affected assignments include "
                     + missing.joined(separator:", ") + more + ".")
-            }
-            if position == 0 { defaults = effective }
-            var toData = [Int](), toObject = [Int](), uncertain = [Int]()
-            for i in effective.indices {
-                let objectLink = overrides[i] != nil
-                if split || defaults[i] == effective[i] {
-                    if objectLink { toData.append(i+1) }
-                } else if maySplit {
-                    uncertain.append(i+1)
-                } else if !objectLink {
-                    toObject.append(i+1)
-                }
-            }
-            for (indices,change) in [(toData,"OBJECT to DATA"),(toObject,"DATA to OBJECT"),(uncertain,"")] where !indices.isEmpty {
-                let numbers = indices.prefix(8).map(String.init).joined(separator:", ")
-                let more = indices.count > 8 ? " and \(indices.count-8) more" : ""
-                let label = indices.count == 1 ? "slot" : "slots"
-                let prefix = "Object \(owner), mesh \(name), material \(label) \(numbers)\(more) — "
-                losses.insert(prefix + (change.isEmpty
-                    ? "The exported link depends on whether imported skin weights require separate mesh copies."
-                    : "Blender export changes the link from \(change). Mesh edits can affect different objects."))
             }
         }
     }

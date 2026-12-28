@@ -151,7 +151,7 @@ def blender(mode, root):
             left.data.polygons[1].material_index = 1
             right = bpy.data.objects.new("Right", left.data)
             bpy.context.scene.collection.objects.link(right)
-            # The first user's override changes the mesh default on export.
+            # The first user's override differs from the underlying mesh default.
             left.material_slots[0].link = "OBJECT"
             left.material_slots[0].material = material("Accent", (.5, .875, .25))
             # The second override is indistinguishable from DATA by value.
@@ -227,8 +227,7 @@ def check_library_values(source, returned):
     check(source["after"] == dict(Left=data(*["Paint"] * 6), Right=right), source)
     for stage, shared in (("before", None), ("after", "Paint")):
         mesh = data(shared, shared or "Local", shared, shared, shared or "Local", shared)
-        user = [["DATA", shared], ["OBJECT", None], ["DATA", shared],
-                ["DATA", shared], ["OBJECT", None], ["OBJECT", "Local"]]
+        user = [["OBJECT", name] for name in (None, None, None, None, None, "Local")]
         check(returned[stage] == dict(Left=mesh, Right=user), returned)
 
 
@@ -282,7 +281,7 @@ def check_authorized(reference, native, root, inventory):
     observed = reference("LibraryAuthorized")
     for stage, paint in (("before", None), ("after", "Paint")):
         defaults = ["Green", "Local", None, None, "Local", None] if not paint else [paint] * 6
-        right = [["OBJECT", None], ["OBJECT", "Border"], ["DATA", paint],
+        right = [["OBJECT", None], ["OBJECT", "Border"], ["OBJECT", None],
                  ["OBJECT", "Green"], ["OBJECT", None], ["OBJECT", "Local"]]
         check(observed[stage] == dict(Left=[["DATA", n] for n in defaults], Right=right), observed)
     return dict(colors=expected, namesakes=colors, returned=observed, refusals=7)
@@ -307,8 +306,7 @@ def check_library(reference, native, root):
         message = messages[0]
         check(message.endswith(details + ".") and message.count("slot ") == details.count("slot "), message)
     changes = [item for item in losses if "Blender export changes" in item]
-    check(len(changes) == 1 and changes[0].startswith("Object Right, mesh Tile, material slots 1, 3, 4 ")
-          and "OBJECT to DATA" in changes[0], changes)
+    check(not changes, changes)
     native("convert", source, package, code=4)
     check(not package.exists(), "published unavailable material assignments without approval")
     check(json.loads(native("convert", source, package, "--accept-losses")) == inventory, "inventory changed")
@@ -386,26 +384,26 @@ def main():
         source, native_doc, returned = root / "Links.blend", root / "Links.macpoly", root / "LinksReturned.blend"
         original = source.read_bytes()
         losses = json.loads(native("inspect", source))["conversionLosses"]
-        expected = [("Left", 1, "OBJECT to DATA"), ("Right", 1, "DATA to OBJECT"), ("Right", 2, "OBJECT to DATA")]
-        check(len(losses) == len(expected), ("expected three named link losses", losses))
-        for name, slot, change in expected:
-            prefix = f"Object {name}, mesh Panel, material slot {slot} "
-            check(any(item.startswith(prefix) and change in item for item in losses), (prefix, change, losses))
-        native("convert", source, native_doc, code=4)
-        check(not native_doc.exists(), "published material link changes without approval")
-        approved = json.loads(native("convert", source, native_doc, "--accept-losses"))
-        check(approved["conversionLosses"] == losses, "inspection and conversion disagree")
+        check(not losses, losses)
+        converted = json.loads(native("convert", source, native_doc))
+        check(converted["conversionLosses"] == losses, "inspection and conversion disagree")
+        scene = json.loads((native_doc / "scene.json").read_text())
+        left, right = scene["objects"]
+        check([left["name"], right["name"]] == ["Left", "Right"], scene["objects"])
+        check(scene["blendSlotLinksV1"] == [
+            dict(mesh=left["meshID"], defaults=[right["materialSlots"][0], left["materialSlots"][1]],
+                 users=[dict(id=left["id"], flags="10"), dict(id=right["id"], flags="01")])
+        ], scene["blendSlotLinksV1"])
         native("save", native_doc, returned, "--accept-losses")
         copy = reference("LinksReturned")
         check(original == source.read_bytes(), "mutated material link fixture")
         for stage, paint, trim in (("before", None, None), ("after", "Repaint", "Border")):
             check(links[stage] == dict(Left=[["OBJECT", "Accent"], ["DATA", trim or "Trim"]],
                                        Right=[["DATA", paint or "Enamel"], ["OBJECT", "Trim"]]), links)
-            check(copy[stage] == dict(Left=[["DATA", paint or "Accent"], ["DATA", trim or "Trim"]],
-                                      Right=[["OBJECT", "Enamel"], ["DATA", trim or "Trim"]]), copy)
+            check(copy[stage] == links[stage], copy)
         report = dict(version=baseline["version"], build=baseline["build"], results=results,
                       library=check_library(reference, native, root),
-                      linkChanges=dict(source=links, returned=copy, losses=losses, refusedWithoutApproval=True),
+                      linkChanges=dict(source=links, returned=copy, losses=losses, refusedWithoutApproval=False),
                       cliSHA256=hashlib.sha256(args.cli.read_bytes()).hexdigest(),
                       refusedWithoutApproval=True, conversionLosses=read["conversionLosses"], saveLosses=write["losses"])
         with args.output.open("x") as output:

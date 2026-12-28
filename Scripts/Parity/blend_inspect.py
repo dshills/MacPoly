@@ -59,11 +59,17 @@ def check_package(package):
     names = {m["id"]: m["name"] for m in materials}
     colors = {m["name"]: m["baseColorFactor"] for m in materials}
     require(len(materials) == len(names) == 3 and None not in names and colors == expected, (package, materials))
-    objects = json.loads((package / "scene.json").read_text())["objects"]
+    scene = json.loads((package / "scene.json").read_text())
+    objects = scene["objects"]
     require(len(objects) == 2 and objects[0]["meshID"] and objects[0]["meshID"] == objects[1]["meshID"],
             (package, "missing shared mesh"))
     slots = {o["name"]: [names[i] if i is not None else None for i in o["materialSlots"]] for o in objects}
     require(slots == assignments, (package, slots))
+    by_name = {o["name"]: o for o in objects}
+    require(scene["blendSlotLinksV1"] == [
+        dict(mesh=by_name["Left"]["meshID"], defaults=by_name["Left"]["materialSlots"],
+             users=[dict(id=by_name["Right"]["id"], flags="111111")])
+    ], (package, "lost explicit material overrides"))
     return dict(colors=colors, slots=slots)
 
 
@@ -170,8 +176,7 @@ def run(derived, blender, work):
     for name, binding in (("Left", "slot 1 (DATA) “Green”"), ("Right", "slot 2 (OBJECT) “Border”"),
                           ("Right", "slot 4 (OBJECT) “Green”")):
         require(any(line.startswith(f"Object {name}, mesh Tile ") and binding in line for line in losses), losses)
-    require(any("Right, mesh Tile, material slots 1, 3, 4" in line and "OBJECT to DATA" in line
-                for line in losses), losses)
+    require(not any("OBJECT to DATA" in line or "DATA to OBJECT" in line for line in losses), losses)
     call(cli, "blend", "convert", source, work / "Declined.macpoly", code=4)
 
     def files():
