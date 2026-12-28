@@ -195,3 +195,26 @@ The independent reference integrates the unit-Fresnel isotropic GGX reflection t
 The first and last rows are the extrema among 64 sampled combinations at revision `b566fa844`. The middle row uses the window wall’s roughness and orthographic viewing direction. At that point the fit estimates E = 0.745588 and A = 0.777841. Integration gives E = 0.764613 and A = 0.756720.
 
 For the actual 0.45 gray metal, keep MacPoly’s Schlick average tint T = 0.45 + 0.55/21 and repeated-scattering gain 1 + T A (1/E − 1) / (1 − T (1 − A)). Substituting the integrated energies gives a gain of 1.125467. The current gain of 1.141342 is **1.41% higher**. This could explain much of the +1.32% Metal and +1.34% CPU differences observed above. It isolates the first wall reflection. The gray gain still depends on MacPoly’s scattering model, and the furnace check says nothing about refraction at the pane or the full path distribution. The sign change across the grid argues against a global exposure adjustment.
+
+### Offline lookup table experiment
+
+Run the candidate with Python 3 alone. It compares against the scalar fit from `b566fa844` evaluated in double precision. It leaves the application and renderer unchanged.
+
+```sh
+mkdir -p .build
+python3 Scripts/Parity/window_energy_lut.py > .build/windowEnergyLut.json
+python3 Scripts/Parity/window_energy_lut_tests.py
+```
+
+The candidate stores 25 × 25 values of E and 25 averages A as unsigned normalized 16-bit integers, totaling 1,300 bytes. For roughness r and α = r², the coordinates are (r − 0.04)/0.96 and √((1 + α)μ/(μ + α)). This places more angle samples near grazing for sharper reflections. The lookup simulates Float32 bilinear interpolation of E and linear interpolation of A. The white furnace return is the independently integrated E divided by the estimated E. The gray gain uses the same 0.45 metal as above.
+
+The fixed off-grid sweep uses 124 roughness strata from 0.05 to 1 and equal numbers of linear and logarithmic cosine samples. A separate boundary sweep includes exact grazing and normal incidence at roughness 0.04, 0.05, 0.65 and 1. Errors below are measured on these samples. The JSON stores fractions.
+
+| Metric | Original fit | Candidate |
+|---|---:|---:|
+| Peak absolute furnace error, 20,832 off-grid pairs | 6.357% | 0.197% |
+| RMS furnace error, same pairs | 1.664% | 0.061% |
+| Peak absolute furnace error, 2,056 boundary pairs | 6.686% | 0.178% |
+| Window wall relative gain error | +1.4105% | +0.0232% |
+
+The report keeps 2,016 additional off-grid pairs below 0.05 separate. Metal floors the opaque sampling width α at 0.0025. The CPU uses α = r² between roughness 0.04 and 0.05 and treats reflection as ideal below 0.04. The continuous GGX integral alone cannot establish agreement in that region. The experiment measures interpolation accuracy. Native performance, checkpoint compatibility and full-image effects remain untested.
