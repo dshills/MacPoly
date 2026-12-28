@@ -215,3 +215,11 @@ With the arm64 Debug app and CLI built, run `python3 Scripts/Parity/object_info_
 Each route saves both graphs. The probe reopens all six projects, checks the source and settings, then measures the evaluated host. The tetrahedron has base area 1 and height 3. Scaling it by (−1.5, 0.75, 2) predicts signed volume **−2.25**. The check also requires the four translated vertices, six edges, four oriented triangles and twelve corners. It exercises one native undo per graph, MCP undo and redo, and refusal of a Realize Instances node wired to itself on all three routes. The native check calls the editor controller directly. It does not exercise pointer interaction or rendering.
 
 The Debug run at `1175313ca` measured **−2.25 in all six reopened projects**. Both undo checks passed and all three routes refused the cycle. The output directory contains the saved projects, raw geometry in `captures.json` and the measurements in `report.json`.
+
+### Picking reflected copies
+
+Run `PolyMetalTests.PlacementMetalTests/testObjectInfoMirrorsPickTheSameFacesBeforeAndAfterRealization` on a Metal Mac. It hides the original tetrahedron, reads a relative shared copy on a host and repeats with **Realize Instances**. It tests an ordinary transform, a reflected source, a reflected host and a double reflection. Each case aims at each face from outside and inside, for 64 geometric rays and 64 offscreen visibility checks.
+
+The geometric picker hit all 64 expected faces. World hit positions and distances from the near plane were within 0.00001 scene units of the analytic values. The normal followed the outward direction for every retained copy. Realization reversed it only when the source and host had opposite determinant signs. Blender 5.3.0 on the M1 Pro also hit all 48 rays for the first three transforms. Its largest measured depth error was 0.00000178 scene units. Those ray queries include back faces.
+
+For the offscreen Metal ID pass, an exterior camera 0.4 units from the face clips at 0.41 so a triangle behind it cannot supply the same object ID. The test queries the visible ID directly. The front side was selectable and the culled side was empty in all 64 views. This checks single-sided geometry and the pick buffer. Shaded viewport pixels and pointer interactions remain separate checks.

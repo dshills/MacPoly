@@ -83,6 +83,82 @@ final class PlacementMetalTests: XCTestCase {
         XCTAssertEqual(selection, [host])
     }
 
+    /// Aim at face centroids, independently of the mesh evaluator. A retained
+    /// normal follows the inverse transpose. Realization also bakes the sign
+    /// of the source-to-host determinant into the face winding.
+    func testObjectInfoMirrorsPickTheSameFacesBeforeAndAfterRealization() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let points: [SIMD3<Double>] = [[0,0,0], [1,0,0], [0,2,0], [0.25,0.25,3]]
+        let faces = [[0,2,1], [0,1,3], [0,3,2], [1,2,3]]
+        let tetra = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3,3,3,3],
+                                                faceVertexIndices: faces.flatMap { $0 }.map(UInt32.init)).get().mesh
+        let cube = MeshHandle.cube()
+        for (sx, hx) in [(1.5, 1.0), (-1.5, 1.0), (1.5, -1.0), (-1.5, -1.0)] {
+            let scale = SIMD3(sx, 0.75, 2)
+            let world = points.map { $0 * scale }
+            let center = world.reduce(.zero, +) / 4
+            for realize in [false, true] {
+                var scene = DocumentSnapshot.makeEmpty()
+                let root = scene.rootCollectionID
+                let source = SceneObject(name: "Source", collectionID: root, transform: Transform(scale: scale),
+                    viewportVisible: false, renderVisible: false, kind: .mesh(.init(meshID: tetra.meshID)))
+                let read = GeometryNode(name: "Read", kind: .objectInfo, parameters: [
+                    "object": .string(source.id.uuidString), "space": .string("relative"), "asInstance": .bool(true)])
+                let output = GeometryNode(name: "Output", kind: .groupOutput)
+                let nodes = realize ? [read, GeometryNode(name: "Realize", kind: .realizeInstances), output] : [read, output]
+                let links = zip(nodes, nodes.dropFirst()).map {
+                    NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry")
+                }
+                let graph = GeometryNodeGraph(nodes: nodes, links: links, formatVersion: 2)
+                let host = SceneObject(name: "Host", collectionID: root, transform: Transform(scale: [hx,1,1]),
+                    kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
+                scene.meshes = [cube.meshID: cube, tetra.meshID: tetra]
+                let evaluator = SceneEvaluator()
+                for (index, face) in faces.enumerated() {
+                    let a = world[face[0]], b = world[face[1]], c = world[face[2]]
+                    let target = (a+b+c)/3
+                    let cross = simd_normalize(simd_cross(b-a,c-a))
+                    let outward = simd_dot(cross, target-center) < 0 ? -cross : cross
+                    let normal = realize && sx * hx < 0 ? -outward : outward
+                    for outside in [true, false] {
+                        let eye = outside ? target + 0.4 * outward : center
+                        let camera = SceneObject(name: "Camera", collectionID: root,
+                            transform: CameraMath.cameraWorldTransform(eye: eye, target: target, up: [0.2,1,0.1]),
+                            kind: .camera(CameraData(projection: .orthographic(width: 0.5), nearClip: 0.05, farClip: outside ? 0.41 : 20)))
+                        scene.objects = [host.id: host, source.id: source, camera.id: camera]
+                        scene.objectOrder = [host.id, source.id, camera.id]
+                        scene.collections[root]?.objectIDs = scene.objectOrder
+                        scene.renderSettings.activeCameraID = camera.id
+                        scene.revision += 1
+                        let packet = evaluator.evaluate(snapshot: scene, aspectRatio: 1)
+                        XCTAssertFalse(packet.hasBlockingErrors)
+                        XCTAssertEqual(packet.instanceBatches.contains { $0.prototype.objectID == host.id }, !realize)
+                        guard case .hit(let hit) = PickService.pickObject(at: [64,64], viewport: viewport,
+                                packet: packet) else { return XCTFail("Missed face \(face)") }
+                        XCTAssertEqual(hit.objectID, host.id)
+                        XCTAssertEqual(hit.faceID, tetra.faces[index].id)
+                        XCTAssertEqual(hit.distance, simd_distance(eye,target) - 0.05, accuracy: 1e-5)
+                        XCTAssertLessThan(simd_distance(hit.worldPoint, target), 1e-5)
+                        XCTAssertLessThan(simd_distance(hit.worldNormal, normal), 1e-5)
+
+                        // The far clip excludes the opposite side. Test the
+                        // visible ID directly, without CPU raycast fallback.
+                        let buffer = try renderer.renderObjectPickIDBuffer(packet: packet, viewport: viewport)
+                        let visible = PickService.visibleObjectSelection(at: [64,64], viewport: viewport,
+                                                                        packet: packet, buffer: buffer)
+                        if outside != (realize && sx * hx < 0) {
+                            guard case .hit(let pick) = visible else { return XCTFail("Culled a front face \(face)") }
+                            XCTAssertEqual(pick.objectID, host.id)
+                        } else {
+                            guard case .empty = visible else { return XCTFail("Drew a back face \(face)") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testPlacementRaySelectionAndLockedExclusion() throws {
         XCTAssertEqual(MemoryLayout<GPUPlacement>.stride, 80)
         try assertPicks(packet())
