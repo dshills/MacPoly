@@ -167,6 +167,41 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testStoresOnOneCubeKeepSeparateValuesWhenJoinedAndRealized() throws {
+        for copyA in [false, true] {
+            for copyB in [false, true] {
+                for (a, b) in [(2.0, 5.0), (5.0, 2.0)] {
+                    var chain = Chain()
+                    let cube = chain.add(.primitiveCube)
+                    let line = chain.add(.curveLine, ["end": .vec3([1, 0, 0])], from: [])
+                    let origin = chain.add(.curveToPoints, ["count": .int(1)], from: [(line, "Curve", "Curve")])
+                    func branch(_ tag: Double, copy: Bool) -> NodeID {
+                        let stored = chain.add(.storeValue, ["name": .string("Tag"), "on": .string("face"), "value": .float(tag)],
+                                               from: [(cube, "Geometry", "Geometry")])
+                        return copy ? chain.add(.instanceOnPoints, from: [(origin, "Points", "Points"), (stored, "Geometry", "Instance")]) : stored
+                    }
+                    let first = branch(a, copy: copyA), second = branch(b, copy: copyB)
+                    chain.add(.joinGeometry, from: [(second, "Geometry", "GeometryB"), (first, "Geometry", "GeometryA")])
+                    if copyA && copyB {
+                        let sets = try chain.run().instanceSets
+                        XCTAssertEqual(sets.count, 2)
+                        XCTAssertEqual(sets.first?.prototype.rawRef, sets.last?.prototype.rawRef, "Both stores share the cube storage")
+                    }
+                    if copyA || copyB { chain.add(.realizeInstances) }
+                    let result = try chain.run()
+                    XCTAssertEqual(result.mesh.faceCount, 12)
+                    let layer = try XCTUnwrap(result.held?.mesh?.layers["Tag"])
+                    XCTAssertEqual(layer.domain, .face)
+                    // A direct B comes before an instanced A. Otherwise A is first.
+                    let order = copyA && !copyB ? [b, a] : [a, b]
+                    let expected = order.flatMap { Array(repeating: $0, count: 6) }
+                    let actual = try (0..<12).map { try XCTUnwrap(layer.column[$0].floatValue) }
+                    XCTAssertEqual(actual, expected, "Copy A: \(copyA), copy B: \(copyB)")
+                }
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])

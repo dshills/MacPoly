@@ -80,10 +80,14 @@ final class StoredValueFlow {
         let old = try values.layers[name].map { try context.adapt($0.column, from: $0.domain, to: domain) }
         let column = try Self.value(of: node, result, StoredMeshValues.count(domain, source), old: old)
         values.layers[name] = .init(domain: domain, column: column)
-        var output = source
+        let output: MeshHandle
         if node.setting("pointColors") == .bool(true) {
             let corners = try context.adapt(column, from: domain, to: .corner)
             output = try source.showing((0..<source.cornerCount).map { SIMD4<Float>(corners[$0].pointColor) }, inColorLayer: name)
+        } else {
+            // Copies and adapted columns use handle identity to find their layers.
+            // Give each Store Value branch its own identity while sharing mesh storage.
+            output = MeshHandle(retaining: source.rawRef)
         }
         held.mesh = StoredMeshValues(mesh: output, layers: values.layers)
         known[node.id] = held
