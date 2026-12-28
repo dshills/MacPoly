@@ -297,3 +297,86 @@ The dense layer uses individual tapered mesh fibers with strand-aligned UVs and 
 The optional second pass adds cameras 07, 08 and 09 with an 86 mm lens. Compare front and profile at frame 24 in 4:5, or play the orbit from frame 24 to 68. It appends two camera tracks, preserves existing tracks and verifies the 45 reopened poses against the render views. Both passes require a new output path.
 
 Build the optional edit check with `bash Scripts/Iona/build.sh strandcheck`. Run `.build/strandcheck "$STUDY/Iona/Iona.macpoly" "$STUDY/Edited.macpoly"` to change the groom on a disposable copy, check undo and redo, measure both key displacements and verify the reopened edit. Omit the last argument to skip writing a copy.
+
+## Skin and facial lighting
+
+Use the five saved strand portraits from the previous section as `INPUT`. Choose a fresh output directory for `STUDY`. The study needs the Iona face layout, the original skin material in slot 0 and lips in slot 6. It accepts either 1024 or 2048 square input maps. Local MacPoly libraries are required. Rendering uses Metal.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh daylight
+for person in Iona Kenji Priya Evan Amara; do
+    src="$INPUT/$person/$person.macpoly"
+    dest="$STUDY/$person"
+    .build/daylightpass "$src" "$dest" build
+    .build/daylightpass "$src" "$dest" control
+    .build/daylightpass "$dest/$person.macpoly" "$dest" after
+    .build/daylightpass "$dest/$person.macpoly" "$dest/frames" film
+done
+```
+
+The same procedure runs on every portrait. It seeds pigment and pores from the original color map. Each project retains the original meshes, skeletons, hair, animation clips and source images. Three new Daylight maps control skin color, normal detail, and a packed scattering mask and roughness. Pores affect reflections through normals. They do not displace vertices. The build checks the saved snapshot, including the original performance at seven frames on all four lighting clips.
+
+Choose **10   Skin study** and frame 24 in the realistic path tracer. Switch between **Light • Studio**, **Light • Sun** and **Light • Side** for the matched 90 mm shots. Both passes use the same lighting, camera and pose. Light intensity keys on each clip select the active lamps. Edit the keys for per-clip gain or the scene lights for shared position, color and shape. **Light • Sweep** moves a softbox across the performance from frame 24 to 68. The film pass renders every other frame at 320 × 400. Play at 15 fps.
+
+The stills use 768 × 960, 28 samples, three bounces and denoising. The film uses 12 samples and two bounces. Rendering hair with the Metal path tracer approximates scattering within strands. The study targets these Iona projects and does not change application defaults.
+
+## Nose and cheek contours
+
+Use the five Daylight projects as `INPUT` and choose a new `STUDY` directory. The contour pass uses the fitted face in each project. It follows skin quads on the existing Iona cage, rolls the lower tip and nasal wings, and fills the transition into the upper cheek. It stores additive offsets in two ordinary shape keys. The offset field is limited to 3.7 mm, with a shared falloff between keys. Material boundaries are pinned. The script checks both diagonals of the affected quads for reversals at 46 pre-skinning poses with either key alone and both together. It checks the saved result again after reopening.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh contour
+bash Scripts/Iona/build.sh daylight
+for person in Iona Kenji Priya Evan Amara; do
+    src="$INPUT/$person/$person.macpoly"
+    dest="$STUDY/$person"
+    .build/contourpass "$src" "$dest/$person.macpoly"
+    .build/daylightpass "$dest/$person.macpoly" "$dest" after
+    .build/daylightpass "$dest/$person.macpoly" "$dest/frames" film
+done
+```
+
+The original Daylight renders serve as the matched controls. The camera, three lighting clips, moving softbox, skin maps, expression tracks and hair are unchanged. Frame 24 on **Light • Sun** shows the cast shadow. **Light • Side** shows the highlight moving over the cheek when comparing the two shapes.
+
+Select the **Iona** figure in the scene and use **Shape Keys** to set **Nasal contour** and **Cheek contour** independently from 0 to 1. Both start at 1. Set both to 0 to recover the Daylight geometry. The person object is called Iona in all five files. These are editable scene assets. The character recipe and app defaults remain unchanged.
+
+The same weight adjustment uses MCP `shape_key_set_weight` with `{"object":"Iona","shapeKey":"Nasal contour","weight":0.35}` or Python `scene.tools.shape_key_set_weight(object="Iona", shape_key="Nasal contour", weight=0.35)` in a script with `tools.run` permission. Substitute `Cheek contour` for the second shape.
+
+## Nostril and upper cheek refinement
+
+Run `contourpass --polish` on a Contour scene with both original keys at 1.
+The pass estimates opposite directions on regular four-edge skin vertices. It
+balances the unequal lengths on either side of each vertex before blending.
+It preserves the lower nostril opening with a separate falloff. The same
+neutral-coordinate masks and 2.2 mm displacement limit apply to all five faces.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh contour
+bash Scripts/Iona/build.sh daylight
+for person in Iona Kenji Priya Evan Amara; do
+    src="$CONTOUR/$person/$person.macpoly"
+    dest="$OUTPUT/$person"
+    .build/contourpass --polish "$src" "$dest/$person.macpoly"
+    .build/daylightpass "$dest/$person.macpoly" "$dest" after
+    .build/daylightpass "$dest/$person.macpoly" "$dest/frames" film
+done
+```
+
+Choose a fresh OUTPUT directory. The script checks both triangles of each
+possible quad split before skinning for each of the new keys alone and together
+at 46 poses. It repeats the checks on a reopened project. Existing keys,
+performance clips, topology, light takes, skin textures and rig stay intact.
+
+Select **Iona → Shape Keys** on the scene figure. Set **Nostril roll** and
+**Upper cheek blend** independently between 0 and 1. Both start at 1. Set
+both to zero to return to the previous Contour shape. Leave **Nasal contour**
+and **Cheek contour** at 1. These are scene edits, independent of the recipe.
+
+Use the same weight operation through MCP `shape_key_set_weight` with
+`{"object":"Iona","shapeKey":"Nostril roll","weight":0.35}` or a local
+Python script with permission `tools.run` and
+`scene.tools.shape_key_set_weight(object="Iona", shape_key="Nostril roll", weight=0.35)`.
+Repeat with `Upper cheek blend` for the second control.

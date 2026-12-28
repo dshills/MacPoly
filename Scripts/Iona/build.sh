@@ -24,6 +24,12 @@ elif [[ "${1:-}" == eyes ]]; then
 elif [[ "${1:-}" == gossamer ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Flax,Gossamer}.swift)
     tool=gossamerpass
+elif [[ "${1:-}" == contour ]]; then
+    sources=(Scripts/Iona/Contour/main.swift)
+    tool=contourpass
+elif [[ "${1:-}" == daylight ]]; then
+    sources=(Scripts/Iona/SkinField.swift Scripts/Iona/Daylight/main.swift)
+    tool=daylightpass
 elif [[ "${1:-}" == strandcheck ]]; then
     sources=(Scripts/Iona/Filaments/Check.swift)
     tool=strandcheck
@@ -46,7 +52,7 @@ elif [[ "${1:-}" == wrinkles ]]; then
     sources=(Scripts/Iona/Expression/main.swift)
     tool=wrinklepass
 elif [[ "${1:-}" == dermis ]]; then
-    sources=(Scripts/Iona/Dermis/main.swift)
+    sources=(Scripts/Iona/SkinField.swift Scripts/Iona/Dermis/main.swift)
     tool=dermispass
 elif [[ "${1:-}" == brows ]]; then
     sources=(Scripts/Iona/Brows/main.swift)
