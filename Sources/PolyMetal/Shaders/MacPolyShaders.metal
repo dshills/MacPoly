@@ -4887,6 +4887,27 @@ fragment float4 pbr_fragment_instanced(
         return float4(color * shown, shown);
     }
 
+    // A pixel can span most of a groom tube. Evaluate one representative
+    // facing normal across that width instead of a different glint for
+    // every side of the triangle. Along V the hair still follows its curl.
+    float fiberCoverage = 0.0f;
+    float3 fiberAxis = B;
+    if (maps.closure.z > 0.0f) {
+        float2 du = float2(dfdx(in.uv.x), dfdy(in.uv.x));
+        float3 along = du.x * dfdy(in.worldPos) - du.y * dfdx(in.worldPos);
+        float bend = max(length(dfdx(in.worldNormal)), length(dfdy(in.worldNormal)));
+        fiberCoverage = smoothstep(0.18f, 1.1f, bend) * smoothstep(0.04f, 0.20f, length(du));
+        if (fiberCoverage > 0.0f) {
+            fiberAxis = safeNormalize(along, B);
+            float3 across = V - dot(V, fiberAxis) * fiberAxis;
+            float3 mean = safeNormalize(across, N);
+            N = safeNormalize(mix(N, mean, 0.975f * fiberCoverage), N);
+            T = safeNormalize(cross(fiberAxis, N), T);
+            B = cross(N, T);
+            roughness = mix(roughness, max(roughness, 0.54f), fiberCoverage);
+        }
+    }
+
     // 5c. Rain on the ground
     if (kWetGround && geomN.y > 0.3f) {
         float3 color = baseColor.rgb;
@@ -5116,6 +5137,18 @@ fragment float4 pbr_fragment_instanced(
                 }
 
                 directContrib = brdf * NdotL;
+                if (fiberCoverage > 0.0f) {
+                    // Adapt ptFiberDirect to one raster sample across the fiber.
+                    // Redistribute energy into pigment for unresolved subpixel glints.
+                    float r = saturate(maps.closure.z);
+                    float a = dot(fiberAxis, H) / mix(0.055f, 0.46f, r);
+                    float stripe = exp(-0.5f * a * a) * (1.0f - 0.7f * r);
+                    float retro = pow(saturate(dot(L, V)), 6.0f);
+                    float3 pigment = saturate(baseColor.rgb);
+                    float3 strand = 0.66f * pigment + 0.14f * retro * sqrt(pigment)
+                                  + stripe * (0.07f + 0.13f * pigment);
+                    directContrib = mix(directContrib, strand * (NdotL / kPI), 0.78f * fiberCoverage);
+                }
 
                 // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
                 if (clearcoatFactor > 1e-5f) {
@@ -5262,6 +5295,14 @@ fragment float4 pbr_fragment_instanced(
     }
     if (maps.closure.z > 0) {
         float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, maps.closure.z));
+        if (fiberCoverage > 0.0f) {
+            // Average this lobe across the projected width of a cylinder.
+            // At location x in [0,1], |T.V| = x * sin(view angle to axis).
+            float k = length(cross(fiberAxis, V));
+            float p = 1.0f + 1.0f / max(0.02f, maps.closure.z);
+            float mean = k < 1e-4f ? 1.0f : (1.0f - pow(saturate(1.0f - k), p)) / (k * p);
+            fiber = mix(fiber, saturate(mean), fiberCoverage);
+        }
         Lo += baseColor.rgb * fiber * 0.25f;
     }
 

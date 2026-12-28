@@ -268,6 +268,9 @@ import PolyEvaluation
                 }
             }
             try await press("light.scene")
+            try await press("hideHair")
+            try await capture("Bare")
+            try await press("hideHair")
             try await capture("Restored")
             precondition(portrait.lighting == nil && !portrait.changed && !portrait.ready)
             try await press("light.sun")

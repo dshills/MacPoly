@@ -78,6 +78,7 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         try check("QuickFXAA", previous: "MacPoly-\(product)-raster-v5", current: RenderJobRequest.defaultRendererBuild)
         try check("QuickSheen", previous: "MacPoly-\(product)-raster-v6", current: RenderJobRequest.defaultRendererBuild)
         try check("QuickDepth", previous: "MacPoly-\(product)-raster-v7", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickHair", previous: "MacPoly-\(product)-raster-v8", current: RenderJobRequest.defaultRendererBuild)
         // Reconstruct the previous default independently of the current backend.
         let priorBase = "MacPoly-PathTracer-\(product)"
         let encoder = JSONEncoder()

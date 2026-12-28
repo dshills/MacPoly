@@ -715,3 +715,25 @@ image = scene.tools.render_frame(
 Use `--turn` with both portrait checks on the gaze project to compare the
 front and two opposite elevations. Only the native host keeps a camera
 selection between calls.
+
+### Strand light check
+
+The quick renderer estimates the average light across thin curved fibers
+with Hair roughness. U runs around each guide and V runs along it. This is
+an approximation at small screen sizes. It leaves the authored color,
+groom geometry, guide motion and final path tracer untouched. The strand
+controls apply in Scene portrait, `character_studio_review` and
+`scene.tools.character_studio_edit`.
+
+Run both `--lighting` checks on the same Iona glance project. To compare
+the old and new preview under all three lighting presets, use
+
+```sh
+python3 Scripts/Iona/check-strand-light.py old-light new-light old-review/Review-48-render.png
+```
+
+Use the original hair-hidden frame from `--review`. The measurement checks
+the parting at 512 × 640, with the face stationary between the old and new
+renders. It compares luma to four neighboring pixels, checks brightness and
+compares eye, mouth and hair-hidden controls. It is specific to this camera
+and fixture. Start new Quick sequences after changing the raster renderer.
