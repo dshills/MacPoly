@@ -485,3 +485,29 @@ with the returned checkpoint. In Python the equivalent is
 Omit the setting to keep the current color. The material itself stores
 the result. No new scene version is required. Run both Iona portrait
 checks with `--iris` to compare the saved scene and exercise refusal cases.
+
+### Strand density and finish
+
+In **Scene portrait → Hair**, a fitted strand portrait can grow more fine
+hairs around each combed guide. **Density** sets the number of children
+per guide. **Grouping** gathers their ends and **Flyaways** adds individual
+variation. **Luster** changes both the raster roughness and the fiber
+response in the path tracer. The **Silky** preset adjusts the four values
+together. **Restore** recalls the saved hair settings. Original, Three
+views and Apply to Scene work as for sculpting.
+
+These controls use the fitted hair’s native groom. They leave the roots,
+guide paths, underlying mesh, rig and wind curves intact. The estimate
+assumes full guide density. An ordinary viewport may thin the display.
+The maximum child count follows the current guide and segment budget.
+Custom shader or animated roughness edits must be resolved before changing
+Luster. The Hair panel does not appear for older ribbon-only projects.
+
+In MCP read `state.face` with `character_studio_inspect`. Check
+`hairGuideCount` and `hairMaxChildren`, then use `character_studio_review`
+and `character_studio_apply`. Silky uses `hairChildren` 5 (capped by
+the guide limit), `hairClump` 0.625, `hairFlyaways` 0.06 and `hairLuster`
+0.65. In Python on the strand master use
+`scene.tools.character_studio_edit(character="Iona", hair_children=5, hair_clump=.625, hair_flyaways=.06, hair_luster=.65)`.
+Omit any field to keep its current value. Grouping and Flyaways take 0–1,
+Luster takes −1 to +1. Run the two portrait checks with `--strands`.

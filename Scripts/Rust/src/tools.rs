@@ -15008,6 +15008,14 @@ pub struct CharacterStudioEditTool<'a> {
     pub face: Option<&'a Json>,
     /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
     pub front_photo: Option<&'a str>,
+    /// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
+    pub hair_children: Option<i64>,
+    /// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
+    pub hair_clump: Option<f64>,
+    /// Iona strand portrait only. Variation along the loose fibers from 0 to 1.
+    pub hair_flyaways: Option<f64>,
+    /// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
+    pub hair_luster: Option<f64>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
     /// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
@@ -15026,6 +15034,10 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
         out.optional("frontPhoto", &self.front_photo);
+        out.optional("hairChildren", &self.hair_children);
+        out.optional("hairClump", &self.hair_clump);
+        out.optional("hairFlyaways", &self.hair_flyaways);
+        out.optional("hairLuster", &self.hair_luster);
         out.optional("heightMeters", &self.height_meters);
         out.optional("irisColor", &self.iris_color);
         out.optional("profilePhoto", &self.profile_photo);

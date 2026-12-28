@@ -8724,6 +8724,14 @@ export interface CharacterStudioEditTool {
   readonly face?: { readonly amount?: number; readonly blush?: number; readonly browArch?: number; readonly browHeight?: number; readonly browThickness?: number; readonly browTilt?: number; readonly cheeks?: number; readonly chin?: number; readonly definition?: number; readonly eyeHeight?: number; readonly eyeLevel?: number; readonly eyeSpacing?: number; readonly eyeTilt?: number; readonly eyeWidth?: number; readonly faceLength?: number; readonly faceWidth?: number; readonly highlight?: number; readonly iris?: number; readonly jaw?: number; readonly lashTips?: number; readonly lashes?: number; readonly lipColor?: number; readonly lips?: number; readonly look?: "calm" | "smirk" | "fierce"; readonly lowerLashes?: number; readonly mouthLevel?: number; readonly mouthWidth?: number; readonly noseLevel?: number; readonly noseShade?: number; readonly noseSize?: number; readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier"; readonly reset?: boolean; readonly upperLid?: number; };
   /** Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
   readonly frontPhoto?: string;
+  /** Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
+  readonly hairChildren?: number;
+  /** Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
+  readonly hairClump?: number;
+  /** Iona strand portrait only. Variation along the loose fibers from 0 to 1. */
+  readonly hairFlyaways?: number;
+  /** Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky). */
+  readonly hairLuster?: number;
   /** Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
   readonly heightMeters?: number;
   /** Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */

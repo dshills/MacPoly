@@ -12432,6 +12432,14 @@ type CharacterStudioEditTool struct {
 	Face           *CharacterStudioEditFace `json:"face,omitempty"`
 	// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
 	FrontPhoto *string `json:"frontPhoto,omitempty"`
+	// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
+	HairChildren *int `json:"hairChildren,omitempty"`
+	// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
+	HairClump *float64 `json:"hairClump,omitempty"`
+	// Iona strand portrait only. Variation along the loose fibers from 0 to 1.
+	HairFlyaways *float64 `json:"hairFlyaways,omitempty"`
+	// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
+	HairLuster *float64 `json:"hairLuster,omitempty"`
 	// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
 	HeightMeters *float64 `json:"heightMeters,omitempty"`
 	// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.

@@ -1085,6 +1085,19 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
     public var skinTone: Double
     /// Linear RGB on the paired iris surfaces. No extra stored appearance property.
     public var irisColor: SIMD3<Double>?
+
+    public struct Strands: Equatable, Sendable {
+        public let guideCount: Int
+        public let maxChildren: Int
+        public var children: Int
+        public var clump: Double
+        public var flyaways: Double
+        public var luster: Double
+
+        public var count: Int { guideCount * (1 + children) }
+    }
+    public var strands: Strands?
+    private static let lusterKey = "Studio.HairLuster"
     public static let range = -1.0...1.0
     private static let ageKey = "Studio.Age"
     private static let toneKey = "Studio.SkinTone"
@@ -1095,6 +1108,17 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         age = read(Self.ageKey)
         skinTone = read(Self.toneKey)
+        if let depth = StudioCranialDepth(in: scene, person: person),
+           let groom = scene.grooms[depth.hair], groom.segmentCount > 0,
+           let data = scene.objects[depth.hair]?.kind.meshData,
+           data.materialSlots.indices.contains(Int(groom.materialSlot)),
+           let slot = data.materialSlots[Int(groom.materialSlot)],
+           let m = scene.materials[slot], m.hairRoughness > 0 {
+            let cost = groom.segmentCount / (1 + groom.children)
+            strands = Strands(guideCount: groom.guides.count, maxChildren: min(16, 500_000 / cost - 1),
+                              children: groom.children, clump: Double(groom.clump),
+                              flyaways: Double(groom.shape.frizz), luster: read(Self.lusterKey))
+        }
         if let material = Self.iris(in: scene, person: person) {
             let color = material.baseColorFactor
             irisColor = SIMD3(color.x, color.y, color.z)
@@ -1145,7 +1169,22 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         var edits: [DocumentCommand] = []
         var animation = scene.propertyAnimation ?? PropertyAnimation()
-        for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone)] where value != old {
+        let shine = strands?.luster ?? 0, priorShine = start.strands?.luster ?? 0
+        if strands != start.strands {
+            guard !scene.effectiveLocked(objectID: depth.hair) else { throw PolyCoreError.objectLocked(depth.hair) }
+            guard let target = strands, let saved = start.strands, let groom = scene.grooms[depth.hair],
+                  target.maxChildren == saved.maxChildren, target.guideCount == saved.guideCount,
+                  (0...saved.maxChildren).contains(target.children), (0...1).contains(target.clump), (0...1).contains(target.flyaways),
+                  Self.range.contains(shine), Self.range.contains(priorShine) else {
+                throw PolyCoreError.invalidOperation("Use a supported strand portrait, a whole child count within the guide budget, grouping and flyaways from 0 to 1 and luster from −1 to 1.")
+            }
+            var form = groom.shape
+            form.frizz = Float(target.flyaways)
+            let next = try groom.configured(children: target.children, clump: Float(target.clump), materialSlot: groom.materialSlot, shape: form)
+            if next != groom { edits.append(.setGroom(objectID: depth.hair, groom: next)) }
+        }
+        for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone),
+                                  (Self.lusterKey, shine, priorShine)] where value != old {
             let property = CustomProperty(objectID: person, key: key, value: value)
             guard !animation.curves.contains(where: { $0.target == property.path }),
                   !animation.drivers.contains(where: { $0.target == property.path || $0.variables.values.contains(property.path) }) else {
@@ -1154,7 +1193,7 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             animation.custom.removeAll { $0.path == property.path }
             if value != 0 { animation.custom.append(property) }
         }
-        if age != start.age || skinTone != start.skinTone {
+        if age != start.age || skinTone != start.skinTone || shine != priorShine {
             edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation))
         }
         if irisColor != start.irisColor {
@@ -1165,9 +1204,6 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             iris.baseColorFactor = SIMD4(rgb, iris.baseColorFactor.w)
             iris.emissiveFactor = Self.scatter(rgb)
             edits.append(.updateMaterial(material: iris))
-        }
-        if age == start.age && skinTone == start.skinTone {
-            return .batch(commands: edits, label: "Edit portrait iris")
         }
 
         // Work in log odds, so moving either direction stays in gamut without
@@ -1216,11 +1252,29 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
                 users.insert(lip)
             }
             atlas = (image, try skinImage(in: scene, bound: image, original: start.age == 0, users: users, edits: &edits))
+        }
+
+        if age != start.age || shine != priorShine {
             // Independently lift the highlights and the lowlights of the fitted
             // ribbons. A positive offset introduces silver in stages.
             for (slot, id) in hair.materialSlots.enumerated() {
                 guard let id else { continue }
                 var m = try unique(id, depth.hair)
+                if shine != priorShine {
+                    let path = AnimatedPath(id.rawValue, .roughness)
+                    guard m.hairRoughness > 0, m.shaderGraph == nil,
+                          !animation.curves.contains(where: { $0.target == path }),
+                          !animation.drivers.contains(where: { $0.target == path }) else {
+                        throw PolyCoreError.invalidOperation("Use independent fiber materials without a custom shader or animated roughness for Luster.")
+                    }
+                    let delta = shine - priorShine
+                    m.hairRoughness = shift(m.hairRoughness, -0.95 * delta)
+                    m.roughnessFactor = shift(m.roughnessFactor, -0.85 * delta)
+                }
+                guard age != start.age else {
+                    edits.append(.updateMaterial(material: m))
+                    continue
+                }
                 func silver(_ a: Double) -> Double {
                     let lift = [0.6, 1.3, 3.2, 1.55, 2.45, 1.05, 2.1, 1.25, 0.92][slot % 9]
                     return a >= 0 ? a * lift : a * (slot >= 7 ? 2.9 : 0.66)
@@ -1242,6 +1296,9 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
         }
 
+        if age == start.age && skinTone == start.skinTone {
+            return .batch(commands: edits, label: "Edit portrait appearance")
+        }
         for slot in [0, 1, 6, 12] {
             guard let id = body.materialSlots[slot] else { continue }
             var m = try unique(id, person)

@@ -5515,7 +5515,17 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance }
+    enum Page { case sculpt, photos, appearance, hair }
+
+    func styleHair(_ style: StudioPortraitAppearance.Strands) {
+        guard !comparing, !loading, let prior = appearance.strands,
+              style.guideCount == prior.guideCount, style.maxChildren == prior.maxChildren,
+              (0...prior.maxChildren).contains(style.children), (0...1).contains(style.clump),
+              (0...1).contains(style.flyaways), (-1...1).contains(style.luster), style != prior else { return }
+        appearance.strands = style
+        refined = false
+        problem = nil
+    }
     var page: Page = .sculpt
     var photoPage: Bool {
         get { page == .photos }

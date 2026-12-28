@@ -628,6 +628,10 @@ extension MCPToolRegistry {
                     "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
+                    "hairChildren": S.integer("Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren."),
+                    "hairClump": S.number("Iona strand portrait only. Group ends together from 0 (open) to 1 (tight)."),
+                    "hairFlyaways": S.number("Iona strand portrait only. Variation along the loose fibers from 0 to 1."),
+                    "hairLuster": S.number("Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky)."),
                     "irisColor": S.vec3("Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep."),
                     "skinTone": S.number("Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve."),
                     "cranialDepthMM": S.number("Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits."),
@@ -739,6 +743,14 @@ extension MCPToolRegistry {
                 let appearance = StudioPortraitAppearance(in: scene, person: body.id)
                 face["age"] = .double(appearance.age)
                 face["skinTone"] = .double(appearance.skinTone)
+                if let style = appearance.strands {
+                    face["hairChildren"] = .int(Int64(style.children))
+                    face["hairMaxChildren"] = .int(Int64(style.maxChildren))
+                    face["hairGuideCount"] = .int(Int64(style.guideCount))
+                    face["hairClump"] = .double(style.clump)
+                    face["hairFlyaways"] = .double(style.flyaways)
+                    face["hairLuster"] = .double(style.luster)
+                }
                 if let iris = appearance.irisColor { face["irisColor"] = .from(iris) }
                 face["cranialDepthMM"] = .double(depth.millimeters)
                 let fitted = Set(StudioPhotoFit.ids(body.id))
@@ -880,10 +892,11 @@ extension MCPToolRegistry {
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
         var photoFit: [ShapeKey]?
+        let styling = ["hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
         if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
             guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
                   args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
-                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil else {
+                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling else {
                 throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
             }
             func photo(_ name: String) throws -> CGImage {
@@ -922,7 +935,7 @@ extension MCPToolRegistry {
                 commands.append(.setShapeKeyWeight(objectID: id, shapeKeyID: key.id, weight: weight))
             }
         }
-        if args["age"] != nil || args["skinTone"] != nil || args["irisColor"] != nil {
+        if args["age"] != nil || args["skinTone"] != nil || args["irisColor"] != nil || styling {
             guard args["face"] == nil else { throw Self.refused("Review procedural face settings separately.") }
             var look = StudioPortraitAppearance(in: scene, person: id)
             if let input = args["age"] {
@@ -939,6 +952,26 @@ extension MCPToolRegistry {
                 }
                 look.irisColor = rgb
             }
+            if styling {
+                guard var style = look.strands else { throw Self.refused("Choose a portrait with fitted strand hair.") }
+                if let input = args["hairChildren"] {
+                    guard let count = input.intValue else { throw Self.refused("Use a whole number for hairChildren.") }
+                    style.children = count
+                }
+                if let input = args["hairClump"] {
+                    guard let clump = input.doubleValue else { throw Self.refused("Use a number for hairClump.") }
+                    style.clump = clump
+                }
+                if let input = args["hairFlyaways"] {
+                    guard let amount = input.doubleValue else { throw Self.refused("Use a number for hairFlyaways.") }
+                    style.flyaways = amount
+                }
+                if let input = args["hairLuster"] {
+                    guard let shine = input.doubleValue else { throw Self.refused("Use a number for hairLuster.") }
+                    style.luster = shine
+                }
+                look.strands = style
+            }
             commands.append(try look.edit(in: scene, person: id))
         }
         if let input = args["cranialDepthMM"] {
@@ -948,7 +981,7 @@ extension MCPToolRegistry {
             }
             if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, face or weights to review.") }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, hair, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.

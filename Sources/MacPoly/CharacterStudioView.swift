@@ -4190,9 +4190,14 @@ struct StudioScenePortraitView: View {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
                     Text("Photo fit").tag(StudioScenePortrait.Page.photos)
                     Text("Appearance").tag(StudioScenePortrait.Page.appearance)
+                    if portrait.appearance.strands != nil {
+                        Text("Hair").tag(StudioScenePortrait.Page.hair)
+                    }
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .appearance {
+            if portrait.page == .hair, let style = portrait.view.appearance.strands {
+                strandControls(style)
+            } else if portrait.page == .appearance {
                 appearanceControls
             } else if portrait.photoPage {
                 photoControls
@@ -4226,6 +4231,68 @@ struct StudioScenePortraitView: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    private func strandControls(_ style: StudioPortraitAppearance.Strands) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("STRANDS").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("Silky") {
+                    var next = style
+                    next.children = min(5, style.maxChildren)
+                    next.clump = 0.625
+                    next.flyaways = 0.06
+                    next.luster = 0.65
+                    portrait.styleHair(next)
+                }.accessibilityIdentifier("studio.profile.silky")
+                Button("Restore") {
+                    if let saved = portrait.initialAppearance.strands { portrait.styleHair(saved) }
+                }.disabled(style == portrait.initialAppearance.strands)
+                .accessibilityIdentifier("studio.profile.hairRestore")
+            }
+            VStack(spacing: 5) {
+                HStack {
+                    Text("Density").fontWeight(.medium)
+                    Spacer()
+                    Text("+\(style.children) per guide").monospacedDigit()
+                }
+                Slider(value: Binding(get: { Double(style.children) }, set: { count in
+                    var next = style
+                    next.children = Int(count.rounded())
+                    portrait.styleHair(next)
+                }), in: 0...Double(max(1, style.maxChildren)), step: 1)
+                .disabled(style.maxChildren == 0)
+                .accessibilityLabel("Additional strands per guide")
+                .accessibilityIdentifier("studio.profile.hairChildren")
+                Text("\(style.guideCount) guides · up to \(style.count) fine strands")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            strandSlider("Grouping", "hairClump", style, \.clump)
+            strandSlider("Flyaways", "hairFlyaways", style, \.flyaways)
+            strandSlider("Luster", "hairLuster", style, \.luster, range: -1...1)
+            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use Path trace to check the highlights.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.disabled(portrait.comparing || portrait.loading)
+    }
+
+    private func strandSlider(_ title: String, _ key: String, _ style: StudioPortraitAppearance.Strands,
+                              _ path: WritableKeyPath<StudioPortraitAppearance.Strands, Double>,
+                              range: ClosedRange<Double> = 0...1) -> some View {
+        let value = Binding<Double>(get: { style[keyPath: path] }, set: { value in
+            var next = style
+            next[keyPath: path] = value
+            portrait.styleHair(next)
+        })
+        return VStack(spacing: 5) {
+            HStack {
+                Text(title).fontWeight(.medium)
+                Spacer()
+                Text(value.wrappedValue, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }
+            Slider(value: value, in: range, step: 0.01)
+                .accessibilityLabel(title).accessibilityIdentifier("studio.profile." + key)
         }
     }
 

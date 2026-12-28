@@ -22,6 +22,7 @@ import PolyEvaluation
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
+        let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
         let angles = CommandLine.arguments.last == "--angles"
         let regions = CommandLine.arguments.last == "--regions"
@@ -45,7 +46,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || irises || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || irises || hair || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -174,6 +175,71 @@ import PolyEvaluation
             precondition(!saved.isReadOnly && saved.semanticHash() == hash)
             precondition(zip(reopened.values, target).allSatisfy { abs($0 - $1) < 1e-7 })
             print("PASS orbit controls, undo, redo, reopen", hash)
+            return
+        }
+        if hair {
+            let actor = portrait.person
+            let initialLook = portrait.appearance
+            let style = initialLook.strands!
+            precondition(style.children == 1 && style.guideCount == 1420 && style.maxChildren == 10)
+            portrait.page = .hair
+            portrait.frame = 24
+            var huge = style
+            huge.children = style.maxChildren + 1
+            portrait.styleHair(huge)
+            precondition(!portrait.changed)
+            var invalid = initialLook
+            invalid.strands = huge
+            let refused = try? invalid.edit(in: scene, person: actor)
+            precondition(refused == nil)
+            try await capture("Saved")
+            try await press("silky")
+            try await press("hairRestore")
+            precondition(!portrait.changed)
+            try await press("silky")
+            try await capture("Silky")
+            let proposed = portrait.appearance
+            precondition(portrait.ready && proposed.strands?.count == 8520 && proposed.strands?.luster == 0.65)
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let hash = after.semanticHash()
+            precondition(original != hash && scene.objects == after.objects && scene.clips == after.clips)
+            precondition(scene.propertyAnimation?.curves == after.propertyAnimation?.curves)
+            let host = scene.objects.values.first { $0.name == "01   Strand hair" }!
+            let old = scene.grooms[host.id]!, next = after.grooms[host.id]!
+            precondition(next.guides == old.guides && next.children == 5 && next.clump == 0.625)
+            precondition(next.segmentCount == 255600 && next.shape.frizz == 0.06)
+            let slots = Set(host.kind.meshData!.materialSlots.compactMap { $0 })
+            for (id, m) in scene.materials {
+                let updated = after.materials[id]!
+                if slots.contains(id) {
+                    precondition(m.baseColorFactor == updated.baseColorFactor)
+                    precondition(updated.hairRoughness < m.hairRoughness && updated.roughnessFactor < m.roughnessFactor)
+                } else { precondition(m == updated) }
+            }
+            var locked = scene
+            locked.objects[host.id]?.locked = true
+            let unsafe = try? proposed.edit(in: locked, person: actor)
+            precondition(unsafe == nil)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(!reopened.isReadOnly && reopened.semanticHash() == hash)
+            let actual = StudioPortraitAppearance(in: reopened, person: actor).strands!
+            precondition(actual.count == 8520 && actual.luster == 0.65 && actual.flyaways == Double(Float(0.06)))
+            let reset = try initialLook.edit(in: reopened, person: actor)
+            let restored = try DocumentReducer.apply(command: reset, to: reopened, selection: .init(),
+                                                       nextRevision: reopened.revision).get().snapshot
+            precondition(restored.grooms == scene.grooms && restored.propertyAnimation == scene.propertyAnimation)
+            for slot in slots {
+                let m = scene.materials[slot]!, n = restored.materials[slot]!
+                precondition(abs(m.roughnessFactor - n.roughnessFactor) < 1e-12)
+                precondition(abs(m.hairRoughness - n.hairRoughness) < 1e-12)
+            }
+            print("PASS strands, guide identity, budget, locked hair, luster, undo, redo, reopen and restore", hash)
             return
         }
         if irises {
