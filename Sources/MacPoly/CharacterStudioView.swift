@@ -4095,6 +4095,11 @@ struct StudioScenePortraitView: View {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
                                 .overlay {
                                     GeometryReader { size in
+                                        if portrait.orbit != nil {
+                                            Color.clear.contentShape(Rectangle())
+                                                .gesture(DragGesture(minimumDistance: 3).onEnded { portrait.orbitDrag($0.translation) })
+                                                .accessibilityLabel("Drag to orbit the portrait")
+                                        }
                                         ForEach(portrait.pins) { pin in
                                             if let index = portrait.keys.firstIndex(where: { $0.name == pin.name }) {
                                                 StudioSculptPin(portrait: portrait, pin: pin, index: index)
@@ -4231,17 +4236,50 @@ struct StudioScenePortraitView: View {
         .padding(.vertical, 7)
     }
 
+    private func orbitSlider(_ name: String, _ key: WritableKeyPath<StudioPortraitOrbit, Double>,
+                             _ range: ClosedRange<Double>, _ state: StudioPortraitOrbit) -> some View {
+        let zoom = key == \.zoom
+        return HStack(spacing: 5) {
+            Text(name).frame(width: 67, alignment: .leading)
+            Slider(value: Binding(get: { state[keyPath: key] }, set: { v in portrait.orbit?[keyPath: key] = v }),
+                   in: range, step: zoom ? 0.01 : 1)
+                .accessibilityLabel(name).accessibilityIdentifier("studio.profile.orbit." + name)
+            Text(zoom ? state.zoom.formatted(.percent.precision(.fractionLength(0))) : "\(Int(state[keyPath: key]))°")
+                .monospacedDigit().frame(width: 46, alignment: .trailing)
+        }
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
-            Picker("Camera", selection: Binding(get: { portrait.camera }, set: { id in
-                if !portrait.angleCameras.contains(id) { portrait.threeViews = false }
-                portrait.camera = id
-            })) {
-                ForEach(portrait.cameras, id: \.self) { id in
-                    Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
+            HStack {
+                Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                if portrait.supportsPhotos && portrait.canOrbit {
+                    if portrait.orbit != nil {
+                        Button("Reset") { portrait.orbit = StudioPortraitOrbit() }
+                            .accessibilityIdentifier("studio.profile.orbitReset")
+                    }
+                    Button(portrait.orbit == nil ? "Orbit" : "Exit orbit") { portrait.toggleOrbit() }
+                        .accessibilityIdentifier("studio.profile.orbit")
+                        .help("Drag the image to turn around the head. Preview only.")
                 }
-            }.accessibilityIdentifier("studio.profile.camera")
+            }
+            if let orbit = portrait.orbit {
+                VStack(spacing: 2) {
+                    orbitSlider("Turn", \.yaw, -180...180, orbit)
+                    orbitSlider("Elevation", \.pitch, -50...50, orbit)
+                    orbitSlider("Zoom", \.zoom, 0.65...2.5, orbit)
+                }
+            } else {
+                Picker("Camera", selection: Binding(get: { portrait.camera }, set: { id in
+                    if !portrait.angleCameras.contains(id) { portrait.threeViews = false }
+                    portrait.camera = id
+                })) {
+                    ForEach(portrait.cameras, id: \.self) { id in
+                        Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
+                    }
+                }.accessibilityIdentifier("studio.profile.camera")
+            }
             if portrait.span.lowerBound < portrait.span.upperBound {
                 HStack {
                     Text("Frame \(portrait.frame)").monospacedDigit().frame(width: 86, alignment: .leading)

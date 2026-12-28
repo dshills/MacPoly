@@ -6418,6 +6418,12 @@ type RenderFrameTool struct {
 	PortraitLighting *string `json:"portraitLighting,omitempty"`
 	// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
 	PortraitMode *string `json:"portraitMode,omitempty"`
+	// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
+	PortraitPitch *float64 `json:"portraitPitch,omitempty"`
+	// Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+	PortraitYaw *float64 `json:"portraitYaw,omitempty"`
+	// Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+	PortraitZoom *float64 `json:"portraitZoom,omitempty"`
 	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.

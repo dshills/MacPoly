@@ -4359,6 +4359,12 @@ export interface RenderFrameTool {
   readonly portraitLighting?: "studio" | "sun" | "side";
   /** With portraitCharacter, hide fitted hair, show clay skin and lips, or both. */
   readonly portraitMode?: "bare" | "clay" | "bareClay";
+  /** Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
+  readonly portraitPitch?: number;
+  /** Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
+  readonly portraitYaw?: number;
+  /** Dolly magnification for Gaze front from 0.65 to 2.5. Default 1. */
+  readonly portraitZoom?: number;
   /** Path tracer quality. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";
   /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */

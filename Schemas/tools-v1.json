@@ -16901,6 +16901,18 @@
             ],
             "type" : "string"
           },
+          "portraitPitch" : {
+            "description" : "Orbit elevation in degrees from –50 to 50. Positive looks down from above.",
+            "type" : "number"
+          },
+          "portraitYaw" : {
+            "description" : "Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.",
+            "type" : "number"
+          },
+          "portraitZoom" : {
+            "description" : "Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.",
+            "type" : "number"
+          },
           "quality" : {
             "description" : "Path tracer quality. spp, bounces and denoise still win.",
             "enum" : [

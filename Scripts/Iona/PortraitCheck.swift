@@ -26,6 +26,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let turn = CommandLine.arguments.last == "--turn"
         let review = CommandLine.arguments.last == "--review"
         let lighting = CommandLine.arguments.last == "--lighting"
         let gaze = CommandLine.arguments.last == "--gaze"
@@ -54,7 +55,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || turn || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -100,6 +101,75 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if turn {
+            precondition(portrait.canOrbit && portrait.orbit == nil)
+            let front = portrait.angleCameras[0], flank = portrait.angleCameras[1]
+            let clip = scene.shownClip!.id
+            let missing = try? StudioPortraitOrbit().preview(in: scene, camera: flank, clipID: clip)
+            precondition(missing == nil)
+            var skew = scene
+            skew.objects[front]!.transform.translation.y += 0.1
+            let bad = try? StudioPortraitOrbit().preview(in: skew, camera: front, clipID: clip)
+            precondition(bad == nil)
+            var driven = scene
+            driven.propertyAnimation = PropertyAnimation(drivers: [
+                PropertyDriver(target: AnimatedPath(front.rawValue, .locationY), expression: "0.5")])
+            let driver = try? StudioPortraitOrbit().preview(in: driven, camera: front, clipID: clip)
+            precondition(driver == nil)
+            driven.propertyAnimation = PropertyAnimation(curves: [
+                PropertyCurve(clipID: clip, target: AnimatedPath(portrait.angleCameras[2].rawValue, .scaleX),
+                              keys: [Keyframe(tick: 0, value: .scalar(2))])])
+            let scaled = try? StudioPortraitOrbit().preview(in: driven, camera: front, clipID: clip)
+            precondition(scaled == nil)
+            // The calibrated gaze study has this common target in meters.
+            let center = SIMD3<Double>(0.007166010044109911, 1.5641792496525218, 0.06317283444294441)
+            for yaw in [-180.0, -120, -90, -34, 0, 65, 90, 135, 180] {
+                for pitch in [-50.0, 0, 12, 50] {
+                    for zoom in [0.65, 1, 1.28, 2.5] {
+                        let orbit = StudioPortraitOrbit(yaw: yaw, pitch: pitch, zoom: zoom)
+                        let copy = try orbit.preview(in: scene, camera: front, clipID: clip)
+                        let t = copy.objects[front]!.transform
+                        let ray = t.rotation.rotate([0, 0, -0.6140442064086266 / zoom])
+                        precondition(simd_distance(center, t.translation + ray) < 1e-10)
+                    }
+                }
+            }
+            portrait.hideHair = true
+            portrait.frame = 48
+            portrait.camera = flank
+            try await capture("Flank")
+            let fromSide = portrait.image!
+            try await press("orbit")
+            precondition(portrait.camera == front && !portrait.threeViews)
+            try await capture("Turn-0")
+            let normal = portrait.image!
+            portrait.orbitDrag(CGSize(width: 68, height: 30))
+            portrait.orbit?.zoom = 1.28
+            try await capture("Turn-1")
+            precondition(portrait.orbit == StudioPortraitOrbit(yaw: -34, pitch: 12, zoom: 1.28))
+            let newView = try portrait.orbit!.preview(in: scene, camera: front, clipID: clip)
+            precondition(newView.objects[front]?.transform != scene.objects[front]?.transform)
+            var restored = newView
+            restored.objects[front] = scene.objects[front]
+            precondition(restored.semanticHash() == original && portrait.image !== normal)
+            try await press("orbitReset")
+            try await capture("Reset")
+            precondition(portrait.image === normal)
+            portrait.orbitDrag(CGSize(width: -998, height: -999))
+            precondition(portrait.orbit == StudioPortraitOrbit(yaw: 180, pitch: -50))
+            portrait.orbit = StudioPortraitOrbit(yaw: 65, pitch: -9, zoom: 1.14)
+            try await capture("Turn-2")
+            precondition(!portrait.changed && !portrait.ready)
+            try await press("orbit")
+            try await capture("Exit")
+            precondition(portrait.camera == flank && portrait.orbit == nil && portrait.image === fromSide)
+            try await press("orbit")
+            try await press("angles")
+            precondition(portrait.orbit == nil && portrait.threeViews)
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            print("PASS orbit, drag, range, zoom, camera geometry, reset, exit and angles without edits")
+            return
         }
         if review {
             portrait.hideHair = true

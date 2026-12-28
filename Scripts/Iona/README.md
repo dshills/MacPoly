@@ -688,3 +688,30 @@ To inspect the same frames in automation, use `render_frame` or
 do not access the app’s private image cache. The portrait checks accept
 `--review` with the gaze project to compare frames 45, 48 and 58 in both
 directions, check cache isolation and apply a cheek edit.
+
+### Orbit inspection
+
+In a fitted Iona portrait, press Orbit in View. Drag the image to turn or
+tilt the camera after release. Turn ranges from −180° to 180°, elevation
+from −50° to 50°. Positive elevation looks down. Zoom moves the camera
+toward the head by dividing the initial viewing distance by 0.65 to 2.5.
+Reset returns to the front. Exit orbit restores the camera selected before
+entering. Selecting Three views leaves orbit. These inspection controls
+leave the authored cameras, lights and animation intact.
+
+Orbit needs matching static Gaze front and Gaze profile cameras aimed
+at the same point. It can be combined with Hide hair, Clay and lighting
+previews. For MCP use `render_frame` with `portraitCharacter`, `camera`
+set to `11   Gaze front`, an explicit `clip`, and one or more of
+`portraitYaw`, `portraitPitch` and `portraitZoom`. In Python, for example,
+
+```python
+image = scene.tools.render_frame(
+    portrait_character="Iona", clip="Light • Studio", camera="11   Gaze front",
+    frame=48, portrait_mode="bare", portrait_yaw=-34, portrait_pitch=12,
+    portrait_zoom=1.28, samples=4, width=512, height=640, include_base64_image=True)
+```
+
+Use `--turn` with both portrait checks on the gaze project to compare the
+front and two opposite elevations. Only the native host keeps a camera
+selection between calls.

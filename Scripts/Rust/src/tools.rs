@@ -7377,6 +7377,12 @@ pub struct RenderFrameTool<'a> {
     pub portrait_lighting: Option<&'a str>,
     /// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
     pub portrait_mode: Option<&'a str>,
+    /// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
+    pub portrait_pitch: Option<f64>,
+    /// Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+    pub portrait_yaw: Option<f64>,
+    /// Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+    pub portrait_zoom: Option<f64>,
     /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
@@ -7420,6 +7426,9 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("portraitCharacter", &self.portrait_character);
         out.optional("portraitLighting", &self.portrait_lighting);
         out.optional("portraitMode", &self.portrait_mode);
+        out.optional("portraitPitch", &self.portrait_pitch);
+        out.optional("portraitYaw", &self.portrait_yaw);
+        out.optional("portraitZoom", &self.portrait_zoom);
         out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);

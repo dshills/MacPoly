@@ -1907,3 +1907,70 @@ public enum StudioPortraitLighting: String, CaseIterable, Sendable {
         return copy
     }
 }
+
+/// Orbit a fitted study from its two perpendicular, static authored cameras.
+/// The front and side rays locate the original portrait target in world space.
+/// Only the temporary front camera is moved. The authored take is never edited.
+public struct StudioPortraitOrbit: Sendable, Equatable {
+    public var yaw: Double
+    public var pitch: Double
+    public var zoom: Double
+
+    public init(yaw: Double = 0, pitch: Double = 0, zoom: Double = 1) {
+        self.yaw = yaw
+        self.pitch = pitch
+        self.zoom = zoom
+    }
+
+    public func preview(in scene: DocumentSnapshot, camera: ObjectID, clipID: ClipID) throws -> DocumentSnapshot {
+        guard (-180...180).contains(yaw), (-50...50).contains(pitch), (0.65...2.5).contains(zoom),
+              let clip = scene.clips[clipID], clip.action?.layers.isEmpty != false else {
+            throw PolyCoreError.invalidOperation("Use yaw from –180° to 180°, elevation from –50° to 50° and zoom from 0.65 to 2.5.")
+        }
+        func fixed(_ label: String) -> SceneObject? {
+            let matches = scene.objects.values.filter { $0.name == label && $0.kind.cameraData != nil }
+            guard matches.count == 1, let obj = matches.first, obj.parentID == nil,
+                  obj.constraints.isEmpty, obj.transform.scale == SIMD3(repeating: 1),
+                  !clip.tracks.contains(where: { $0.target.objectID == obj.id }),
+                  !scene.objects.values.contains(where: { $0.parentID == obj.id }) else { return nil }
+            // A component curve or driver can replace the temporary
+            // transform even when there are no ordinary camera keys.
+            if let properties = scene.propertyAnimation {
+                func affectsCamera(_ path: AnimatedPath) -> Bool {
+                    path.owner == obj.id.rawValue && path.channel != .custom
+                }
+                if properties.curves.contains(where: { $0.clipID == clipID && affectsCamera($0.target) })
+                    || properties.drivers.contains(where: { affectsCamera($0.target) }) { return nil }
+            }
+            return obj
+        }
+        guard let front = fixed("11   Gaze front"), let side = fixed("13   Gaze profile"), front.id == camera else {
+            throw PolyCoreError.invalidOperation("Choose Gaze front with its matching static profile camera.")
+        }
+        let eye = front.transform.translation
+        let other = side.transform.translation
+        let z = front.transform.rotation.rotate([0, 0, 1])
+        let r = side.transform.rotation.rotate([0, 0, 1])
+        let separation = eye - other
+        let dot = simd_dot(z, r)
+        guard abs(dot) < 0.10 else { throw PolyCoreError.invalidOperation("The two portrait cameras must be nearly perpendicular.") }
+        let radius = (simd_dot(separation, z) - dot * simd_dot(separation, r)) / (1 - dot * dot)
+        let center = eye - z * radius
+        let sideDistance = simd_dot(other - center, r)
+        guard (0.3...1.2).contains(radius),
+              abs(sideDistance - radius) < 0.01,
+              simd_distance(center, other - r * sideDistance) < 0.002 else {
+            throw PolyCoreError.invalidOperation("The cameras no longer share a portrait target.")
+        }
+        if self == Self() { return scene }
+        let up = front.transform.rotation.rotate([0, 1, 0])
+        let right = simd_normalize(simd_cross(up, z))
+        let a = yaw * .pi / 180
+        let b = pitch * .pi / 180
+        let direction = (cos(a) * z + sin(a) * right) * cos(b) + sin(b) * up
+        var copy = scene
+        copy.objects[camera]?.transform = CameraMath.cameraWorldTransform(
+            eye: center + direction * (radius / zoom), target: center, up: up)
+        return copy
+    }
+}

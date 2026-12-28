@@ -5317,6 +5317,9 @@ typedef struct {
     const char *portrait_character; /* Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
     const char *portrait_lighting; /* With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side. */
     const char *portrait_mode; /* With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay. */
+    mp_number portrait_pitch; /* Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
+    mp_number portrait_yaw; /* Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
+    mp_number portrait_zoom; /* Dolly magnification for Gaze front from 0.65 to 2.5. Default 1. */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
@@ -5349,6 +5352,9 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "portraitCharacter", settings.portrait_character);
     mp_set_text(&w, "portraitLighting", settings.portrait_lighting);
     mp_set_text(&w, "portraitMode", settings.portrait_mode);
+    mp_set_number(&w, "portraitPitch", settings.portrait_pitch);
+    mp_set_number(&w, "portraitYaw", settings.portrait_yaw);
+    mp_set_number(&w, "portraitZoom", settings.portrait_zoom);
     mp_set_text(&w, "quality", settings.quality);
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);

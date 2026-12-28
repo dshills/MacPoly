@@ -680,6 +680,9 @@ internal struct MCPToolRegistry: Sendable {
             description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only."),
+                "portraitYaw": MCPSchemaBuilder.number("Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only."),
+                "portraitPitch": MCPSchemaBuilder.number("Orbit elevation in degrees from –50 to 50. Positive looks down from above."),
+                "portraitZoom": MCPSchemaBuilder.number("Dolly magnification for Gaze front from 0.65 to 2.5. Default 1."),
                 "portraitLighting": MCPSchemaBuilder.string("With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.", enumValues: ["studio", "sun", "side"]),
                 "portraitMode": MCPSchemaBuilder.string("With portraitCharacter, hide fitted hair, show clay skin and lips, or both.", enumValues: ["bare", "clay", "bareClay"]),
                 "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),

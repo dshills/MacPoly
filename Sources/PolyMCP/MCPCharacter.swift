@@ -879,9 +879,10 @@ extension MCPToolRegistry {
     func portraitInspection(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
         let lighting = args["portraitLighting"]
         let inspection = args["portraitMode"]
-        guard args["portraitCharacter"] != nil || inspection != nil || lighting != nil else { return scene }
-        guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil else {
-            throw Self.refused("Give portraitCharacter with portraitMode or portraitLighting.")
+        let orbiting = ["portraitYaw", "portraitPitch", "portraitZoom"].contains { args[$0] != nil }
+        guard args["portraitCharacter"] != nil || inspection != nil || lighting != nil || orbiting else { return scene }
+        guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil || orbiting else {
+            throw Self.refused("Give portraitCharacter with an inspection, light or orbit setting.")
         }
         let figure = try studioFigure(character, in: scene)
         var copy = scene
@@ -900,6 +901,20 @@ extension MCPToolRegistry {
             }
             let id = try resolveClip(take, in: scene).id
             copy = try light.preview(in: copy, clipID: id)
+        }
+        if orbiting {
+            guard let view = args["camera"]?.stringValue, let take = args["clip"]?.stringValue, !take.isEmpty,
+                  inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                throw Self.refused("Give a fitted portrait, Gaze front camera and explicit clip.")
+            }
+            func angle(_ name: String, or fallback: Double) throws -> Double {
+                guard let value = args[name] else { return fallback }
+                guard let n = value.doubleValue, n.isFinite else { throw Self.refused("Give a number for " + name + ".") }
+                return n
+            }
+            let orbit = try StudioPortraitOrbit(yaw: angle("portraitYaw", or: 0), pitch: angle("portraitPitch", or: 0),
+                                                zoom: angle("portraitZoom", or: 1))
+            copy = try orbit.preview(in: copy, camera: resolveObject(view, in: scene).id, clipID: resolveClip(take, in: scene).id)
         }
         return copy
     }
