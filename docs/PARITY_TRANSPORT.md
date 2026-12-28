@@ -86,3 +86,27 @@ At 768 samples, changing just Filter Glossy from 1 to 0 moves the Cycles referen
 In the approximately one-second trials at 256 × 256, the previous Metal build rendered 256 samples in 1.087 s with grain 0.000427. The updated build rendered 352 in 0.989 s with grain 0.000227. Cycles CPU rendered 229 in 1.023 s with grain 0.001965 at default settings. Sample counts adapt to machine load. Use the fixed-sample results to judge the change in quality.
 
 The live Metal viewport skips the widest denoising pass during camera-only motion and restores it as soon as the view settles. Shot previews and finals retain their normal filtering. After a graphics reset the renderer reduces work per command for the rest of that picture on adaptive and volume paths, preserving original sample numbers and fixed visibility bands for pass exports.
+
+### Matching the camera and the sky
+
+The paired comparison keeps the older box-filter and timing trials separate. For this test, both rooms have a uniform sky at 204/512 in linear RGB. The value survives MacPoly’s Radiance RGBE encoding exactly. The test checks every decoded texel. Cycles uses Blackman–Harris at width 1.5 to match the [calibrated camera](PARITY_GGX.md). Filter Glossy is a separate light-path setting. Both its factory value of 1 and the unfiltered value of 0 run at each Cycles seed.
+
+Run these commands from the repository root on a ray-tracing Metal Mac. Use a new directory for each replay. The original Metal test also runs its existing energy and noise assertions.
+
+```sh
+mkdir -p .build
+out=$(mktemp -d "$PWD/.build/window.XXXXXX")
+xcodebuild build-for-testing -project MacPoly.xcodeproj -scheme MacPoly-Focused-MetalTests \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build/DerivedData" -jobs 2
+MACPOLY_WINDOW_CAPTURE="$out/metal.json" xcrun xctest \
+  -XCTest PolyMetalTests.SkyAimTests/testGlossThroughGlassKeepsEnergyAndLowersGrain \
+  .build/DerivedData/Build/Products/Debug/PolyMetalTests.xctest
+/Applications/Blender.app/Contents/MacOS/Blender -b -t 2 --factory-startup --disable-autoexec \
+  --python-exit-code 1 --python Scripts/Parity/window_gloss_blender.py -- "$out/cycles" --paired
+python3 Scripts/Parity/window_gloss_compare.py "$out/cycles/report.json" "$out/metal.json"
+python3 Scripts/Parity/window_gloss_tests.py
+```
+
+Both captures store all 48 × 48 linear RGB averages for each trial. The verifier recomputes mean and grain from those pixels. Each aimed Metal trial must fall within 0.00030 of the median unfiltered Cycles mean at 768 samples. The filtered reference is a negative control and must lie outside that tolerance. At 64 samples the aimed mean must also be within 8% of its unassisted counterpart and grain must be below 28% of unassisted grain. Exit 1 means a comparison failed and exit 2 means invalid input. A skipped Metal test leaves no candidate to compare.
+
+On Blender 5.3.0 (`02f0899d78e3`), three 768-sample CPU trials gave a median linear mean of 0.006620 with Filter Glossy off and 0.005199 with it on. At identical seeds, enabling the filter reduced the mean by 21.18% to 21.48%. The difference persists after matching the camera and sky. This check measures light returned through the pane and local grain. It leaves full-image fidelity, other material settings and equal-quality render time open.

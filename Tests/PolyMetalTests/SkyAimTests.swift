@@ -54,14 +54,14 @@ final class SkyAimTests: XCTestCase {
 
     /// The average of blocks of 16 samples. In longer runs a pixel stops once its samples look alike. That happens early
     /// where none has met the sun yet, and leaves the pixel too dark.
-    private func renderInBlocks(_ packet: RenderPacket, aims: Bool, samples: Int, side: Int = 48) throws -> [SIMD3<Double>] {
+    private func renderInBlocks(_ packet: RenderPacket, aims: Bool, samples: Int, side: Int = 48, start: Int = 0) throws -> [SIMD3<Double>] {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
         let tracer = try MetalPathTracer(device: device)
         tracer.aimsAtSky = aims
         let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 4, enableDenoiser: false), blocks = samples / 16
         var sum = [SIMD3<Double>](repeating: .zero, count: side * side)
         for block in 0..<blocks {
-            let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, sampleStart: block * 16, calibrated: false)
+            let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, sampleStart: start + block * 16, calibrated: false)
             _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
                 for (i, c) in tile.beauty.enumerated() { sum[i] += SIMD3(Double(c.x), Double(c.y), Double(c.z)) }
             }
@@ -268,10 +268,17 @@ final class SkyAimTests: XCTestCase {
 
     /// The camera looks at a matte wall. A small glazed opening *behind* the camera
     /// is the room's only light. Compare independent blocks so no dark pixel exits early.
-    private func windowRoom(metallic: Double, roughness: Double) throws -> RenderPacket {
+    private func windowRoom(metallic: Double, roughness: Double, uniformSky: Float? = nil) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty()
         scene.calibratedLighting = true
-        let image = try sky(sun: 0, degrees: 10, level: 0.4)
+        let image: PolyCore.ImageResource
+        if let uniformSky {
+            image = try sky(sun: 1, degrees: 10, level: uniformSky)
+            let decoded = try HDRILoader.decodeRadianceHDR(data: image.encodedBytes)
+            XCTAssertTrue(decoded.float32RGBA.enumerated().allSatisfy { $0.offset % 4 == 3 || $0.element == uniformSky })
+        } else {
+            image = try sky(sun: 0, degrees: 10, level: 0.4)
+        }
         scene.images[image.id] = image
         scene.environment = EnvironmentSettings(ambientIntensity: 1, hdriImageID: image.id, fullSkyLight: true)
         let root = scene.rootCollectionID
@@ -330,6 +337,28 @@ final class SkyAimTests: XCTestCase {
         XCTAssertEqual(window.light, 0.00664636, accuracy: 0.00030)
         XCTAssertLessThan(window.grain, reference.grain * 0.28)
         if ProcessInfo.processInfo.environment["MACPOLY_WINDOW_BENCH"] == "1" { try benchmarkWindow(scene) }
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_WINDOW_CAPTURE"] {
+            try captureWindow(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    /// Keep the historical comparison above. This separate room matches the
+    /// Cycles camera response and uses a sky exactly representable in RGBE.
+    private func captureWindow(to url: URL) throws {
+        let light: Float = 204.0 / 512.0
+        let room = try windowRoom(metallic: 1, roughness: 0.65, uniformSky: light)
+        let side = 48
+        var rows = [[String: Any]]()
+        for (aimed, spp) in [(false, 64), (true, 64), (true, 768)] {
+            for i in 0..<3 {
+                let start = (spp == 64 ? 0 : 192) + i * spp
+                let pixels = try renderInBlocks(room, aims: aimed, samples: spp, side: side, start: start)
+                rows.append(["aimed": aimed, "spp": spp, "start": start, "pixels": pixels.map { $0.sum() / 3 }])
+            }
+        }
+        let report: [String: Any] = ["sky": light, "side": side, "maxBounces": 4, "block": 16,
+                                    "device": try XCTUnwrap(MTLCreateSystemDefaultDevice()).name, "rows": rows]
+        try JSONSerialization.data(withJSONObject: report).write(to: url, options: .withoutOverwriting)
     }
 
     /// Optional warm render comparison with Scripts/Parity/window_gloss_blender.py.
