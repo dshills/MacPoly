@@ -358,7 +358,10 @@ final class BlendMotionTests: XCTestCase {
             bytes[try id.field(field)] = 1
             let project = try BlendProject(source:URL(fileURLWithPath:"Excluded.blend"),data:bytes)
             let losses = project.inventory.conversionLosses
-            XCTAssertTrue(losses.contains { $0.contains("unavailable materials become empty") })
+            let missing = losses.filter { $0.contains("unavailable materials become empty") }
+            XCTAssertEqual(missing.count,1)
+            XCTAssertTrue(missing.first?.contains("slot 1 (DATA) “Default Material”") == true)
+            XCTAssertFalse(missing.first?.contains("Twin") == true)
             XCTAssertTrue(losses.contains { $0.contains("Twin,") && $0.contains("OBJECT to DATA") })
             let converted = try project.convert(acceptLosses:true)
             XCTAssertTrue(converted.materials.isEmpty)
@@ -366,6 +369,29 @@ final class BlendMotionTests: XCTestCase {
             XCTAssertFalse(saved.report.isBlocked)
             XCTAssertTrue(saved.slotOverrides.isEmpty)
         }
+    }
+
+    func testUnknownMaterialSlotsAreCountedWithoutFlaggingExplicitEmpties() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let material = try XCTUnwrap(data.materialSlots.first ?? nil)
+        data.materialSlots = [nil] + Array(repeating:material,count:10) + [nil]
+        doc.objects[base.id]?.kind = .mesh(data)
+        var bytes = try BlendWriter(plan:.init(doc)).encode()
+        let archive = try BlendArchive(bytes)
+        let mesh = try archive.record(XCTUnwrap(archive.blocks.first { $0.code == "ME" }))
+        let array = try mesh.target("mat")
+        bytes.replaceSubrange((array.start+8)..<(array.start+88),with:Data(repeating:255,count:80))
+        let project = try BlendProject(source:URL(fileURLWithPath:"Unknown.blend"),data:bytes)
+        let warning = try XCTUnwrap(project.inventory.conversionLosses.first { $0.contains("unavailable materials") })
+        let listed = (2...9).map { "slot \($0) (DATA) unknown material" }.joined(separator:", ")
+        XCTAssertTrue(warning.hasSuffix(listed + " and 2 more."))
+        XCTAssertFalse(warning.contains("slot 1 (DATA)"))
+        XCTAssertThrowsError(try project.convert())
+        let converted = try project.convert(acceptLosses:true)
+        let copy = try XCTUnwrap(converted.objects.values.first { $0.name == base.name }?.kind.meshData)
+        XCTAssertEqual(copy.materialSlots,Array(repeating:nil,count:12))
     }
 
     func testSharedMeshLinkPredictionsAccountForShapeAndSkinCopies() throws {

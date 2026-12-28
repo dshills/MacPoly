@@ -64,6 +64,7 @@ public struct BlendProject {
         var owners = [Int:String]()
         var meshUsers = [UInt64:[Int]]()
         var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
+        var excludedMaterials = [UInt64:String]()
         var totalPathBytes = 0
         var surfaces = [UInt64:BlendSurfaceRecord]()
         var proceduralNodes = [Int:Set<String>]()
@@ -99,6 +100,11 @@ public struct BlendProject {
                 let overrides = try id.pointer("override_library") != 0
                 resources.append(.init(id:name,type:type,linked:linked,overrides:overrides))
                 if !linked && !overrides { owners[block.scope] = name }
+                // A linked material is usually an ID stub. Its name is in the
+                // source file, so identifying the slot needs no library access.
+                if (linked || overrides), (type == "ID" || type == "Material"), name.hasPrefix("MA") {
+                    excludedMaterials[block.address] = String(name.dropFirst(2))
+                }
                 if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
@@ -226,7 +232,7 @@ public struct BlendProject {
             let mesh = try a.record(block)
             guard mesh.layout.name == "Mesh" else { continue }
             do {
-                try mesh.inventoryMaterialLinks(users:users,materials:localMaterials,
+                try mesh.inventoryMaterialLinks(users:users,materials:localMaterials,excluded:excludedMaterials,
                                                 possibleSkin:possibleSkin,losses:&losses)
             } catch {
                 // Keep the source inspectable. Conversion checks the arrays again.
@@ -370,8 +376,8 @@ private extension BlendRecord {
 
     // Users are local objects in file order. Save normally takes the first
     // user's effective bindings as defaults, but each split mesh gets its own.
-    func inventoryMaterialLinks(users:[Int], materials:Set<UInt64>, possibleSkin:Set<Int>,
-                                losses:inout Set<String>) throws {
+    func inventoryMaterialLinks(users:[Int], materials:Set<UInt64>, excluded:[UInt64:String],
+                                possibleSkin:Set<Int>, losses:inout Set<String>) throws {
         let count = try short("totcol")
         try BlendLimits.check(count >= 0,"Invalid mesh material slot count.")
         let name = String(try nested("id").string("name").dropFirst(2))
@@ -413,13 +419,19 @@ private extension BlendRecord {
             for (index,value) in overrides { effective[index] = value }
             // Conversion imports local material records only. All other
             // references collapse to the same assignment as an empty slot.
-            var missing = false
+            var missing = [String](), omitted = 0
             for index in effective.indices where effective[index] != 0 && !materials.contains(effective[index]) {
+                if missing.count < 8 {
+                    let link = overrides[index] == nil ? "DATA" : "OBJECT"
+                    let label = excluded[effective[index]].map { "“\($0)”" } ?? "unknown material"
+                    missing.append("slot \(index+1) (\(link)) \(label)")
+                } else { omitted += 1 }
                 effective[index] = 0
-                missing = true
             }
-            if missing {
-                losses.insert("Object \(owner), mesh \(name): unavailable materials become empty slots.")
+            if !missing.isEmpty {
+                let more = omitted > 0 ? " and \(omitted) more" : ""
+                losses.insert("Object \(owner), mesh \(name) — unavailable materials become empty slots. Affected assignments include "
+                    + missing.joined(separator:", ") + more + ".")
             }
             if position == 0 { defaults = effective }
             var toData = [Int](), toObject = [Int](), uncertain = [Int]()

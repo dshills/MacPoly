@@ -65,6 +65,52 @@ def blender(mode, root):
                     faceSlots=[p.material_index for p in a.data.polygons])
 
     check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
+    if mode in ("Library", "LibraryReturned"):
+        if mode == "Library":
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            path = str(root / "Palette.blend")
+            bpy.data.libraries.write(path, {material("Green", (.125, .5, .25)),
+                                            material("Border", (.5, .125, .75))}, fake_user=True)
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            with bpy.data.libraries.load(path, link=True) as (_, imported):
+                imported.materials = ["Green", "Border"]
+            green, border = imported.materials
+            local = material("Local", (.5, .25, .125))
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            left = bpy.context.object
+            left.name, left.data.name = "Left", "Tile"
+            for value in (green, local, None, None, local, None):
+                left.data.materials.append(value)
+            for i, face in enumerate(left.data.polygons):
+                face.material_index = i
+            right = bpy.data.objects.new("Right", left.data)
+            bpy.context.scene.collection.objects.link(right)
+            for slot, value in zip(right.material_slots, (None, border, None, green, None, local)):
+                slot.link, slot.material = "OBJECT", value
+            save(mode)
+
+        def library_sample(name):
+            scene = load(name)
+            a, b = (scene.objects[k] for k in ("Left", "Right"))
+            check(a.data == b.data and a.data.name == "Tile", "lost tile mesh")
+            for obj in (a, b):
+                for slot in obj.material_slots:
+                    if slot.material:
+                        linked = mode == "Library" and slot.material.name in ("Green", "Border")
+                        check(bool(slot.material.library) == linked, (name, "wrong source", slot.material.name))
+            check([face.material_index for face in a.data.polygons] == list(range(6)), "wrong tile face indices")
+            return {obj.name: [(s.link, s.material.name if s.material else None) for s in obj.material_slots]
+                    for obj in (a, b)}
+
+        before = library_sample(mode)
+        mesh = bpy.context.scene.objects["Left"].data
+        paint = material("Paint", (.125, .5, .75))
+        for index in range(6):
+            mesh.materials[index] = paint
+        save(mode + "Edit")
+        after = library_sample(mode + "Edit")
+        (root / (mode + ".json")).write_text(json.dumps(dict(before=before, after=after)))
+        return
     if mode in ("Links", "LinksReturned"):
         if mode == "Links":
             bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -142,6 +188,64 @@ def blender(mode, root):
     (root / (mode + ".json")).write_text(json.dumps(result, allow_nan=False))
 
 
+def check_library_values(source, returned):
+    # Expected assignments are independent of Blender's saved results.
+    def data(*names):
+        return [["DATA", name] for name in names]
+
+    right = [["OBJECT", name] for name in (None, "Border", None, "Green", None, "Local")]
+    check(source["before"] == dict(Left=data("Green", "Local", None, None, "Local", None), Right=right), source)
+    check(source["after"] == dict(Left=data(*["Paint"] * 6), Right=right), source)
+    for stage, shared in (("before", None), ("after", "Paint")):
+        mesh = data(shared, shared or "Local", shared, shared, shared or "Local", shared)
+        user = [["DATA", shared], ["OBJECT", None], ["DATA", shared],
+                ["DATA", shared], ["OBJECT", None], ["OBJECT", "Local"]]
+        check(returned[stage] == dict(Left=mesh, Right=user), returned)
+
+
+def check_library(reference, native, root):
+    baseline = reference("Library")
+    source, library = root / "Library.blend", root / "Palette.blend"
+    package, returned = root / "Library.macpoly", root / "LibraryReturned.blend"
+    original, palette = source.read_bytes(), library.read_bytes()
+    inventory = json.loads(native("inspect", source))
+    offline = library.rename(root / "Palette.offline")
+    check(json.loads(native("inspect", source)) == inventory, "inspection depends on external library")
+    losses = inventory["conversionLosses"]
+    missing = [item for item in losses if "unavailable materials" in item]
+    check(len(missing) == 2, losses)
+    for name, details in (("Left", 'slot 1 (DATA) “Green”'),
+                          ("Right", 'slot 2 (OBJECT) “Border”, slot 4 (OBJECT) “Green”')):
+        messages = [item for item in missing if item.startswith(f"Object {name}, mesh Tile")]
+        check(len(messages) == 1, (name, missing))
+        message = messages[0]
+        check(message.endswith(details + ".") and message.count("slot ") == details.count("slot "), message)
+    changes = [item for item in losses if "Blender export changes" in item]
+    check(len(changes) == 1 and changes[0].startswith("Object Right, mesh Tile, material slots 1, 3, 4 ")
+          and "OBJECT to DATA" in changes[0], changes)
+    native("convert", source, package, code=4)
+    check(not package.exists(), "published unavailable material assignments without approval")
+    check(json.loads(native("convert", source, package, "--accept-losses")) == inventory, "inventory changed")
+    # Read the native package before going back through the writer or Blender.
+    objects = json.loads((package / "scene.json").read_text())["objects"]
+    check([(obj["name"], obj["childOrder"]) for obj in objects] == [("Left", 0), ("Right", 1)], objects)
+    check(objects[0]["meshID"] == objects[1]["meshID"], objects)
+    materials = [json.loads(path.read_text()) for path in (package / "materials").glob("*.json")]
+    check(len(materials) == 1, materials)
+    local = materials[0]
+    check(local["name"] == "Local" and local["baseColorFactor"] == [.5, .25, .125, 1], local)
+    check(objects[0]["materialSlots"] == [None, local["id"], None, None, local["id"], None], objects[0])
+    check(objects[1]["materialSlots"] == [None, None, None, None, None, local["id"]], objects[1])
+    write = json.loads(native("save", package, returned, "--accept-losses"))
+    check((write["objects"], write["meshes"], write["materials"], write["polygons"]) == (2, 1, 1, 6), write)
+    observed = reference("LibraryReturned")
+    check_library_values(baseline, observed)
+    check(source.read_bytes() == original and offline.read_bytes() == palette and not library.exists(),
+          "mutated input or recreated missing library")
+    return dict(source=baseline, returned=observed, losses=losses, refusedWithoutApproval=True,
+                offlineInventoryMatched=True, nativeAssignmentsMatched=True)
+
+
 def main():
     script = Path(__file__).resolve()
     parser = argparse.ArgumentParser()
@@ -214,6 +318,7 @@ def main():
             check(copy[stage] == dict(Left=[["DATA", paint or "Accent"], ["DATA", trim or "Trim"]],
                                       Right=[["OBJECT", "Enamel"], ["DATA", trim or "Trim"]]), copy)
         report = dict(version=baseline["version"], build=baseline["build"], results=results,
+                      library=check_library(reference, native, root),
                       linkChanges=dict(source=links, returned=copy, losses=losses, refusedWithoutApproval=True),
                       cliSHA256=hashlib.sha256(args.cli.read_bytes()).hexdigest(),
                       refusedWithoutApproval=True, conversionLosses=read["conversionLosses"], saveLosses=write["losses"])
