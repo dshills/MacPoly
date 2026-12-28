@@ -40,7 +40,7 @@ def check_automation(cli, work, call, source, inventory):
     script = work / "inventory.py"
     script.write_text(f'''import macpoly
 with macpoly.script("Review Blender materials", needs=["tools.run"]) as scene:
-    report = scene.tools.inspect_blend(path="Library.blend").result
+    report = scene.tools.inspect_blend(path={source.name!r}).result
     if report != {inventory!r}:
         raise RuntimeError("Python inventory differs from CLI")
 ''')
@@ -50,7 +50,7 @@ with macpoly.script("Review Blender materials", needs=["tools.run"]) as scene:
     call(*command, "--allow", "tools.run", "--files", work)
 
 
-def check_package(package):
+def check_package(package, hidden):
     """Measure the saved values directly. The fixture uses binary fractions."""
     expected = {"Green": [.125, .5, .25, 1], "Border": [.5, .125, .75, 1], "Local": [.5, .25, .125, 1]}
     assignments = {"Left": ["Green", "Local", None, None, "Local", None],
@@ -58,11 +58,24 @@ def check_package(package):
     materials = [json.loads(path.read_text()) for path in (package / "materials").glob("*.json")]
     names = {m["id"]: m["name"] for m in materials}
     colors = {m["name"]: m["baseColorFactor"] for m in materials}
-    require(len(materials) == len(names) == 3 and None not in names and colors == expected, (package, materials))
     scene = json.loads((package / "scene.json").read_text())
     objects = scene["objects"]
     require(len(objects) == 2 and objects[0]["meshID"] and objects[0]["meshID"] == objects[1]["meshID"],
             (package, "missing shared mesh"))
+    if hidden:
+        require(len(materials) == len(names) == len(colors) == 2, (package, materials))
+        by_color = {tuple(m["baseColorFactor"]): m["id"] for m in materials}
+        local = by_color[(.125, .25, .875, 1)]
+        linked = by_color[(.125, .5, .25, 1)]
+        left, right = objects
+        require(names[local] == "Green" and [left["name"], right["name"]] == ["Left", "Right"]
+                and left["materialSlots"] == [local] and right["materialSlots"] == [None], (package, objects))
+        require(scene["blendSlotLinksV1"] == [
+            dict(mesh=left["meshID"], defaults=[linked], users=[dict(id=o["id"], flags="1") for o in objects])
+        ], (package, "wrong hidden mesh default or explicit object links"))
+        return dict(colors=colors, meshDefault=names[linked], slots=dict(Left=[names[local]], Right=[None]))
+
+    require(len(materials) == len(names) == 3 and None not in names and colors == expected, (package, materials))
     slots = {o["name"]: [names[i] if i is not None else None for i in o["materialSlots"]] for o in objects}
     require(slots == assignments, (package, slots))
     by_name = {o["name"]: o for o in objects}
@@ -82,7 +95,7 @@ def check_conversion(cli, probe, call, work, source, inventory, inspection):
     def python(label, *, approved=True, preview=False, grant=True, allow=True, code=3):
         script.write_text(f'''import macpoly
 with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
-    report = scene.tools.convert_blend(path="Library.blend", destination="Python.macpoly",
+    report = scene.tools.convert_blend(path={source.name!r}, destination="Python.macpoly",
                                        library_root=".", accept_losses={approved}).result
     if report != {inventory!r}:
         raise RuntimeError("Python conversion inventory differs from inspection")
@@ -128,7 +141,7 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     measurements = {}
     for name, package in targets.items():
         call(cli, "validate", package, "--json")
-        measurements[name] = check_package(package)
+        measurements[name] = check_package(package, source.stem == "Hidden")
 
     def fingerprints():
         return {p.relative_to(work): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -151,6 +164,16 @@ def run(derived, blender, work):
     os.environ["SDKROOT"] = subprocess.check_output(
         ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True, timeout=15).strip()
     probe = build_probe(derived, work, Path(__file__).with_suffix(".swift"))
+    shared, hidden = work / "Shared", work / "Hidden"
+    shared.mkdir()
+    hidden.mkdir()
+    result = check_fixture(cli, probe, blender, shared, "Library")
+    (hidden / "Palette.blend").write_bytes((shared / "Palette.blend").read_bytes())
+    result["hidden"] = check_fixture(cli, probe, blender, hidden, "Hidden")
+    return result
+
+
+def check_fixture(cli, probe, blender, work, mode):
     fixture = Path(__file__).with_name("blend_shared_slots.py").resolve()
     env = dict(os.environ, HOME=str(work), CFFIXED_USER_HOME=str(work), TMPDIR=str(work),
                MACPOLY_ISOLATED_DEFAULTS="1", MACPOLY_RECOVERY_DIR=str(work / "Recovery"),
@@ -162,20 +185,27 @@ def run(derived, blender, work):
         require(result.returncode == code, (args, result.returncode, result.stdout[-1200:], result.stderr[-1200:]))
         return result.stdout
 
-    # Reuse the six-face linked fixture. This mode also creates a separate
-    # edited copy. Keep both sources immutable while probing the application.
+    # Both fixtures produce a source and a separate Blender edit. Keep
+    # all inputs immutable while probing the application.
     call(blender, "-b", "--factory-startup", "--disable-autoexec", "--offline-mode", "-t", "1",
-         "--python-exit-code", "1", "--python", fixture, "--", "Library", work, timeout=90)
-    source, palette = work / "Library.blend", work / "Palette.blend"
+         "--python-exit-code", "1", "--python", fixture, "--", mode, work, timeout=90)
+    source, palette = work / f"{mode}.blend", work / "Palette.blend"
     original = source.read_bytes()
     (work / "Broken.blend").write_bytes(original[:40])
     library = palette.read_bytes()
     inventory = json.loads(call(cli, "blend", "inspect", source))
     require(inventory["sourceSHA256"] == hashlib.sha256(original).hexdigest(), "CLI inspected another fixture")
     losses = inventory["conversionLosses"]
-    for name, binding in (("Left", "slot 1 (DATA) “Green”"), ("Right", "slot 2 (OBJECT) “Border”"),
-                          ("Right", "slot 4 (OBJECT) “Green”")):
-        require(any(line.startswith(f"Object {name}, mesh Tile ") and binding in line for line in losses), losses)
+    if mode == "Hidden":
+        linked_names = ("Green",)
+        require(len(losses) == 2 and any(line.startswith("Mesh Mask ") and "hidden" in line
+                                          and 'slot 1 (DATA) “Green”' in line for line in losses), losses)
+    else:
+        linked_names = ("Green", "Border")
+        require(len(losses) == 3, losses)
+        for name, binding in (("Left", "slot 1 (DATA) “Green”"), ("Right", "slot 2 (OBJECT) “Border”"),
+                              ("Right", "slot 4 (OBJECT) “Green”")):
+            require(any(line.startswith(f"Object {name}, mesh Tile ") and binding in line for line in losses), losses)
     require(not any("OBJECT to DATA" in line or "DATA to OBJECT" in line for line in losses), losses)
     call(cli, "blend", "convert", source, work / "Declined.macpoly", code=4)
 
@@ -193,7 +223,7 @@ def run(derived, blender, work):
         text = json.loads(call(probe, source))["inspection"]
         warning_text, separator, resources = text.partition("\n\n")
         require(separator and warning_text.splitlines() == losses, ("Different native review", text[:1400]))
-        require(all(f"MA{name}  ·  ID  (linked)" in resources for name in ("Green", "Border")),
+        require(all(f"MA{name}  ·  ID  (linked)" in resources for name in linked_names),
                 "Missing linked resource rows")
         require(before == files() and original == source.read_bytes() and library == palette.read_bytes(),
                 "Inspection modified a project or wrote a copy")

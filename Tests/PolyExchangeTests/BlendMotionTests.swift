@@ -385,6 +385,7 @@ final class BlendMotionTests: XCTestCase {
             XCTAssertEqual(missing.count,1)
             XCTAssertTrue(missing.first?.contains("slot 1 (DATA) “Default Material”") == true)
             XCTAssertFalse(missing.first?.contains("Twin") == true)
+            XCTAssertFalse(losses.contains { $0.contains("defaults hidden") })
             XCTAssertFalse(losses.contains { $0.contains("OBJECT to DATA") })
             let converted = try project.convert(acceptLosses:true)
             XCTAssertTrue(converted.materials.isEmpty)
@@ -394,6 +395,47 @@ final class BlendMotionTests: XCTestCase {
             XCTAssertEqual(saved.slotOverrides[copy.id],Data([1]))
             XCTAssertEqual(saved.meshes.first?.slots,[nil])
         }
+    }
+
+    func testHiddenUnavailableDefaultsNeedApprovalAndStayEmptyWithoutLibraryAccess() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let material = try XCTUnwrap(data.materialSlots.first ?? nil)
+        data.materialSlots = Array(repeating:nil,count:12)
+        doc.objects[base.id]?.kind = .mesh(data)
+        doc.meshNames[data.meshID] = "Panel"
+        let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objects[twin.id] = twin
+        doc.objectOrder.append(twin.id)
+        doc.collections[twin.collectionID]?.objectIDs.append(twin.id)
+        var plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked)
+        plan.meshes[0].slots = [nil] + Array(repeating:material,count:10) + [nil]
+        let flags = Data(repeating:1,count:12)
+        plan.slotOverrides = [base.id:flags,twin.id:flags]
+        var bytes = try BlendWriter(plan:plan).encode()
+        let archive = try BlendArchive(bytes)
+        let block = try archive.target(UInt64(XCTUnwrap(plan.materialAddresses[material])),scope:-1)
+        bytes[try archive.record(block).nested("id").field("lib")] = 1
+        let project = try BlendProject(source:URL(fileURLWithPath:"Hidden.blend"),data:bytes)
+        let losses = project.inventory.conversionLosses
+        let hidden = losses.filter { $0.contains("defaults hidden") }
+        let warning = try XCTUnwrap(hidden.first)
+        XCTAssertEqual(hidden.count,1)
+        XCTAssertTrue(warning.hasPrefix("Mesh Panel "))
+        let listed = (2...9).map { "slot \($0) (DATA) “Default Material”" }.joined(separator:", ")
+        XCTAssertTrue(warning.hasSuffix(listed + " and 2 more."))
+        XCTAssertFalse(warning.contains("slot 1 (DATA)"))
+        XCTAssertFalse(losses.contains { $0.contains("unavailable materials become empty") })
+        XCTAssertThrowsError(try project.convert())
+        let copy = try project.convert(acceptLosses:true)
+        XCTAssertTrue(copy.materials.isEmpty)
+        let saved = BlendSavePlan(copy)
+        XCTAssertFalse(saved.report.isBlocked)
+        XCTAssertEqual(saved.meshes.first?.slots,Array(repeating:nil,count:12))
+        XCTAssertEqual(saved.slotOverrides.count,2)
+        XCTAssertTrue(saved.slotOverrides.values.allSatisfy { $0 == flags })
     }
 
     func testUnknownMaterialSlotsAreCountedWithoutFlaggingExplicitEmpties() throws {

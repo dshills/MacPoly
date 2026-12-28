@@ -410,6 +410,13 @@ private extension BlendRecord {
         } else if maySplit {
             losses.insert("Mesh \(name) may need separate mesh copies on Blender export depending on imported skin weights.")
         }
+        // Report a missing default once per mesh only if no DATA user
+        // already exposes that slot in its assignment warning.
+        var hidden = slots.indices.filter { slots[$0] != 0 && !materials.contains(slots[$0]) }
+        func binding(_ index:Int, _ link:String, _ address:UInt64) -> String {
+            let label = excluded[address].map { "“\($0)”" } ?? "unknown material"
+            return "slot \(index+1) (\(link)) \(label)"
+        }
         for scope in users {
             let object = try archive.record(archive.blocks[scope])
             let owner = String(try object.nested("id").string("name").dropFirst(2))
@@ -419,6 +426,7 @@ private extension BlendRecord {
                 losses.insert("Object \(owner) has unreadable material links. "+ExchangeError.plainText(error))
                 return
             }
+            hidden.removeAll { overrides[$0] == nil }
             var effective = slots
             for (index,value) in overrides { effective[index] = value }
             // Without library access only local materials transfer. All other
@@ -427,8 +435,7 @@ private extension BlendRecord {
             for index in effective.indices where effective[index] != 0 && !materials.contains(effective[index]) {
                 if missing.count < 8 {
                     let link = overrides[index] == nil ? "DATA" : "OBJECT"
-                    let label = excluded[effective[index]].map { "“\($0)”" } ?? "unknown material"
-                    missing.append("slot \(index+1) (\(link)) \(label)")
+                    missing.append(binding(index,link,effective[index]))
                 } else { omitted += 1 }
             }
             if !missing.isEmpty {
@@ -436,6 +443,12 @@ private extension BlendRecord {
                 losses.insert("Object \(owner), mesh \(name) — unavailable materials become empty slots. Affected assignments include "
                     + missing.joined(separator:", ") + more + ".")
             }
+        }
+        if !hidden.isEmpty {
+            let missing = hidden.prefix(8).map { binding($0,"DATA",slots[$0]) }
+            let more = hidden.count > missing.count ? " and \(hidden.count-missing.count) more" : ""
+            losses.insert("Mesh \(name) — unavailable defaults hidden by object overrides become empty. Affected slots include "
+                + missing.joined(separator:", ") + more + ".")
         }
     }
 }

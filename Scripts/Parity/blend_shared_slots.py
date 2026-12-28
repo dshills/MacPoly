@@ -94,6 +94,47 @@ def blender(mode, root):
                   for s in slots]
         (root / "Collision.json").write_text(json.dumps(colors))
         return
+    if mode in ("Hidden", "HiddenAuthorized", "HiddenUngranted", "HiddenOffline"):
+        if mode == "Hidden":
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.data.libraries.write(str(root / "Missing.blend"), {material("Other", (.5, .5, .5))}, fake_user=True)
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            with bpy.data.libraries.load(str(root / "Palette.blend"), link=True) as (_, imported):
+                imported.materials = ["Green"]
+            # The visible local namesake must never fill a missing mesh default.
+            local = material("Green", (.125, .25, .875))
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            left = bpy.context.object
+            left.name, left.data.name = "Left", "Mask"
+            left.data.materials.append(imported.materials[0])
+            right = bpy.data.objects.new("Right", left.data)
+            bpy.context.scene.collection.objects.link(right)
+            for obj, value in ((left, local), (right, None)):
+                obj.material_slots[0].link = "OBJECT"
+                obj.material_slots[0].material = value
+            save(mode)
+
+        def hidden_sample(name):
+            scene = load(name)
+            left, right = (scene.objects[k] for k in ("Left", "Right"))
+            check(left.data == right.data and len(left.data.materials) == 1, "lost hidden slot")
+
+            def color(mat):
+                if mat:
+                    return list(mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value)
+
+            result = dict(default=color(left.data.materials[0]))
+            for obj in (left, right):
+                slot = obj.material_slots[0]
+                result[obj.name] = [slot.link, color(slot.material)]
+            return result
+
+        before = hidden_sample(mode)
+        bpy.context.scene.objects["Left"].material_slots[0].link = "DATA"
+        save(mode + "Edit")
+        after = hidden_sample(mode + "Edit")
+        (root / (mode + ".json")).write_text(json.dumps(dict(before=before, after=after)))
+        return
     if mode in ("Library", "LibraryReturned", "LibraryAuthorized"):
         if mode == "Library":
             bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -287,6 +328,65 @@ def check_authorized(reference, native, root, inventory):
     return dict(colors=expected, namesakes=colors, returned=observed, refusals=7)
 
 
+def check_hidden(reference, native, root):
+    # Assert the intended bindings independently of Blender, then expose DATA,
+    # save a separate copy and verify the reopened bindings in each case.
+    local, linked = [.125, .25, .875, 1], [.125, .5, .25, 1]
+
+    def expected(default):
+        return dict(before=dict(default=default, Left=["OBJECT", local], Right=["OBJECT", None]),
+                    after=dict(default=default, Left=["DATA", default], Right=["OBJECT", None]))
+
+    baseline = reference("Hidden")
+    check(baseline == expected(linked), baseline)
+    source, library = root / "Hidden.blend", root / "Palette.blend"
+    original = source.read_bytes()
+    inventory = json.loads(native("inspect", source))
+    losses = inventory["conversionLosses"]
+    warnings = [line for line in losses if line.startswith("Mesh Mask ") and 'slot 1 (DATA) “Green”' in line]
+    check(len(warnings) == 1 and "hidden" in warnings[0] and not any(line.startswith("Object ") for line in losses), losses)
+    flags = ("--library-root", root)
+
+    def refused(path, code, *options):
+        target = root / "Declined.macpoly"
+        native("convert", path, target, *options, *flags, code=code)
+        check(not target.exists(), "published refused hidden default")
+
+    refused(source, 4)
+    for substitute, code in (("Missing", 3), ("Procedural", 4)):
+        folder = root / substitute
+        folder.mkdir()
+        (folder / source.name).write_bytes(original)
+        (folder / library.name).write_bytes((root / (substitute + ".blend")).read_bytes())
+        refused(folder / source.name, code, "--accept-losses")
+    results = dict(losses=losses, refusals=4)
+    for mode, options, default in (("HiddenAuthorized", flags, linked),
+                                   ("HiddenUngranted", (), None), ("HiddenOffline", (), None)):
+        if mode == "HiddenOffline":
+            offline = library.rename(root / "Hidden.offline")
+            refused(source, 3, "--accept-losses")
+            check(json.loads(native("inspect", source)) == inventory, "inspection needed hidden library")
+        package = root / (mode + ".macpoly")
+        check(json.loads(native("convert", source, package, "--accept-losses", *options)) == inventory, mode)
+        scene = json.loads((package / "scene.json").read_text())
+        items = [json.loads(p.read_text()) for p in (package / "materials").glob("*.json")]
+        colors = {m["id"]: m["baseColorFactor"] for m in items}
+        check(len(items) == len(set(m["name"] for m in items)) == (2 if options else 1), items)
+        left, right = scene["objects"]
+        check(colors[left["materialSlots"][0]] == local and right["materialSlots"] == [None], scene["objects"])
+        entry, = scene["blendSlotLinksV1"]
+        material, = entry["defaults"]
+        check((colors[material] if material else None) == default, entry)
+        check(entry["users"] == [dict(id=o["id"], flags="1") for o in (left, right)], entry)
+        native("save", package, root / (mode + ".blend"), "--accept-losses")
+        observed = reference(mode)
+        check(observed == expected(default), observed)
+        results[mode] = observed
+    check(not library.exists() and source.read_bytes() == original, "changed hidden default sources")
+    offline.rename(library)
+    return results
+
+
 def check_library(reference, native, root):
     baseline = reference("Library")
     source, library = root / "Library.blend", root / "Palette.blend"
@@ -294,6 +394,7 @@ def check_library(reference, native, root):
     original, palette = source.read_bytes(), library.read_bytes()
     inventory = json.loads(native("inspect", source))
     authorized = check_authorized(reference, native, root, inventory)
+    hidden = check_hidden(reference, native, root)
     offline = library.rename(root / "Palette.offline")
     check(json.loads(native("inspect", source)) == inventory, "inspection depends on external library")
     losses = inventory["conversionLosses"]
@@ -327,7 +428,7 @@ def check_library(reference, native, root):
     check(source.read_bytes() == original and offline.read_bytes() == palette and not library.exists(),
           "mutated input or recreated missing library")
     return dict(source=baseline, returned=observed, losses=losses, refusedWithoutApproval=True,
-                offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized)
+                offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized, hidden=hidden)
 
 
 def main():

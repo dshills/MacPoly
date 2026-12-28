@@ -59,9 +59,11 @@ Only inside the disposable process, the probe intercepts `NSAlert.runModal()` du
 
 With Blender 5.3.0, both native reviews matched the three CLI warnings in order. The earlier warning about changed slot links disappeared. The four conversion routes preserved all six explicit overrides. The complete inventories from stdio MCP and the Python binding matched the CLI in both library states. Both Cancel responses left the document and files unchanged, and the probe observed no activation or new package.
 
-The conversion check requires all four routes to refuse a missing requested library and an existing destination. It also checks loss refusal, tool discovery, missing script grants, preview refusal and source integrity. Each approved package must pass `macpoly validate`, preserve one shared mesh and contain exactly three materials. The expected linear RGBA values are Green (0.125, 0.5, 0.25, 1), Border (0.5, 0.125, 0.75, 1) and Local (0.5, 0.25, 0.125, 1).
+The conversion check requires all four routes to refuse a missing requested library and an existing destination. It also checks loss refusal, tool discovery, missing script grants, preview refusal and source integrity. Each approved package must pass `macpoly validate` and preserve one shared mesh. The six-face fixture must contain exactly three materials. The expected linear RGBA values are Green (0.125, 0.5, 0.25, 1), Border (0.5, 0.125, 0.75, 1) and Local (0.5, 0.25, 0.125, 1).
 
 | Object | Slot 1 | Slot 2 | Slot 3 | Slot 4 | Slot 5 | Slot 6 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Left | Green | Local | Empty | Empty | Local | Empty |
 | Right | Empty | Border | Empty | Green | Empty | Local |
+
+The probe repeats inspection, refusal and conversion on a second fixture. Both objects override the DATA default on mesh Mask. Inspection should warn once about the hidden Green in slot 1. All four routes must keep the two Green materials distinct. Left uses the local value (0.125, 0.25, 0.875, 1), Right has an explicit empty override and the underlying mesh uses the authorized library value (0.125, 0.5, 0.25, 1). The [shared-slot probe](PARITY_BLEND.md#editing-a-shared-material-after-export) separately switches Left to DATA in Blender and reopens the saved edit.

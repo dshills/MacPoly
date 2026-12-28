@@ -14,7 +14,7 @@ struct BlendSlotLinks: Codable {
     }
 
     let mesh: MeshID
-    var defaults: [MaterialID?]
+    let defaults: [MaterialID?]
     var users = [User]()
 
     static func encode(_ links:[Self]) throws -> Data {
@@ -82,8 +82,8 @@ extension BlendProject {
         }
         try BlendLimits.check((!objects.isEmpty || !doc.textBlocks.isEmpty) && objects.count <= 100_000,
                               "No editable local objects or texts, or too many objects.")
-        // Reserve an ID before assigning mesh and object slots. Only effective
-        // assignments need resolving when the authorized library is opened.
+        // Reserve IDs only with a folder grant. Filter to retained bindings
+        // before resolving them in the authorized libraries.
         var linked = [UInt64:MaterialID]()
         if libraryRoot != nil {
             for block in a.blocks where block.code == "ID" {
@@ -213,6 +213,11 @@ extension BlendProject {
                 guard let mesh = object.kind.meshData else { continue }
                 for case let id? in mesh.materialSlots where doc.materials[id] == nil { used.insert(id) }
             }
+            // An OBJECT override can hide a DATA binding on every user. It
+            // becomes visible again when someone switches a slot back to DATA.
+            for entry in slotLinks.values {
+                for case let id? in entry.defaults where doc.materials[id] == nil { used.insert(id) }
+            }
             linked = linked.filter { used.contains($0.value) }
         }
         let hosts = try importRigsAndLibraries(objects:&objects,document:&doc,libraryRoot:libraryRoot,linkedMaterials:linked)
@@ -236,11 +241,7 @@ extension BlendProject {
         doc.foldBlenderHelpers(hosts:Set(hosts.map(\.object)))
         for rig in doc.skeletons.values { try rig.validateRig() }
         if !slotLinks.isEmpty {
-            var links = slotLinks.values.sorted { $0.mesh < $1.mesh }
-            for i in links.indices {
-                // Never resolve a linked material solely to fill a hidden default.
-                links[i].defaults = links[i].defaults.map { $0.flatMap { doc.materials[$0] == nil ? nil : $0 } }
-            }
+            let links = slotLinks.values.sorted { $0.mesh < $1.mesh }
             doc.unknownOptionalJSON[BlendSlotLinks.key] = try BlendSlotLinks.encode(links)
         }
         return doc
