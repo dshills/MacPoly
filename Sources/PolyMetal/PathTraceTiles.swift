@@ -9,6 +9,9 @@ public struct PathTraceTile: Sendable {
     // film origin even when this tile was restored from a checkpoint.
     var filmOrigin: SIMD2<Int>
     public let beauty, albedo, normal: [SIMD4<Float>]
+    /// Optional premultiplied, scene-linear result of display-only filtering.
+    /// The unfiltered beauty remains the source of the Combined EXR channels.
+    var filteredDisplay: [SIMD4<Float>]?
     public let depth: [Float]
     public let rgba8: [UInt8]
     public let shaderAOVs: [ShaderAOV]
@@ -227,13 +230,16 @@ private extension PathTraceTile {
         let x, y, width, height: Int
         let planes: [String]
         var outputs: [ShaderAOV]?
+        var filteredDisplay: Bool?
+
+        var bytesPerPixel: Int { 56 + 16 * planes.count + (filteredDisplay == true ? 16 : 0) }
     }
 
     func validate(_ work: PathTraceTileWork) throws {
         let n = work.width * work.height
         guard x == work.x, y == work.y, width == work.width, height == work.height,
               beauty.count == n, albedo.count == n, normal.count == n, depth.count == n,
-              rgba8.count == n * 4, passes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1,
+              (filteredDisplay?.count ?? n) == n, rgba8.count == n * 4, passes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1,
               shaderAOVs.allSatisfy({ passes[$0.name] != nil }), passes.values.allSatisfy({ $0.count == n }) else {
             throw PolyCoreError.invalidOperation("Invalid plane dimensions in tile (\(work.x), \(work.y)).")
         }
@@ -241,10 +247,11 @@ private extension PathTraceTile {
 
     func save(_ url: URL) throws {
         let header = Header(identity: url.deletingLastPathComponent().lastPathComponent, x: x, y: y, width: width, height: height, planes: passes.keys.sorted(),
-                            outputs: shaderAOVs.isEmpty ? nil : shaderAOVs)
+                            outputs: shaderAOVs.isEmpty ? nil : shaderAOVs,
+                            filteredDisplay: filteredDisplay == nil ? nil : true)
         let names = try JSONEncoder().encode(header)
         guard names.count <= 8192 else { throw PolyCoreError.invalidOperation("Too many pass names.") }
-        var data = Data(capacity: 4 + names.count + width * height * (56 + 16 * header.planes.count) + 32)
+        var data = Data(capacity: 4 + names.count + width * height * header.bytesPerPixel + 32)
         withUnsafeBytes(of: UInt32(names.count).littleEndian) { data.append(contentsOf: $0) }
         data.append(names)
         func append<T>(_ values: [T]) { values.withUnsafeBytes { data.append(contentsOf: $0) } }
@@ -253,6 +260,7 @@ private extension PathTraceTile {
         append(normal)
         append(depth)
         append(rgba8)
+        if let filteredDisplay { append(filteredDisplay) }
         for name in header.planes { if let values = passes[name] { append(values) } }
         data.append(contentsOf: SHA256.hash(data: data))
         try data.write(to: url, options: .atomic)
@@ -272,7 +280,7 @@ private extension PathTraceTile {
               header.planes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1, Set(header.planes).count == header.planes.count else { return nil }
         let count = work.width * work.height
         var offset = 4 + length
-        guard offset + count * (56 + 16 * header.planes.count) + 32 == size else { return nil }
+        guard offset + count * header.bytesPerPixel + 32 == size else { return nil }
         func plane<T>(_ zero: T, count n: Int) -> [T] {
             var result = [T](repeating: zero, count: n)
             result.withUnsafeMutableBytes { bytes in
@@ -286,9 +294,12 @@ private extension PathTraceTile {
         let normal = plane(SIMD4<Float>.zero, count: count)
         let depth = plane(Float.zero, count: count)
         let rgba = plane(UInt8.zero, count: count * 4)
+        let display = header.filteredDisplay == true ? plane(SIMD4<Float>.zero, count: count) : nil
         var passes = [String: [SIMD4<Float>]]()
         for name in header.planes { passes[name] = plane(SIMD4<Float>.zero, count: count) }
-        return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
-                             beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: rgba, passes: passes, shaderAOVs: header.outputs ?? [])
+        var tile = PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
+                                 beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: rgba, passes: passes, shaderAOVs: header.outputs ?? [])
+        tile.filteredDisplay = display
+        return tile
     }
 }

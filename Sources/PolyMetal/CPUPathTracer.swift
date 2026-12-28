@@ -1157,6 +1157,8 @@ private struct CPUIntegrator: Sendable {
         return result
     }
 
+    var needsFilteredDisplay: Bool { settings.enableDenoiser && packet.filmColor != nil }
+
     func tile(_ work: PathTraceTileWork, cancelled: @Sendable () -> Bool) throws -> PathTraceTile {
         let n = work.width*work.height
         let halo = settings.enableDenoiser ? 1 : 0
@@ -1192,6 +1194,8 @@ private struct CPUIntegrator: Sendable {
         }
         var beauty = [Pixel](), albedo = [Pixel](), normal = [Pixel](), depth = [Float](), rgba = [UInt8]()
         var passes = [String:[Pixel]]()
+        var filteredDisplay: [Pixel]? = needsFilteredDisplay ? [] : nil
+        filteredDisplay?.reserveCapacity(n)
         beauty.reserveCapacity(n)
         normal.reserveCapacity(n)
         albedo.reserveCapacity(n)
@@ -1231,6 +1235,9 @@ private struct CPUIntegrator: Sendable {
                     }
                     color /= weight
                 }
+                // Profiles unpremultiply and apply their own exposure. Preserve
+                // the linear result before either step or the sRGB quantization.
+                filteredDisplay?.append(Pixel(color,alpha))
                 if alpha > 0 { color /= alpha }
                 let shift = dither.shift(y*work.width+x)
                 rgba.append(encode(color.x, shift))
@@ -1265,8 +1272,10 @@ private struct CPUIntegrator: Sendable {
                 }
             }
         }
-        return PathTraceTile(x:work.x,y:work.y,width:work.width,height:work.height,beauty:beauty,
-                             albedo:albedo,normal:normal,depth:depth,rgba8:rgba,passes:passes,shaderAOVs:shaderPasses.outputs)
+        var tile = PathTraceTile(x:work.x,y:work.y,width:work.width,height:work.height,beauty:beauty,
+                                 albedo:albedo,normal:normal,depth:depth,rgba8:rgba,passes:passes,shaderAOVs:shaderPasses.outputs)
+        tile.filteredDisplay = filteredDisplay
+        return tile
     }
 }
 
@@ -1321,6 +1330,8 @@ public struct CPUPathTracer: Sendable {
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
         var engine = integrator.calibrated ? (integrator.units ? "cpu-v12" : "cpu-v12-surfaces") : "cpu-v6"
+        // Older denoised checkpoints only retained the quantized sRGB result.
+        if integrator.needsFilteredDisplay { engine += "-filtered-display-v1" }
         if integrator.window != nil { engine += "-window-v1" }
         if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
@@ -1334,7 +1345,8 @@ public struct CPUPathTracer: Sendable {
                                progress:progress,consume:consume) { work in
             let extra = 16 * (integrator.shaderPasses.outputs.count + integrator.lightGroups.names.count)
             let padded = (work.width+2)*(work.height+2)*(MemoryLayout<Contribution>.stride + extra)
-            let output = work.width*work.height*(settings.enableAOVExport ? 512 + 2*extra : 72)
+            let display = integrator.needsFilteredDisplay ? MemoryLayout<Pixel>.stride : 0
+            let output = work.width*work.height*((settings.enableAOVExport ? 512 + 2*extra : 72) + display)
             guard padded+output <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("CPU tile exceeds memory budget. Reduce tile size.")
             }
