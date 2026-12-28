@@ -235,14 +235,14 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        // Stationary CPU traces without an HDRI keep their existing keys.
+        // Use the last pre-table revisions to seed stale tiles. Legacy lighting keeps its current key.
         let (old, new) = cpu ? ("v5", "v6") : ("v4", "v5")
-        let (oldLit, newLit) = cpu && !temporal ? ("v9", "v10") : ("v10", "v11")
+        let (oldLit, newLit) = cpu && !temporal ? ("v10", "v11") : ("v11", "v12")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [
             (false, false, false, old, new),
-            (true, false, false, (temporal ? old : oldLit) + "-surfaces", (temporal ? new : newLit) + "-surfaces"),
+            (true, false, false, (temporal ? new : oldLit) + "-surfaces", newLit + "-surfaces"),
             (true, true, false, oldLit, newLit),
             (true, false, true, oldLit, newLit)
         ]
@@ -252,7 +252,7 @@ final class PathTraceTileTests: XCTestCase {
         if !cpu {
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
-            let realistic = (temporal ? new : newLit) + "-surfaces"
+            let realistic = newLit + "-surfaces"
             cases.append((false, false, false, new, new + "-panel-v1"))
             cases.append((true, false, false, realistic, realistic + "-panel-v1"))
             cases.append((true, false, false, realistic, realistic + "-sheen-v1"))

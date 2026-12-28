@@ -80,7 +80,7 @@ def hemispherical_average(roughness, order):
                      for mu, w in quadrature(order))
 
 
-def cpu_fit():
+def cpu_fit(roughnesses=ROUGHNESS, cosines=COSINES):
     """Interpret the checked-out Swift fit and compensation block on the fixed grid."""
     metal = ROOT / "Sources/PolyMetal"
     cpu = (metal / "CPUPathTracer.swift").read_text()
@@ -96,7 +96,7 @@ def cpu_fit():
         start = cpu.index(prefix)
         return cpu[start:cpu.index(end, start)]
 
-    fit = extract("    static func directionalFit(", "\n    }") + "\n    }"
+    fit = extract("    private static let ggxEnergy: [UInt16]", "\n    }") + "\n    }"
     compensation = extract("                let fit = CalibratedGloss.directionalFit(",
                            "                layerF = interfaceReflectance(")
     # One perfectly reflecting channel and one with the window's wall tint.
@@ -108,9 +108,8 @@ enum CalibratedGloss {{
 }}
 struct Surface {{ let metal: Float = 1 }}
 let m = Surface(), color = RGB(1, 0.45, 0), f: Float = 0.2
-for rough: Float in {list(ROUGHNESS)} {{
-    for nv: Float in {list(COSINES)} {{
-        let a = rough * rough
+for rough: Float in {list(roughnesses)} {{
+    for nv: Float in {list(cosines)} {{
         var multiplier = RGB.one
 {compensation}
         print(Double(fit.loss), Double(average), Double(multiplier.x), Double(multiplier.y))
@@ -121,7 +120,7 @@ for rough: Float in {list(ROUGHNESS)} {{
     output = subprocess.run(["swift", "-module-cache-path", str(cache), "-"],
                             input=probe, text=True, stdout=subprocess.PIPE, check=True)
     values = [tuple(map(float, row.split())) for row in output.stdout.splitlines()]
-    grid = [(r, m) for r in ROUGHNESS for m in COSINES]
+    grid = [(r, m) for r in roughnesses for m in cosines]
     if len(values) != len(grid) or any(len(row) != 4 or not all(map(math.isfinite, row)) for row in values):
         raise ValueError("Incomplete or non-finite Swift probe")
     return dict(zip(grid, values))

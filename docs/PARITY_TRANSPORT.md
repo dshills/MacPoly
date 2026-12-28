@@ -192,9 +192,9 @@ The independent reference integrates the unit-Fresnel isotropic GGX reflection t
 | 0.65 | 1.00 | 1.025517 | +2.55% |
 | 1.00 | 1.00 | 0.933136 | −6.69% |
 
-The first and last rows are the extrema among 64 sampled combinations at revision `b566fa844`. The middle row uses the window wall’s roughness and orthographic viewing direction. At that point the fit estimates E = 0.745588 and A = 0.777841. Integration gives E = 0.764613 and A = 0.756720.
+The first and last rows are the extrema among 64 sampled combinations at revision `b566fa844`. The middle row uses the window wall’s roughness and orthographic viewing direction. At that point the original fit estimated E = 0.745588 and A = 0.777841. Integration gives E = 0.764613 and A = 0.756720.
 
-For the actual 0.45 gray metal, keep MacPoly’s Schlick average tint T = 0.45 + 0.55/21 and repeated-scattering gain 1 + T A (1/E − 1) / (1 − T (1 − A)). Substituting the integrated energies gives a gain of 1.125467. The current gain of 1.141342 is **1.41% higher**. This could explain much of the +1.32% Metal and +1.34% CPU differences observed above. It isolates the first wall reflection. The gray gain still depends on MacPoly’s scattering model, and the furnace check says nothing about refraction at the pane or the full path distribution. The sign change across the grid argues against a global exposure adjustment.
+For the actual 0.45 gray metal, keep MacPoly’s Schlick average tint T = 0.45 + 0.55/21 and repeated-scattering gain 1 + T A (1/E − 1) / (1 − T (1 − A)). Substituting the integrated energies gives a gain of 1.125467. The gain of 1.141342 at `b566fa844` was **1.41% higher**. This could explain much of the +1.32% Metal and +1.34% CPU differences observed above. It isolates the first wall reflection. The gray gain still depends on MacPoly’s scattering model, and the furnace check says nothing about refraction at the pane or the full path distribution. The sign change across the grid argues against a global exposure adjustment.
 
 ### Offline lookup table experiment
 
@@ -217,4 +217,25 @@ The fixed off-grid sweep uses 124 roughness strata from 0.05 to 1 and equal numb
 | Peak absolute furnace error, 2,056 boundary pairs | 6.686% | 0.178% |
 | Window wall relative gain error | +1.4105% | +0.0232% |
 
-The report keeps 2,016 additional off-grid pairs below 0.05 separate. Metal floors the opaque sampling width α at 0.0025. The CPU uses α = r² between roughness 0.04 and 0.05 and treats reflection as ideal below 0.04. The continuous GGX integral alone cannot establish agreement in that region. The experiment measures interpolation accuracy. Native performance, checkpoint compatibility and full-image effects remain untested.
+The report keeps 2,016 additional off-grid pairs below 0.05 separate. Metal floors the opaque sampling width α at 0.0025. The CPU uses α = r² between roughness 0.04 and 0.05 and treats reflection as ideal below 0.04. The continuous GGX integral alone cannot establish agreement in that region. This offline experiment measures interpolation accuracy in isolation.
+
+### GGX energy correction in the renderer
+
+The CPU path tracer, Metal path tracer and raster shader now use the table for roughness 0.06 and above. They retain the original loss and average through 0.05 to preserve sharp reflections and the different sampling limits described above. Between those endpoints a smoothstep blends the loss (1/E − 1) and average A. The effective Fresnel cosine is unchanged. The off-grid table results above apply to the lookup alone, excluding that transition.
+
+Run `python3 Scripts/Parity/window_energy_codegen.py` to check all three tables and both embedded shader copies against the integrated data. Add `--write` to regenerate them after editing the generator or Metal sources. The Swift probe tests cover 91 pairs across the transition and the full roughness range.
+
+On the 64-pair furnace grid, the largest absolute error among samples at roughness 0.06 or higher was **0.164%**. The retained fit at 0.05 returned 1.012262 at view cosine 0.01. At the window wall, white returned 1.000522 and gray gain was **1.125728** (+0.0232% against the same model with integrated energies). These figures measure the Swift compensation for one reflection. A scene replay is needed to assess the complete light path.
+
+### Matched window renders with the correction
+
+The same 48 × 48 window scene used three new 768-sample frames on each MacPoly backend, with the same sample ranges, sky, glass, and denoising settings as the earlier captures. The reference remained the 24 independent unfiltered Cycles seeds above. Each row compares the average of three frames to that 196,608-sample reference.
+
+| Backend | Mean before | Mean after | Brightness error before → after | Relative image RMSE before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Metal, aimed | 0.00672912 | 0.00663706 | +1.316% → −0.070% | 2.066% → 1.582% |
+| MacPoly CPU | 0.00673104 | 0.00663868 | +1.344% → −0.046% | 9.642% → 9.491% |
+
+These captures used the renderer sources from `85d39a232`. Run the paired capture commands above with fresh output paths and pass both new reports to the holdout comparison. The mean brightness difference shrank on both backends. Pixel noise remains substantial in the CPU result. This fixture does not establish convergence of other materials or a match to the default filtered Cycles image.
+
+Calibrated lighting and realistic surfaces now use new checkpoint identities for stills and shutter samples. Previous tiles in those modes remain on disk and cannot be resumed with the new weights. Unchanged legacy lighting keeps its identity. The tile tests seed old checkpoints with a distinct color and verify replacement and subsequent reuse. The embedded shader test compares both live and final Metal energy functions to Swift at 96 pairs of roughness and viewing angle, including the transition region.

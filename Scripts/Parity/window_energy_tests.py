@@ -2,7 +2,9 @@
 import math
 import unittest
 
-from window_energy import COSINES, ROUGHNESS, directional, grid_report, hemispherical_average, quadrature
+from window_energy import COSINES, ROUGHNESS, cpu_fit, directional, grid_report, hemispherical_average, quadrature
+from window_energy_codegen import generated
+from window_energy_lut import lookup, make_table, original
 
 
 def explicit_azimuth(roughness, mu, order):
@@ -50,8 +52,9 @@ class WindowEnergyTests(unittest.TestCase):
         for row in report["rows"]:
             self.assertTrue(0 < row["energy"] <= 1)
             self.assertTrue(0 < row["average"] <= 1)
-            # White gain must be the reciprocal of the fit's reflectance.
-            # Do not lock in today's fit error as the correct furnace value.
+            # White gain is the reciprocal of the fitted reflectance.
+            if row["roughness"] >= .06:
+                self.assertAlmostEqual(row["furnace"], 1, delta=.0025)
             self.assertAlmostEqual(row["furnace"], row["energy"] / row["fitEnergy"], delta=5e-7)
             # Independent geometric sum of repeated returns for the .45 wall.
             for gain, energy, average in (("gain", "energy", "average"), ("fitGain", "fitEnergy", "fitAverage")):
@@ -61,6 +64,22 @@ class WindowEnergyTests(unittest.TestCase):
                 self.assertAlmostEqual(row[gain], expected, delta=5e-7)
         self.assertAlmostEqual(report["window"]["energy"], .76461258646, delta=1e-9)
         self.assertAlmostEqual(report["window"]["average"], .75672048002, delta=1e-9)
+
+    def testGeneratedTablesAndShaderCopies(self):
+        for path, expected in generated().items():
+            self.assertTrue(path.read_text() == expected, f"Stale generated source in {path}")
+
+    def testSwiftMatchesTableAndPreservesSharpTransition(self):
+        table = make_table()
+        roughnesses = (.035, .04, .05, .052, .055, .058, .06, .167, .337, .65, .713, .979, 1.)
+        cosines = (0., .0001, .01, .129, .5, .893, 1.)
+        for (r, mu), (loss, average, _, _) in cpu_fit(roughnesses, cosines).items():
+            e0, a0 = original(r, mu)
+            e1, a1 = lookup(table, max(.04, r), mu)
+            t = min(1., max(0., (r - .05) / .01))
+            w = t*t*(3 - 2*t)
+            self.assertAlmostEqual(loss, (1 - w)/e0 + w/e1 - 1, delta=1e-6)
+            self.assertAlmostEqual(average, (1 - w)*a0 + w*a1, delta=2e-7)
 
     def testRejectsInvalidReferenceParameters(self):
         for r, mu in ((0., 1.), (1.1, .5), (.65, 0.), (.65, math.nan)):

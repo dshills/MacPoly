@@ -6,6 +6,87 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class CalibratedGlossTests: XCTestCase {
+    func testEmbeddedMetalAndCPUAgreeOnGGXEnergy() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+            throw XCTSkip("Metal unavailable.")
+        }
+        let angles: [Float] = [0, 0.00001, 0.01, 0.05, 0.21, 0.5, 0.913, 1]
+        let widths: [Float] = [0, 0.04, 0.05, 0.052, 0.055, 0.058, 0.06, 0.14, 0.4, 0.65, 0.931, 1]
+        let pairs = widths.flatMap { r in angles.map { SIMD2<Float>($0, r) } }
+        let bytes = pairs.count * MemoryLayout<SIMD2<Float>>.stride
+        let input = try XCTUnwrap(device.makeBuffer(bytes: pairs, length: bytes, options: .storageModeShared))
+        let variants = [
+            ("live", ShaderSources.macPolyShadersMSL, MTLLanguageVersion.version2_4, "facetFit(p.x, p.y).yz"),
+            ("final", PathTracerShaderSources.pathTracerMSL, MTLLanguageVersion.version3_1,
+             "ptSurfaceEnergy(p.x, p.y, 1.5f, float3(1.0f, 0.45f, 0.0f), 1.0f).xy")
+        ]
+        for (mode, source, version, expression) in variants {
+            let options = MTLCompileOptions()
+            options.languageVersion = version
+            let library = try device.makeLibrary(source: source + """
+
+            kernel void sampleGGX(device const float2 *input [[buffer(0)]],
+                                  device float2 *output [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+                float2 p = input[i];
+                output[i] = \(expression);
+            }
+            """, options: options)
+            let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "sampleGGX")))
+            let output = try XCTUnwrap(device.makeBuffer(length: bytes, options: .storageModeShared))
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(input, offset: 0, index: 0)
+            encoder.setBuffer(output, offset: 0, index: 1)
+            encoder.dispatchThreads(MTLSize(width: pairs.count, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            guard command.status == .completed else { return XCTFail("\(mode) GGX probe failed") }
+            let values = output.contents().bindMemory(to: SIMD2<Float>.self, capacity: pairs.count)
+            for (i, p) in pairs.enumerated() {
+                let fit = CalibratedGloss.directionalFit(cosine: p.x, roughness: p.y)
+                let tint: Float = 0.45 + 0.55 / 21
+                let gain = 1 + tint * fit.average * fit.loss / (1 - tint * (1 - fit.average))
+                let expected = mode == "live" ? SIMD2(fit.loss, fit.average) : SIMD2(1 + fit.loss, gain)
+                XCTAssertEqual(values[i].x, expected.x, accuracy: 0.00001, "\(mode) \(p)")
+                XCTAssertEqual(values[i].y, expected.y, accuracy: 0.00001, "\(mode) \(p)")
+            }
+        }
+    }
+
+    func testCalibratedWhiteFurnaceAndWindowGain() {
+        // Independent hemisphere integrals from Scripts/Parity/window_energy.py.
+        for (roughness, cosine, energy) in [(0.65, 1.0, 0.76461258646), (0.14, 0.01, 0.91758198624),
+                                             (1.0, 1.0, 1 - log(2.0)), (0.4, 0.05, 0.92792375847)] {
+            let fit = CalibratedGloss.directionalFit(cosine: Float(cosine), roughness: Float(roughness))
+            XCTAssertEqual(energy * Double(1 + fit.loss), 1, accuracy: 0.0025)
+        }
+        let fit = CalibratedGloss.directionalFit(cosine: 1, roughness: 0.65)
+        let tint: Float = 0.45 + 0.55 / 21
+        let gain = 1 + tint * fit.average * fit.loss / (1 - tint * (1 - fit.average))
+        XCTAssertEqual(gain, 1.12546736, accuracy: 0.0003)
+    }
+
+    func testSharpGGXFitAndSmoothTableTransition() {
+        for m: Float in [0, 0.001, 0.01, 0.3, 1] {
+            for r: Float in [0.035, 0.04, 0.05] {
+                let a = r*r, t = m + 1.43*a
+                let bias: Float = -0.141 + 0.761*a + 1.87*m + 0.995*m*a - 0.921*m*m - 0.661*a*a
+                let fit = CalibratedGloss.directionalFit(cosine: m, roughness: r)
+                XCTAssertEqual(fit.loss, a*a*max(0,1.98*m/max(1e-12,t*t*t) + bias))
+                XCTAssertEqual(fit.average, 1/(1+1.6*a*a))
+            }
+            for r: Float in [0.05, 0.06, 1] {
+                let left = CalibratedGloss.directionalFit(cosine: m, roughness: r.nextDown)
+                let right = CalibratedGloss.directionalFit(cosine: m, roughness: min(1, r.nextUp))
+                XCTAssertEqual(left.loss, right.loss, accuracy: 2e-6)
+                XCTAssertEqual(left.average, right.average, accuracy: 2e-6)
+            }
+        }
+    }
+
     func testTintWeightedGlassPreservesFresnelEnergy() {
         let tints: [SIMD3<Float>] = [.zero, [0.001,0,0], [0.12,0.76,0.65], .one]
         for tint in tints {

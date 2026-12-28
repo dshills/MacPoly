@@ -103,7 +103,9 @@ public enum TemporalTransport {
         let compared = try span.map { (open: try packet(at: $0.before), close: try packet(at: $0.after)) }
         var vectors: TemporalVectors?
         let calibrated = opening.calibratedLighting || plan.calibrated
-        let revision = calibrated ? "v11" : (backend == "cpu" ? "v6" : "v5")
+        // Both lighting modes use the corrected GGX weights. Preserve
+        // checkpoints from the unchanged legacy lighting path.
+        let revision = calibrated || opening.realisticSurfaces ? "v12" : (backend == "cpu" ? "v6" : "v5")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         let sky = opening.environment.fullSkyLight && backend != "cpu" ? "-sky-v2" : ""
         // Hair, cloth, height fog or a small panel may enter the picture after the shutter opens.
