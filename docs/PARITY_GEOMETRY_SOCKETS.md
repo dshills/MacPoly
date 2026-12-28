@@ -16,6 +16,8 @@ For example, instance a cluster containing a box and three shared saplings twice
 
 **Start** and **Count** independently select a contiguous range in the incoming flattened placement stream. **All remaining placements** includes every placement from Start onward. A count of zero affects none. The range acts on leaf placements, so it can split a cluster. Remaining levels are stored per prototype batch alongside the composed leaf transforms. The existing triangle and placement limits still apply.
 
+When realizing in stages, each pass keeps the existing vertices first, even if they have no faces. It appends the newly selected copies in incoming order. A copy with only loose vertices contributes an empty face range and keeps its stable ID. The memory limit includes both the existing geometry and the selected copies.
+
 ### Choose individual copies
 
 Open the field editor on **Realize Instances**. Pick **Every Nth Copy**, **Random Share**, **Above a Height**, or **Alternating Depth** from **Presets**. The first preset counts from index zero. Set Every to 4 to realize copies 0, 4, 8 and so on. Start and Count further narrow the selection without renumbering copies. Apply to save the field or remove it to return to range controls.

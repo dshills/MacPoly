@@ -96,6 +96,9 @@ public struct GeometryInstanceSet: Sendable {
         }
         let stop = start + (count ?? total - start)
         let limit = min(maxTriangles, MeshBudget.triangles)
+        // A previous pass may have realized only loose vertices or edges.
+        // Keep the same nonempty base for budgeting and for the actual join.
+        let base = base.flatMap { $0.vertexCount > 0 ? $0 : nil }
         var triangles = base.map(ModifierStackEvaluator.derivedTriangleCount(of:)) ?? 0
         var bytes = base?.estimatedMemoryBytes ?? 0
         var slices: [(Self, Range<Int>)] = []
@@ -118,7 +121,8 @@ public struct GeometryInstanceSet: Sendable {
         }
         // A mesh can contain only loose vertices or edges. The byte budget
         // above still charges each copy even when it contributes no triangles.
-        guard limit > 0, triangles <= limit, triangles > 0 || !slices.isEmpty else {
+        guard limit > 0, triangles <= limit, bytes <= Self.realizationByteLimit,
+              base != nil || !slices.isEmpty else {
             throw PolyCoreError.invalidOperation("Invalid realized mesh size.")
         }
         let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes * 3), priority: .foreground)
@@ -138,7 +142,7 @@ public struct GeometryInstanceSet: Sendable {
             }
             if level == levels.count { levels.append(pending) } else { levels[level] = pending }
         }
-        if let base, base.faceCount > 0 { try append(base); faceOffset = base.faceCount }
+        if let base { try append(base); faceOffset = base.faceCount }
         for (set, range) in slices {
             for p in set.placements[range] {
                 try Task.checkCancellation()
