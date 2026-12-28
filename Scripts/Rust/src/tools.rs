@@ -4742,6 +4742,27 @@ impl Fields for InspectBlendTool<'_> {
     }
 }
 
+/// The settings of `Tools::convert_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct ConvertBlendTool<'a> {
+    /// Path for a new .macpoly project. Existing files are refused.
+    pub destination: &'a str,
+    /// Path to the local .blend file.
+    pub path: &'a str,
+    /// Accept reviewed conversion losses (default false). Required for library access.
+    pub accept_losses: Option<bool>,
+    /// Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+    pub library_root: Option<&'a str>,
+}
+impl Fields for ConvertBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("destination", &self.destination);
+        out.field("path", &self.path);
+        out.optional("acceptLosses", &self.accept_losses);
+        out.optional("libraryRoot", &self.library_root);
+    }
+}
+
 /// The settings of `Tools::import_scene`.
 #[derive(Clone, Copy, Default)]
 pub struct ImportSceneTool<'a> {
@@ -15677,6 +15698,11 @@ impl Tools<'_> {
     /// Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
     pub fn inspect_blend(&self, settings: InspectBlendTool) -> Result<ToolReply> {
         self.0.tool("inspect_blend", &settings)
+    }
+
+    /// Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+    pub fn convert_blend(&self, settings: ConvertBlendTool) -> Result<ToolReply> {
+        self.0.tool("convert_blend", &settings)
     }
 
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.

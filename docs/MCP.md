@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (460 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (461 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 Use [Character Studio](CHARACTER_STUDIO_MCP.md) to build a draft, [compare portrait previews](CHARACTER_STUDIO_MCP.md#preview-and-measure-before-insertion) and [review a rigged GLB](CHARACTER_STUDIO_MCP.md#review-a-rigged-glb) before saving. You can also measure, edit and photograph a character already in the scene.
@@ -18,6 +18,14 @@ For a rainy shot, call `make_realistic` with `{"weather":"rain"}`. Snow works th
 ## Inspect a Blender project
 
 Find `inspect_blend` with `tools_find` and call it with `{"path":"/path/to/Study.blend"}`. Review the source digest, resources, editable controls and conversion losses before opening the file in the app. Inspection leaves the scene unchanged. See [native, CLI and scripting examples](PARITY_BLEND_INSPECT.md#automation-coverage).
+
+## Convert a Blender project
+
+After reviewing the losses, use **File → Inspect Blender Project… → Convert to MacPoly…**. To include linked material values and armature rest data, choose **Choose Library Folder…** and authorize the folder containing the project and its direct libraries. Without access, linked slots can be empty.
+
+Call `convert_blend` with `{"path":"/work/Study.blend","destination":"/work/Study.macpoly","acceptLosses":true,"libraryRoot":"/work"}` or use `scene.tools.convert_blend(path="/work/Study.blend", destination="/work/Study.macpoly", accept_losses=True, library_root="/work").result` in Python. Omit the library folder to leave linked files closed. Losses and library access each require explicit approval. The new package is verified before publication. The tool returns the source inventory and leaves the source, open document and undo history unchanged.
+
+Scripts need `tools.run` and folder access for the source, destination and any library root. Preview and confined scripts cannot convert. For CLI script runs use a separate `--output` path for the script’s own project. See [Blender project conversion](PARITY_BLEND.md).
 
 ## Save a Blender scene copy
 

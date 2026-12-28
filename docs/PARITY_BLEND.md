@@ -251,11 +251,23 @@ macpoly blend convert Stage.blend WithRig.macpoly --accept-losses --library-root
 macpoly blend edit Stage.blend changes.json Stage-variation.blend
 ```
 
+### Convert a linked project
+
+Review the source inventory before accepting losses. In the app use **File → Inspect Blender Project…**. In MCP call `inspect_blend` with the source path. In Python use `scene.tools.inspect_blend(path="Library.blend").result`. These checks leave the project and its libraries untouched.
+
+| Route | Save a separate package with linked material values |
+| --- | --- |
+| Native | Choose **Convert to MacPoly… → Choose Library Folder…**. Select the folder containing the source and libraries, then **Allow Access**. Choose a fresh `Converted.macpoly` and **Accept Losses and Save**. |
+| MCP | Call `convert_blend` with `{"path":"/work/Library.blend","destination":"/work/Converted.macpoly","acceptLosses":true,"libraryRoot":"/work"}`. |
+| Python | Call `scene.tools.convert_blend(path="Library.blend", destination="Converted.macpoly", accept_losses=True, library_root=".").result`. |
+
+A script needs `tools.run`, a folder grant covering these paths and a separate script output. Confined scripts and previews cannot publish a conversion. The app opens the new package after a successful save. Cancelling the library decision, folder picker or destination picker stops conversion. For a copy without library access, select **Continue Without Libraries** or omit the library root in automation. Linked material assignments then become empty slots.
+
 Convert to a fresh `.macpoly` package. Omit `--accept-losses` for a conversion that refuses declared losses. Inspection never resolves external links. With `--library-root`, conversion reads up to eight direct relative Blender libraries inside the chosen directory, each at most 64 MiB. It copies matching armature rest data and the values of assigned static materials into the new package. A missing file, symlink, absolute library path or path outside the chosen root aborts the authorized conversion.
 
 Linked materials must be direct ID references to local material records in that library. The reader matches the library and material name together and assigns a unique local name on collision. It accepts constant material factors or a single Principled surface with constant inputs. Missing materials, animation, additional shader links and unsupported surfaces abort the authorized conversion. The copy has no live link to the library. The returned inventory describes the original source without library access. Its slot warnings predict the result **without** a root.
 
-Only the CLI exposes this grant. In **File → Inspect Blender Project**, desktop conversion leaves linked slots unresolved. MCP `inspect_blend` and Python `scene.tools.inspect_blend(path="Study.blend")` support read-only review. Native, MCP and scripting support for authorizing library conversion remains incomplete.
+### Edit a Blender copy
 
 For copy edits, use the exact `sourceSHA256` and control paths returned by inspection. This example corresponds to the Q32 generated project.
 

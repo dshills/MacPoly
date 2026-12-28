@@ -282,6 +282,43 @@ final class ScriptToolsTests: XCTestCase {
         }
     }
 
+    func testConvertBlendRequiresEveryFolderAndARegularScriptRun() throws {
+        let work = folder.appendingPathComponent("Work"), other = folder.appendingPathComponent("Other")
+        for dir in [work, other] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let copy = work.appendingPathComponent("Copy.macpoly")
+        let scene = DocumentSnapshot.makeDefault()
+        let settings = #"{"path":"Source.blend","destination":"Copy.macpoly","acceptLosses":true}"#
+        var denied = try session(scene, folder: work, permissions: "[]")
+        XCTAssertEqual(try refusal(&denied, "convert_blend", settings).code, "not_permitted")
+        for restricted in [MCPScriptTools(folder: work, isConfined: true), MCPScriptTools(folder: work, preview: true)] {
+            XCTAssertThrowsError(try restricted.prepare("convert_blend", settings: Data(settings.utf8))) {
+                XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted)
+            }
+        }
+        var granted = try session(scene, folder: work, permissions: #"["tools.run"]"#)
+        try tool(&granted, "export_blend", #"{"outputPath":"Source.blend","acceptLosses":true}"#)
+        try FileManager.default.createSymbolicLink(at: work.appendingPathComponent("Link"), withDestinationURL: other)
+        allowsFolders = false
+        for outside in [
+            #"{"path":"../Other/File.blend","destination":"Copy.macpoly","acceptLosses":true}"#,
+            #"{"path":"Source.blend","destination":"../Other/Copy.macpoly","acceptLosses":true}"#,
+            #"{"path":"Source.blend","destination":"Link/nested/Copy.macpoly","acceptLosses":true}"#,
+            #"{"path":"Source.blend","destination":"Copy.macpoly","acceptLosses":true,"libraryRoot":".."}"#
+        ] {
+            asked.removeAll()
+            XCTAssertEqual(try refusal(&granted, "convert_blend", outside).code, "not_permitted")
+            XCTAssertEqual(asked.count, 1)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        }
+        XCTAssertEqual(asked.last, .folder(folder.standardizedFileURL))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: other.path).isEmpty)
+        let receipt = try XCTUnwrap(try tool(&granted, "convert_blend", settings)["result"] as? [String: Any])
+        XCTAssertEqual((receipt["sourceSHA256"] as? String)?.count, 64)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        _ = try send(&granted, "session.finish", "{}")
+        XCTAssertEqual(granted.outcome()?.changesProject, false)
+    }
+
     func testFilesAskOncePerFolder() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var session = try session(.makeDefault(), folder: folder)

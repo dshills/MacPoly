@@ -1,4 +1,4 @@
-"""Exercise the native Blender inspection and Cancel path without showing a window."""
+"""Check Blender inspection and authorized conversion on four routes with disposable files."""
 import argparse
 import hashlib
 import json
@@ -15,25 +15,27 @@ def require(ok, message):
         raise RuntimeError(str(message))
 
 
-def check_automation(cli, work, call, source, inventory):
-    def tool(name, **arguments):
-        return "tools/call", dict(name=name, arguments=arguments)
-
-    path = str(source)
-    requests = [
-        ("initialize", dict(protocolVersion="2025-03-26", capabilities={}, clientInfo=dict(name="BlendCheck", version="1"))),
-        tool("tools_find", query="inspect Blender project"),
-        tool("tools_run", tool="inspect_blend", settings=dict(path=path)),
-        tool("inspect_blend", path=path, acceptLosses=True),
-        tool("inspect_blend", path=str(work / "Broken.blend")),
-    ]
+def mcp(cli, call, *tools):
+    requests = [("initialize", dict(protocolVersion="2025-03-26", capabilities={},
+                                    clientInfo=dict(name="BlendCheck", version="1")))]
+    requests.extend(("tools/call", dict(name=name, arguments=args)) for name, args in tools)
     lines = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=method, params=params)) + "\n"
                     for i, (method, params) in enumerate(requests, 1))
     replies = {row["id"]: row["result"] for row in map(json.loads, call(cli, "mcp", stdin=lines).splitlines())}
-    found = json.loads(replies[2]["content"][0]["text"])["tools"][0]
+    return [replies[i] for i in range(2, len(requests) + 1)]
+
+
+def check_automation(cli, work, call, source, inventory):
+    path = str(source)
+    discovery, result, invalid, broken = mcp(
+        cli, call, ("tools_find", dict(query="inspect Blender project")),
+        ("tools_run", dict(tool="inspect_blend", settings=dict(path=path))),
+        ("inspect_blend", dict(path=path, acceptLosses=True)),
+        ("inspect_blend", dict(path=str(work / "Broken.blend"))))
+    found = json.loads(discovery["content"][0]["text"])["tools"][0]
     require(found["name"] == "inspect_blend" and found["annotations"]["readOnlyHint"], found)
-    require(json.loads(replies[3]["content"][0]["text"]) == inventory, "MCP inventory differs from CLI")
-    require(replies[4]["isError"] and replies[5]["isError"], "MCP accepted conversion settings or broken input")
+    require(json.loads(result["content"][0]["text"]) == inventory, "MCP inventory differs from CLI")
+    require(invalid["isError"] and broken["isError"], "MCP accepted conversion settings or broken input")
 
     script = work / "inventory.py"
     script.write_text(f'''import macpoly
@@ -46,6 +48,94 @@ with macpoly.script("Review Blender materials", needs=["tools.run"]) as scene:
     require("tools.run" in call(*command, "--files", work, code=3), "Missing tools.run refusal")
     require("--files" in call(*command, "--allow", "tools.run", code=3), "Missing folder refusal")
     call(*command, "--allow", "tools.run", "--files", work)
+
+
+def check_package(package):
+    """Measure the saved values directly. The fixture uses binary fractions."""
+    expected = {"Green": [.125, .5, .25, 1], "Border": [.5, .125, .75, 1], "Local": [.5, .25, .125, 1]}
+    assignments = {"Left": ["Green", "Local", None, None, "Local", None],
+                   "Right": [None, "Border", None, "Green", None, "Local"]}
+    materials = [json.loads(path.read_text()) for path in (package / "materials").glob("*.json")]
+    names = {m["id"]: m["name"] for m in materials}
+    colors = {m["name"]: m["baseColorFactor"] for m in materials}
+    require(len(materials) == len(names) == 3 and None not in names and colors == expected, (package, materials))
+    objects = json.loads((package / "scene.json").read_text())["objects"]
+    require(len(objects) == 2 and objects[0]["meshID"] and objects[0]["meshID"] == objects[1]["meshID"],
+            (package, "missing shared mesh"))
+    slots = {o["name"]: [names[i] if i is not None else None for i in o["materialSlots"]] for o in objects}
+    require(slots == assignments, (package, slots))
+    return dict(colors=colors, slots=slots)
+
+
+def check_conversion(cli, probe, call, work, source, inventory, inspection):
+    targets = {name: work / f"{name}.macpoly" for name in ("Native", "CLI", "MCP", "Python")}
+    flags = ["--accept-losses", "--library-root", work]
+    settings = dict(path=str(source), destination=str(targets["MCP"]), libraryRoot=str(work))
+    script = work / "convert.py"
+
+    def python(label, *, approved=True, preview=False, grant=True, allow=True, code=3):
+        script.write_text(f'''import macpoly
+with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
+    report = scene.tools.convert_blend(path="Library.blend", destination="Python.macpoly",
+                                       library_root=".", accept_losses={approved}).result
+    if report != {inventory!r}:
+        raise RuntimeError("Python conversion inventory differs from inspection")
+''')
+        output = work / f"{label}-session.macpoly"
+        mode = ["--preview"] if preview else ["--output", output]
+        result = call(cli, "script", "run", script, "--libraries", ROOT / "Scripts", "--json", *mode,
+                      *(["--allow", "tools.run"] if allow else []), *(["--files", work] if grant else []), code=code)
+        require(output.is_dir() == (code == 0), (label, "unexpected script session output"))
+        return result
+
+    # The palette is still offline. Explicitly requesting library resolution
+    # must fail here, even though an approved no-library conversion is possible.
+    call(probe, source, targets["Native"], code=1)
+    call(cli, "blend", "convert", source, targets["CLI"], *flags, code=3)
+    offline, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
+    require(offline["isError"], "MCP silently dropped offline materials")
+    python("offline")
+    require(not any(work.rglob("*.macpoly")), "Published with an offline library")
+    (work / "Palette.offline").rename(work / "Palette.blend")
+
+    call(cli, "blend", "convert", source, targets["CLI"], "--library-root", work, code=4)
+    found, refused = mcp(cli, call, ("tools_find", dict(query="convert_blend")),
+                         ("convert_blend", dict(settings, acceptLosses=False)))
+    tool = json.loads(found["content"][0]["text"])["tools"][0]
+    require(tool["name"] == "convert_blend" and tool["annotations"]["readOnlyHint"] is False, tool)
+    require(refused["isError"] and "acceptLosses" in refused["content"][0]["text"], refused)
+    python("decline", approved=False)
+    python("preview", preview=True)
+    require("--files" in python("no-folder", grant=False), "Missing conversion folder refusal")
+    require("tools.run" in python("no-tools", allow=False), "Missing conversion permission refusal")
+    require(not any(work.rglob("*.macpoly")), "Conversion refusal created a package")
+
+    native = json.loads(call(probe, source, targets["Native"]))
+    require(native["inspection"] == inspection and native["folderCancel"] == "unchanged"
+            and Path(native["destination"]) == targets["Native"], "Native review, folder Cancel or destination differed")
+    command = [cli, "blend", "convert", source, targets["CLI"], *flags]
+    require(json.loads(call(*command)) == inventory, "CLI conversion inventory changed")
+    request = ("convert_blend", dict(settings, acceptLosses=True))
+    saved, = mcp(cli, call, request)
+    require(not saved["isError"] and json.loads(saved["content"][0]["text"]) == inventory, saved)
+    python("success", code=0)
+    measurements = {}
+    for name, package in targets.items():
+        call(cli, "validate", package, "--json")
+        measurements[name] = check_package(package)
+
+    def fingerprints():
+        return {p.relative_to(work): hashlib.sha256(p.read_bytes()).hexdigest()
+                for package in targets.values() for p in package.rglob("*") if p.is_file()}
+
+    published = fingerprints()
+    call(*command, code=5)
+    conflict, = mcp(cli, call, request)
+    require(conflict["isError"] and "destination" in conflict["content"][0]["text"], conflict)
+    python("conflict")
+    require(published == fingerprints(), "A refused conversion changed package contents")
+    return dict(routes=list(measurements), **measurements["Native"], folderCancel="unchanged",
+                offlineRefused=True, overwriteRefused=list(targets), previewRefused=True)
 
 
 def run(derived, blender, work):
@@ -88,6 +178,7 @@ def run(derived, blender, work):
         return {p.relative_to(work): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in work.rglob("*.blend")}
 
+    originals = files()
     for online in (True, False):
         if not online:
             palette = palette.rename(work / "Palette.offline")
@@ -102,7 +193,9 @@ def run(derived, blender, work):
         require(before == files() and original == source.read_bytes() and library == palette.read_bytes(),
                 "Inspection modified a project or wrote a copy")
         require(not any(work.rglob("*.macpoly")), "Refusal or Cancel created a package")
-    return dict(controller="inspectBlend", response="Cancel", alerts=2, activation=False,
+    conversion = check_conversion(cli, probe, call, work, source, inventory, text)
+    require(files() == originals, "Conversion changed the Blender files")
+    return dict(controller="inspectBlend", response="Cancel", alerts=2, activation=False, conversion=conversion,
                 sourceSHA256=inventory["sourceSHA256"], conversionLosses=losses,
                 matchingInventories=["CLI", "stdio MCP", "Python"], discoveryVerified=True, grantsVerified=True,
                 offlineInventoryMatched=True, documentUnchanged=True, inputFilesUnchanged=True)

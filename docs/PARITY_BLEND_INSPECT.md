@@ -3,7 +3,7 @@
 Use **File → Inspect Blender Project…** or drop a Blender file into a MacPoly window. Read the conversion losses above the resource list. The list shows up to 1,000 resources. The warnings include affected objects, meshes, one-based slot numbers, DATA or OBJECT links and available material names. A DATA slot reads from the mesh. An OBJECT override belongs to the individual object. Two slots can look identical until someone repaints the mesh.
 
 - **Cancel** leaves the open document and the Blender file unchanged.
-- **Convert to MacPoly…** asks for a new package. Choosing a destination accepts the displayed losses. Linked materials can become empty slots. Keep the original file and its library.
+- **Convert to MacPoly…** lets you authorize a library folder before saving a new package. **Continue Without Libraries** leaves linked materials unavailable and can leave empty slots. Keep the original file and its library.
 - **Save Blender Copy…** edits the source format in a separate file. See [Blender exchange](PARITY_BLEND.md) for supported edits and relative links.
 
 ## Automation coverage
@@ -29,7 +29,17 @@ with macpoly.script("Check linked materials", needs=["tools.run"]) as scene:
         print(warning)
 ```
 
-For conversion, use the native dialog or `macpoly blend convert`. MCP and the scripting bindings only inspect a Blender source file. The separate `export_blend` tool reviews the current native scene for [export](PARITY_BLEND.md#save-a-new-blender-scene).
+## Recovering linked materials
+
+Review the inventory before approving the losses. The [conversion guide](PARITY_BLEND.md#inspect-convert-or-edit-an-existing-file) covers the native dialog, MCP `convert_blend`, Python `scene.tools.convert_blend` and the CLI. For `Library.blend` linked to `//Palette.blend` in the same folder, grant access only to that folder. This command saves a new package with the supported material values.
+
+```sh
+macpoly blend convert Library.blend Converted.macpoly --accept-losses --library-root .
+```
+
+The CLI, MCP and Python return the original inventory, including warnings for conversion without library access. Open the new package to check what was recovered. Static material values become local copies. Changes to the Blender library no longer update them. A requested library that cannot be read stops conversion.
+
+Conversion writes a separate package. Undo in the original scene does not remove the copy. A script needs `tools.run` and folder grants for the source, destination and library. Preview and confined scripts cannot convert. For example, run `macpoly script run convert.py --allow tools.run --files /work --output /work/Session.macpoly` with the script in `/work`. Give the script session output and the converted package different fresh names. The separate `export_blend` tool reviews the current native scene for [export](PARITY_BLEND.md#save-a-new-blender-scene).
 
 ## Disposable AppKit check
 
@@ -45,6 +55,13 @@ Use `--derived-data` to select a different Debug build and `--blender` to select
 
 The probe generates [the shared-slot fixture](PARITY_BLEND.md#editing-a-shared-material-after-export) in a temporary folder. It checks the native review against the complete CLI warning list and compares the full MCP and Python inventories to the CLI. It runs with the library present and again with it offline. It checks discovery, refusal of a truncated file and conversion settings, and refusal when either the tool permission or the folder grant is missing. Both runs must identify Green in Left's first mesh slot, Border and Green in Right's second and fourth object slots, and Right's link changes in slots 1, 3 and 4. The CLI must refuse unapproved conversion.
 
-Only inside the disposable process, the probe intercepts `NSAlert.runModal()` during `StudioWindowController.inspectBlend`. It captures the controller's read-only text and returns the response for the Cancel button. The check covers document contents, revision, selection, undo count, edited state and file integrity. It does not show a dialog, drive the file picker, click a physical button or exercise the approved native conversion path.
+Only inside the disposable process, the probe intercepts `NSAlert.runModal()` during `StudioWindowController.inspectBlend`. It captures the controller's read-only text and returns the response for the Cancel button. The check covers document contents, revision, selection, undo count, edited state and file integrity. The probe calls the native conversion controller separately with scripted review, folder and destination choices. It checks Cancel at the library decision and folder picker, skipping libraries then cancelling at the destination, and an approved save. It does not display windows or click physical buttons.
 
 With Blender 5.3.0, the two native reviews matched all four CLI warnings in order. The complete inventories from stdio MCP and the Python binding matched the CLI in both library states. Both Cancel responses left the document and files unchanged, and the probe observed no activation or new package.
+
+The conversion check requires all four routes to refuse a missing requested library and an existing destination. It also checks loss refusal, tool discovery, missing script grants, preview refusal and source integrity. Each approved package must pass `macpoly validate`, preserve one shared mesh and contain exactly three materials. The expected linear RGBA values are Green (0.125, 0.5, 0.25, 1), Border (0.5, 0.125, 0.75, 1) and Local (0.5, 0.25, 0.125, 1).
+
+| Object | Slot 1 | Slot 2 | Slot 3 | Slot 4 | Slot 5 | Slot 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Left | Green | Local | Empty | Empty | Local | Empty |
+| Right | Empty | Border | Empty | Green | Empty | Local |

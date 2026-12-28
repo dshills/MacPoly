@@ -54,6 +54,86 @@ final class SceneFileToolTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
 
+    func testConvertBlendRequiresReviewAndPublishesOnlyANewCopy() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("Source.blend"), copy = folder.appendingPathComponent("Copy.macpoly")
+        let original = DocumentSnapshot.makeDefault()
+        try BlendSave.write(snapshot: original, to: source, acceptLosses: true)
+        let bytes = try Data(contentsOf: source)
+        let inventory = try BlendProject(from: source).inventory
+        XCTAssertFalse(inventory.conversionLosses.isEmpty)
+        let scene = DocumentSnapshot.makeEmpty(), current = folder.appendingPathComponent("Open.macpoly")
+        _ = try PackageWriter().write(snapshot: scene, to: current)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene, fileURL: current)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let history = await host.readHistorySummary(), selection = await host.readSelection()
+        XCTAssertEqual(MCPToolGuide.search("convert blender project").first?.name, "convert_blend")
+        XCTAssertEqual(MCPToolGuide.annotations(for: "convert_blend")["readOnlyHint"], .bool(false))
+        XCTAssertTrue(MCPToolGuide.onlyLooks("convert_blend"))
+        func convert(_ extra: [String: JSONValue]) async -> MCPToolCallResult {
+            var args: [String: JSONValue] = ["path": .string(source.path), "destination": .string(copy.path)]
+            args.merge(extra) { _, new in new }
+            return await registry.callTool(name: "convert_blend", arguments: args)
+        }
+        let nested = current.appendingPathComponent("Other.macpoly")
+        let malformed = folder.appendingPathComponent("Broken.blend")
+        try bytes.prefix(40).write(to: malformed)
+        for bad: [String: JSONValue] in [
+            [:], ["acceptLosses": .bool(false)], ["acceptLosses": .string("true")],
+            ["libraryRoot": .string(folder.path)], ["acceptLosses": .bool(true), "libraryRoot": .string("")],
+            ["acceptLosses": .bool(true), "libraryRoot": .string(source.path)],
+            ["acceptLosses": .bool(true), "destination": .string(nested.path)],
+            ["acceptLosses": .bool(true), "destination": .string(folder.appendingPathComponent("copy.bin").path)],
+            ["acceptLosses": .bool(true), "destination": .null], ["acceptLosses": .bool(true), "path": .null],
+            ["acceptLosses": .bool(true), "path": .string(malformed.path)]
+        ] {
+            let result = await convert(bad)
+            XCTAssertTrue(result.isError, "\(bad)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: nested.path))
+        let approved: [String: JSONValue] = ["acceptLosses": .bool(true), "libraryRoot": .string(folder.path)]
+        let saved = await convert(approved)
+        XCTAssertFalse(saved.isError, "\(saved.answer ?? .null)")
+        XCTAssertEqual(saved.answer, try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(inventory)))
+        let reopened = try PackageReader().read(at: copy)
+        XCTAssertFalse(reopened.requiresRepair)
+        XCTAssertEqual(reopened.snapshot.objects.values.map(\.name).sorted(), original.objects.values.map(\.name).sorted())
+        let second = await convert(approved)
+        XCTAssertTrue(second.isError)
+        XCTAssertEqual(try PackageReader().read(at: copy).snapshot.documentID, reopened.snapshot.documentID)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        let after = await host.readSnapshot(), unchanged = await host.readHistorySummary()
+        let stillOpen = await host.readFileURL(), selected = await host.readSelection()
+        XCTAssertEqual(stillOpen, current)
+        XCTAssertEqual(selected, selection)
+        XCTAssertEqual(unchanged, history)
+        XCTAssertEqual(after.semanticHash(), scene.semanticHash())
+        XCTAssertEqual(after.revision, scene.revision)
+    }
+
+    func testLosslessConversionStillNeedsExplicitLibraryAccess() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cube = try DocumentReducer.apply(command: .addPrimitive(name: "Cube", kind: .cube()), to: .makeEmpty(),
+                                             selection: SelectionState()).get().snapshot
+        let source = folder.appendingPathComponent("Cube.blend"), copy = folder.appendingPathComponent("Cube.macpoly")
+        try BlendSave.write(snapshot: cube, to: source, acceptLosses: true)
+        XCTAssertTrue(try BlendProject(from: source).inventory.conversionLosses.isEmpty)
+        let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(), renderEngine: MCPRenderEngine())
+        var args: [String: JSONValue] = ["path": .string(source.path), "destination": .string(copy.path), "libraryRoot": .string(folder.path)]
+        let refused = await registry.callTool(name: "convert_blend", arguments: args)
+        XCTAssertTrue(refused.isError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        args["libraryRoot"] = nil
+        let done = await registry.callTool(name: "convert_blend", arguments: args)
+        XCTAssertFalse(done.isError, "\(done.answer ?? .null)")
+        XCTAssertEqual(try PackageReader().read(at: copy).snapshot.objects.values.map(\.name), ["Cube"])
+    }
+
     func testAChangedFileReplacesItsEarlierImport() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = folder.appendingPathComponent("Crate.glb")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

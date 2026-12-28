@@ -11266,6 +11266,36 @@
       "summary" : "Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed."
     },
     {
+      "changes" : false,
+      "name" : "convert_blend",
+      "settings" : {
+        "properties" : {
+          "acceptLosses" : {
+            "description" : "Accept reviewed conversion losses (default false). Required for library access.",
+            "type" : "boolean"
+          },
+          "destination" : {
+            "description" : "Path for a new .macpoly project. Existing files are refused.",
+            "type" : "string"
+          },
+          "libraryRoot" : {
+            "description" : "Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Path to the local .blend file.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "path",
+          "destination"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert."
+    },
+    {
       "changes" : true,
       "name" : "import_scene",
       "settings" : {

@@ -4842,6 +4842,7 @@ internal struct MCPToolRegistry: Sendable {
                 return try await handleCADLink(name, arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
             case "inspect_blend": return try handleInspectBlend(arguments)
+            case "convert_blend": return try handleConvertBlend(arguments)
             case "import_scene": return try await handleImportScene(arguments)
             case "motion_cache": return try await handleMotionCache(arguments)
             case "import_fbx": return try await importFile(arguments, formats: [.fbx], replaces: false)

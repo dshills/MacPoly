@@ -2780,6 +2780,17 @@ export interface InspectBlendTool {
   readonly path: string;
 }
 
+export interface ConvertBlendTool {
+  /** Path for a new .macpoly project. Existing files are refused. */
+  readonly destination: string;
+  /** Path to the local .blend file. */
+  readonly path: string;
+  /** Accept reviewed conversion losses (default false). Required for library access. */
+  readonly acceptLosses?: boolean;
+  /** Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed. */
+  readonly libraryRoot?: string;
+}
+
 export interface ImportSceneTool {
   /** Files to read, at most 64. */
   readonly paths: readonly string[];
@@ -9376,6 +9387,11 @@ export class Tools {
   /** Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed. */
   inspectBlend(settings: InspectBlendTool): Promise<ToolReply> {
     return this.session.tool("inspect_blend", settings);
+  }
+
+  /** Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert. */
+  convertBlend(settings: ConvertBlendTool): Promise<ToolReply> {
+    return this.session.tool("convert_blend", settings);
   }
 
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */

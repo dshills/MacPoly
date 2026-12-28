@@ -3436,6 +3436,22 @@ static inline mp_tool_reply mp_tool_inspect_blend(mp_scene *scene, mp_tool_inspe
 }
 
 typedef struct {
+    const char *destination; /* Required. Path for a new .macpoly project. Existing files are refused. */
+    const char *path; /* Required. Path to the local .blend file. */
+    mp_flag accept_losses; /* Accept reviewed conversion losses (default false). Required for library access. */
+    const char *library_root; /* Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed. */
+} mp_tool_convert_blend_settings;
+/* Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert. */
+static inline mp_tool_reply mp_tool_convert_blend(mp_scene *scene, mp_tool_convert_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "destination", settings.destination);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "acceptLosses", settings.accept_losses);
+    mp_set_text(&w, "libraryRoot", settings.library_root);
+    return mp_tool(scene, "convert_blend", mp_end(&w));
+}
+
+typedef struct {
     mp_texts paths; /* Required. Files to read, at most 64. */
     const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
     mp_flag add_new; /* With earlier replace, also add objects that only the file has now (default true). */

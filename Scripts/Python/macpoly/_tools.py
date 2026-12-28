@@ -1973,6 +1973,16 @@ class Tools:
         """
         return self._run('inspect_blend', {"path": path})
 
+    def convert_blend(self, *, destination: str, path: str, accept_losses: bool | None = None, library_root: str | None = None) -> Any:
+        """Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+
+        destination: Path for a new .macpoly project. Existing files are refused.
+        path: Path to the local .blend file.
+        accept_losses: Accept reviewed conversion losses (default false). Required for library access.
+        library_root: Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+        """
+        return self._run('convert_blend', {"destination": destination, "path": path, "acceptLosses": accept_losses, "libraryRoot": library_root})
+
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 

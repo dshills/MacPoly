@@ -1,5 +1,7 @@
 import AppKit
 import PolyCore
+import PolyExchange
+import PolyStorage
 @testable import MacPoly
 
 // Only this disposable executable installs the replacement. Capture the
@@ -34,9 +36,48 @@ struct InspectionProbe {
         controller.inspectBlend(source)
     }
 
+    static func convert(_ source: URL, to destination: URL, with controller: StudioWindowController) throws {
+        let project = try BlendProject(from:source)
+        let folder = source.deletingLastPathComponent()
+        let buttons = ["Continue Without Libraries", "Cancel", "Choose Library Folder…"]
+        var folders = 0, destinations = 0
+        func save(_ choice: NSApplication.ModalResponse, root: URL?, target: URL?) throws -> URL? {
+            try controller.saveBlendConversion(project,from:source,review:{ alert in
+                require(alert.buttons.map(\.title) == buttons, "Expected the library access decision")
+                return choice
+            },chooseLibrary:{
+                folders += 1
+                return root
+            },chooseDestination:{ name in
+                destinations += 1
+                require(name == source.deletingPathExtension().lastPathComponent + ".macpoly", "Wrong package name")
+                return target
+            })
+        }
+
+        let cancelled = try save(.alertSecondButtonReturn,root:nil,target:nil)
+        require(cancelled == nil && folders == 0 && destinations == 0, "Cancel advanced to a picker")
+        let declined = try save(.alertFirstButtonReturn,root:nil,target:nil)
+        require(declined == nil && folders == 0 && destinations == 1, "Skipping libraries requested folder access")
+        let cancelledFolder = try save(.alertThirdButtonReturn,root:nil,target:nil)
+        require(cancelledFolder == nil && folders == 1 && destinations == 1, "Cancel chose a package destination")
+        guard !FileManager.default.fileExists(atPath:destination.path) else {
+            throw StorageError.readOnlyDocument(reason:"Choose a fresh destination for the probe.")
+        }
+        let saved = try save(.alertThirdButtonReturn,root:folder,target:destination)
+        require(saved == destination && folders == 2 && destinations == 2, "Missing authorized conversion")
+        let reopened = try PackageReader().read(at:destination).snapshot
+        do {
+            _ = try save(.alertThirdButtonReturn,root:folder,target:destination)
+            require(false,"Overwrote an existing package")
+        } catch StorageError.readOnlyDocument { }
+        let preserved = try PackageReader().read(at:destination).snapshot
+        require(reopened.semanticHash() == preserved.semanticHash(), "Refusal changed the existing package")
+    }
+
     static func main() throws {
         let env = ProcessInfo.processInfo.environment
-        require(CommandLine.arguments.count == 2 && env["MACPOLY_ISOLATED_DEFAULTS"] == "1"
+        require((2...3).contains(CommandLine.arguments.count) && env["MACPOLY_ISOLATED_DEFAULTS"] == "1"
                 && env["MACPOLY_SIMULATE_NO_METAL"] == "1" && env["MACPOLY_RECOVERY_DIR"] != nil,
                 "Run with blend_inspect.py and its isolated environment")
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -72,11 +113,25 @@ struct InspectionProbe {
             require(false, "Missing read-only, scrollable inspection text")
             return
         }
+        var result = ["inspection":text.string]
+        if CommandLine.arguments.count == 3 {
+            let destination = URL(fileURLWithPath:CommandLine.arguments[2])
+            do {
+                try convert(source,to:destination,with:controller)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+            result["destination"] = destination.path
+            result["folderCancel"] = "unchanged"
+            require(!NSApp.isActive && !NSApp.windows.contains(where: { $0.isVisible }),
+                    "Conversion displayed a window or activated the application")
+        }
         require(document.editorState === editor && editor.snapshot.semanticHash() == digest
                 && editor.snapshot.revision == revision && editor.history.undoCount == undos
                 && editor.selection == selection && document.isDocumentEdited == edited,
-                "Cancelling inspection changed the open document")
-        let output = try JSONEncoder().encode(["inspection": text.string])
+                "The Blender probe changed the open document")
+        let output = try JSONEncoder().encode(result)
         print(String(decoding: output, as: UTF8.self))
     }
 }

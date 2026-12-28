@@ -4039,6 +4039,23 @@ func (t Tools) InspectBlend(settings InspectBlendTool) (*ToolReply, error) {
 	return t.scene.Tool("inspect_blend", settings)
 }
 
+// ConvertBlendTool holds the settings of Tools.ConvertBlend.
+type ConvertBlendTool struct {
+	// Path for a new .macpoly project. Existing files are refused.
+	Destination string `json:"destination"`
+	// Path to the local .blend file.
+	Path string `json:"path"`
+	// Accept reviewed conversion losses (default false). Required for library access.
+	AcceptLosses *bool `json:"acceptLosses,omitempty"`
+	// Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+	LibraryRoot *string `json:"libraryRoot,omitempty"`
+}
+
+// ConvertBlend: Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+func (t Tools) ConvertBlend(settings ConvertBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("convert_blend", settings)
+}
+
 // ImportSceneTool holds the settings of Tools.ImportScene.
 type ImportSceneTool struct {
 	// Files to read, at most 64.
