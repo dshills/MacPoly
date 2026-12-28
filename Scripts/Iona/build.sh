@@ -24,6 +24,15 @@ elif [[ "${1:-}" == eyes ]]; then
 elif [[ "${1:-}" == gossamer ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Flax,Gossamer}.swift)
     tool=gossamerpass
+elif [[ "${1:-}" == strandcheck ]]; then
+    sources=(Scripts/Iona/Filaments/Check.swift)
+    tool=strandcheck
+elif [[ "${1:-}" == strandshots ]]; then
+    sources=(Scripts/Iona/Filaments/Shots.swift)
+    tool=strandshots
+elif [[ "${1:-}" == filaments ]]; then
+    sources=(Scripts/Iona/Filaments/main.swift)
+    tool=filamentpass
 elif [[ "${1:-}" == dental ]]; then
     sources=(Scripts/Iona/Dental/main.swift)
     tool=dentalpass

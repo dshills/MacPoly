@@ -270,3 +270,30 @@ done
 Each pair shares a new Iona Laugh take, including the same Open Mouth curve. The control in `before` keeps the prior eight upper teeth. The result in `after` keeps the body mesh, skin and previous expression keys. Oral cavity moves the inner mouth loops back. The two arches carry twelve crowns each and their own gum material. The upper arch retains its mesh and object IDs. Lower teeth and Tongue have separate Jaw follow shapes driven by the downward Open Mouth pad. Tongue lift animates on the laugh take. Tongue forward is available for manual posing.
 
 Use frame 65 on Iona Laugh and frame 70 on Iona Smile with cameras 04 Eyes (square) and 01 Face (4 by 5). The film uses 40–93 at 30 fps. Iona Smile and Iona Idle are retained. The script checks outward winding and verifies the saved clips, property animation and semantic hash after reopening. This is a fitted portrait rig with no automatic dental collision solve or phoneme model.
+
+## Five portraits with individual hair strands
+
+Run in the local worktree with built MacPoly libraries. MASTER is the approved blonde Iona Depth project. INPUT contains the four projects from the dental pass. PHOTOS contains their matched 768 × 1024 Input-Front.png and Input-Side.png pairs in one directory per portrait. Use a new STUDY directory.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh filaments
+bash Scripts/Iona/build.sh strandshots
+mkdir -p "$STUDY/base"
+.build/filamentpass "$MASTER" "$STUDY/base/Iona.macpoly"
+for person in Kenji Priya Evan Amara; do
+    .build/filamentpass "$INPUT/$person/$person.macpoly" "$STUDY/base/$person.macpoly" "$PHOTOS/$person"
+done
+for person in Iona Kenji Priya Evan Amara; do
+    mkdir -p "$STUDY/$person"
+    .build/strandshots "$STUDY/base/$person.macpoly" "$STUDY/$person/$person.macpoly"
+done
+```
+
+The first pass recognizes the calibrated 791,996-vertex skinned hair mesh, reads ordered paired rails as guides and replaces the strips. Long hair keeps its part and wave pattern. Short styles use gradient coherence, local contrast and rear contour from the registered photo pairs. The fixed sampling regions assume these studio portraits, their orientation and a light background. This is a local portrait study. No external model or per-name adjustments are involved.
+
+The dense layer uses individual tapered mesh fibers with strand-aligned UVs and radial normals. A second native groom on the same object carries the fine hairs. Select **01   Strand hair** for grooming or use `mesh_groom` through MCP or scripting. Children, clumping, curl and frizz affect the fine layer. The Breeze and Settle curves tilt root frames on the active take. The remaining fibers follow the rig. This motion is keyed and does not simulate collisions. The Metal path tracer approximates internal scattering. Preserve mesh topology for grooming and portrait edits.
+
+The optional second pass adds cameras 07, 08 and 09 with an 86 mm lens. Compare front and profile at frame 24 in 4:5, or play the orbit from frame 24 to 68. It appends two camera tracks, preserves existing tracks and verifies the 45 reopened poses against the render views. Both passes require a new output path.
+
+Build the optional edit check with `bash Scripts/Iona/build.sh strandcheck`. Run `.build/strandcheck "$STUDY/Iona/Iona.macpoly" "$STUDY/Edited.macpoly"` to change the groom on a disposable copy, check undo and redo, measure both key displacements and verify the reopened edit. Omit the last argument to skip writing a copy.
