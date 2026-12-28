@@ -199,3 +199,19 @@ Blender 5.3.0 and the MacPoly Debug evaluator agreed on winding for **12 of 12 s
 **Object Info** keeps the original face loops when moving the source into host space. Under reflection, the geometric normal follows the cross product of the transformed edges. MacPoly transforms custom split normals by the inverse transpose, normalizes them and changes their sign with the winding correction. Independent CPU tests check a tilted custom normal, UV seams, corner colors, material slots and persistent IDs. Two reflected Object Info steps cancel. Ordinary transforms and Collection Info retain their previous winding behavior.
 
 A shared copy keeps its prototype and defers this correction until realization. The Metal viewport still adjusts front-face culling for negative placement determinants. A retained copy and a realized mesh can therefore expose different faces with culling enabled. This comparison covers evaluated geometry. It does not verify viewport shading or Blender custom normals.
+
+A separate M1 Pro check with Blender 5.3.0 at `b1167747b` compared a retained instance with its explicitly realized mesh. In each mirrored case, world signed volume stayed the same. After transforming Blender’s polygon normals into world space by the inverse transpose, four of four normals pointed outward for the retained instance and zero of four for the realized mesh. This measurement did not test culling.
+
+### Reopen a mirrored mesh on all three routes
+
+With the arm64 Debug app and CLI built, run `python3 Scripts/Parity/object_info_surfaces.py --out <fresh-directory> --derived-data <DerivedData>`. The disposable source contains a tetrahedron named **Mirror** and the default **Cube** as the host.
+
+| Route | Edit on Cube |
+| --- | --- |
+| Native editor controller | **Geometry Nodes → From the Scene → Object Info**. Choose **Mirror** and **Where It Is in the Scene**. Connect directly to **Group Output** with **Shared Copy** off. With it on, insert **Realize Instances**. |
+| MCP | `geo_nodes_edit_graph` with `objectInfo`, `object: "Mirror"`, `space: "relative"` and `asInstance` false or true. Add `realizeInstances` for the shared case. |
+| Python | `scene.tools.geo_nodes_edit_graph(object="Cube", steps=steps)` with the same settings and links. |
+
+Each route saves both graphs. The probe reopens all six projects, checks the source and settings, then measures the evaluated host. The tetrahedron has base area 1 and height 3. Scaling it by (−1.5, 0.75, 2) predicts signed volume **−2.25**. The check also requires the four translated vertices, six edges, four oriented triangles and twelve corners. It exercises one native undo per graph, MCP undo and redo, and refusal of a Realize Instances node wired to itself on all three routes. The native check calls the editor controller directly. It does not exercise pointer interaction or rendering.
+
+The Debug run at `1175313ca` measured **−2.25 in all six reopened projects**. Both undo checks passed and all three routes refused the cycle. The output directory contains the saved projects, raw geometry in `captures.json` and the measurements in `report.json`.
