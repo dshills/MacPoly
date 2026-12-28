@@ -274,7 +274,7 @@ These are equal-sample comparisons. Extra paths survive through glass, so a fixe
 
 ### CPU window renders at the same deadline
 
-The CPU tracer now tests each placement’s world bounds before transforming a ray into a shared mesh. Oblique rays test three slabs together. Parallel rays retain an explicit on-plane check. Bounds allow a small rounding margin, while triangles still apply the exact near and far limits. The integrator skips area-light scoring when there are no panels and avoids the opaque reflection fit for fully transmissive glass without explicit lamps.
+The CPU tracer now tests each placement’s world bounds before transforming a ray into a shared mesh. Oblique rays test three slabs together. Parallel rays retain an explicit on-plane check. When two slab endpoints round apart by a small amount, the CPU rechecks the interval with direct division. Triangles still apply the exact near and far limits. The integrator skips area-light scoring when there are no panels and avoids the opaque reflection fit for fully transmissive glass without explicit lamps.
 
 The independent ray tests compare hits with six box planes. A separate two-box test targets a scaled face at exactly t = 100 and its grazing edge. The first optimization missed both because world-space reciprocals rounded the entry up. The corrected traversal finds them and rejects the face at the previous representable far limit.
 
@@ -299,3 +299,62 @@ Each trial warms up once and then renders full 48 × 48 frames in blocks of eigh
 On an M4 Pro, all 87,552 overlapping pixel averages agreed exactly. At the same sample count the median of the four paired throughput ratios was 1.110. At 12 seconds the medians were 80 and 92 samples per pixel, grain 0.000464 and 0.000432, and relative image RMSE 6.98% and 6.53% against the same Cycles holdout. Concurrent CPU tests affected wall time, especially in the third pair. The measurements apply to this Debug CPU fixture only. Per-channel equality, optimized builds and GPU throughput require separate checks.
 
 The M1 mini repeated the same 48 × 48 room at a fixed 64 samples per pixel, with two rows in flight. Each arm64 Debug build ran one warmup and nine measurements cycling through starts 0, 64 and 128. From `4f4ea6a68` to `aa250e046`, median frame time fell from 6.314 to 5.430 seconds (14.0%). Median tracing time fell from 5.761 to 4.877 seconds. Preparation took 0.551 and 0.552 seconds respectively. All 6,912 saved mean RGB intensities agreed exactly.
+
+### Measuring Release CPU and Metal performance
+
+Use the tracked scheme to build the production libraries. The standalone probe uses their public interfaces. Release has Swift whole-module optimization (`-O`), C++ optimization level 3 and testability disabled. The Metal path requires a device with ray tracing and fails if one is unavailable. Run the comparison on a Mac with the 24-seed Cycles reference described above. Use a fresh output directory.
+
+```sh
+xcodebuild build -project MacPoly.xcodeproj -scheme MacPoly-Focused-MetalTests \
+  -configuration Release -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath "$PWD/.build/DerivedData" -jobs 3
+prod="$PWD/.build/DerivedData/Build/Products/Release"
+xcrun swiftc -swift-version 6 -O -parse-as-library -target arm64-apple-macos15.0 \
+  -I "$prod" -L "$prod" -I Sources/PolyGeometry/include Scripts/Parity/window_release.swift \
+  -lPolyMetal -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
+  -framework Metal -framework MetalKit -framework SceneKit -framework ModelIO -o .build/window-release
+python3 -B Scripts/Parity/window_release_tests.py
+python3 -B Scripts/Parity/window_release.py .build/window-release \
+  "$out/holdout/report.json" "$out/release" --seconds 2
+.build/window-release metal 256 0 0 "$out/metal-256.json"
+.build/window-release cpu2 48 0 0 "$out/rows-48.json"
+```
+
+The executable arguments are the engine, square image width, deadline in seconds, first sample and a new JSON path. A zero deadline requests three consecutive 64-sample frames. Each process warms up with a complete 64-sample frame. The timer covers scene preparation for each render call, tracing, readback, pixel checks and summation. It excludes setup of the test room, the warmup, final scaling and file output.
+
+The main comparison uses full frames in 16-sample blocks on both engines with denoising off. Four paired trials alternate order and start at samples 0, 65,536, 131,072 and 196,608. The sequences are disjoint but can be correlated. The first block beyond the deadline is excluded. Each frame must meet the existing 0.00030 absolute light tolerance. The report includes local grain, error against the Cycles reference and departure from the room’s reflection and rotation symmetries. The last check is independent of Blender.
+
+Use `--baseline` with an earlier CPU binary compiled with the same probe to check all three linear channels at each matched pixel. Timed frames can contain different numbers of samples. The separate `cpu2` control renders 64 samples at once in two-row crops, repeating scene preparation for each crop. Compare this mode only with other two-row captures.
+
+To repeat the wider comparison, add `--baseline PATH_TO_EARLIER_PROBE --debug-metal PATH_TO_DEBUG_PROBE` to the Python command. Build the earlier executable with this same Swift probe and the earlier PolyMetal sources. Build the Debug control with the same command against the Debug libraries. The comparison requires exact RGB agreement between the two CPU binaries and between the two Metal hosts at 64 samples per pixel. It also checks that the GPU stays the same across all trials.
+
+#### Grazing light at the frame
+
+The first 256 × 256 comparison caught three darker pixels out of 786,432. At 48 × 48 the images agreed. Each difference came from one path where a ray just cleared the window after leaving the glass. The earlier CPU optimization treated narrowly separated intervals as overlapping. A rounded triangle calculation could then report a hit on the frame. The replacement repeats only ambiguous interval tests using direct division of the local distances by the direction components. This avoids rounding the reciprocal before multiplication. Recomputing in Double from an already rounded local ray could exclude an exact endpoint on a scaled object. The regression suite also covers exact near, far and grazing hits at four and five units after a threefold scale.
+
+| Pixel | Sample | Clearance from the frame in scene units |
+|---|---:|---:|
+| (130, 55) | 65,579 | 2.14 × 10⁻⁹ |
+| (88, 58) | 131,125 | 1.21 × 10⁻¹⁰ |
+| (210, 244) | 196,729 | 1.53 × 10⁻⁹ |
+
+The independent test calculates the position at the back plane using the original Float dimensions promoted to Double. All three paths miss. Moving each origin a millionth of a unit toward its frame produces a hit. The existing exact-distance and edge hits remain in the suite. These fixtures test finite precision at a specific scale.
+
+#### Independent Apple silicon measurements
+
+On `59b3881a7`, before the precision correction, the M1 mini measured a median 171.68 ms for a 48 × 48 frame at 64 samples per pixel with two CPU rows in flight. Nine measurements ranged from 171.21 to 183.29 ms. Its 6,912 mean RGB intensities matched the earlier Debug capture exactly. On the M1 Pro the Release Metal medians at 64 samples per pixel were 28.04 ms for 48 × 48 and 278.26 ms for 256 × 256, with three measurements at each size. Four two-second runs at 48 × 48 completed 4,416 to 4,432 samples per pixel. The largest brightness deviation from 0.00664636 was 0.00001771. The ray correction changes CPU traversal only.
+
+#### M4 Pro after the frame correction
+
+The CPU comparator uses the pre-optimization PolyMetal sources at `4f4ea6a68` built with Swift `-O -whole-module-optimization` and the current Release dependencies. The corrected build uses the tracked Release scheme. Each fixed-work median covers twelve warm frames. The two-second columns give medians over four trials at 48 × 48. Relative image RMSE uses the mean of 24 unfiltered Cycles images at 8,192 samples per pixel each.
+
+| Renderer | 48 × 48 at 64 spp | 256 × 256 at 64 spp | Samples per pixel in 2 s | Relative image RMSE |
+|---|---:|---:|---:|---:|
+| Earlier CPU | 31.76 ms | 842.49 ms | 3,960 | 1.325% |
+| Corrected CPU | 25.75 ms | 750.79 ms | 4,664 | 1.273% |
+| Release Metal | 19.17 ms | 152.16 ms | 5,328 | 1.259% |
+| Debug Metal host | — | 294.69 ms | — | — |
+
+The corrected CPU delivered 17.8% more samples in the two-second trial by median count. The fixed-work CPU images matched the earlier implementation exactly across 814,080 pixels at both sizes combined. Both Metal hosts also matched each other exactly across 786,432 pixels. These are within-engine comparisons. The GPU shader stayed unchanged.
+
+Other tests were running. At 256 × 256 the corrected CPU ranged from 667 to 1,155 ms and lost one of four paired comparisons. Release Metal ranged from 119 to 209 ms. The measurements cover this room, sampling plan and machine only. The Cycles reference has residual noise, so small differences in error do not establish which renderer is more accurate.

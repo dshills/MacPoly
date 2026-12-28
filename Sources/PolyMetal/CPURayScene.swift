@@ -53,12 +53,30 @@ private struct QueryRay {
         finiteReciprocal = finitePoint(reciprocal)
     }
 
-    // Subtraction, reciprocal and product can round opposite endpoints
-    // apart, even when an edge or finite clip plane is hit exactly.
-    // Allow rounding slack only while pruning. Triangles still enforce
-    // the caller's original interval, including the nearest accepted hit.
-    @inline(__always) private func separated(_ start: Float, _ stop: Float) -> Bool {
-        stop < start && start - stop > abs(start) * (8 * Float.ulpOfOne)
+    // A rounded reciprocal can split a shared endpoint by a few ulps.
+    // A blanket tolerance admits rays outside the window frame. Recompute
+    // ambiguous intervals with direct division in the same Float coordinate
+    // system as the triangle test, including after an inverse transform.
+    @inline(never) private func dividedEntry(_ box: RayBounds, near: Float, far: Float) -> Float {
+        var start = near, stop = far
+        for axis in 0..<3 {
+            let d = direction[axis], o = origin[axis]
+            if d == 0 {
+                if o < box.lo[axis] || o > box.hi[axis] { return .infinity }
+                continue
+            }
+            let a = (box.lo[axis] - o) / d
+            let b = (box.hi[axis] - o) / d
+            start = max(start, min(a, b))
+            stop = min(stop, max(a, b))
+            if stop < start { return .infinity }
+        }
+        return start
+    }
+
+    @inline(__always) private func missed(_ box: RayBounds, start: Float, stop: Float, near: Float, far: Float) -> Float {
+        guard start.isFinite, start - stop <= abs(start) * (8 * Float.ulpOfOne) else { return .infinity }
+        return dividedEntry(box, near: near, far: far)
     }
 
     @inline(__always) func entry(_ box: RayBounds, near: Float, far: Float) -> Float {
@@ -70,7 +88,7 @@ private struct QueryRay {
             let b = (box.hi - origin) * reciprocal
             let start = max(near, simd_reduce_max(simd_min(a, b)))
             let stop = min(far, simd_reduce_min(simd_max(a, b)))
-            return separated(start, stop) ? .infinity : start
+            return stop < start ? missed(box, start: start, stop: stop, near: near, far: far) : start
         }
         var start = near, stop = far
         for axis in 0..<3 {
@@ -85,7 +103,7 @@ private struct QueryRay {
             let b = inv.isFinite ? hi * inv : hi / direction[axis]
             start = max(start, min(a, b))
             stop = min(stop, max(a, b))
-            if separated(start, stop) { return .infinity }
+            if stop < start { return missed(box, start: start, stop: stop, near: near, far: far) }
         }
         return start
     }
