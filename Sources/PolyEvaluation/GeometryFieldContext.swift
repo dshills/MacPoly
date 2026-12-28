@@ -16,6 +16,9 @@ final class GeometryFieldContext {
     var curveSpots: [CurveSpot]?
     var lookups: GeometrySurfaceLookups?
     private var idsByDomain: [Domain: [UInt64]] = [:]
+    /// A wire has endpoints but no incident faces. A loose vertex has neither.
+    /// Cache the IDs with no contributors independently for each incidence relation.
+    private var unsupported: [Domain: [Domain: Set<UInt64>]] = [:]
     private var remaining = 128_000_000
     private var allocated = 0
     private lazy var vertices = Dictionary(uniqueKeysWithValues: (mesh?.vertices ?? UnsafeBufferPointer(start: nil, count: 0)).enumerated().map { ($1.id, $0) })
@@ -120,14 +123,59 @@ final class GeometryFieldContext {
         return result
     }
 
+    private func adaptUniform(_ value: Double, from: Domain, to: Domain, mesh: MeshHandle,
+                              targets: [UInt64]) throws -> FieldColumn {
+        let original = FieldColumn.uniform(.float(value))
+        guard value != 0, !targets.isEmpty else { return original }
+        let source: Domain
+        switch (from, to) {
+        case (.edge, .vertex): source = .edge
+        case (.face, .vertex), (.corner, .vertex), (.face, .edge), (.corner, .edge): source = .face
+        default: return original // Every target necessarily has a contributor.
+        }
+        guard (source == .edge ? mesh.edgeCount : mesh.cornerCount) > 0 else { return .uniform(.float(0)) }
+        let missing: Set<UInt64>
+        if let cached = unsupported[source]?[to] {
+            missing = cached
+        } else {
+            try reserve(targets.count, stride: 32)
+            var ids = Set(targets)
+            if source == .edge {
+                for (i, edge) in mesh.edges.enumerated() {
+                    if i & 16383 == 0 { try Task.checkCancellation() }
+                    ids.remove(edge.v0)
+                    ids.remove(edge.v1)
+                    if ids.isEmpty { break }
+                }
+            } else {
+                for (i, corner) in mesh.corners.enumerated() {
+                    if i & 16383 == 0 { try Task.checkCancellation() }
+                    ids.remove(to == .vertex ? corner.vertexID : corner.edgeID)
+                    if ids.isEmpty { break }
+                }
+            }
+            missing = ids.isEmpty ? [] : ids
+            unsupported[source, default: [:]][to] = missing
+        }
+        guard !missing.isEmpty else { return original }
+        try reserve(targets.count)
+        return try .make(.float, count: targets.count) { i in
+            .float(missing.contains(targets[i]) ? 0 : value)
+        }
+    }
+
     /// Numeric transfers use the arithmetic mean of incident source elements,
     /// integers round to nearest. Boolean selection requires all endpoints for
     /// an edge or face, and any incident source when projecting downwards.
     func adapt(_ values: FieldColumn, from: Domain, to: Domain) throws -> FieldColumn {
         if from == to { return values }
-        let n = try ids(to).count
+        let targets = try ids(to)
         guard let mesh else { return values }
+        if case .uniform(.float(let value)) = values {
+            return try adaptUniform(value, from: from, to: to, mesh: mesh, targets: targets)
+        }
         if values.isUniform { return values }
+        let n = targets.count
         guard let type = values.type else { throw PolyCoreError.invalidOperation("Missing field type.") }
         try reserve(n, stride: 72)
         var sums = Array(repeating: SIMD4<Double>.zero, count: n)
