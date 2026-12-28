@@ -1,7 +1,7 @@
 """Window comparison controls. No Blender, Metal or saved captures required."""
 import unittest
 
-from window_gloss_compare import compare
+from window_gloss_compare import asymmetry_mse, compare, split_error
 
 
 class WindowComparisonTests(unittest.TestCase):
@@ -25,6 +25,67 @@ class WindowComparisonTests(unittest.TestCase):
                         rows=[dict(aimed=False, start=(0 if spp == 64 else 192) + i * spp, spp=spp,
                                    pixels=pixels(.0066, .001, spp + i))
                               for spp in (64, 768) for i in range(3)])
+
+        self.holdout = {**self.reference, "rows": [
+            dict(glossy=0, seed=i, spp=8192, side=48,
+                 pixels=pixels(.0066 + (i - 111.5) * 1e-6, .0001, i))
+            for i in range(100, 124)]}
+
+    def testSplitSeparatesOffsetAndShapeAndRetainsNegativeEstimates(self):
+        first = [1, 3, 1, 3]
+        same = split_error(first, first)
+        self.assertEqual(same["offsetProduct"], 4)
+        self.assertEqual(same["centeredCrossMSE"], 1)
+        self.assertEqual(same["halfDifferenceMSE"], 0)
+        opposite = split_error(first, [-x for x in first])
+        self.assertEqual(opposite["crossMSE"], -5)
+        self.assertEqual(opposite["centeredCrossMSE"], -1)
+        self.assertEqual(opposite["pairMeanMSE"], opposite["crossMSE"] + opposite["halfDifferenceMSE"])
+
+    def testSquareSymmetryDoesNotDependOnCycles(self):
+        values = [(x - 23.5)**2 + (y - 23.5)**2 for y in range(48) for x in range(48)]
+        self.assertEqual(asymmetry_mse(values), 0)
+        # A corner has four equivalents, a generic off-diagonal point has eight.
+        for i, count in ((0, 4), (1, 8)):
+            shifted = values.copy()
+            shifted[i] += 1
+            self.assertAlmostEqual(asymmetry_mse(shifted), (1 - 1 / count) / len(values))
+
+    def testHoldoutUsesWholeSeedsAndPreservesOriginalControls(self):
+        baseline = compare(self.reference, self.candidate, self.cpu)
+        result = compare(self.reference, self.candidate, self.cpu, self.holdout)
+        high = result.pop("holdout")
+        self.assertEqual(baseline, result)
+        self.assertEqual(high["samplesPerPixel"], 24 * 8192)
+        self.assertAlmostEqual(high["mean"], .0066)
+        # Arithmetic progression of step 1e-6, all pixels in a frame move together.
+        self.assertAlmostEqual(high["meanSE"], (25 / 12)**.5 * 1e-6, places=14)
+        self.assertAlmostEqual(high["pixelRMSSE"], (25 / 12 * (1e-12 + 1e-18))**.5, places=14)
+        self.assertAlmostEqual(high["metal768"]["relativeMeanDifference"], 0)
+        # Even and odd seed means differ by 1e-6. Reusing all seeds in both halves
+        # would erase the resulting negative product.
+        self.assertAlmostEqual(high["metal768"]["split"]["offsetProduct"], -0.25e-12, places=20)
+        self.assertIn("cpu768", high)
+        self.assertIn("cycles768", high)
+        order = {**self.holdout, "rows": self.holdout["rows"][::-1]}
+        self.assertEqual(high, compare(self.reference, self.candidate, self.cpu, order)["holdout"])
+
+    def testMiddleNativeBlockIsExcludedFromTheCrossProduct(self):
+        baseline = compare(self.reference, self.candidate, self.cpu, self.holdout)["holdout"]["cpu768"]
+        middle = self.cpu["rows"][4]
+        middle["pixels"] = [x + .0001 for x in middle["pixels"]]
+        shifted = compare(self.reference, self.candidate, self.cpu, self.holdout)["holdout"]["cpu768"]
+        self.assertEqual(baseline["split"], shifted["split"])
+        self.assertAlmostEqual(shifted["mean"] - baseline["mean"], .0001 / 3)
+
+    def testRejectsReusedOrMismatchedHoldout(self):
+        rows = self.holdout["rows"]
+        for change in (dict(build="different"), dict(rows=rows[:-1]),
+                       dict(rows=[dict(rows[0], seed=1)] + rows[1:]),
+                       dict(rows=[dict(rows[0], glossy=1)] + rows[1:]),
+                       dict(rows=[dict(rows[0], pixels=self.reference["rows"][0]["pixels"])] + rows[1:])):
+            with self.assertRaises(ValueError):
+                compare(self.reference, self.candidate, holdout={**self.holdout, **change})
 
     def testCPUFramesMatchBothCameras(self):
         # An asymmetric top and bottom reveals a row flip even in an otherwise gray room.

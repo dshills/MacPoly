@@ -97,7 +97,7 @@ def render(scene, root, label, side, samples, seed=0, capture=False):
     return row
 
 
-def paired(root):
+def paired(root, holdout=False):
     """Keep the historical box-filter benchmark separate from the calibrated camera comparison."""
     root.mkdir(parents=True)
     scene = window_room()
@@ -109,12 +109,18 @@ def paired(root):
     report = dict(blender=bpy.app.version_string, build=bpy.app.build_hash.decode(), device=c.device,
                   sky=sky.default_value[0], side=48, maxBounces=c.max_bounces, filter=c.pixel_filter_type,
                   width=c.filter_width, denoise=c.use_denoising, adaptive=c.use_adaptive_sampling, rows=[])
-    for glossy in (1, 0):
+    # Higher-sample, unfiltered reference. Keep every seed separate and
+    # reserve 0–2 for the original paired comparisons.
+    if holdout:
+        settings, seeds = [(0, 8192)], range(100, 124)
+    else:
+        settings = [(g, s) for g in (1, 0) for s in (64, 768)]
+        seeds = range(3)
+    for glossy, spp in settings:
         c.blur_glossy = glossy
-        for spp in (64, 768):
-            for seed in range(3):
-                label = f"glossy-{glossy}-{spp}-{seed}"
-                report["rows"].append(render(scene, root, label, 48, spp, seed, capture=True))
+        for seed in seeds:
+            label = f"glossy-{glossy}-{spp}-{seed}"
+            report["rows"].append(render(scene, root, label, 48, spp, seed, capture=True))
     (root / "report.json").write_text(json.dumps(report, allow_nan=False) + "\n")
 
 
@@ -167,6 +173,11 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--paired", action="store_true", help="capture matched uniform-sky trials and filter controls")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--holdout", action="store_true", help="capture 24 new 8192-sample unfiltered frames")
+    modes.add_argument("--paired", action="store_true", help="capture matched uniform-sky trials and filter controls")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
-    (paired if args.paired else benchmark)(args.output.absolute())
+    if args.paired or args.holdout:
+        paired(args.output.absolute(), holdout=args.holdout)
+    else:
+        benchmark(args.output.absolute())

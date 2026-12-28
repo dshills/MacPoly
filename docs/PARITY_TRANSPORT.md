@@ -144,3 +144,30 @@ For each renderer and sample count, the verifier averages three frames pixel by 
 At 768 samples the Metal and CPU median means differed by 0.016%. Their mean frames still differed by 9.38% relative RMSE with CPU as reference. Sampling noise contributes to these errors. The RMS distance of individual trials from their own mean frame was 0.000883 for MacPoly CPU, 0.000124 for Metal and 0.000817 for both Cycles settings. The report leaves this scatter visible and makes no noise subtraction.
 
 Every CPU trial must meet the same 0.00030 energy and negative-control checks as aimed Metal. Each native 768-sample mean frame must also have lower absolute RMSE against unfiltered Cycles than against filtered Cycles. These are regression checks for this room. Matching the filtered look, convergence at higher sample counts, other materials and equal-quality render time remain open.
+
+### Separating repeatable differences from sampling noise
+
+Reuse the three paired reports above. The additional Cycles run renders the same unfiltered room at 8,192 samples for each of 24 new seeds (100–123). The verifier checks that the Blender build and controls match and rejects repeated captures. The holdout adds diagnostics only. All earlier pass criteria still apply.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b -t 2 --factory-startup --disable-autoexec \
+  --python-exit-code 1 --python Scripts/Parity/window_gloss_blender.py -- "$out/holdout" --holdout
+python3 Scripts/Parity/window_gloss_compare.py "$out/cycles/report.json" "$out/metal.json" \
+  --cpu "$out/cpu.json" --holdout "$out/holdout/report.json"
+```
+
+The new reference averages 196,608 samples per pixel. The uncertainty of its brightness estimate uses the standard deviation of the 24 whole-frame means divided by √24. The pixel uncertainty uses the same calculation separately at each pixel and reports their RMS. Neighboring pixels need not be independent. All comparisons in this section use arithmetic means, with the original three 768-sample frames held fixed for each renderer.
+
+For a separate repeatability check, subtract the even-seed reference average from the first trial and the odd-seed average from the last. The native ranges start at 192 and 1,728. The middle range shares 256-sample scrambling blocks with its neighbors, so it contributes only to the three-trial comparison. Given the two residual images A and B, the MSE of their average equals the mean square of (A − B)/2 plus the mean of A × B. Independent zero-mean sampling errors cancel in expectation in that product. Subtracting the product of the two frame means isolates repeatable spatial differences. Both estimates can be negative in finite samples. A single pair cannot bound a small spatial bias.
+
+On Blender 5.3.0 (`02f0899d78e3`), the reference mean was **0.00664174**, with a standard error of 0.00000103. Individual seed means spanned 0.00663343–0.00665407. The RMS pixel standard error was 0.00005880. All six native trial means were higher than every reference seed mean. The lowest native result was 0.00671806. This is a repeatable difference in returned light on this fixture. The uncertainty estimates describe the Cycles reference alone.
+
+| Three 768-sample frames | Mean | Mean difference | Relative image RMSE vs holdout | RMS departure from square symmetry |
+|---|---:|---:|---:|---:|
+| Unfiltered Cycles | 0.00662698 | −0.22% | 8.81% | 0.000539 |
+| Metal, aimed | 0.00672912 | +1.32% | 2.07% | 0.000082 |
+| MacPoly CPU | 0.00673104 | +1.34% | 9.64% | 0.000588 |
+
+The square room, isotropic wall, centered orthographic film and uniform sky predict equal light at reflected and quarter-turned pixels. The final column measures each frame average against its own symmetry-group average, independently of Blender. The holdout itself departs from symmetry by 0.000056 RMS. Asymmetry can arise from noise or directional error. A uniform brightness offset preserves the symmetry.
+
+With Metal frames unchanged, replacing the three unfiltered Cycles trials with the holdout reduced relative RMSE from 8.91% to 2.07%. The original Cycles frames themselves differ from the holdout by 8.81%. Most of the earlier Metal discrepancy is consistent with reference noise. In the two-trial Metal check, the mean residual product was 7.48 × 10⁻⁹, of which the brightness product contributed 7.98 × 10⁻⁹. The remaining −4.98 × 10⁻¹⁰ gives no positive evidence of a repeating spatial pattern. The noisier CPU comparison returned a centered product of 3.84 × 10⁻⁸, versus 1.45 × 10⁻⁸ in the same-engine Cycles control. Resolving small spatial effects requires more independent native trials. These measurements do not identify which engine better approximates the physical scene.
