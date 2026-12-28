@@ -5434,6 +5434,13 @@ private actor CharacterStudioPreview {
         var lighting: StudioPortraitLighting?
         var poses: [Int: [UUID: SIMD2<Double>]] = [:]
 
+        // A new frame, camera or inspection overlay changes the image but
+        // must not create new key IDs or regenerate the same material maps.
+        func sameEdit(as other: Self) -> Bool {
+            weights == other.weights && fitRevision == other.fitRevision &&
+            appearance == other.appearance && poses == other.poses
+        }
+
         func focusing(_ id: ObjectID) -> View {
             var copy = self
             copy.camera = id
@@ -5521,9 +5528,35 @@ private actor CharacterStudioPreview {
     var images: [ObjectID: CGImage] { frames.mapValues(\.image) }
     var image: CGImage? { displayed.flatMap { frames[$0.camera]?.image } }
     private(set) var displayed: View?
-    // Keep one previous set for instant Original / edit comparisons.
-    @ObservationIgnored private var previous: (View, [ObjectID: Preview], DocumentCommand)?
+    // Each entry owns the exact command that produced its reviewed pixels.
+    // Bound the total by image count, including the large path-traced view
+    // and secondary angles. Commands share copy-on-write payloads for a take.
+    private struct Review {
+        let sample: View
+        let frames: [ObjectID: Preview]
+        let command: DocumentCommand
+        func matches(_ next: View) -> Bool {
+            sample == next || (!next.refined && frames[next.camera] != nil && sample.focusing(next.camera) == next)
+        }
+    }
+
+    @ObservationIgnored private var reviews: [Review] = []
     @ObservationIgnored private var reviewed: DocumentCommand?
+
+    var reviewFrames: [Int] {
+        guard let current = displayed, current == view, !stale else { return [] }
+        return reviews.compactMap { entry in
+            var sample = current
+            sample.frame = entry.sample.frame
+            return entry.matches(sample) ? sample.frame : nil
+        }.sorted()
+    }
+
+    func visit(_ f: Int) {
+        guard reviewFrames.contains(f) else { return }
+        frame = f
+    }
+
     var problem: String?
 
     enum Region: String, CaseIterable {
@@ -5882,32 +5915,21 @@ private actor CharacterStudioPreview {
         guard sample == view else { return }
         problem = nil
         if displayed == sample { return }
-        // Switching the large view doesn't invalidate the other two raster previews.
-        if !sample.refined, frames[sample.camera] != nil, displayed?.focusing(sample.camera) == sample {
-            displayed = sample
-            return
-        }
-        if let previous, previous.0 == sample || (!sample.refined && previous.1[sample.camera] != nil
-            && previous.0.focusing(sample.camera) == sample) {
-            show(previous.1, command: previous.2, for: sample)
+        if let index = reviews.firstIndex(where: { $0.matches(sample) }) {
+            let hit = reviews.remove(at: index)
+            show(hit.frames, command: hit.command, for: sample)
             return
         }
         do {
             try await Task.sleep(for: .milliseconds(120))
             try Task.checkCancellation()
-            var edit = command(sample)
-            if sample.appearance != initialAppearance {
-                let look = try await painter.appearance(original, person: person, target: sample.appearance)
-                edit = .batch(commands: [edit, look], label: "Edit portrait of \(name)")
+            let edit: DocumentCommand
+            if let hit = reviews.first(where: { $0.sample.sameEdit(as: sample) }) {
+                edit = hit.command
+            } else {
+                edit = try await prepare(sample)
             }
-            if let depth, sample.weights[baseCount - 1] != depth.millimeters {
-                let target = sample.weights[baseCount - 1]
-                let change = try await painter.reshape(original, depth: depth, target: target)
-                edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
-            }
-            if !sample.poses.isEmpty {
-                edit = try await painter.keyPoses(original, person: person, command: edit, sample: sample)
-            }
+            try Task.checkCancellation()
             let result = try await painter.draw(original, person: person, command: edit, sample: sample)
             try Task.checkCancellation()
             guard view == sample else { return }
@@ -5917,8 +5939,41 @@ private actor CharacterStudioPreview {
         }
     }
 
+    private func prepare(_ sample: View) async throws -> DocumentCommand {
+        var edit = command(sample)
+        if sample.appearance != initialAppearance {
+            let look = try await painter.appearance(original, person: person, target: sample.appearance)
+            edit = .batch(commands: [edit, look], label: "Edit portrait of \(name)")
+        }
+        if let depth, sample.weights[baseCount - 1] != depth.millimeters {
+            let target = sample.weights[baseCount - 1]
+            let change = try await painter.reshape(original, depth: depth, target: target)
+            edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
+        }
+        if !sample.poses.isEmpty {
+            edit = try await painter.keyPoses(original, person: person, command: edit, sample: sample)
+        }
+        return edit
+    }
+
     private func show(_ result: [ObjectID: Preview], command: DocumentCommand, for sample: View) {
-        if let displayed, let reviewed { previous = (displayed, frames, reviewed) }
+        reviews.insert(Review(sample: sample, frames: result, command: command), at: 0)
+        // Material textures, full refits and reshaped hair can dwarf their previews.
+        // Retain at most two distinct commands that can own those payloads.
+        var expensive: [View] = []
+        var count = 0
+        for (i, entry) in reviews.enumerated() {
+            let state = entry.sample
+            count += entry.frames.count
+            if state.fitRevision != 0 || state.appearance != initialAppearance ||
+                (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
+                if !expensive.contains(where: { $0.sameEdit(as: state) }) { expensive.append(state) }
+            }
+            if count > 12 || expensive.count > 2 {
+                reviews.removeSubrange(i...)
+                break
+            }
+        }
         reviewed = command
         frames = result
         displayed = sample

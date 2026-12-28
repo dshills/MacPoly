@@ -672,3 +672,19 @@ Run both portrait checks with `--lighting` on the project from
 `--gaze`. The checks compare the same frame and camera in Studio,
 MCP and scripting, and verify that editing the lips in Sun keeps
 the original lighting and performance when reopened.
+
+### Reviewed frames
+
+In Scene portrait, scrub to a few frames. A filmstrip of frame numbers
+appears under the frame slider. Click a number to return to a recent frame
+with exactly the current edits, camera, lights and display options. Reuse
+is limited to twelve preview images within one open portrait. Three views
+use three slots. At most two distinct edits involving material, photo
+or depth data stay in the cache. Closing the portrait releases the history.
+The strip saves no new animation.
+
+To inspect the same frames in automation, use `render_frame` or
+`scene.tools.render_frame` with the take, frame and camera. These requests
+do not access the app’s private image cache. The portrait checks accept
+`--review` with the gaze project to compare frames 45, 48 and 58 in both
+directions, check cache isolation and apply a cheek edit.

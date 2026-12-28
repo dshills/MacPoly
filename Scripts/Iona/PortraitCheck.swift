@@ -26,6 +26,7 @@ import PolyEvaluation
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
         let irises = CommandLine.arguments.last == "--iris"
+        let review = CommandLine.arguments.last == "--review"
         let lighting = CommandLine.arguments.last == "--lighting"
         let gaze = CommandLine.arguments.last == "--gaze"
         let expression = CommandLine.arguments.last == "--expression"
@@ -53,7 +54,7 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || irises || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -99,6 +100,66 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if review {
+            portrait.hideHair = true
+            var saved = [Int: CGImage]()
+            let sequence = [45, 48, 58]
+            for f in sequence {
+                portrait.frame = f
+                try await capture("Review-\(f)")
+                saved[f] = portrait.image!
+            }
+            precondition(portrait.reviewFrames == sequence)
+            portrait.visit(77)
+            precondition(portrait.frame == 58)
+            for f in [45, 58, 48] {
+                let start = Date()
+                try await press("visit." + String(f))
+                await portrait.preview(portrait.view)
+                precondition(portrait.image === saved[f] && portrait.frame == f && portrait.displayed == portrait.view)
+                print("Same image instance in", Date().timeIntervalSince(start), "including accessibility settle")
+            }
+            let camera = portrait.camera
+            portrait.camera = portrait.angleCameras[1]
+            precondition(portrait.reviewFrames.isEmpty)
+            try await capture("OtherCamera")
+            precondition(portrait.reviewFrames == [48] && portrait.image !== saved[48])
+            portrait.camera = camera
+            try await capture("Front")
+            precondition(portrait.image === saved[48] && portrait.reviewFrames == sequence)
+            portrait.lighting = .sun
+            precondition(portrait.reviewFrames.isEmpty)
+            try await capture("Sun")
+            precondition(portrait.reviewFrames == [48] && portrait.image !== saved[48])
+            try await press("light.scene")
+            try await capture("Scene")
+            precondition(portrait.reviewFrames == sequence && portrait.image === saved[48])
+            let cheek = portrait.keys.firstIndex { $0.name == "Cheek contour" }!
+            portrait.set(cheek, 0.72)
+            try await capture("Edit")
+            let edited = portrait.image
+            precondition(portrait.reviewFrames == [48] && portrait.ready && edited !== saved[48])
+            try await press("original")
+            try await capture("Original")
+            precondition(portrait.reviewFrames == sequence && portrait.image === saved[48] && !portrait.ready)
+            try await press("original")
+            try await capture("Recalled")
+            precondition(portrait.ready && edited === portrait.image)
+            try await press("apply")
+            let after = editor.committedSnapshot
+            let hash = after.semanticHash()
+            precondition(after.clips == scene.clips && after.propertyAnimation == scene.propertyAnimation && hash != original)
+            precondition(portrait.stale && portrait.reviewFrames.isEmpty)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: after, to: copy)
+            let reopened = try PackageReader().read(at: copy).snapshot
+            precondition(reopened.semanticHash() == hash && !reopened.isReadOnly)
+            print("PASS frame jumps, light and edit isolation, exact image identity, history and reopen", hash)
+            return
         }
         if lighting {
             let clip = scene.shownClip!

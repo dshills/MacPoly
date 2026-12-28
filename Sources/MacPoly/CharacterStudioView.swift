@@ -4250,6 +4250,23 @@ struct StudioScenePortraitView: View {
                         .accessibilityLabel("Frame")
                 }
             }
+            let recent = portrait.reviewFrames
+            if recent.count > 1 {
+                HStack(spacing: 8) {
+                    Image(systemName: "film").foregroundStyle(gold)
+                        .accessibilityLabel("Reviewed frames")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(recent, id: \.self) { frame in
+                                Button(String(frame)) { portrait.visit(frame) }
+                                    .monospacedDigit()
+                                    .disabled(frame == portrait.frame)
+                                    .accessibilityIdentifier("studio.profile.visit." + String(frame))
+                            }
+                        }
+                    }
+                }.help("Return to a reviewed frame with this edit, camera and light.")
+            }
             if portrait.supportsPhotos && portrait.hasStudyLights {
                 HStack(spacing: 5) {
                     Text("Light").foregroundStyle(.secondary)

@@ -13,7 +13,7 @@ EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False):
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -47,6 +47,14 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
+            if revisits:
+                for frame in REVIEW:
+                    reply = ask("tools/call", dict(name="render_frame", arguments=dict(
+                        camera=CAMERAS[0], clip="Light • Studio", frame=frame, samples=4, width=512,
+                        height=640, portraitCharacter="Iona", portraitMode="bare", includeBase64Image=True)))
+                    assert not reply.get("isError"), str(reply)[:340]
+                    image = next(c for c in reply["content"] if c["type"] == "image")
+                    (revisits / f"frame-mcp-{frame}.png").write_bytes(base64.b64decode(image["data"]))
             if angles:
                 def picture(camera, **options):
                     return ask("tools/call", dict(name="render_frame", arguments=dict(
@@ -122,7 +130,8 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                 redo = tool("scene_redo", {})["semanticHash"]
                 assert undo != redo
                 return redo
-            if pins:
+            if pins or revisits:
+                weight = .72 if revisits else .5
                 def cheek():
                     return next(k['weight'] for k in call("inspect", character="Iona")["state"]["shapeKeys"]
                                 if k["name"] == "Cheek contour")
@@ -130,10 +139,10 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
                 invalid = ask("tools/call", dict(name="character_studio_review",
                               arguments=dict(character="Iona", weights={"Cheek contour": -0.01})))
                 assert invalid.get("isError")
-                review = call("review", character="Iona", weights={"Cheek contour": 0.5})
+                review = call("review", character="Iona", weights={"Cheek contour": weight})
                 assert cheek() == 1
                 result = call("apply", checkpoint=review["checkpoint"], accept=True)
-                assert cheek() == 0.5
+                assert cheek() == weight
                 return result["semanticHash"]
             if tint:
                 before = call("inspect", character="Iona")["state"]["face"]
@@ -252,12 +261,12 @@ def compare_glance(source, saved, native):
     assert [x for x in a if x['path'] != 'scene.json'] == [x for x in b if x['path'] != 'scene.json']
 
 
-def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False):
+def compare(cli, source, native, photos=False, appearance=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, revisits=None):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze)
+        digest = verify(cli, project, photos, appearance, iris=iris, strands=strands, tint=tint, pins=pins, expression=expression, gaze=gaze, revisits=revisits)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
         if pins:
@@ -281,9 +290,25 @@ def compare(cli, source, native, photos=False, appearance=False, iris=False, str
             code.write_text('import macpoly\nwith macpoly.script("Glance", needs=["tools.run"]) as scene:\n'
                             '    scene.tools.face_slider_edit(object="Iona", action="glance", slider="Look", '
                             'clip="Light • Studio", frame=48, x=.58, y=.21)\n')
+        if revisits:
+            code.write_text(f"""import macpoly
+from pathlib import Path
+with macpoly.script("Review", needs=["tools.run"]) as scene:
+    for frame in {REVIEW[::-1]!r}:
+        view = scene.tools.render_frame(camera={CAMERAS[0]!r}, clip="Light • Studio", frame=frame,
+                                       samples=4, width=512, height=640, include_base64_image=True,
+                                       portrait_character="Iona", portrait_mode="bare")
+        Path({str(revisits)!r}, f"frame-script-{{frame}}.png").write_bytes(view.pictures[0].data)
+    scene.tools.character_studio_edit(character="Iona", weights={{"Cheek contour": .72}})
+""")
         saved = path / "script.macpoly"
         output = subprocess.check_output([cli, "script", "run", code, "--project", project, "--output", saved,
                                           "--libraries", scripts, "--allow", "tools.run", "--json"])
+        if revisits:
+            for frame in REVIEW:
+                reference = rgb(revisits / f"Review-{frame}-render.png")
+                assert reference == rgb(revisits / f"frame-mcp-{frame}.png") == rgb(revisits / f"frame-script-{frame}.png")
+            print("PASS forward and reverse frames, identical RGB")
         if gaze:
             compare_glance(source, saved, native)
             print("PASS gaze curves in native, MCP and script, new identifiers per take")
@@ -302,6 +327,7 @@ def compare(cli, source, native, photos=False, appearance=False, iris=False, str
         print("Matching scene and weights", digest)
 
 
+REVIEW = [45, 48, 58]
 MODES = ["bare", "bareClay", "clay"]
 LIGHTS = ["studio", "sun", "side"]
 
@@ -331,12 +357,16 @@ with macpoly.script("Portrait views", needs=["tools.run"]) as scene:
     compare_pixels(folder, lighting)
 
 
+def rgb(file):
+    data = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", file,
+                                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    assert len(data) == 512 * 640 * 3
+    return data
+
+
 def compare_pixels(folder, lighting=False):
     def pixels(name):
-        data = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", folder / name,
-                                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
-        assert len(data) == 512 * 640 * 3
-        return data
+        return rgb(folder / name)
     if lighting:
         assert pixels("Scene-render.png") == pixels("Light-0-render.png") == pixels("Restored-render.png")
     views = set()
@@ -349,6 +379,10 @@ def compare_pixels(folder, lighting=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[-1] == "--review":
+        cli, source, native = (Path(arg).resolve() for arg in sys.argv[1:4])
+        compare(cli, source, native, revisits=native.parent)
+        sys.exit(0)
     if sys.argv[-1] in ("--angles", "--inspection", "--lighting"):
         check_angles(*(Path(arg).resolve() for arg in sys.argv[1:4]), inspection=sys.argv[-1] == "--inspection", lighting=sys.argv[-1] == "--lighting")
         sys.exit(0)
