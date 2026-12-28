@@ -187,13 +187,15 @@ Against Blender 5.3.0 build `02f0899d78e3`, the Debug evaluator at `487acd8f4` m
 
 The same command writes `after-volumes.json` and, if a baseline is supplied, `before-volumes.json`. It checks all 24 distinct cases, including the vertex, edge, face and corner counts. For the 12 solids it also reads the actual face loops in each tool. Cyclic shifts of a triangle preserve its winding. Reversing just some faces fails the check.
 
-The authored tetrahedron has signed volume +1. Preserving its corner order predicts a world volume of `det(S) × 1` in Relative space or `det(H) × 1` in Original space. Reversing all faces under a relative reflection changes the sign. The probe independently sums signed tetrahedral volumes around the output centroid and checks each result against the determinant and observed winding within 0.00001 cubic model units. It reports the number of winding differences separately, so a future agreement also passes.
+The authored tetrahedron has signed volume +1. Preserving its corner order predicts a world volume of `det(S) × 1` in Relative space or `det(H) × 1` in Original space. The probe sums signed tetrahedral volumes around the output centroid. Both tools must preserve the authored winding and match the prediction within 0.00001 cubic model units. The optional baseline may reverse every face under reflection so the report can measure earlier differences.
 
-Blender 5.3.0 and the MacPoly Debug evaluator at `1e93cf5a2` agreed on winding for **8 of 12 solids**. The four disagreements occurred in Relative space with both direct geometry and realized instances. Blender retained the authored order. MacPoly reversed all four faces to preserve orientation in host-local space.
+Blender 5.3.0 and the MacPoly Debug evaluator agreed on winding for **12 of 12 solids** after the fix, up from **8 of 12**. All four differences involved a Relative reflection, with both direct geometry and realized instances. All 96 positions still passed. The largest absolute volume error was below 0.000000635 in Blender and 0.000000086 in MacPoly.
 
-| Relative case | Authored world volume | Blender measured | MacPoly measured |
-| --- | ---: | ---: | ---: |
-| Mirrored source | −2.250 | −2.250 | +2.250 |
-| Mirrored host | +2.625 | +2.625 | −2.625 |
+| Relative case | Authored world volume | Blender | MacPoly before | MacPoly after |
+| --- | ---: | ---: | ---: | ---: |
+| Mirrored source | −2.250 | −2.250 | +2.250 | −2.250 |
+| Mirrored host | +2.625 | +2.625 | −2.625 | +2.625 |
 
-The peak measured volume error after accounting for each tool’s corner order was below 0.000000635 in Blender and 0.000000086 in MacPoly. All 96 positions passed. Matching positions alone does not establish matching face directions.
+**Object Info** keeps the original face loops when moving the source into host space. Under reflection, the geometric normal follows the cross product of the transformed edges. MacPoly transforms custom split normals by the inverse transpose, normalizes them and changes their sign with the winding correction. Independent CPU tests check a tilted custom normal, UV seams, corner colors, material slots and persistent IDs. Two reflected Object Info steps cancel. Ordinary transforms and Collection Info retain their previous winding behavior.
+
+A shared copy keeps its prototype and defers this correction until realization. The Metal viewport still adjusts front-face culling for negative placement determinants. A retained copy and a realized mesh can therefore expose different faces with culling enabled. This comparison covers evaluated geometry. It does not verify viewport shading or Blender custom normals.

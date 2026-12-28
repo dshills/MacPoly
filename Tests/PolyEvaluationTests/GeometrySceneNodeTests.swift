@@ -141,6 +141,90 @@ final class GeometrySceneNodeTests: XCTestCase {
         XCTAssertEqual(mesh.places, vertices)
     }
 
+    func testReflectedObjectInfoPreservesCornerDataAndOrientsNormalsWithFaces() throws {
+        let uv: [SIMD2<Float>] = [[0, 0], [1, 0], [1, 1], [0.1, 0], [0.9, 1], [0, 1]]
+        let colors = uv.map { SIMD4<Float>($0.x, $0.y, 0, 1) }
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+            faceCornerCounts: [3, 3], faceVertexIndices: [0, 1, 2, 0, 2, 3],
+            cornerUVs: uv, cornerNormals: Array(repeating: [0.6, 0, 0.8], count: 6),
+            faceMaterialSlots: [2, 4]).get().mesh
+            .addingUVLayer(name: "Detail", coordinates: Array(uv.reversed()))
+            .addingColorLayer(name: "Tint", colors: colors)
+        let original = mesh.contentHashHex
+        let id = ObjectID()
+        var given = GeometryNodeScene()
+        given.objects[id] = .init(name: "Patch", mesh: mesh, world: Transform(scale: [-2, 1, 0.5]).matrix)
+        for shared in [true, false] {
+            let graph = reads(.objectInfo, ["object": .string(id.uuidString), "space": .string("relative"), "asInstance": .bool(shared)])
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), scene: given).get()
+            let output: MeshHandle
+            if shared {
+                let set = try XCTUnwrap(result.instanceSets.first)
+                XCTAssertTrue(set.prototype === mesh)
+                XCTAssertThrowsError(try GeometryInstanceSet.realize([set], maxTriangles: 1))
+                output = try GeometryInstanceSet.realize([set], maxTriangles: 2).mesh
+            } else {
+                output = result.mesh
+            }
+            XCTAssertEqual(output.validate().status, .ok)
+            XCTAssertEqual(output.places, [[0, 0, 0], [-2, 0, 0], [-2, 1, 0], [0, 1, 0]])
+            XCTAssertEqual(output.corners.map(\.id), mesh.corners.map(\.id))
+            XCTAssertEqual(output.corners.map(\.vertexID), mesh.corners.map(\.vertexID))
+            XCTAssertEqual(output.corners.map(\.edgeID), mesh.corners.map(\.edgeID))
+            XCTAssertEqual(output.faces.map(\.materialSlot), [2, 4])
+            XCTAssertEqual(output.cornerColors(), colors)
+            for layer in mesh.uvLayers {
+                XCTAssertEqual(output.uvCoordinates(layerID: layer.id), mesh.uvCoordinates(layerID: layer.id))
+            }
+            // The oriented area is now -Z. The tilted custom normal stays
+            // perpendicular to the reflected tangent (-1.6, 0, -0.3).
+            for face in output.faces { XCTAssertEqual(output.faceNormal(faceID: face.id), [0, 0, -1]) }
+            let expected = simd_normalize(SIMD3<Float>(0.3, 0, -1.6))
+            for corner in output.corners {
+                let n = corner.splitNormal
+                XCTAssertEqual(simd_distance([n.x, n.y, n.z], expected), 0, accuracy: 1e-6)
+            }
+        }
+        XCTAssertEqual(mesh.contentHashHex, original)
+    }
+
+    func testOnlyRelativeObjectInfoChangesReflectionWindingAcrossNestedCopies() throws {
+        let cube = MeshHandle.cube(size: .one)
+        let mirror = Transform(scale: [-1, 1, 1]).matrix
+        let id = ObjectID(), group = CollectionID()
+        var given = GeometryNodeScene()
+        let source = GeometryNodeScene.Source(name: "Source", mesh: cube, world: mirror)
+        given.objects[id] = source
+        given.collections[group] = [source]
+        let read: [String: NodeValue] = ["object": .string(id.uuidString), "asInstance": .bool(true), "space": .string("relative")]
+        let copy = try GeometryNodeEvaluator.evaluate(graph: reads(.objectInfo, read), inputMesh: .cube(), scene: given).get()
+        XCTAssertEqual(try GeometryInstanceSet.realize(copy.instanceSets).mesh.volume, -1, accuracy: 1e-9)
+
+        // The generic transform and collection paths still correct winding.
+        let collection = reads(.collectionInfo, ["collection": .string(group.uuidString), "asInstance": .bool(false), "space": .string("relative")])
+        let collected = try GeometryNodeEvaluator.evaluate(graph: collection, inputMesh: .cube(), scene: given).get()
+        XCTAssertEqual(collected.mesh.volume, 1, accuracy: 1e-9)
+        let graph = GraphSketch(nodes: [
+            ("Read", .objectInfo, read, nil), ("Move", .translateInstances, ["translation": .vec3([3, 0, 0]), "local": .bool(false)], nil),
+            ("Mirror", .transform, ["scale": .vec3([-1, 1, 1])], nil),
+            ("Realize", .realizeInstances, [:], nil), ("Out", .groupOutput, [:], nil)
+        ], links: ["Read.Geometry > Move.Geometry", "Move.Geometry > Mirror.Geometry",
+                   "Mirror.Geometry > Realize.Geometry", "Realize.Geometry > Out.Geometry"]).graph()
+        let transformed = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), scene: given).get()
+        XCTAssertEqual(transformed.mesh.volume, -1, accuracy: 1e-9)
+        XCTAssertEqual(transformed.mesh.bounds.center.x, -3, accuracy: 1e-9)
+
+        // Two reflected Object Info boundaries cancel. An ordinary reflected
+        // placement nested inside one such boundary still corrects its own sign.
+        let ordinary = try GeometryInstanceSet(prototype: cube, placements: [.init(localMatrix: .init(placement: mirror), stableID: 1)])
+        for (inner, volume) in [(copy.instanceSets, 1.0), ([ordinary], -1.0)] {
+            given.objects[id] = .init(name: "Nested", mesh: .empty(), instanceSets: inner, world: mirror)
+            let outer = try GeometryNodeEvaluator.evaluate(graph: reads(.objectInfo, read), inputMesh: .cube(), scene: given).get()
+            XCTAssertEqual(try GeometryInstanceSet.realize(outer.instanceSets).mesh.volume, volume, accuracy: 1e-9)
+        }
+    }
+
     func testDirectObjectInfoRejectsOverBudgetMeshesAndSkipsEmptySources() throws {
         let id = ObjectID()
         var given = GeometryNodeScene()

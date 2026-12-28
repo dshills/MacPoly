@@ -1,4 +1,4 @@
-"""Check geometry independently and report winding differences without requiring them."""
+"""Check geometry and authored winding independently of agreement between tools."""
 from itertools import product
 import json
 from pathlib import Path
@@ -49,7 +49,7 @@ def check_solid(ref, row):
         if reversed_order:
             assert mirrored and observed == canonical([f[::-1] for f in ref["faces"]]), (tool, result)
         volume = world_volume(data, host)
-        # Either consistent winding policy can be valid under reflection.
+        # Also measure old baselines that reversed every face under reflection.
         expected = -predicted if reversed_order else predicted
         assert abs(volume - expected) <= TOLERANCE, (tool, result, volume)
         result[tool] = dict(reversed=reversed_order, worldVolume=volume, error=abs(volume - expected))
@@ -97,6 +97,10 @@ def check(folder, name):
     (folder / f"{name}-volumes.json").write_text(json.dumps(solids, indent=2) + "\n")
     if name == "after":
         assert len(passed) == 24 and len(solids) == 12
+        # Agreement alone could hide a shared reversal. Require the input
+        # orientation and therefore the signed determinant prediction in both.
+        for solid in solids:
+            assert not solid["blender"]["reversed"] and not solid["macpoly"]["reversed"], solid
 
 
 if __name__ == "__main__":

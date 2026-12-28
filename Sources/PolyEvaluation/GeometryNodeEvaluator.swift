@@ -351,7 +351,7 @@ public enum GeometryNodeEvaluator {
                         guard set.placements.count <= placementBudget else { throw placementLimit() }
                         placementBudget -= set.placements.count
                         var transformed = try GeometryInstanceSet(prototype: set.prototype, placements: set.placements.map { p in
-                            RenderPlacement(localMatrix: matrix * p.localMatrix, stableID: p.stableID, color: p.color)
+                            p.replacing(matrix: matrix * p.localMatrix)
                         })
                         transformed.depth = set.depth
                         return transformed
@@ -1581,8 +1581,7 @@ extension GeometryNodeEvaluator {
             paths.reserveCapacity(count * inner.placements.count)
             for parent in outer {
                 for child in inner.placements {
-                    paths.append(RenderPlacement(localMatrix: parent.localMatrix * child.localMatrix,
-                        stableID: RenderPlacement.child(child.stableID, of: parent.stableID), color: parent.color * child.color))
+                    paths.append(child.nested(in: parent))
                 }
             }
             var nested = try GeometryInstanceSet(prototype: inner.prototype, placements: paths)

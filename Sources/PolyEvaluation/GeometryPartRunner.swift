@@ -167,10 +167,7 @@ struct GeometryPartRunner {
                 guard inner.placements.count <= budget / own.count else { throw tooMany() }
                 budget -= own.count * inner.placements.count
                 var set = try GeometryInstanceSet(prototype: inner.prototype, placements: own.flatMap { outer in
-                    inner.placements.map {
-                        RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID),
-                                        color: outer.color * $0.color)
-                    }
+                    inner.placements.map { $0.nested(in: outer) }
                 })
                 set.depth = inner.depth + 1
                 made.append(set)
@@ -224,7 +221,7 @@ struct GeometryPartRunner {
                 guard inner.placements.count <= budget else { throw tooMany() }
                 budget -= inner.placements.count
                 var set = try GeometryInstanceSet(prototype: inner.prototype, placements: inner.placements.map {
-                    RenderPlacement(localMatrix: $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: part.id), color: $0.color)
+                    $0.replacing(matrix: $0.localMatrix, id: RenderPlacement.child($0.stableID, of: part.id))
                 })
                 set.depth = inner.depth
                 sets.append(set)
@@ -293,7 +290,7 @@ struct GeometryPartRunner {
                     guard inner.count <= budget / own.count else { throw tooMany() }
                     budget -= own.count * inner.count
                     var set = try GeometryInstanceSet(prototype: prototype, placements: outer.flatMap { outer in
-                        inner.map { RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID), color: $0.color) }
+                        inner.map { $0.nested(in: outer) }
                     })
                     set.depth = depth
                     sets.append(set)
