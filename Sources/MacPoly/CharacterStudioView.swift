@@ -137,6 +137,7 @@ final class StudioFingerCanvas: NSView {
 
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
+    @State private var scenePortrait: StudioScenePortrait?
     @State private var dragStart: Int?
     @State private var group = "Face"
     @State private var facePage = "Front"
@@ -178,6 +179,7 @@ struct CharacterStudioView: View {
         .preferredColorScheme(.dark)
         .tint(accent)
         .disabled(session.busy)
+        .sheet(item: $scenePortrait) { StudioScenePortraitView(portrait: $0) }
         .onAppear { if session.image == nil { session.refresh() } }
         .onChange(of: draft.face.style) { group = "Face" }
         .onChange(of: draft.layers) { session.chooseCombLayer() }
@@ -196,6 +198,17 @@ struct CharacterStudioView: View {
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
                 .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.save")
+            if let editor = session.owner?.state, StudioScenePortrait.target(in: editor) != nil {
+                Button("Scene portrait…", systemImage: "person.crop.rectangle") {
+                    do {
+                        let portrait = try StudioScenePortrait(editor)
+                        session.playing = false
+                        scenePortrait = portrait
+                    } catch { session.error = error.localizedDescription }
+                }.accessibilityIdentifier("studio.scenePortrait")
+                .disabled(session.reviewingFit || session.editingKey)
+                .help("Edit the existing figure in the open scene without rebuilding it from a draft.")
+            }
             Spacer()
             if let omitted = session.omittedPerformances {
                 Text(omitted).font(.callout).lineLimit(1).foregroundStyle(.orange)
@@ -3995,5 +4008,117 @@ private struct StudioTipPad: View {
                 Slider(value: $tip.y, in: -0.5...0.5) { Text("Height") }.accessibilityIdentifier("studio.guideY")
             }
         }.font(.callout)
+    }
+}
+
+struct StudioScenePortraitView: View {
+    @Bindable var portrait: StudioScenePortrait
+    @Environment(\.dismiss) private var dismiss
+    private let gold = Color(red: 0.95, green: 0.75, blue: 0.54)
+
+    var body: some View {
+        let request = portrait.view
+        VStack(spacing: 0) {
+            HStack {
+                Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
+                Text("Scene portrait").foregroundStyle(.secondary)
+                Spacer()
+                Toggle("Original", isOn: $portrait.comparing)
+                    .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
+                Toggle("Path trace", isOn: $portrait.refined)
+                    .toggleStyle(.button).accessibilityIdentifier("studio.profile.refine")
+            }.padding(16)
+            Divider()
+            HStack(spacing: 0) {
+                ZStack {
+                    Color.black.opacity(0.55)
+                    if let image = portrait.image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    }
+                    if portrait.displayed != request && portrait.problem == nil {
+                        ProgressView().padding(14).background(.regularMaterial, in: Circle())
+                    }
+                }
+                Divider()
+                controls.frame(width: 296).padding(20)
+            }
+            Divider()
+            HStack {
+                if portrait.stale {
+                    Text("Scene changed. Close and reopen the portrait.").foregroundStyle(.orange)
+                } else if let message = portrait.problem {
+                    Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
+                } else {
+                    Text("Apply to the open project in one undo step. The Studio draft stays separate.")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply to Scene") {
+                    if portrait.apply() { dismiss() }
+                }
+                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                .disabled(!portrait.ready).accessibilityIdentifier("studio.profile.apply")
+            }.padding(16)
+        }
+        .frame(width: 810, height: 608)
+        .background(Color(white: 0.115)).preferredColorScheme(.dark).tint(gold)
+        .task(id: request) { await portrait.preview(request) }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
+            Picker("Camera", selection: $portrait.camera) {
+                ForEach(portrait.cameras, id: \.self) { id in
+                    Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
+                }
+            }.accessibilityIdentifier("studio.profile.camera")
+            if portrait.span.lowerBound < portrait.span.upperBound {
+                HStack {
+                    Text("Frame \(portrait.frame)").monospacedDigit().frame(width: 86, alignment: .leading)
+                    Slider(value: Binding(get: { Double(portrait.frame) }, set: { portrait.frame = Int($0) }),
+                           in: Double(portrait.span.lowerBound)...Double(portrait.span.upperBound), step: 1)
+                        .accessibilityLabel("Frame")
+                }
+            }
+            Divider()
+            HStack {
+                Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("Reset unlocked") { portrait.reset() }
+                    .disabled(portrait.comparing || !portrait.changed)
+                    .accessibilityIdentifier("studio.profile.reset")
+            }
+            ForEach(portrait.keys.indices, id: \.self) { index in control(index) }
+            Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func control(_ index: Int) -> some View {
+        let key = portrait.keys[index]
+        let protected = portrait.locked.contains(index)
+        let value = Binding<Double>(get: { portrait.view.weights[index] }, set: { portrait.set(index, $0) })
+        return VStack(spacing: 4) {
+            HStack {
+                Text(key.name)
+                Spacer()
+                Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                Button {
+                    if protected { portrait.locked.remove(index) } else { portrait.locked.insert(index) }
+                } label: { Image(systemName: protected ? "lock.fill" : "lock.open").frame(width: 18) }
+                    .buttonStyle(.plain).foregroundStyle(protected ? gold : Color.secondary)
+                    .accessibilityLabel((protected ? "Unlock " : "Lock ") + key.name)
+                    .accessibilityIdentifier("studio.profile.lock.\(index)")
+                Button { portrait.set(index, key.weight) } label: { Image(systemName: "arrow.counterclockwise") }
+                    .disabled(protected || portrait.comparing || value.wrappedValue == key.weight)
+                    .accessibilityLabel("Restore " + key.name)
+            }
+            Slider(value: value, in: 0...1, step: 0.01)
+                .disabled(protected || portrait.comparing)
+                .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
+        }
     }
 }

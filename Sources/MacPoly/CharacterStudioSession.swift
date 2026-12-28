@@ -5417,3 +5417,189 @@ private actor CharacterStudioPreview {
         }
     }
 }
+
+// A scene portrait is a review of existing shape weights. It never regenerates
+// the figure, writes a recipe, or touches the open Studio draft.
+@MainActor @Observable final class StudioScenePortrait: Identifiable {
+    struct View: Equatable, Sendable {
+        var camera: ObjectID
+        var frame: Int
+        var weights: [Double]
+        var refined = false
+    }
+
+    private static let labels = ["Jaw contour", "Nose projection", "Lip projection"]
+    let id = UUID()
+    let original: DocumentSnapshot
+    let person: ObjectID
+    let name: String
+    let keys: [ShapeKey]
+    let cameras: [ObjectID]
+    let span: ClosedRange<Int>
+    private let request: HistoryRequest
+    private weak var editor: DocumentEditorState?
+    private let painter = StudioPortraitPainter()
+    var camera: ObjectID
+    var frame: Int
+    var locked = Set<Int>()
+    var comparing = false
+    var refined = false
+    private(set) var values: [Double]
+    private(set) var image: CGImage?
+    private(set) var displayed: View?
+    // Keep only the previous shot for quick Original / edit comparisons.
+    @ObservationIgnored private var previous: (View, CGImage)?
+    var problem: String?
+
+    static func target(in editor: DocumentEditorState) -> ObjectID? {
+        let scene = editor.committedSnapshot
+        let people = scene.objectOrder.filter { id in
+            guard let data = scene.objects[id]?.kind.meshData, let binding = data.skinBinding,
+                  scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
+            return labels.allSatisfy { label in data.shapeKeys.filter { $0.name == label }.count == 1 }
+        }
+        if let selected = editor.selection.activeObjectID, people.contains(selected) { return selected }
+        return people.count == 1 ? people.first : nil
+    }
+
+    init(_ editor: DocumentEditorState) throws {
+        let scene = editor.committedSnapshot
+        guard let id = Self.target(in: editor), let actor = scene.objects[id],
+              let body = actor.kind.meshData, !scene.isReadOnly, !scene.effectiveLocked(objectID: id),
+              !editor.hasActivePreview, editor.personMayEdit() else {
+            throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
+        }
+        let shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
+        let ids = Set(shapes.map(\.id))
+        let animated = scene.clips.values.contains { clip in
+            clip.tracks.contains { track in
+                if case let .shapeKeyWeight(owner, key) = track.target { return owner == id && ids.contains(key) }
+                return false
+            }
+        }
+        guard !animated, !body.shapeKeys.contains(where: \.isSolo),
+              shapes.allSatisfy({ !$0.isMuted && $0.range == 0...1 }),
+              !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
+              !(scene.propertyAnimation?.curves.contains { curve in
+                  let path = curve.target
+                  return path.owner == id.rawValue && path.channel == .shapeWeight
+                      && ids.contains { $0.rawValue == path.element }
+              } ?? false) else {
+            throw PolyCoreError.invalidOperation("Use independent, unmuted portrait shapes with a 0–1 range. Check solo mode and animation.")
+        }
+        let shots = scene.objectOrder.filter { scene.objects[$0]?.kind.cameraData != nil }
+        guard let first = shots.first else { throw PolyCoreError.invalidOperation("Add a portrait camera to the scene first.") }
+        cameras = shots
+        camera = shots.first { scene.objects[$0]?.name.hasSuffix("Silhouette") == true }
+            ?? shots.first { $0 == scene.renderSettings.activeCameraID } ?? first
+        let clip = editor.activeClip
+        let frames = (clip?.startFrame ?? 0)...(clip?.endFrame ?? 0)
+        span = frames
+        frame = min(frames.upperBound, max(frames.lowerBound, editor.currentFrame))
+        request = editor.history.request
+        self.editor = editor
+        original = scene
+        person = id
+        name = actor.name
+        keys = shapes
+        values = shapes.map(\.weight)
+    }
+
+    var view: View {
+        View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values, refined: refined)
+    }
+    var changed: Bool { values != keys.map(\.weight) }
+    var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
+    var ready: Bool { !stale && !comparing && changed && displayed == view && problem == nil }
+
+    func set(_ index: Int, _ value: Double) {
+        guard !comparing, values.indices.contains(index), !locked.contains(index),
+              keys[index].range.contains(value), values[index] != value else { return }
+        refined = false
+        problem = nil
+        values[index] = value
+    }
+
+    func reset() {
+        for i in keys.indices { set(i, keys[i].weight) }
+    }
+
+    private func command(_ weights: [Double]) -> DocumentCommand {
+        var changes: [DocumentCommand] = [.requireRevision(documentID: original.documentID, revision: original.revision)]
+        for i in keys.indices where keys[i].weight != weights[i] {
+            changes.append(.setShapeKeyWeight(objectID: person, shapeKeyID: keys[i].id, weight: weights[i]))
+        }
+        return .batch(commands: changes, label: "Edit portrait of \(name)")
+    }
+
+    func preview(_ sample: View) async {
+        guard sample == view else { return }
+        problem = nil
+        if displayed == sample { return }
+        if let previous, previous.0 == sample {
+            show(previous.1, for: sample)
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(120))
+            let result = try await painter.draw(original, command: command(sample.weights), sample: sample)
+            try Task.checkCancellation()
+            guard view == sample else { return }
+            show(result, for: sample)
+        } catch {
+            if !Task.isCancelled && view == sample { problem = error.localizedDescription }
+        }
+    }
+
+    private func show(_ result: CGImage, for sample: View) {
+        if let displayed, let image { previous = (displayed, image) }
+        image = result
+        displayed = sample
+    }
+
+    @discardableResult func apply() -> Bool {
+        guard ready, let editor, editor.commit(command(values)) else {
+            problem = "The portrait could not be applied. Check the scene and reopen the portrait."
+            return false
+        }
+        return true
+    }
+}
+
+private actor StudioPortraitPainter {
+    private let evaluator = SceneEvaluator()
+    private var raster: OffscreenRenderer?
+    private var tracer: MetalPathTracer?
+
+    func draw(_ base: DocumentSnapshot, command: DocumentCommand, sample: StudioScenePortrait.View) throws -> CGImage {
+        try Task.checkCancellation()
+        var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                              nextRevision: base.revision).get().snapshot
+        scene.renderSettings.activeCameraID = sample.camera
+        let packet = evaluator.evaluate(snapshot: scene, clipID: scene.shownClip?.id,
+                                        frame: sample.frame, quality: .full,
+                                        cameraObjectID: sample.camera, aspectRatio: 0.8)
+        try Task.checkCancellation()
+        guard !packet.hasBlockingErrors, packet.activeCamera.objectID == sample.camera else {
+            throw PolyCoreError.invalidOperation("Could not evaluate this portrait view.")
+        }
+        let bytes: Data
+        if sample.refined {
+            guard let device = MTLCreateSystemDefaultDevice() else { throw PolyMetalError.noMetalDevice }
+            let artist = try tracer ?? MetalPathTracer(device: device)
+            tracer = artist
+            bytes = try artist.renderFrame(packet: packet, width: 640, height: 800,
+                settings: .init(samplesPerPixel: 32, maxBounces: 3, enableDenoiser: true)).pngData
+        } else {
+            let artist = try raster ?? OffscreenRenderer()
+            raster = artist
+            bytes = try artist.renderFrame(packet: packet,
+                settings: RenderSettings(width: 512, height: 640, samplesPerPixel: 4)).pngData
+        }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw PolyCoreError.invalidOperation("Could not read the portrait preview.")
+        }
+        return image
+    }
+}

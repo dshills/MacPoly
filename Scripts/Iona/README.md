@@ -2,6 +2,39 @@
 
 This is a local character and lighting fixture. Start from the v7 Headland draft in `Original.mpcharacter`. The unstyled control and the new study both switch to High and remove the fitted hair for inspection. The original file stays unchanged. The control still has the stock painted cap. The study gives it a skin finish.
 
+## Master portrait
+
+The approved master is a byte-for-byte copy of the saved Petal project. Keep that copy untouched. Work in a second copy called **Iona Working.macpoly**. The earlier draft cannot rebuild the finished portrait, including its skinned hair, eye placement and complexion.
+
+Open the working project via **File → Open** in the local build. Choose **File → Character Studio… → Scene portrait…**. If the scene contains more than one eligible character, first select the body to edit. The separate Studio Open button loads drafts.
+
+| Control | Approved weight | At zero |
+| --- | ---: | --- |
+| Jaw contour | 100% | Earlier jawline |
+| Nose projection | 100% | Earlier profile |
+| Lip projection | 80% | Earlier lip placement |
+
+Use the silhouette camera to check depth and Face or Three quarter to check expression. Frame 36 shows a blink and 80 a smile. Path trace refines a still. Moving a shape slider returns to the faster preview. Original shows the values when this panel opened. The locks protect individual values during this edit, including Reset unlocked. Apply to Scene commits one undoable edit. Save the project from the document window. Reopening the panel reads the saved scene values. The camera, frame, locks and preview settings are local to the panel.
+
+This follows the multi-view editing and protected controls in the [Humanoit editor](https://github.com/azakhary/humanoit). MacPoly uses existing shape keys on the rig. The panel needs all three exact names, independent unmuted 0–1 weights and a scene camera. It rejects keyed weights, linked face sliders and solo shapes.
+
+For MCP, call `character_studio_inspect`, then `character_studio_review` with `{"character":"Iona","weights":{"Lip projection":0.6}}`. Review the result, then use `character_studio_apply` with its checkpoint and consent on the same connection. In Python use `scene.tools.character_studio_edit(character="Iona", weights={"Lip projection":0.6})` inside a script with `tools.run`. Omit protected keys and keep starting weights for reset. Automation uses the existing scene edit transaction. Preview choices and temporary locks belong to the interactive session.
+
+### Focused local check
+
+From the repository root, point `P` at a testable Debug products directory, and `source` at the untouched master. Use a fresh scratch directory on a Mac with Metal.
+
+```sh
+run=$(mktemp -d "$PWD/.build/portrait.XXXXXX")
+bin="$P/MacPoly.app/Contents/MacOS"
+xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
+  -module-cache-path "$run/cache" -I Sources/PolyGeometry/include -I "$P" -L "$P" \
+  -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" Scripts/Iona/PortraitCheck.swift -o "$run/check"
+MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_OFFSCREEN=1 MACPOLY_RECOVERY_DIR="$run/Recovery" \
+  HOME="$run" CFFIXED_USER_HOME="$run" "$run/check" "$source" "$run"
+python3 Scripts/Iona/check-portrait.py "$P/macpoly" "$source" "$run/native.macpoly"
+```
+
 ## Open the work
 
 * Open `Iona.macpoly` to inspect the editable figure, facial shapes, material maps, fitted shirt, lights and cameras. Scrub the active Idle clip. The 30 fps arc covers frames 0–119, the eyes close at 36–37 and the smile peaks around 80. The six named cameras use 85 mm lenses.

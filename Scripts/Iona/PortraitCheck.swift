@@ -1,0 +1,117 @@
+// Offscreen integration check. Arguments are a read-only Iona project and a scratch directory.
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyStorage
+@testable import MacPoly
+
+@main @MainActor struct PortraitCheck {
+    static func main() async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        app.accessibilitySetValue(true, forAttribute: listening)
+        defer { app.accessibilitySetValue(false, forAttribute: listening) }
+        let input = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        let copy = output.appending(path: "native.macpoly")
+        precondition(!FileManager.default.fileExists(atPath: copy.path))
+        let scene = try PackageReader().read(at: input).snapshot
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let portrait = try StudioScenePortrait(editor)
+        let initial = [1.0, 1.0, 0.8]
+        let proposed = [0.7, 0.9, 0.6]
+        precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
+        let original = scene.semanticHash()
+        let host = NSHostingView(rootView: StudioScenePortraitView(portrait: portrait))
+        let panel = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 810, height: 608),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.contentView = host
+        defer { panel.close() }
+        host.layoutSubtreeIfNeeded()
+        func capture(_ label: String) async throws {
+            let start = Date()
+            for _ in 0..<1200 {
+                try await Task.sleep(for: .milliseconds(100))
+                if let message = portrait.problem { throw PolyCoreError.invalidOperation(message) }
+                if portrait.displayed == portrait.view { break }
+            }
+            guard portrait.displayed == portrait.view, let image = portrait.image else {
+                throw PolyCoreError.invalidOperation("Portrait did not finish.")
+            }
+            try await Task.sleep(for: .milliseconds(250))
+            host.layoutSubtreeIfNeeded()
+            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: output.appending(path: label + ".png"))
+            try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+                .write(to: output.appending(path: label + "-render.png"))
+            print(label, portrait.view, Date().timeIntervalSince(start))
+            fflush(nil)
+        }
+        func press(_ id: String) async throws {
+            var seen = Set<ObjectIdentifier>()
+            var pending: [AnyObject] = [host]
+            while let node = pending.popLast() {
+                guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+                if node.accessibilityIdentifier?() == "studio.profile." + id,
+                   node.accessibilityPerformPress?() == true {
+                    try await Task.sleep(for: .milliseconds(150))
+                    return
+                }
+                pending += (node.accessibilityChildren?() ?? []).map { $0 as AnyObject }
+                pending += (node as? NSView)?.subviews ?? []
+            }
+            throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        try await capture("Raster")
+        try await press("refine")
+        precondition(portrait.refined)
+        try await capture("Studio")
+        portrait.set(1, 0.75)
+        try await press("lock.1")
+        portrait.set(1, 0)
+        portrait.set(0, 0)
+        try await press("reset")
+        precondition(portrait.values == [1, 0.75, 0.8])
+        try await press("lock.1")
+        portrait.reset()
+        portrait.set(2, .nan)
+        portrait.set(2, 1.2)
+        precondition(portrait.values == initial)
+        for i in proposed.indices { portrait.set(i, proposed[i]) }
+        try await press("original")
+        precondition(portrait.view.weights == initial && !portrait.ready)
+        try await press("original")
+        precondition(portrait.view.weights == proposed)
+        try await capture("Edited")
+        let raster = portrait.image
+        try await press("original")
+        try await capture("Before")
+        try await press("original")
+        // The identical image instance must be available without a render.
+        precondition(portrait.image === raster && portrait.displayed == portrait.view)
+        try await press("refine")
+        try await capture("Sculpt")
+        portrait.camera = portrait.cameras.first { scene.objects[$0]?.name.hasSuffix("Face") == true }!
+        portrait.frame = 80
+        try await capture("Smile")
+        precondition(editor.committedSnapshot.semanticHash() == original && portrait.ready)
+        let pending = try StudioScenePortrait(editor)
+        try await press("apply")
+        let edited = editor.committedSnapshot
+        let after = try StudioScenePortrait(editor)
+        precondition(after.values == proposed && pending.stale && !pending.apply())
+        let result = edited.semanticHash()
+        precondition(result != original)
+        editor.performUndo()
+        precondition(editor.committedSnapshot.semanticHash() == original)
+        editor.performRedo()
+        precondition(editor.committedSnapshot.semanticHash() == result)
+        _ = try PackageWriter().write(snapshot: edited, to: copy)
+        let reopened = try PackageReader().read(at: copy).snapshot
+        precondition(reopened.semanticHash() == result)
+        print("PASS • preview, locks, reset, original, apply, stale edit, undo/redo and reopen", result)
+    }
+}
