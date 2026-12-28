@@ -2,14 +2,14 @@
 import copy
 import unittest
 
-from cube_join import BOX_PAIR, check, steps
+from cube_join import BOX_PAIR, LOOSE, check, steps
 
 
 class CubeTests(unittest.TestCase):
     def setUp(self):
         self.box = dict(size=2, x=0)
-        self.row = dict(vertices=[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
-                                  [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]],
+        self.row = dict(edges=12, vertices=[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+                                            [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]],
                         faces=[[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5],
                                [2, 3, 7, 6], [3, 0, 4, 7]])
 
@@ -52,6 +52,25 @@ class CubeTests(unittest.TestCase):
                          [("Copy 1", "GeometryB"), ("Copy 0", "GeometryA")])
         self.assertEqual([(e["from"], e["to"]) for e in edits if e.get("to") in ("Realize", "Cut")],
                          [("Join", "Realize"), ("Realize", "Cut")])
+
+    def testLooseVerticesKeepComponentOrderAndStayUnconnected(self):
+        row = copy.deepcopy(self.row)
+        row["vertices"] += LOOSE
+        # Input A is a copy, so the direct box on B comes first.
+        self.assertEqual(check([self.box], row, loose=0, copyLoose=True)["vertices"], 11)
+        with self.assertRaises(ValueError):
+            check([self.box], row, loose=0)
+        for vertices in [LOOSE[:-1], LOOSE[::-1], LOOSE[:2] + [[0, 0, 0]]]:
+            bad = dict(row, vertices=self.row["vertices"] + vertices)
+            with self.assertRaises(ValueError):
+                check([self.box], bad, loose=1)
+        with self.assertRaises(ValueError):
+            check([self.box], dict(row, edges=13), loose=1)
+
+    def testLooseGeometryOnlyInstancesTheSelectedBranch(self):
+        edits = steps([self.box], False, loose=0, copyLoose=True)
+        self.assertEqual([e["from"] for e in edits if e.get("toSocket") == "Instance"], ["Group Input"])
+        self.assertEqual([e["from"] for e in edits if e.get("to") == "Join"], ["Box 0", "Copy 0"])
 
     def testLinkOrder(self):
         boxes = [self.box, dict(size=1, x=4)]

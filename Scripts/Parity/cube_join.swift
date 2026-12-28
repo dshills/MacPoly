@@ -30,6 +30,8 @@ struct CubeJoinProbe {
         let boxes: [Box]
         let dropFirst: Bool
         let copies: Bool?
+        let loose: Int?
+        let copyLoose: Bool?
     }
     static let firstSix = GeometryFieldProgram(nodes: [
         .init("i", .index), .init("limit", .constant, value: .int(6)),
@@ -40,6 +42,7 @@ struct CubeJoinProbe {
         let vertices: [[Double]]
         let faces: [[Int]]
         let sizes: [[Double]]
+        let edges: Int
     }
 
     static func graph(_ sample: Sample) -> GeometryNodeGraph {
@@ -48,7 +51,7 @@ struct CubeJoinProbe {
         func connect(_ from: GeometryNode, _ to: GeometryNode, _ port: String = "Geometry", from socket: String = "Geometry") {
             links.append(NodeLink(fromNodeID: from.id, fromSocket: socket, toNodeID: to.id, toSocket: port))
         }
-        let branches = sample.boxes.enumerated().map { i, box in
+        var branches = sample.boxes.enumerated().map { i, box in
             var cube = GeometryNode.fresh(.primitiveCube)
             cube.name = "Box \(i)"
             nodes.append(cube)
@@ -59,21 +62,31 @@ struct CubeJoinProbe {
             connect(cube, move)
             return move
         }
+        if let slot = sample.loose {
+            let input = GeometryNode(name: "Group Input", kind: .groupInput)
+            nodes.append(input)
+            branches.insert(input, at: slot)
+        }
         if branches.count == 2 {
             let join = GeometryNode(name: "Join", kind: .joinGeometry)
             nodes.append(join)
             var joined = join
-            if sample.copies == true {
+            if sample.copies == true || sample.copyLoose == true {
                 let line = GeometryNode(name: "Line", kind: .curveLine, parameters: ["end": .vec3([1, 0, 0])])
                 let origin = GeometryNode(name: "Origin", kind: .curveToPoints, parameters: ["count": .int(1)])
                 nodes += [line, origin]
                 connect(line, origin, "Curve", from: "Curve")
                 for i in [1, 0] {
+                    let port = i == 0 ? "GeometryA" : "GeometryB"
+                    guard (sample.loose == i ? sample.copyLoose : sample.copies) == true else {
+                        connect(branches[i], join, port)
+                        continue
+                    }
                     let copy = GeometryNode(name: "Copy \(i)", kind: .instanceOnPoints)
                     nodes.append(copy)
                     connect(origin, copy, "Points", from: "Points")
                     connect(branches[i], copy, "Instance")
-                    connect(copy, join, i == 0 ? "GeometryA" : "GeometryB")
+                    connect(copy, join, port)
                 }
                 joined = GeometryNode(name: "Realize", kind: .realizeInstances)
                 nodes.append(joined)
@@ -119,7 +132,17 @@ struct CubeJoinProbe {
             guard let side = stored.floatValue else { throw PolyCoreError.invalidOperation("Missing size") }
             return [side, side, side]
         }
-        return Capture(vertices: mesh.vertices.map { [$0.position.x, $0.position.y, $0.position.z] }, faces: faces, sizes: sizes)
+        return Capture(vertices: mesh.vertices.map { [$0.position.x, $0.position.y, $0.position.z] }, faces: faces, sizes: sizes, edges: mesh.edgeCount)
+    }
+
+    static func makeSource() throws -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeDefault()
+        guard let id = scene.objects.values.first(where: { $0.name == "Cube" })?.kind.meshData?.meshID else {
+            throw PolyCoreError.invalidOperation("Missing default Cube mesh")
+        }
+        scene.meshes[id] = try MeshHandle.buildFromRaw(id: id, positions: [[-4,0,0], [-5,2,1], [-6,-1,3]],
+                                                       faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        return scene
     }
 
     static func main() throws {
@@ -129,7 +152,7 @@ struct CubeJoinProbe {
             precondition(ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1")
             NSApplication.shared.setActivationPolicy(.prohibited)
             NSApp.finishLaunching()
-            let scene = DocumentSnapshot.makeDefault()
+            let scene = try makeSource()
             let editor = DocumentEditorState(initialSnapshot: scene)
             _ = try PackageWriter().write(snapshot: scene, to: root.appendingPathComponent("source.macpoly"))
             try JSONEncoder().encode(firstSix).write(to: root.appendingPathComponent("index.json"), options: .withoutOverwriting)

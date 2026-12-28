@@ -495,7 +495,8 @@ public enum GeometryNodeEvaluator {
                         }
                     }
                 }
-                let nonEmpty = meshesToJoin.filter { $0.faceCount > 0 && $0.vertexCount > 0 }
+                // A mesh of loose vertices or wire edges is still a component.
+                let nonEmpty = meshesToJoin.filter { $0.vertexCount > 0 }
                 if nonEmpty.isEmpty {
                     meshOutputs[nodeID] = MeshHandle.empty(id: generatedID)
                 } else {
@@ -1548,7 +1549,7 @@ extension GeometryNodeEvaluator {
         let axes = fields?.vectors("axes")
         let colors = fields?.color
         let count = selected?.reduce(into: 0) { if $1 { $0 += 1 } } ?? points.count
-        let multiplier = instances.reduce(mesh.faceCount > 0 ? 1 : 0) { $0 + $1.placements.count }
+        let multiplier = instances.reduce(mesh.vertexCount > 0 ? 1 : 0) { $0 + $1.placements.count }
         guard count > 0, multiplier > 0 else { return [] }
         guard count <= min(GeometryInstanceSet.limit, budget) / multiplier else { throw placementLimit() }
         budget -= count * multiplier
@@ -1577,7 +1578,7 @@ extension GeometryNodeEvaluator {
                 stableID: id, color: color * point.color))
         }
         var sets: [GeometryInstanceSet] = []
-        if mesh.faceCount > 0 { sets.append(try .init(prototype: mesh, placements: outer)) }
+        if mesh.vertexCount > 0 { sets.append(try .init(prototype: mesh, placements: outer)) }
         for inner in instances {
             var paths: [RenderPlacement] = []
             paths.reserveCapacity(count * inner.placements.count)

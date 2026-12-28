@@ -105,7 +105,7 @@ The probe reopens native editor, MCP and Python projects, checks native undo and
 
 The original twelve cases matched on the three MacPoly paths and Blender 5.3.0 build `02f0899d78e3`. These include sides 0.125, 1, 3.5 and 8, the MacPoly default against an explicit Blender side of 2, both join orders with and without deleting the first six faces, and three unequal boxes. The 0.125 × 1 × 3.5 box had area 8.125 and signed volume 0.4375. Both 2 × 4 × 8 and 8 × 2 × 4 had area 112 and volume 64. Corner checks distinguish the two orientations. The joined surface area was 73.59375 and the volume was 42.876953125. Deletion left exactly the second input in both orders.
 
-Zero is an intentional difference. Blender returned eight coincident points and six collapsed quads at zero. Each MacPoly path saved and evaluated 0 and −1 as 0.00001 and 2,000,000 as 1,000,000. Mixed vector inputs also exercised both bounds. These five boundary cases are excluded from the sixteen shared cases.
+Zero is an intentional difference. Blender returned eight coincident points and six collapsed quads at zero. Each MacPoly path saved and evaluated 0 and −1 as 0.00001 and 2,000,000 as 1,000,000. Mixed vector inputs also exercised both bounds. These five boundary cases are excluded from the 24 shared cases.
 
 ### Joining shared copies in socket order
 
@@ -116,3 +116,11 @@ The four additional cases in the same probe use a 1 × 2 × 4 box at x = −2 an
 The editor controller builds these links directly. MCP uses `geo_nodes_edit_graph` and Python uses `scene.tools.geo_nodes_edit_graph`. Both send the [same steps](../Scripts/Parity/cube_join.py), with `copies=True` in the probe, and apply the deletion field as above.
 
 Blender 5.3.0 and the MacPoly CPU evaluation of reopened graphs both yielded area 140 and signed volume 72 for the full join. Deleting faces 0–5 retained the B box with volume 64 or 8 respectively. A separate CPU test realizes only the first copy and verifies that the other prototype stays shared. For the small box on A, the first volume changed from 64 to 8 and the retained volume from 8 to 64.
+
+### Joining meshes with loose vertices
+
+A mesh can have vertices without any faces. **Join Geometry** and version 2 **Instance on Points** used to discard those meshes, losing the vertices and their stored values. After **Realize Instances**, direct mesh vertices precede realized copies. Within each component the join follows A, then B.
+
+In the Geometry Nodes editor, connect **Group Input** from a mesh with three loose vertices at (−4, 0, 0), (−5, 2, 1) and (−6, −1, 3) to **Join Geometry**. Connect a 2 × 4 × 8 box translated by +4 along X to the other socket. Test both orders and pass either branch, both or neither through **Instance on Points** with one point at the origin as above. Realize any copies after joining. The [probe](../Scripts/Parity/cube_join.py) uses the same graphs in the editor controller, MCP `geo_nodes_edit_graph` and Python `scene.tools.geo_nodes_edit_graph`. The `loose` argument to its `steps` helper chooses A (0) or B (1). The `copyLoose` and `copies` flags control the input and box respectively.
+
+Blender 5.3.0 and MacPoly CPU evaluation after save and reopen passed all eight new cases. Each result needs 11 vertices, 12 edges, six outward quads, area 112 and signed volume 64. The three points retain their coordinates and have no attached edges. A separate CPU test stores each loose vertex’s X coordinate and verifies that the value follows the vertex and defaults to zero on the box. This fixture does not cover wire edges or legacy instancing.

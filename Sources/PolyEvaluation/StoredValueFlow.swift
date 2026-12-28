@@ -253,7 +253,7 @@ final class StoredValueFlow {
                     i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count].converted(to: type) ?? .nothing(type)
                 })
             }
-            if let mesh = mesh(link.fromNodeID), mesh.faceCount > 0, mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
+            if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
         }
         if let target = mesh(node.id), matches(parts, target) { result.mesh = StoredMeshValues(mesh: target, layers: try Self.combine(parts)) }
         return result
@@ -294,7 +294,7 @@ final class StoredValueFlow {
         guard let link = links[node.id]?.first(where: { $0.toSocket == "Geometry" }), let target = mesh(node.id) else { return result }
         let left = Set(sets(node.id).flatMap { $0.placements.map(\.stableID) })
         var parts: [Part] = []
-        if let base = mesh(link.fromNodeID), base.faceCount > 0 { parts.append((base, result.mesh, [:])) }
+        if let base = mesh(link.fromNodeID), base.vertexCount > 0 { parts.append((base, result.mesh, [:])) }
         for set in sets(link.fromNodeID) {
             let values = result.shared[ObjectIdentifier(set.prototype)]
             for placement in set.placements where !left.contains(placement.stableID) {

@@ -25,6 +25,10 @@ BOX_PAIR = [dict(size=[1, 2, 4], x=-2), dict(size=[2, 4, 8], x=4)]
 # Retain each branch as one shared copy. Connect B first, but expect A first.
 CASES += [dict(boxes=boxes, dropFirst=drop, copies=True)
           for drop in (False, True) for boxes in (BOX_PAIR, BOX_PAIR[::-1])]
+# Mix Group Input (a mesh of three loose vertices) and a box.
+LOOSE = [[-4, 0, 0], [-5, 2, 1], [-6, -1, 3]]
+CASES += [dict(boxes=[BOX_PAIR[1]], dropFirst=False, loose=port, copyLoose=points, copies=solid)
+          for port, points, solid in product((0, 1), (False, True), (False, True))]
 SHARED = len(CASES)
 # Blender permits collapsed cubes. MacPoly promises positive editable dimensions.
 CASES += [dict(boxes=[dict(size=size, x=0)], dropFirst=False) for size in (0, -1, 2e6, [4, 0, 1], [2e6, -2, 1])]
@@ -52,10 +56,19 @@ def dimensions(box):
     return size if isinstance(size, list) else [size] * 3
 
 
-def check(boxes, row):
-    """Inspect every oriented polygon without relying on vertex or input order."""
+def check(boxes, row, loose=None, copyLoose=False, copies=False):
+    """Check loose vertex order and every oriented polygon independently of box vertex numbering."""
     vertices = list(map(tuple, row["vertices"]))
     faces = row["faces"]
+    if loose is not None:
+        # Direct mesh components precede realized copies. Components of
+        # the same kind stay in displayed input order.
+        first = loose == 0 if copyLoose == copies else not copyLoose
+        start = 0 if first else len(vertices) - len(LOOSE)
+        require(row["vertices"][start:start+len(LOOSE)] == LOOSE, "loose vertex loss, reordering or displacement")
+        base = len(LOOSE) if first else 0
+        vertices = vertices[base:len(vertices) if first else start]
+        faces = [[v - base for v in face] for face in faces]
     expected = {}
     for box in boxes:
         half = [side / 2 for side in dimensions(box)]
@@ -88,16 +101,17 @@ def check(boxes, row):
     expected_area = sum(2 * (x*y + y*z + z*x) for x, y, z in map(dimensions, boxes))
     require(math.isclose(area, expected_area, rel_tol=1e-12), "surface area")
     require(math.isclose(volume, sum(math.prod(dimensions(b)) for b in boxes), rel_tol=1e-12), "signed volume")
-    return dict(vertices=len(vertices), edges=len(edges) // 2, faces=len(faces), area=area, volume=volume)
+    require(row.get("edges") == len(edges) // 2, "unexpected edge count")
+    return dict(vertices=len(row["vertices"]), edges=len(edges) // 2, faces=len(faces), area=area, volume=volume)
 
 
-def steps(boxes, dropFirst, copies=False):
+def steps(boxes, dropFirst, copies=False, loose=None, copyLoose=False):
     edits, branches = [], []
 
     def connect(source, target, socket="Geometry"):
         edits.append({"do": "connect", "from": source, "to": target, "toSocket": socket})
 
-    if copies:
+    if copies or copyLoose:
         edits.append(dict(do="add", kind="curveLine", name="Line", settings=dict(end=[1, 0, 0])))
         edits.append(dict(do="add", kind="curveToPoints", name="Origin", settings=dict(count=1)))
         connect("Line", "Origin", "Curve")
@@ -110,19 +124,22 @@ def steps(boxes, dropFirst, copies=False):
             edits.append(dict(do="add", kind="transform", name=move, settings=dict(translation=[box["x"], 0, 0])))
             connect(name, move)
             name = move
-        if copies:
+        branches.append(name)
+    if loose is not None:
+        branches.insert(loose, "Group Input")
+    for i, name in enumerate(branches):
+        if (copyLoose if i == loose else copies):
             copy = f"Copy {i}"
             edits.append(dict(do="add", kind="instanceOnPoints", name=copy))
             connect("Origin", copy, "Points")
             connect(name, copy, "Instance")
-            name = copy
-        branches.append(name)
+            branches[i] = copy
     if len(branches) == 2:
         edits.append(dict(do="add", kind="joinGeometry", name="Join"))
-        for i in ((1, 0) if copies else (0, 1)):
+        for i in ((1, 0) if copies or copyLoose else (0, 1)):
             connect(branches[i], "Join", ("GeometryA", "GeometryB")[i])
         joined = "Join"
-        if copies:
+        if copies or copyLoose:
             joined = "Realize"
             edits.append(dict(do="add", kind="realizeInstances", name=joined))
             connect("Join", joined)
@@ -192,7 +209,8 @@ def run(work, derived, blender):
             if name != "blender":
                 require(row["sizes"] == [b["size"] for b in boxes], f"{name} case {i}: saved size")
             try:
-                results[name].append(check(boxes[1:] if case["dropFirst"] else boxes, row))
+                options = {key: value for key, value in case.items() if key not in ("boxes", "dropFirst")}
+                results[name].append(check(boxes[1:] if case["dropFirst"] else boxes, row, **options))
             except ValueError as error:
                 raise ValueError(f"{name} case {i}: {error}") from error
         require(results[name] == results["native"][:count], f"{name} measurement difference")

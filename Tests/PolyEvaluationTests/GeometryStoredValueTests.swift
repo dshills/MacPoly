@@ -119,6 +119,54 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testJoinAndRealizePreserveLooseVerticesAndTheirValues() throws {
+        let loose: [SIMD3<Double>] = [[-4, 0, 0], [-5, 2, 1], [-6, -1, 3]]
+        let input = try MeshHandle.buildFromRaw(positions: loose, faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        // A stored vertex layer must still refer to the same point after
+        // combining the direct component and any copies, in either order.
+        for copyPoints in [false, true] {
+            for copySolid in [false, true] {
+                for pointsFirst in [false, true] {
+                    var chain = Chain()
+                    let source = chain.add(.groupInput)
+                    let tagged = chain.add(.storeValue, ["name": .string("Origin"), "on": .string("vertex")],
+                        .init(nodes: [.init("p", .position), .init("x", .x, inputs: ["vector":"p"])], outputs: ["value":"x"]),
+                        from: [(source, "Geometry", "Geometry")])
+                    let box = chain.add(.primitiveCube, ["size": .vec3([1,2,4])], from: [])
+                    let line = chain.add(.curveLine, ["end": .vec3([1,0,0])], from: [])
+                    let origin = chain.add(.curveToPoints, ["count": .int(1)], from: [(line, "Curve", "Curve")])
+                    func copy(_ id: NodeID) -> NodeID {
+                        chain.add(.instanceOnPoints, from: [(origin, "Points", "Points"), (id, "Geometry", "Instance")])
+                    }
+                    let points = copyPoints ? copy(tagged) : tagged
+                    let solid = copySolid ? copy(box) : box
+                    chain.add(.joinGeometry, from: [(pointsFirst ? solid : points, "Geometry", "GeometryB"),
+                                                   (pointsFirst ? points : solid, "Geometry", "GeometryA")])
+                    chain.add(.realizeInstances)
+                    chain.add(.groupOutput)
+                    let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2)
+                    try graph.validateForEvaluation()
+                    let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+                    let mesh = result.mesh
+                    XCTAssertEqual(mesh.vertexCount, 11)
+                    XCTAssertEqual(mesh.edgeCount, 12)
+                    XCTAssertEqual(mesh.faceCount, 6)
+                    XCTAssertEqual(mesh.volume, 8, accuracy: 1e-10)
+                    XCTAssertTrue(result.instanceSets.isEmpty)
+                    // Realize keeps direct geometry first. Within a component,
+                    // Join follows the input sockets regardless of link order.
+                    let first = copyPoints == copySolid ? pointsFirst : !copyPoints
+                    let places = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+                    XCTAssertEqual(Array(first ? places.prefix(3) : places.suffix(3)), loose)
+                    let values = try XCTUnwrap(result.held?.mesh?.layers["Origin"]?.column)
+                    for (i, point) in places.enumerated() {
+                        XCTAssertEqual(values[i].floatValue, point.x < -1 ? point.x : 0)
+                    }
+                }
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])
