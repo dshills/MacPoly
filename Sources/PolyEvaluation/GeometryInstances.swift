@@ -37,6 +37,7 @@ public struct RenderPlacement: Sendable, Equatable {
 
 public struct GeometryInstanceSet: Sendable {
     public static let limit = 1_000_000
+    static let realizationByteLimit = 1_073_741_824
     public let prototype: MeshHandle
     public let placements: [RenderPlacement]
     /// Number of Instance on Points boundaries remaining above this prototype.
@@ -107,7 +108,7 @@ public struct GeometryInstanceSet: Sendable {
             let n = upper - lower
             let tris = ModifierStackEvaluator.derivedTriangleCount(of: set.prototype)
             guard triangles <= limit, tris <= (limit - triangles) / n,
-                  set.prototype.estimatedMemoryBytes <= (1_073_741_824 - bytes) / n else {
+                  set.prototype.estimatedMemoryBytes <= (Self.realizationByteLimit - bytes) / n else {
                 throw PolyCoreError.geometryFailure(status: .limitExceeded,
                     message: "Realization exceeds the triangle or memory limit. Choose fewer placements.", diagnostics: [])
             }
@@ -115,7 +116,11 @@ public struct GeometryInstanceSet: Sendable {
             bytes += n * set.prototype.estimatedMemoryBytes
             slices.append((set, (lower-offset)..<(upper-offset)))
         }
-        guard triangles > 0, triangles <= limit else { throw PolyCoreError.invalidOperation("Invalid realized mesh size.") }
+        // A mesh can contain only loose vertices or edges. The byte budget
+        // above still charges each copy even when it contributes no triangles.
+        guard limit > 0, triangles <= limit, triangles > 0 || !slices.isEmpty else {
+            throw PolyCoreError.invalidOperation("Invalid realized mesh size.")
+        }
         let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes * 3), priority: .foreground)
         defer { lease.release() }
         var mapping: [RealizedGeometry.Source] = []

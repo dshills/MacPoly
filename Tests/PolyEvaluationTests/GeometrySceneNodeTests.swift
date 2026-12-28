@@ -99,6 +99,106 @@ final class GeometrySceneNodeTests: XCTestCase {
         XCTAssertEqual(show(host, evaluator).key, still.key)
     }
 
+    func testObjectInfoKeepsLooseVerticesInBothSpacesAndThroughRealization() throws {
+        let vertices = [SIMD3<Double>(0, 0, 0), [1, 0, 0], [0, 2, 0], [0.25, 0.25, 3]]
+        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let host = Transform(translation: [-1, 3, 2], rotation: .fromEulerXYZDegrees([12, 23, 34]),
+                             scale: [0.5, 1.25, 1.5]).matrix
+        let source = Transform(translation: [3, -2, 4], rotation: .fromEulerXYZDegrees([45, -33, 70]),
+                               scale: [-1.5, 0.75, 2]).matrix
+        let object = ObjectID()
+        var given = GeometryNodeScene(hostWorld: host)
+        given.objects[object] = .init(name: "Points", mesh: mesh, world: source)
+        for space in ["original", "relative"] {
+            for shared in [true, false] {
+                let graph = reads(.objectInfo, ["object": .string(object.uuidString),
+                                                "space": .string(space), "asInstance": .bool(shared)])
+                let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), scene: given).get()
+                XCTAssertEqual(result.instanceSets.count, shared ? 1 : 0)
+                let output: MeshHandle
+                if shared {
+                    XCTAssertEqual(result.mesh.vertexCount, 0)
+                    let set = try XCTUnwrap(result.instanceSets.first)
+                    XCTAssertEqual(set.placements.count, 1)
+                    let realized = try GeometryInstanceSet.realize([set])
+                    XCTAssertEqual(realized.sources.map(\.faces), [0..<0])
+                    output = realized.mesh
+                } else {
+                    output = result.mesh
+                }
+                XCTAssertEqual(output.faceCount, 0)
+                XCTAssertEqual(output.vertexCount, vertices.count)
+                for (input, point) in zip(vertices, output.places) {
+                    let expected = (space == "relative" ? source : host) * SIMD4(input, 1)
+                    XCTAssertEqual(simd_distance(host * SIMD4(point, 1), expected), 0, accuracy: shared ? 1e-5 : 1e-10)
+                }
+            }
+        }
+
+        let read = reads(.objectInfo, ["object": .string(object.uuidString), "space": .string("relative")])
+        given.hostWorld.columns.0 = .zero
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: read, inputMesh: .cube(), scene: given).get())
+        XCTAssertEqual(mesh.places, vertices)
+    }
+
+    func testDirectObjectInfoRejectsOverBudgetMeshesAndSkipsEmptySources() throws {
+        let id = ObjectID()
+        var given = GeometryNodeScene()
+        let graph = reads(.objectInfo, ["object": .string(id.uuidString), "asInstance": .bool(false)])
+        given.objects[id] = .init(name: "Empty", mesh: .empty(), world: matrix_identity_double4x4)
+        let empty = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), scene: given).get()
+        XCTAssertEqual(empty.mesh.vertexCount, 0)
+        XCTAssertTrue(empty.instanceSets.isEmpty)
+        given.objects[id] = .init(name: "Cube", mesh: .cube(), world: matrix_identity_double4x4)
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), maxTriangles: 11, scene: given).get())
+        let fits = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), maxTriangles: 12, scene: given).get()
+        XCTAssertEqual(fits.mesh.faceCount, 6)
+    }
+
+    func testNonMeshObjectStillRefusesAndMixedCollectionKeepsLooseVertices() throws {
+        let host = try add("Reader", .cube(size: .one))
+        let empty = SceneObject(name: "Anchor", collectionID: scene.rootCollectionID, kind: .empty)
+        try apply(.addObject(object: empty))
+        let read = reads(.objectInfo, ["object": .string(empty.id.uuidString)])
+        let matrices = [host: matrix_identity_double4x4, empty.id: matrix_identity_double4x4]
+        XCTAssertThrowsError(try GeometryNodeScene.resolve(graph: read, host: host, snapshot: scene, matrices: matrices,
+                                                          finished: { _ in XCTFail("A non-mesh cannot supply geometry"); return nil },
+                                                          remap: { mesh, _ in mesh })) { error in
+            XCTAssertTrue(error.localizedDescription.contains("needs an object with geometry"))
+        }
+
+        let group = CollectionID()
+        let points = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [0, 2, 1]],
+                                                 faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        var given = GeometryNodeScene()
+        given.collections[group] = [
+            .init(name: "Cloud", mesh: points, world: Transform(translation: [5, 0, 1]).matrix),
+            .init(name: "Solid", mesh: .cube(), world: matrix_identity_double4x4)
+        ]
+        let graph = reads(.collectionInfo, ["collection": .string(group.uuidString), "asInstance": .bool(false)])
+        let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(), scene: given).get()
+        XCTAssertEqual(result.mesh.faceCount, 6)
+        XCTAssertEqual(result.mesh.vertexCount, 10)
+        XCTAssertEqual(Array(result.mesh.places.prefix(2)), [[5, 0, 1], [5, 2, 2]])
+    }
+
+    func testPointOnlyRealizationChecksTheRangeAndMemoryBeforeCopying() throws {
+        let points = (0..<4096).map { SIMD3<Double>(Double($0), 0, 0) }
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let copies = (0..<8192).map { RenderPlacement(localMatrix: matrix_identity_float4x4, stableID: UInt64($0)) }
+        let set = try GeometryInstanceSet(prototype: mesh, placements: copies)
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([set])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("memory limit"))
+        }
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([set], count: 0))
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([set], count: 1, maxTriangles: 0))
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([]))
+        let slice = try GeometryInstanceSet.realize([set], start: 3, count: 2)
+        XCTAssertEqual(slice.mesh.vertexCount, 2 * points.count)
+        XCTAssertEqual(slice.mesh.faceCount, 0)
+        XCTAssertEqual(slice.sources.map(\.stableID), [3, 4])
+    }
+
     func testAnAnimatedSourceUpdatesTheReader() throws {
         let source = try add("Source", .cube(size: .one)), host = try add("Host", .cube(size: .one))
         try apply(.setGeometryGraph(objectID: host, graph: reads(.objectInfo, ["object": .string(source.uuidString), "asInstance": .bool(false)])))

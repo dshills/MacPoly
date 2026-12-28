@@ -227,7 +227,7 @@ struct GeometrySceneNodes {
         for (i, (source, matrix)) in sources.enumerated() {
             let identity = RenderPlacement.child(UInt64(i), of: namespace)
             let local = simd_float4x4(placement: matrix)
-            if source.mesh.faceCount > 0 {
+            if source.mesh.vertexCount > 0 {
                 try charge(1, source.name)
                 sets.append(try GeometryInstanceSet(prototype: source.mesh, placements: [.init(localMatrix: local, stableID: identity)]))
             }
@@ -242,8 +242,18 @@ struct GeometrySceneNodes {
         }
         if shared || sets.isEmpty { return Output(mesh: .empty(id: id), sets: sets) }
         if sets.count == 1, sources.count == 1, sources[0].0.instanceSets.isEmpty {
-            // One plain mesh keeps double precision.
-            return Output(mesh: try sources[0].0.mesh.applyTransform(sources[0].1).get().mesh)
+            // One plain mesh keeps double precision. Apply the same limits
+            // as realization, including the byte bound for faceless geometry.
+            let mesh = sources[0].0.mesh
+            let bytes = mesh.estimatedMemoryBytes
+            guard bytes <= GeometryInstanceSet.realizationByteLimit,
+                  ModifierStackEvaluator.derivedTriangleCount(of: mesh) <= min(maxTriangles, MeshBudget.triangles) else {
+                throw PolyCoreError.geometryFailure(status: .limitExceeded,
+                    message: "Realization exceeds the triangle or memory limit. Choose fewer placements.", diagnostics: [])
+            }
+            let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes * 3), priority: .foreground)
+            defer { lease.release() }
+            return Output(mesh: try mesh.applyTransform(sources[0].1).get().mesh)
         }
         return Output(mesh: try GeometryInstanceSet.realize(sets, maxTriangles: maxTriangles).mesh)
     }

@@ -165,3 +165,18 @@ Run `BASELINE_PRODUCTS=<prior-products> bash Scripts/Parity/curve_spacing.sh <ne
 These checks exclude roll around the tangent, custom attributes, Blender's optional Keep Last Segment and differences in spline tessellation. A collapsed segment can still fail validation. A reversal has no unique bisector. The evaluator retains the existing frame direction when available and rejects paths without a usable frame.
 
 Earlier position-only timing used the original five planar paths. Direct placement at 1,024 evaluated vertices took 0.381 ms versus 0.888 ms with Count and 0.224 ms in Blender. The Blender and MacPoly evaluations place shared cubes. Eleven updates follow one warm-up. Medians exclude graph construction, verification and drawing. The local Swift test used the existing Release libraries and optimized updated curve units, and the Blender test measured a single-threaded dependency update.
+
+## Object Info and meshes without faces
+
+In Geometry Nodes, add **From the Scene → Object Info** and choose a mesh. Isolated vertices remain available to downstream nodes, including when **Shared Copy** is on and followed by **Realize Instances**. A mesh without vertices contributes nothing. An object with no geometry still gives an error. **Collection Info** uses the same import path. Realization counts the memory of every selected copy, including copies with zero faces. The direct mesh path now checks the same triangle and 1 GiB estimated memory limits before transforming the mesh.
+
+Choose the coordinate space explicitly when comparing applications. MacPoly defaults to **Where It Is in the Scene** (`relative`) and Blender defaults to **Original** (`original`). For a source vertex `p`, host world matrix `H`, source world matrix `S` and output vertex `q` in host space, the checks are independent of the implementation of the inverse matrix.
+
+| Space | Expected world position |
+| --- | --- |
+| Where It Is in the Scene | `H × q = S × p` |
+| Its Own Space | `H × q = H × p` |
+
+Run `bash Scripts/Parity/object_info.sh <fresh-output-directory> <MacPoly-build-products>` on Apple silicon. Optionally set `BASELINE_PRODUCTS` to earlier libraries. The probe uses the same four positions as a tetrahedron and as a mesh of isolated vertices. It checks direct geometry and an instance followed by realization, both spaces, and three rotated and translated configurations with unequal scales, including a mirrored source and a mirrored host.
+
+Against Blender 5.3.0 build `02f0899d78e3`, the Debug evaluator at `487acd8f4` matched 12 of 24 cases. All 12 isolated-vertex cases lost their vertices. After the fix all 24 cases matched, with 96 output vertices and a maximum host-local difference of 0.000001438 model units. The maximum world error was 0.000000160 for MacPoly and 0.000001383 for Blender. The tolerance was 0.00001. The comparison checks vertex order, positions and face counts. It leaves winding, shading, separate transform outputs and nested instance behavior open.
