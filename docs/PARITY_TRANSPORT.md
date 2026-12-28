@@ -221,11 +221,21 @@ The report keeps 2,016 additional off-grid pairs below 0.05 separate. Metal floo
 
 ### GGX energy correction in the renderer
 
-The CPU path tracer, Metal path tracer and raster shader now use the table for roughness 0.06 and above. They retain the original loss and average through 0.05 to preserve sharp reflections and the different sampling limits described above. Between those endpoints a smoothstep blends the loss (1/E − 1) and average A. The effective Fresnel cosine is unchanged. The off-grid table results above apply to the lookup alone, excluding that transition.
+The table now follows each opaque lobe’s sampled width. The CPU uses it from roughness 0.04 and preserves the previous fit below that boundary, where it samples a single mirror direction. The Metal path tracer uses max(r, 0.05) to match its minimum α of 0.0025. The live shader follows the Metal path tracer. Neither the sampling widths nor the effective Fresnel cosine changed. Below 0.05 the CPU and Metal can still sample different directions for the same input.
 
-Run `python3 Scripts/Parity/window_energy_codegen.py` to check all three tables and both embedded shader copies against the integrated data. Add `--write` to regenerate them after editing the generator or Metal sources. The Swift probe tests cover 91 pairs across the transition and the full roughness range.
+Run `python3 Scripts/Parity/window_energy_codegen.py` to check all three tables and both embedded shader copies against the integrated data. Add `--write` to regenerate them after editing the generator or Metal sources. The Swift probe checks 105 pairs against the table and the retained mirror fit.
 
-On the 64-pair furnace grid, the largest absolute error among samples at roughness 0.06 or higher was **0.164%**. The retained fit at 0.05 returned 1.012262 at view cosine 0.01. At the window wall, white returned 1.000522 and gray gain was **1.125728** (+0.0232% against the same model with integrated energies). These figures measure the Swift compensation for one reflection. A scene replay is needed to assess the complete light path.
+The earlier correction at `3283f2b5d` kept the old fit through roughness 0.05 and blended into the table by 0.06. At 0.05 the independent white furnace check measured the following signed errors in the Swift compensation.
+
+| View cosine | Single-scatter energy | Earlier error | Corrected error |
+|---:|---:|---:|---:|
+| 0.001 | 0.930583 | +5.0843% | +0.0020% |
+| 0.005 | 0.913619 | +0.3274% | −0.1217% |
+| 0.010 | 0.964548 | +1.2262% | +0.0848% |
+
+`testSharpSwiftFurnace` sweeps 17 roughnesses from 0.04 through 0.06 and 130 view cosines including zero, one and logarithmically spaced values down to 0.00001. Across those 2,210 pairs the peak absolute error fell from **5.304% to 0.179%**. At seven sharp angles, direct quadrature with 512 samples per axis agrees with the azimuthally reduced integral to within 10⁻⁹. This checks one isotropic reflection and excludes the CPU mirror path below 0.04.
+
+Across the full 64-pair furnace grid the largest absolute error was **0.164%**. At the window wall, white returned 1.000522 and gray gain was **1.125728** (+0.0232% against the same model with integrated energies). A scene replay is needed to assess the complete light path.
 
 ### Matched window renders with the correction
 
@@ -238,4 +248,4 @@ The same 48 × 48 window scene used three new 768-sample frames on each MacPoly 
 
 These captures used the renderer sources from `85d39a232`. Run the paired capture commands above with fresh output paths and pass both new reports to the holdout comparison. The mean brightness difference shrank on both backends. Pixel noise remains substantial in the CPU result. This fixture does not establish convergence of other materials or a match to the default filtered Cycles image.
 
-Calibrated lighting and realistic surfaces now use new checkpoint identities for stills and shutter samples. Previous tiles in those modes remain on disk and cannot be resumed with the new weights. Unchanged legacy lighting keeps its identity. The tile tests seed old checkpoints with a distinct color and verify replacement and subsequent reuse. The embedded shader test compares both live and final Metal energy functions to Swift at 96 pairs of roughness and viewing angle, including the transition region.
+Calibrated lighting and realistic surfaces now use new checkpoint identities for stills and shutter samples. Previous tiles in those modes remain on disk and cannot be resumed with the new weights. Unchanged legacy lighting keeps its identity. The tile tests seed old checkpoints with a distinct color and verify replacement and subsequent reuse. The embedded shader test compares both live and final Metal energy functions to Swift at the Metal sampling width for 192 pairs of roughness and viewing angle, including the minimum width and its neighbors.

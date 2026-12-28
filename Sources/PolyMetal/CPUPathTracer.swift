@@ -93,15 +93,14 @@ enum CalibratedGloss {
         let a = r*r
         let a2 = a*a
         let c = m + 6.33*a2*(1-m)/max(1e-8,m + 3.27*a + 9.61*a2 + 9.19*m*m)
-        // Keep the original treatment of delta lobes and the narrow region
-        // where Metal floors the opaque sampling width. Ease into the table.
-        var loss: Float = 0, average: Float = 0
-        if r < 0.06 {
+        // Below 0.04 visibleNormal returns the shading normal. Preserve
+        // the delta path's compensation. All continuous lobes use their
+        // sampled width, including those narrower than Metal's minimum.
+        if r < 0.04 {
             let t = m + 1.43*a
             let bias: Float = -0.141 + 0.761*a + 1.87*m + 0.995*m*a - 0.921*m*m - 0.661*a2
-            loss = a2*max(0,1.98*m/max(1e-12,t*t*t) + bias)
-            average = 1/(1+1.6*a*a)
-            if r <= 0.05 { return (c, loss, average) }
+            let loss = a2*max(0,1.98*m/max(1e-12,t*t*t) + bias)
+            return (c, loss, 1/(1+1.6*a*a))
         }
 
         // As the mirror lobe narrows, concentrate view samples near grazing.
@@ -116,10 +115,7 @@ enum CalibratedGloss {
         let e1 = mix(value(k+26), value(k+27), v)
         let tableLoss = 1 / mix(e0, e1, u) - 1
         let tableAverage = mix(value(row+25), value(row+51), u)
-        if r >= 0.06 { return (c, tableLoss, tableAverage) }
-        let t = (r - 0.05) * 100
-        let blend = t*t*(3 - 2*t)
-        return (c, mix(loss, tableLoss, blend), mix(average, tableAverage, blend))
+        return (c, tableLoss, tableAverage)
     }
 
     // Two Sobol dimensions with an independent digital shift per pixel.
@@ -1285,7 +1281,7 @@ public struct CPUPathTracer: Sendable {
                                            liveMaterials: liveMaterials, isCancelled: isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        var engine = integrator.calibrated ? (integrator.units ? "cpu-v11" : "cpu-v11-surfaces") : "cpu-v6"
+        var engine = integrator.calibrated ? (integrator.units ? "cpu-v12" : "cpu-v12-surfaces") : "cpu-v6"
         if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }

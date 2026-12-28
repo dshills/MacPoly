@@ -1011,17 +1011,11 @@ constant ushort ggxEnergy[650] = {
 };
 // End GGX table
 
-// Match CalibratedGloss.directionalFit. Keep the existing sharp-lobe fit
-// through the minimum opaque width and blend to the table above it.
-inline float2 ggxLossAverage(float m, float roughness, float a) {
-    float2 sharp = float2(0.0f);
-    if (roughness < 0.06f) {
-        float lambda = m + 1.43f*a;
-        float bias = -0.141f + 0.761f*a + 1.87f*m + 0.995f*m*a - 0.921f*m*m - 0.661f*a*a;
-        sharp.x = a*a * max(0.0f, 1.98f*m / max(lambda*lambda*lambda, 1e-12f) + bias);
-        sharp.y = 1.0f / (1.0f + 1.6f*a*a);
-        if (roughness <= 0.05f) return sharp;
-    }
+// Match the opaque Metal sampler's minimum alpha of 0.0025. Evaluate
+// the same table as CalibratedGloss.directionalFit at that lobe width.
+inline float2 ggxLossAverage(float m, float roughness) {
+    roughness = max(roughness, 0.05f);
+    float a = roughness * roughness;
     float x = clamp((roughness - 0.04f) * 25.0f, 0.0f, 24.0f);
     float y = 24.0f * sqrt(saturate((1.0f + a)*m / (m + a)));
     uint i = min(23u, uint(x)), j = min(23u, uint(y));
@@ -1032,8 +1026,7 @@ inline float2 ggxLossAverage(float m, float roughness, float a) {
     float2 energies = mix(low, high, v) / 65535.0f;
     float loss = 1.0f / mix(energies.x, energies.y, u) - 1.0f;
     float average = mix(float(ggxEnergy[row+25u]), float(ggxEnergy[row+51u]), u) / 65535.0f;
-    float2 table = float2(loss, average);
-    return roughness >= 0.06f ? table : mix(sharp, table, smoothstep(0.05f, 0.06f, roughness));
+    return float2(loss, average);
 }
 
 // The fit behind ptSurfaceEnergy in the ray tracer. Keep both alike, or live and final pictures drift apart.
@@ -1042,7 +1035,7 @@ inline float2 ggxLossAverage(float m, float roughness, float a) {
 inline float3 facetFit(float nv, float roughness) {
     float m = saturate(nv), a = roughness * roughness;
     float c = m + 6.33f * a * a * (1.0f - m) / max(m + 3.27f * a + 9.61f * a * a + 9.19f * m * m, 1e-7f);
-    return float3(c, ggxLossAverage(m, roughness, a));
+    return float3(c, ggxLossAverage(m, roughness));
 }
 
 // Where a rough surface looks for its share of the sky. The rougher it is, the more its facets favor light from straight above

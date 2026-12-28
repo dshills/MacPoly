@@ -235,14 +235,14 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        // Use the last pre-table revisions to seed stale tiles. Legacy lighting keeps its current key.
+        // Use the previous lighting revisions to seed stale tiles. Legacy lighting keeps its current key.
         let (old, new) = cpu ? ("v5", "v6") : ("v4", "v5")
-        let (oldLit, newLit) = cpu && !temporal ? ("v10", "v11") : ("v11", "v12")
+        let (oldLit, newLit) = cpu && !temporal ? ("v11", "v12") : ("v12", "v13")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [
             (false, false, false, old, new),
-            (true, false, false, (temporal ? new : oldLit) + "-surfaces", newLit + "-surfaces"),
+            (true, false, false, oldLit + "-surfaces", newLit + "-surfaces"),
             (true, true, false, oldLit, newLit),
             (true, false, true, oldLit, newLit)
         ]

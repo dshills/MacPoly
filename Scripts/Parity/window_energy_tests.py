@@ -4,7 +4,7 @@ import unittest
 
 from window_energy import COSINES, ROUGHNESS, cpu_fit, directional, grid_report, hemispherical_average, quadrature
 from window_energy_codegen import generated
-from window_energy_lut import lookup, make_table, original
+from window_energy_lut import lookup, make_table, original, reference
 
 
 def explicit_azimuth(roughness, mu, order):
@@ -20,13 +20,16 @@ def explicit_azimuth(roughness, mu, order):
             # Resolve specular peaks near the pole.
             v, w = 1 - v**4, w * 4 * v**3
         g2 = 1 / (1 + smith(v) + smith(mu))
-        lateral = math.sqrt((1 - mu**2) * (1 - v**2))
+        view = math.sqrt(1 - mu**2)
+        outgoing = math.sqrt(1 - v**2)
         for x, weight in quadrature(order):
             # Concentrate azimuthal samples near the mirror direction.
-            dot = mu*v - lateral * math.cos(math.pi * x**3)
+            # Form the squared half-vector components without subtracting
+            # nearly antiparallel directions at grazing incidence.
+            planar = (view - outgoing)**2 + 4 * view * outgoing * math.sin(math.pi * x**3 / 2)**2
+            vertical = (mu + v)**2
             weight *= 3 * x*x
-            half_cosine_squared = (mu + v)**2 / (2 * (1 + dot))
-            d = s / (math.pi * (1 + (s - 1) * half_cosine_squared)**2)
+            d = s / math.pi * ((planar + vertical) / (planar + s * vertical))**2
             total += w * weight * 2 * math.pi * d * g2 / (4 * mu)
     return total
 
@@ -45,6 +48,20 @@ class WindowEnergyTests(unittest.TestCase):
                 direct = explicit_azimuth(roughness, mu, 192 if roughness == .14 else 128)
                 self.assertAlmostEqual(directional(roughness, mu, 64), direct, delta=1e-9)
 
+    def testSharpLobesAgainstFullAzimuth(self):
+        for r, mu in ((.04, .01), (.045, .002), (.05, .00075), (.05, .001),
+                      (.05, .005), (.05, .01), (.055, .01)):
+            with self.subTest(roughness=r, mu=mu):
+                self.assertAlmostEqual(reference(r, mu), explicit_azimuth(r, mu, 512), delta=1e-9)
+
+    def testSharpSwiftFurnace(self):
+        # Include both sampler boundaries, the old transition and grazing.
+        roughnesses = tuple(.04 + i / 800 for i in range(17))
+        cosines = (0.,) + tuple(10**(-5 * j / 128) for j in range(129))
+        for (r, mu), (_, _, white, _) in cpu_fit(roughnesses, cosines).items():
+            with self.subTest(roughness=r, mu=mu):
+                self.assertAlmostEqual(white * reference(r, mu), 1, delta=.002)
+
     def testReferenceConvergenceAndSwiftCompensation(self):
         report = grid_report()
         self.assertLess(report["maxChange64To128"], 1e-8)
@@ -53,8 +70,7 @@ class WindowEnergyTests(unittest.TestCase):
             self.assertTrue(0 < row["energy"] <= 1)
             self.assertTrue(0 < row["average"] <= 1)
             # White gain is the reciprocal of the fitted reflectance.
-            if row["roughness"] >= .06:
-                self.assertAlmostEqual(row["furnace"], 1, delta=.0025)
+            self.assertAlmostEqual(row["furnace"], 1, delta=.0025)
             self.assertAlmostEqual(row["furnace"], row["energy"] / row["fitEnergy"], delta=5e-7)
             # Independent geometric sum of repeated returns for the .45 wall.
             for gain, energy, average in (("gain", "energy", "average"), ("fitGain", "fitEnergy", "fitAverage")):
@@ -69,17 +85,14 @@ class WindowEnergyTests(unittest.TestCase):
         for path, expected in generated().items():
             self.assertTrue(path.read_text() == expected, f"Stale generated source in {path}")
 
-    def testSwiftMatchesTableAndPreservesSharpTransition(self):
+    def testSwiftMatchesTableAndPreservesDeltaFit(self):
         table = make_table()
-        roughnesses = (.035, .04, .05, .052, .055, .058, .06, .167, .337, .65, .713, .979, 1.)
+        roughnesses = (.035, .039999, .04, .045, .05, .052, .055, .058, .06, .167, .337, .65, .713, .979, 1.)
         cosines = (0., .0001, .01, .129, .5, .893, 1.)
         for (r, mu), (loss, average, _, _) in cpu_fit(roughnesses, cosines).items():
-            e0, a0 = original(r, mu)
-            e1, a1 = lookup(table, max(.04, r), mu)
-            t = min(1., max(0., (r - .05) / .01))
-            w = t*t*(3 - 2*t)
-            self.assertAlmostEqual(loss, (1 - w)/e0 + w/e1 - 1, delta=1e-6)
-            self.assertAlmostEqual(average, (1 - w)*a0 + w*a1, delta=2e-7)
+            energy, expected_avg = original(r, mu) if r < .04 else lookup(table, r, mu)
+            self.assertAlmostEqual(loss, 1 / energy - 1, delta=1e-6)
+            self.assertAlmostEqual(average, expected_avg, delta=2e-7)
 
     def testRejectsInvalidReferenceParameters(self):
         for r, mu in ((0., 1.), (1.1, .5), (.65, 0.), (.65, math.nan)):

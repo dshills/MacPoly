@@ -10,8 +10,8 @@ final class CalibratedGlossTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             throw XCTSkip("Metal unavailable.")
         }
-        let angles: [Float] = [0, 0.00001, 0.01, 0.05, 0.21, 0.5, 0.913, 1]
-        let widths: [Float] = [0, 0.04, 0.05, 0.052, 0.055, 0.058, 0.06, 0.14, 0.4, 0.65, 0.931, 1]
+        let angles: [Float] = [0, 0.00001, 0.00075, 0.001, 0.002, 0.005, 0.01, 0.05, 0.21, 0.5, 0.913, 1]
+        let widths: [Float] = [0, 0.035, 0.04, 0.045, 0.04999, 0.05, 0.05001, 0.052, 0.055, 0.058, 0.06, 0.14, 0.4, 0.65, 0.931, 1]
         let pairs = widths.flatMap { r in angles.map { SIMD2<Float>($0, r) } }
         let bytes = pairs.count * MemoryLayout<SIMD2<Float>>.stride
         let input = try XCTUnwrap(device.makeBuffer(bytes: pairs, length: bytes, options: .storageModeShared))
@@ -46,7 +46,8 @@ final class CalibratedGlossTests: XCTestCase {
             guard command.status == .completed else { return XCTFail("\(mode) GGX probe failed") }
             let values = output.contents().bindMemory(to: SIMD2<Float>.self, capacity: pairs.count)
             for (i, p) in pairs.enumerated() {
-                let fit = CalibratedGloss.directionalFit(cosine: p.x, roughness: p.y)
+                // The opaque Metal lobe has minimum alpha 0.0025.
+                let fit = CalibratedGloss.directionalFit(cosine: p.x, roughness: max(0.05, p.y))
                 let tint: Float = 0.45 + 0.55 / 21
                 let gain = 1 + tint * fit.average * fit.loss / (1 - tint * (1 - fit.average))
                 let expected = mode == "live" ? SIMD2(fit.loss, fit.average) : SIMD2(1 + fit.loss, gain)
@@ -58,8 +59,13 @@ final class CalibratedGlossTests: XCTestCase {
 
     func testCalibratedWhiteFurnaceAndWindowGain() {
         // Independent hemisphere integrals from Scripts/Parity/window_energy.py.
-        for (roughness, cosine, energy) in [(0.65, 1.0, 0.76461258646), (0.14, 0.01, 0.91758198624),
-                                             (1.0, 1.0, 1 - log(2.0)), (0.4, 0.05, 0.92792375847)] {
+        for (roughness, cosine, energy) in [
+            (0.04, 0.01, 0.98464261757), (0.045, 0.002, 0.89223148584),
+            (0.05, 0.00075, 0.94465475154), (0.05, 0.001, 0.93058257925),
+            (0.05, 0.005, 0.91361865187), (0.05, 0.01, 0.96454802333),
+            (0.055, 0.01, 0.95185735645), (0.14, 0.01, 0.91758198624),
+            (0.4, 0.05, 0.92792375847), (0.65, 1.0, 0.76461258646), (1.0, 1.0, 1 - log(2.0))
+        ] {
             let fit = CalibratedGloss.directionalFit(cosine: Float(cosine), roughness: Float(roughness))
             XCTAssertEqual(energy * Double(1 + fit.loss), 1, accuracy: 0.0025)
         }
@@ -69,16 +75,16 @@ final class CalibratedGlossTests: XCTestCase {
         XCTAssertEqual(gain, 1.12546736, accuracy: 0.0003)
     }
 
-    func testSharpGGXFitAndSmoothTableTransition() {
-        for m: Float in [0, 0.001, 0.01, 0.3, 1] {
-            for r: Float in [0.035, 0.04, 0.05] {
+    func testDeltaFitAndContinuousGGXLookup() {
+        for m: Float in [0, 0.00075, 0.001, 0.01, 0.3, 1] {
+            for r: Float in [0, 0.035, Float(0.04).nextDown] {
                 let a = r*r, t = m + 1.43*a
                 let bias: Float = -0.141 + 0.761*a + 1.87*m + 0.995*m*a - 0.921*m*m - 0.661*a*a
                 let fit = CalibratedGloss.directionalFit(cosine: m, roughness: r)
                 XCTAssertEqual(fit.loss, a*a*max(0,1.98*m/max(1e-12,t*t*t) + bias))
                 XCTAssertEqual(fit.average, 1/(1+1.6*a*a))
             }
-            for r: Float in [0.05, 0.06, 1] {
+            for r: Float in [0.045, 0.05, 0.055, 0.06, 0.08, 1] {
                 let left = CalibratedGloss.directionalFit(cosine: m, roughness: r.nextDown)
                 let right = CalibratedGloss.directionalFit(cosine: m, roughness: min(1, r.nextUp))
                 XCTAssertEqual(left.loss, right.loss, accuracy: 2e-6)
