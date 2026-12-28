@@ -9,7 +9,7 @@ import tempfile
 EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 
 
-def verify(cli, project):
+def verify(cli, project, photos=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -43,6 +43,18 @@ def verify(cli, project):
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
+            if photos:
+                for invalid in (dict(frontPhoto="Front"), dict(frontPhoto="Side", profilePhoto="Front"),
+                                dict(frontPhoto="Front", profilePhoto="Missing")):
+                    bad = ask("tools/call", dict(name="character_studio_review", arguments=dict(character="Iona", **invalid)))
+                    assert bad.get("isError")
+                review = call("review", character="Iona", frontPhoto="Front", profilePhoto="Side")
+                assert "photoFit" not in review["before"]["face"]
+                assert len(review["after"]["face"]["photoFit"]) == 4
+                assert "photoFit" not in call("inspect", character="Iona")["state"]["face"]
+                applied = call("apply", checkpoint=review["checkpoint"], accept=True)
+                assert call("inspect", character="Iona")["state"]["face"]["photoFit"] == review["after"]["face"]["photoFit"]
+                return applied["semanticHash"]
             before = weights()
             assert abs(before[0] - 189.3791411514164) < 1e-8
             assert before[1] == {"Jaw contour": 1, "Nose projection": 1, "Lip projection": .2}
@@ -62,15 +74,16 @@ def verify(cli, project):
             server.stdin.close()
 
 
-def compare(cli, source, native):
+def compare(cli, source, native, photos=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project)
+        digest = verify(cli, project, photos)
         code = path / "portrait.py"
+        settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
         code.write_text('import macpoly\nwith macpoly.script("Iona", needs=["tools.run"]) as scene:\n'
-                        f'    scene.tools.character_studio_edit(character="Iona", cranial_depth_mm=202.5, weights={EDITS!r})\n')
+                        f'    scene.tools.character_studio_edit(character="Iona", {settings})\n')
         saved = path / "script.macpoly"
         output = subprocess.check_output([cli, "script", "run", code, "--project", project, "--output", saved,
                                           "--libraries", scripts, "--allow", "tools.run", "--json"])
@@ -78,9 +91,16 @@ def compare(cli, source, native):
         def inventory(package):
             return json.loads((package / "manifest.json").read_text())["inventory"]
 
-        assert inventory(native) == inventory(saved)
+        if photos:
+            def portrait(package):
+                scene = json.loads((package / "scene.json").read_text())
+                return next(o for o in scene["objects"] if o["name"] == "Iona")
+            assert portrait(native) == portrait(saved)
+        else:
+            assert inventory(native) == inventory(saved)
         print("Matching scene and weights", digest)
 
 
 if __name__ == "__main__":
-    compare(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    photos = sys.argv[-1] == "--photos"
+    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos)

@@ -25,6 +25,17 @@ This follows the multi-view editing and protected controls in the [Humanoit edit
 
 For MCP, read `state.face.cranialDepthMM` from `character_studio_inspect`, then call `character_studio_review` with `{"character":"Iona","cranialDepthMM":202.5,"weights":{"Lip projection":0.6}}`. Review the result, then use `character_studio_apply` with its checkpoint and consent on the same connection. In Python use `scene.tools.character_studio_edit(character="Iona", cranial_depth_mm=202.5, weights={"Lip projection":0.6})` inside a script with `tools.run`. Submit procedural face settings separately. Omit protected keys and keep starting weights for reset. Automation uses the existing scene edit transaction. Preview choices and temporary locks belong to the interactive session.
 
+### Fit Iona from two photos
+
+1. Open the working copy of the master in the local app. Choose **File → Character Studio… → Scene portrait… → Photo fit**.
+2. Choose **Front** and **Side** to load two local files. Use a straight-on view and a full left or right profile of the same person. Choose photos with a similar relaxed expression, a visible chin, open eyes and no other faces. Use one still per file, JPEG, PNG, HEIC or TIFF, up to 32 MiB each.
+3. Choose **Fit photos** and review **Face**, **Silhouette** and **Three quarter**. The fit generates four independent sets of polygon vertex offsets on Iona's existing rig. Adjust **Photo eyes**, **Photo nose**, **Photo mouth** and **Photo jaw**. **Iona** sets the unlocked photo shapes to zero. **Full fit** applies them at 100%. Use **Sculpt** for the original controls.
+4. Click **Apply to Scene** and save the project. This is one undoable edit. The file picker images stay out of the document. The shape keys remain editable in Scene portrait and in the mesh's shape key editor. Refitting replaces the four generated offsets. Save a copy first to keep a different fit.
+
+The on-device Vision landmark detector estimates proportions. The front view sets transverse and vertical proportions. The profile contributes nose height, projection and the lip and chin relationship. This is a bounded, symmetric estimate calibrated on the Iona master. Perspective, expression, makeup, hidden contours and camera angle affect the result. The model keeps the master's textures, hair, skull depth, body, mesh connectivity and motion. It does not reconstruct hidden anatomy or project photo pixels onto skin.
+
+**Automation.** In MCP use `scene_reference_picture` with `action: "add"` to import each file into a scratch project. Use distinct names such as Front and Side. Submit `{"character":"Iona","frontPhoto":"Front","profilePhoto":"Side"}` to `character_studio_review`, inspect `after.face.photoFit`, then use the approved checkpoint with `character_studio_apply`. In a script with `tools.run`, call `scene.tools.character_studio_edit(character="Iona", front_photo="Front", profile_photo="Side")`. Both paths use the original picture pixels. Reference pictures added explicitly to a scene are stored in that scene. Submit weight edits separately, for example `weights={"Photo nose": 0.7}`.
+
 ### Focused local check
 
 From the repository root, point `P` at a testable Debug products directory, and `source` at the untouched master. Use a fresh scratch directory on a Mac with Metal.
@@ -42,6 +53,15 @@ xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-
 MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_OFFSCREEN=1 MACPOLY_RECOVERY_DIR="$run/Recovery" \
   HOME="$run" CFFIXED_USER_HOME="$run" "$run/check" "$source" "$run"
 python3 Scripts/Iona/check-portrait.py "$P/macpoly" "$source" "$run/native.macpoly"
+```
+
+For a fresh photo test, run the same check binary with two additional arguments, the absolute front and profile file paths. Use a new scratch directory. Then run the automation comparison against the temporary scene with picture resources.
+
+```sh
+photoRun=$(mktemp -d "$PWD/.build/fit.XXXXXX")
+MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_OFFSCREEN=1 MACPOLY_RECOVERY_DIR="$photoRun/Recovery" \
+  HOME="$photoRun" CFFIXED_USER_HOME="$photoRun" "$run/check" "$source" "$photoRun" "$front" "$profile"
+python3 Scripts/Iona/check-portrait.py "$P/macpoly" "$photoRun/references.macpoly" "$photoRun/native.macpoly" --photos
 ```
 
 ## Open the work

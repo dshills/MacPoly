@@ -117,7 +117,7 @@ enum MCPToolGuide {
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe", "anime", "locks", "plaits", "pigtails", "ribbon"],
         "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
         "character_studio_inspect": ["measure", "measurements", "height", "proportions", "landmarks", "armspan", "cranial", "depth"],
-        "character_studio_review": ["resize", "preview", "taller", "shorter", "cranial", "skull", "depth", "Iona"],
+        "character_studio_review": ["resize", "preview", "taller", "shorter", "cranial", "skull", "depth", "Iona", "photo", "fit", "profile", "front"],
         "game_set_looks": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "forest", "pirate", "space", "castle", "game"],
         "game_set_build": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "restyle", "game"],
         "game_set_check": ["set", "matching", "fit", "consistent", "rules", "guide", "game"],

@@ -10929,7 +10929,9 @@ typedef struct {
     const char *character; /* Required. Body or armature name or UUID from character_studio_inspect. */
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
+    const char *front_photo; /* Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
     mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
+    const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
 /* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
@@ -10938,7 +10940,9 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_text(&w, "character", settings.character);
     mp_set_number(&w, "cranialDepthMM", settings.cranial_depth_mm);
     mp_set_json(&w, "face", settings.face);
+    mp_set_text(&w, "frontPhoto", settings.front_photo);
     mp_set_number(&w, "heightMeters", settings.height_meters);
+    mp_set_text(&w, "profilePhoto", settings.profile_photo);
     mp_set_json(&w, "weights", settings.weights);
     return mp_tool(scene, "character_studio_edit", mp_end(&w));
 }

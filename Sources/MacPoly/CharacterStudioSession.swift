@@ -5426,6 +5426,7 @@ private actor CharacterStudioPreview {
         var frame: Int
         var weights: [Double]
         var refined = false
+        var fitRevision = 0
     }
 
     private static let labels = ["Jaw contour", "Nose projection", "Lip projection"]
@@ -5439,7 +5440,7 @@ private actor CharacterStudioPreview {
         let range: ClosedRange<Double>
         let weight: Double
     }
-    let keys: [Control]
+    private(set) var keys: [Control]
     private let depth: StudioCranialDepth?
     let cameras: [ObjectID]
     let span: ClosedRange<Int>
@@ -5458,6 +5459,84 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var previous: (View, CGImage, DocumentCommand)?
     @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
+
+    var photoPage = false
+    private(set) var frontPhoto: CGImage?
+    private(set) var sidePhoto: CGImage?
+    private(set) var loading = false
+    private(set) var photoError: String?
+    private var staged: [ShapeKey]?
+    private var fitRevision = 0
+    private(set) var pendingPhotos = false
+    var supportsPhotos: Bool { depth != nil }
+    var photoIndices: Range<Int> { baseCount..<keys.count }
+    let baseCount: Int
+    var canFit: Bool {
+        supportsPhotos && !stale && !loading && !comparing && frontPhoto != nil && sidePhoto != nil
+            && locked.isDisjoint(with: photoIndices)
+    }
+
+    // The same URL boundary is used by the file chooser and the offscreen check.
+    func choosePhoto(side: Bool) {
+        guard !loading && !comparing else { return }
+        let panel = NSOpenPanel()
+        panel.message = side ? "Choose a full profile, facing left or right." : "Choose a straight-on face photo."
+        panel.allowedContentTypes = [.jpeg, .png, .heic, .tiff]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await loadPhoto(url, side: side) }
+    }
+
+    func loadPhoto(_ url: URL, side: Bool) async {
+        guard !loading && !stale && !comparing else { return }
+        loading = true
+        photoError = nil
+        defer { loading = false }
+        do {
+            let photo = try await Task.detached(priority: .userInitiated) {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let resource = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard url.isFileURL, resource.isRegularFile == true, let size = resource.fileSize,
+                      size <= StudioPhotoFit.maxBytes else {
+                    throw PolyCoreError.invalidOperation("Choose a local image file up to 32 MB.")
+                }
+                return try StudioPhotoFit.read(Data(contentsOf: url, options: [.mappedIfSafe]))
+            }.value
+            if side { sidePhoto = photo } else { frontPhoto = photo }
+            pendingPhotos = true
+        } catch { photoError = error.localizedDescription }
+    }
+
+    func discardPhotos() {
+        guard !loading else { return }
+        frontPhoto = nil
+        sidePhoto = nil
+        photoError = nil
+        pendingPhotos = false
+    }
+
+    func fitPhotos() async {
+        guard canFit, let frontPhoto, let sidePhoto else { return }
+        loading = true
+        photoError = nil
+        defer { loading = false }
+        do {
+            let fit = try await Task.detached(priority: .userInitiated) { [original, person] in
+                try StudioPhotoFit.fit(in: original, person: person, front: frontPhoto, profile: sidePhoto)
+            }.value
+            guard !stale, !comparing, locked.isDisjoint(with: photoIndices) else { return }
+            if photoIndices.isEmpty {
+                keys.append(contentsOf: fit.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: 0) })
+            }
+            staged = fit
+            values = Array(values.prefix(baseCount)) + fit.map(\.weight)
+            fitRevision += 1
+            refined = false
+            pendingPhotos = false
+            problem = nil
+        } catch { photoError = error.localizedDescription }
+    }
 
     static func target(in editor: DocumentEditorState) -> ObjectID? {
         let scene = editor.committedSnapshot
@@ -5478,7 +5557,8 @@ private actor CharacterStudioPreview {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
         let shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
-        let ids = Set(shapes.map(\.id))
+        let photoKeys = StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
+        let ids = Set((shapes + photoKeys).map(\.id))
         let animated = scene.clips.values.contains { clip in
             clip.tracks.contains { track in
                 if case let .shapeKeyWeight(owner, key) = track.target { return owner == id && ids.contains(key) }
@@ -5486,7 +5566,7 @@ private actor CharacterStudioPreview {
             }
         }
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
-              shapes.allSatisfy({ !$0.isMuted && $0.range == 0...1 }),
+              (shapes + photoKeys).allSatisfy({ !$0.isMuted && $0.range == 0...1 }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
               !(scene.propertyAnimation?.curves.contains { curve in
                   let path = curve.target
@@ -5515,16 +5595,21 @@ private actor CharacterStudioPreview {
             controls.append(Control(id: nil, name: "Cranial depth", range: StudioCranialDepth.range,
                                     weight: depth.millimeters))
         }
+        baseCount = controls.count
+        if depth != nil && photoKeys.map(\.name) == StudioPhotoFit.names {
+            controls += photoKeys.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
+            photoPage = true
+        }
         keys = controls
         values = controls.map(\.weight)
     }
 
     var view: View {
-        View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values, refined: refined)
+        View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values, refined: refined, fitRevision: comparing ? 0 : fitRevision)
     }
-    var changed: Bool { values != keys.map(\.weight) }
+    var changed: Bool { staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
-    var ready: Bool { !stale && !comparing && changed && displayed == view && problem == nil }
+    var ready: Bool { !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
     func set(_ index: Int, _ value: Double) {
         guard !comparing, values.indices.contains(index), !locked.contains(index),
@@ -5535,12 +5620,18 @@ private actor CharacterStudioPreview {
     }
 
     func reset() {
-        for i in keys.indices { set(i, keys[i].weight) }
+        for i in keys.indices where photoPage == photoIndices.contains(i) { set(i, keys[i].weight) }
     }
 
-    private func command(_ weights: [Double]) -> DocumentCommand {
+    private func command(_ sample: View) -> DocumentCommand {
+        let weights = sample.weights
         var changes: [DocumentCommand] = [.requireRevision(documentID: original.documentID, revision: original.revision)]
-        for i in keys.indices where keys[i].weight != weights[i] {
+        let importing = sample.fitRevision != 0
+        if importing, var fit = staged, let body = original.objects[person]?.kind.meshData {
+            for i in fit.indices { fit[i].weight = weights[baseCount + i] }
+            changes.append(StudioPhotoFit.command(fit, for: person, existing: body.shapeKeys))
+        }
+        for i in keys.indices where keys[i].weight != weights[i] && (!importing || i < baseCount) {
             if let key = keys[i].id {
                 changes.append(.setShapeKeyWeight(objectID: person, shapeKeyID: key, weight: weights[i]))
             }
@@ -5559,8 +5650,9 @@ private actor CharacterStudioPreview {
         do {
             try await Task.sleep(for: .milliseconds(120))
             try Task.checkCancellation()
-            var edit = command(sample.weights)
-            if let depth, let target = sample.weights.last, target != depth.millimeters {
+            var edit = command(sample)
+            if let depth, sample.weights[baseCount - 1] != depth.millimeters {
+                let target = sample.weights[baseCount - 1]
                 let change = try await painter.reshape(original, depth: depth, target: target)
                 edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
             }

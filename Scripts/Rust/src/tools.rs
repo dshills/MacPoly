@@ -15004,8 +15004,12 @@ pub struct CharacterStudioEditTool<'a> {
     /// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
     pub cranial_depth_mm: Option<f64>,
     pub face: Option<&'a Json>,
+    /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
+    pub front_photo: Option<&'a str>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
+    /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
+    pub profile_photo: Option<&'a str>,
     /// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
     pub weights: Option<&'a Json>,
 }
@@ -15014,7 +15018,9 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.field("character", &self.character);
         out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
+        out.optional("frontPhoto", &self.front_photo);
         out.optional("heightMeters", &self.height_meters);
+        out.optional("profilePhoto", &self.profile_photo);
         out.optional("weights", &self.weights);
     }
 }

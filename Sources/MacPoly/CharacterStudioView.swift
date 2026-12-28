@@ -4046,6 +4046,8 @@ struct StudioScenePortraitView: View {
             HStack {
                 if portrait.stale {
                     Text("Scene changed. Close and reopen the portrait.").foregroundStyle(.orange)
+                } else if portrait.pendingPhotos {
+                    Text("Fit or clear the selected files in Photo fit before applying.").foregroundStyle(gold)
                 } else if let message = portrait.problem {
                     Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
                 } else {
@@ -4061,9 +4063,66 @@ struct StudioScenePortraitView: View {
                 .disabled(!portrait.ready).accessibilityIdentifier("studio.profile.apply")
             }.padding(16)
         }
-        .frame(width: 810, height: 608)
+        .frame(width: portrait.supportsPhotos ? 855 : 810, height: portrait.supportsPhotos ? 712 : 608)
         .background(Color(white: 0.115)).preferredColorScheme(.dark).tint(gold)
         .task(id: request) { await portrait.preview(request) }
+    }
+
+    private func photoButton(side: Bool) -> some View {
+        let selected = side ? portrait.sidePhoto : portrait.frontPhoto
+        let label = side ? "Side" : "Front"
+        return Button { portrait.choosePhoto(side: side) } label: {
+            HStack(spacing: 7) {
+                if let selected {
+                    Image(decorative: selected, scale: 1).resizable().scaledToFit().frame(width: 47, height: 58)
+                } else {
+                    Image(systemName: "photo.badge.plus").font(.title2).frame(width: 47, height: 58)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).bold()
+                    Text(selected == nil ? "Choose…" : "Replace…").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 4).frame(maxWidth: .infinity)
+        }
+        .disabled(portrait.comparing || portrait.loading)
+        .accessibilityIdentifier(side ? "studio.profile.side" : "studio.profile.front")
+    }
+
+    @ViewBuilder private var photoControls: some View {
+        HStack { photoButton(side: false); photoButton(side: true) }
+        HStack {
+            Button(portrait.photoIndices.isEmpty ? "Fit photos" : "Refit photos") {
+                Task { await portrait.fitPhotos() }
+            }
+            .buttonStyle(.borderedProminent).disabled(!portrait.canFit)
+            .accessibilityIdentifier("studio.profile.fit")
+            if portrait.loading { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Clear files") { portrait.discardPhotos() }
+                .disabled(portrait.loading || (portrait.frontPhoto == nil && portrait.sidePhoto == nil && portrait.photoError == nil))
+                .help("Remove the local references. Keep the current shape settings.")
+        }
+        if let message = portrait.photoError {
+            Text(message).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        } else if portrait.photoIndices.isEmpty {
+            Text("Choose two photos of the same person with a relaxed expression. Look straight ahead in one and turn fully sideways in the other.")
+            Text("The fit reshapes Iona’s polygons on this Mac. Only the editable shapes are saved.")
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(portrait.photoIndices, id: \.self) { index in control(index) }
+            HStack {
+                Button("Iona") { for i in portrait.photoIndices { portrait.set(i, 0) } }
+                    .accessibilityIdentifier("studio.profile.base")
+                Button("Full fit") { for i in portrait.photoIndices { portrait.set(i, 1) } }
+                    .accessibilityIdentifier("studio.profile.full")
+                Spacer()
+                Button("Reset unlocked") { portrait.reset() }
+            }.disabled(portrait.comparing || portrait.loading)
+            if !portrait.locked.isDisjoint(with: portrait.photoIndices) {
+                Text("Unlock all four photo shapes to refit.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var controls: some View {
@@ -4083,16 +4142,26 @@ struct StudioScenePortraitView: View {
                 }
             }
             Divider()
-            HStack {
-                Text("FACE").font(.caption.bold()).foregroundStyle(gold)
-                Spacer()
-                Button("Reset unlocked") { portrait.reset() }
-                    .disabled(portrait.comparing || !portrait.changed)
-                    .accessibilityIdentifier("studio.profile.reset")
+            if portrait.supportsPhotos {
+                Picker("Portrait controls", selection: $portrait.photoPage) {
+                    Text("Sculpt").tag(false)
+                    Text("Photo fit").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            ForEach(portrait.keys.indices, id: \.self) { index in control(index) }
-            Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if portrait.photoPage {
+                photoControls
+            } else {
+                HStack {
+                    Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                    Spacer()
+                    Button("Reset unlocked") { portrait.reset() }
+                        .disabled(portrait.comparing || !portrait.changed)
+                        .accessibilityIdentifier("studio.profile.reset")
+                }
+                ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
     }

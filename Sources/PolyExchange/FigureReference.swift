@@ -1,3 +1,4 @@
+import PolyEvaluation
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -429,5 +430,208 @@ extension FigureReference {
         fit.head = min(0.23,max(0.10,head + (eyes[0]-average(eyes))*1.5/span))
         fit.legs = min(0.60,0.779-fit.head,max(0.25,(sole-average(hips))/span))
         return (fit,used)
+    }
+}
+
+/// Two-view registration on the high-detail Iona cage. Only the resulting
+/// sparse vertex offsets travel with the project. The photographs stay local.
+public enum StudioPhotoFit {
+    public static let names = ["Photo eyes", "Photo nose", "Photo mouth", "Photo jaw"]
+    public static let maxBytes = 32 * 1024 * 1024
+    private typealias P = SIMD2<Double>
+    private typealias V = SIMD3<Double>
+
+    private static func fail(_ message: String) -> PolyCoreError { .invalidOperation(message) }
+
+    public static func read(_ data: Data) throws -> CGImage {
+        guard data.count <= maxBytes, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String?,
+              ["public.jpeg", "public.png", "public.heic", "public.tiff"].contains(type),
+              CGImageSourceGetCount(source) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              min(width, height) >= 160, max(width, height) <= 32768,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+              ] as CFDictionary) else {
+            throw fail("Choose a single JPEG, PNG, HEIC or TIFF photo up to 32 MB and at least 160 pixels on each side.")
+        }
+        return image
+    }
+
+    private struct Marks {
+        let left, right, lips, contour, ridge, wings: [P]
+        init(_ image: CGImage, profile: Bool) throws {
+            let request = VNDetectFaceLandmarksRequest()
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            let view = profile ? "side" : "front"
+            guard let faces = request.results, faces.count == 1, let face = faces.first,
+                  let marks = face.landmarks, let yaw = face.yaw?.doubleValue else {
+                throw fail("Use a clear \(view) photo with one face, from forehead to chin.")
+            }
+            guard profile ? abs(yaw) >= 1.0 : abs(yaw) <= 0.35 else {
+                throw fail(profile ? "Choose a full profile, facing left or right." : "Choose a photo looking straight at the camera.")
+            }
+            let box = face.boundingBox
+            func points(_ region: VNFaceLandmarkRegion2D?, _ minimum: Int) throws -> [P] {
+                guard let region, region.pointCount >= minimum else { throw fail("Cannot locate the eyes, nose, lips or chin in the \(view) photo.") }
+                return region.normalizedPoints.map { p in
+                    P((box.minX + p.x * box.width) * Double(image.width),
+                      (1 - box.minY - p.y * box.height) * Double(image.height))
+                }
+            }
+            left = try points(marks.leftEye, 4)
+            right = try points(marks.rightEye, 4)
+            lips = try points(marks.outerLips, 6)
+            contour = try points(marks.faceContour, 10)
+            ridge = try points(marks.noseCrest, 4)
+            wings = try points(marks.nose, 4)
+        }
+    }
+
+    // Inter-eye distance and eye-to-chin height together set front scale.
+    // The profile uses its own scale and the nose-to-chin chord for lip relief.
+    private static func measure(_ front: Marks, _ side: Marks) throws -> [Double] {
+        func mean(_ a: [P]) -> P { a.reduce(.zero, +) / Double(a.count) }
+        func span(_ a: [P], _ i: Int) -> Double { a.map { $0[i] }.max()! - a.map { $0[i] }.min()! }
+        let line = mean(front.right) - mean(front.left)
+        let width = hypot(line.x, line.y)
+        guard width > 24, line.x > width * 0.85 else { throw fail("Use a larger, upright front view.") }
+        let center = (mean(front.right) + mean(front.left)) / 2
+        func level(_ point: P) -> P {
+            let d = point - center
+            return P(d.x * line.x + d.y * line.y, d.y * line.x - d.x * line.y) / width
+        }
+        let face = front.contour.map(level), mouth = front.lips.map(level), nose = front.wings.map(level)
+        let height = face.map(\.y).max()!
+        let scale = hypot(width, height)
+        let eyes = [front.left.map(level), front.right.map(level)]
+        let eyeWidth = (span(eyes[0], 0) + span(eyes[1], 0)) / 2
+        let eyeHeight = (span(eyes[0], 1) + span(eyes[1], 1)) / 2
+        let cheeks = face.filter { $0.y > height * 0.68 && $0.y < height * 0.86 }
+        let eyeA = mean(side.left), eyeB = mean(side.right)
+        let sign = mean(side.ridge).x < (eyeA.x + eyeB.x) / 2 ? 1.0 : -1.0
+        func facing(_ p: P) -> P { P(sign * p.x, p.y) }
+        let eye = facing(eyeA).x > facing(eyeB).x ? facing(eyeA) : facing(eyeB)
+        let tip = side.ridge.map(facing).min { $0.x < $1.x }!
+        let lip = side.lips.map(facing).min { $0.x < $1.x }!
+        let bottom = side.contour.map(\.y).max()!
+        let h = bottom - eye.y
+        let near = P(tip.x + h * 0.15, bottom - h * 0.10)
+        let chin = side.contour.map(facing).min { hypot($0.x - near.x, $0.y - near.y) < hypot($1.x - near.x, $1.y - near.y) }!
+        let chord = chin - tip
+        guard height > 45, h > 45, cheeks.count >= 2, span(cheeks, 0) > width,
+              tip.y > eye.y, lip.y > tip.y, lip.y < chin.y, chord.y > h * 0.24,
+              tip.x < eye.x, eyeHeight > 0.08 * eyeWidth else {
+            throw fail("Use upright photos with open eyes, a relaxed mouth and a visible chin.")
+        }
+        let inset = ((lip.x - tip.x) * chord.y - (lip.y - tip.y) * chord.x) / (chord.x * chord.x + chord.y * chord.y)
+        let values = [width / scale, eyeWidth / scale, eyeHeight / scale, span(nose, 0) / scale,
+                      nose.map(\.y).max()! / height, span(mouth, 0) / scale, span(mouth, 1) / scale,
+                      mean(mouth).y / height, span(cheeks, 0) / scale, span(face, 0) / scale,
+                      (tip.y - eye.y) / h, chord.x / h, inset]
+        guard values.allSatisfy(\.isFinite) else { throw fail("Incomplete facial landmarks.") }
+        return values
+    }
+
+    // Reserve four identities per character so a second import replaces just
+    // this fit. A user's key with the same name is never silently repurposed.
+    public static func ids(_ person: ObjectID) -> [ShapeKeyID] {
+        names.indices.map { index in
+            var bytes = person.rawValue.uuid
+            bytes.0 ^= 0xD5
+            bytes.1 ^= UInt8(0xB0 + index)
+            return ShapeKeyID(rawValue: UUID(uuid: bytes))
+        }
+    }
+
+    public static func fit(in scene: DocumentSnapshot, person: ObjectID, front: CGImage, profile: CGImage) throws -> [ShapeKey] {
+        guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
+              StudioCranialDepth(in: scene, person: person) != nil,
+              let body = scene.objects[person]?.kind.meshData, let mesh = scene.meshes[body.meshID],
+              scene.objectsUsingMesh(body.meshID).count == 1 else {
+            throw fail("Open an editable Iona master copy with its fitted hair and unique body mesh.")
+        }
+        let keys = ids(person)
+        let occupied = body.shapeKeys.filter { keys.contains($0.id) || names.contains($0.name) }
+        guard occupied.isEmpty || (occupied.count == 4 && occupied.allSatisfy({ key in
+            keys.firstIndex(of: key.id) == names.firstIndex(of: key.name) && !key.isMuted && !key.isSolo &&
+                key.basis == nil && key.area == nil && key.range == 0...1
+        })), !body.shapeKeys.contains(where: \.isSolo),
+        !body.faceControls.contains(where: { $0.links.contains { keys.contains($0.shapeKeyID) } }),
+        !scene.clips.values.contains(where: { clip in clip.tracks.contains {
+            if case let .shapeKeyWeight(id, key) = $0.target { return id == person && keys.contains(key) }
+            return false
+        }}), !(scene.propertyAnimation?.curves.contains { curve in
+            let t = curve.target
+            return t.owner == person.rawValue && t.channel == .shapeWeight && keys.contains { $0.rawValue == t.element }
+        } ?? false) else { throw fail("Check for a renamed, linked, muted, animated or conflicting photo shape before refitting.") }
+        try Task.checkCancellation()
+        let a = try measure(Marks(front, profile: false), Marks(profile, profile: true))
+        // Neutral calibration from Iona's Face and Silhouette cameras, using
+        // the same landmarks. Clamp uncertain estimates in model millimetres.
+        func bounded(_ v: Double, _ limit: Double) -> Double { min(limit, max(-limit, v)) }
+        let spacing = bounded((a[0] - 0.51278) * 77, 3.2)
+        let breadth = bounded(a[1] / 0.22964 - 1, 0.10)
+        let opening = bounded(a[2] / 0.08769 - 1, 0.24)
+        let wing = bounded(a[3] / 0.21070 - 1, 0.12)
+        let noseY = bounded((0.45873 - a[4]) * 75 + (0.37593 - a[10]) * 15, 4.0)
+        let projection = bounded((a[11] - 0.21162) * 47, 3.2)
+        let lips = bounded(a[5] / 0.40746 - 1, 0.11)
+        let fullness = bounded(a[6] / 0.14581 - 1, 0.18)
+        let lipY = bounded((0.65607 - a[7]) * 90, 3.0)
+        let lipZ = bounded((0.01145 - a[12]) * 47, 2.8)
+        let jaw = bounded(a[8] / 0.70681 - 1, 0.08)
+        let cheeks = bounded(a[9] / 1.05938 - 1, 0.06)
+        let chin = bounded((0.21162 - a[11]) * 68, 2.8)
+
+        var shifts = names.map { _ in [UInt64: V]() }
+        func ramp(_ a: Double, _ b: Double, _ t: Double) -> Double {
+            let q = min(1, max(0, (t - a) / (b - a)))
+            return q * q * (3 - 2 * q)
+        }
+        let sculpt = body.shapeKeys.filter { ["Jaw contour","Nose projection","Lip projection"].contains($0.name) }
+        for vertex in mesh.vertices {
+            var p = (V(pgVec3d: vertex.position) - V(0, 1.4792, 0)) * 1000
+            guard p.y > -2, p.y < 175, p.z > -10 else { continue }
+            for k in sculpt { p += (k.vertexDeltas[vertex.id] ?? .zero) * (1000 * k.weight) }
+            let x = abs(p.x), y = p.y, z = p.z, sign = p.x < 0 ? -1.0 : 1.0
+            func offset(_ index: Int, _ v: V, _ blend: Double) {
+                if blend > 0 && max(abs(v.x), abs(v.y), abs(v.z)) * blend > 0.00001 {
+                    shifts[index][vertex.id] = v * (blend / 1000)
+                }
+            }
+            // Move the orbital rim, white, iris, brows and lash roots as a
+            // unit. Limit vertical compression so the original blink still seals.
+            let eye = ramp(4, 17, x) * ramp(71, 51, x) * ramp(39, 60, z)
+                * ramp(93, 110, y) * ramp(161, 142, y)
+            let lid = ramp(103, 114, y) * ramp(141, 129, y)
+            offset(0, V(sign * (spacing + (x - 32) * breadth), (y - 121) * opening * 0.54 * lid, 0), eye)
+            let nose = ramp(27, 13, x) * ramp(61, 73, y) * ramp(122, 92, y) * ramp(81, 96, z)
+            offset(1, V(p.x * wing, noseY, projection * ramp(91, 108, z)), nose)
+            let mouth = ramp(40, 24, x) * ramp(29, 41, y) * ramp(70, 59, y) * ramp(64, 82, z)
+            offset(2, V(p.x * lips, lipY + (y - 52) * fullness, lipZ * ramp(78, 94, z)), mouth)
+            let pad = ramp(2, 12, y) * ramp(40, 24, y) * ramp(44, 22, x) * ramp(52, 80, z)
+            let lower = ramp(3, 21, y) * ramp(116, 83, y) * ramp(24, 48, x) * ramp(-8, 31, z)
+            let mix = ramp(47, 87, y)
+            offset(3, V(p.x * lower * (jaw + mix * (cheeks - jaw)), 0, chin * pad), 1)
+        }
+        try Task.checkCancellation()
+        guard shifts.allSatisfy({ !$0.isEmpty }) else { throw fail("The photo measurements already match this portrait.") }
+        return names.indices.map { ShapeKey(id: keys[$0], name: names[$0], weight: 1, vertexDeltas: shifts[$0]) }
+    }
+}
+
+extension StudioPhotoFit {
+    public static func command(_ fit: [ShapeKey], for person: ObjectID, existing: [ShapeKey]) -> DocumentCommand {
+        var combined = existing
+        for key in fit {
+            if let i = combined.firstIndex(where: { $0.id == key.id }) { combined[i] = key }
+            else { combined.append(key) }
+        }
+        return .setShapeKeys(objectID: person, keys: combined, label: "Fit portrait from photos")
     }
 }

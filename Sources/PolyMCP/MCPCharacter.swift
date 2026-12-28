@@ -625,6 +625,8 @@ extension MCPToolRegistry {
                 description: "Preview an editable Character Studio change. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
                 inputSchema: S.object(properties: [
                     "character": target,
+                    "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
+                    "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
                     "cranialDepthMM": S.number("Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits."),
                     "heightMeters": S.number("Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin."),
                     "face": S.object(properties: face),
@@ -732,6 +734,15 @@ extension MCPToolRegistry {
             var face = MCPToolRegistry.faceState(on: body.id, in: scene)
             if let depth = StudioCranialDepth(in: scene, person: body.id) {
                 face["cranialDepthMM"] = .double(depth.millimeters)
+                let fitted = Set(StudioPhotoFit.ids(body.id))
+                let offsets = keys.filter { fitted.contains($0.id) }
+                if !offsets.isEmpty {
+                    face["photoFit"] = .array(offsets.map { key in
+                        let peak = key.vertexDeltas.values.reduce(0.0) { max($0, simd_length($1)) }
+                        return .object(["shape": .string(key.name), "vertices": .int(Int64(key.vertexDeltas.count)),
+                                        "peakMM": .double(peak * 1000)])
+                    })
+                }
             }
             face["sliders"] = .array(controls.map { slider in
                 .object(["name": .string(slider.name), "x": .double(slider.value.x), "y": .double(slider.value.y)])
@@ -861,9 +872,26 @@ extension MCPToolRegistry {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
+        var photoFit: [ShapeKey]?
+        if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
+            guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
+                  args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
+                  args["cranialDepthMM"] == nil else {
+                throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
+            }
+            func photo(_ name: String) throws -> CGImage {
+                let items = scene.referencePictures.filter { $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
+                guard items.count == 1, let picture = items.first, let image = scene.images[picture.imageID] else {
+                    throw Self.refused("Use one existing reference picture name or ID per view.")
+                }
+                return try StudioPhotoFit.read(image.encodedBytes)
+            }
+            photoFit = try StudioPhotoFit.fit(in: scene, person: id, front: photo(front), profile: photo(side))
+        }
         let target = args["heightMeters"]?.doubleValue
         if let target, !(0.1...20).contains(target) { throw Self.refused("heightMeters goes from 0.1 to 20.") }
         var commands = [DocumentCommand]()
+        if let photoFit { commands.append(StudioPhotoFit.command(photoFit, for: id, existing: data.shapeKeys)) }
         if let face = args["face"]?.objectValue {
             guard face["character"] == nil else { throw Self.refused("Give character only at the top level.") }
             try Self.checkSettings(of: "character_face", in: face)
@@ -916,7 +944,7 @@ extension MCPToolRegistry {
             let resized = try simulate([scale])
             after = try resized.state(in: preview)
         }
-        guard before != after else { throw Self.refused("These settings already match the character.") }
+        guard before != after || (photoFit != nil && preview.objects[id] != scene.objects[id]) else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
         let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id, command: .batch(commands: commands, label: label))
         return Proposal(review: review, details: ["before": before, "after": after])
