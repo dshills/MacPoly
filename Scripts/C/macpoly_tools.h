@@ -5439,6 +5439,20 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 }
 
 typedef struct {
+    mp_flag accept_losses; /* Approve the reported losses for this copy. Default false. Errors still block saving. */
+    mp_flag editable_motion; /* Keep supported IK controls and animation strips editable. Default false for solved poses. */
+    const char *output_path; /* New local .blend file in an existing folder. Omit for preflight. */
+} mp_tool_export_blend_settings;
+/* Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file. */
+static inline mp_tool_reply mp_tool_export_blend(mp_scene *scene, mp_tool_export_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "acceptLosses", settings.accept_losses);
+    mp_set_flag(&w, "editableMotion", settings.editable_motion);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    return mp_tool(scene, "export_blend", mp_end(&w));
+}
+
+typedef struct {
     const char *output_path; /* Required. Path of the .glb file. */
     mp_texts allow_loss; /* Approved losses: lighting, optics, materials, animation, hierarchy or all. */
     mp_flag blinking; /* Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */

@@ -4449,6 +4449,15 @@ export interface RenderMovieTool {
   readonly width?: number;
 }
 
+export interface ExportBlendTool {
+  /** Approve the reported losses for this copy. Default false. Errors still block saving. */
+  readonly acceptLosses?: boolean;
+  /** Keep supported IK controls and animation strips editable. Default false for solved poses. */
+  readonly editableMotion?: boolean;
+  /** New local .blend file in an existing folder. Omit for preflight. */
+  readonly outputPath?: string;
+}
+
 export interface ExportGlbTool {
   /** Path of the .glb file. */
   readonly outputPath: string;
@@ -9692,6 +9701,11 @@ export class Tools {
   /** Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov). */
   renderMovie(settings: RenderMovieTool): Promise<ToolReply> {
     return this.session.tool("render_movie", settings);
+  }
+
+  /** Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file. */
+  exportBlend(settings: ExportBlendTool = {}): Promise<ToolReply> {
+    return this.session.tool("export_blend", settings);
   }
 
   /** Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export. */

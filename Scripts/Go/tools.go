@@ -6537,6 +6537,21 @@ func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 	return t.scene.Tool("render_movie", settings)
 }
 
+// ExportBlendTool holds the settings of Tools.ExportBlend.
+type ExportBlendTool struct {
+	// Approve the reported losses for this copy. Default false. Errors still block saving.
+	AcceptLosses *bool `json:"acceptLosses,omitempty"`
+	// Keep supported IK controls and animation strips editable. Default false for solved poses.
+	EditableMotion *bool `json:"editableMotion,omitempty"`
+	// New local .blend file in an existing folder. Omit for preflight.
+	OutputPath *string `json:"outputPath,omitempty"`
+}
+
+// ExportBlend: Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+func (t Tools) ExportBlend(settings ExportBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("export_blend", settings)
+}
+
 // ExportGlbTool holds the settings of Tools.ExportGlb.
 type ExportGlbTool struct {
 	// Path of the .glb file.

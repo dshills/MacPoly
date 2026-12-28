@@ -7540,6 +7540,24 @@ impl Fields for RenderMovieTool<'_> {
     }
 }
 
+/// The settings of `Tools::export_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct ExportBlendTool<'a> {
+    /// Approve the reported losses for this copy. Default false. Errors still block saving.
+    pub accept_losses: Option<bool>,
+    /// Keep supported IK controls and animation strips editable. Default false for solved poses.
+    pub editable_motion: Option<bool>,
+    /// New local .blend file in an existing folder. Omit for preflight.
+    pub output_path: Option<&'a str>,
+}
+impl Fields for ExportBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("acceptLosses", &self.accept_losses);
+        out.optional("editableMotion", &self.editable_motion);
+        out.optional("outputPath", &self.output_path);
+    }
+}
+
 /// The settings of `Tools::export_glb`.
 #[derive(Clone, Copy, Default)]
 pub struct ExportGlbTool<'a> {
@@ -15977,6 +15995,11 @@ impl Tools<'_> {
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     pub fn render_movie(&self, settings: RenderMovieTool) -> Result<ToolReply> {
         self.0.tool("render_movie", &settings)
+    }
+
+    /// Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+    pub fn export_blend(&self, settings: ExportBlendTool) -> Result<ToolReply> {
+        self.0.tool("export_blend", &settings)
     }
 
     /// Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.

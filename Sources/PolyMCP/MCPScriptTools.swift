@@ -28,10 +28,12 @@ public final class MCPScriptTools: ScriptTools {
     private let registry: MCPToolRegistry
     private let folder: URL?
     private let isConfined: Bool
+    private let preview: Bool
 
     /// `folder` is where short paths start, usually beside the script. Nil for a script without a file.
     /// A confined script gets no tool that touches files.
-    public init(folder: URL?, isConfined: Bool = false) {
+    public init(folder: URL?, isConfined: Bool = false, preview: Bool = false) {
+        self.preview = preview
         self.folder = folder
         self.isConfined = isConfined
         registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
@@ -49,6 +51,9 @@ public final class MCPScriptTools: ScriptTools {
         }
         given = MCPToolRegistry.inOwnWords(tool, given)
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
+        if preview, tool.hasPrefix("export_"), given["outputPath"] != nil {
+            throw ScriptError(.notPermitted, "A preview cannot export files. Run with --output to write a copy.")
+        }
         // The script's copy of the project is gone when it ends, and a bake in the background with it.
         if tool == "volume_bake", given["wait"]?.boolValue == false {
             throw ScriptError(.invalidCommand, "A script waits for its bake, so leave out 'wait'.")

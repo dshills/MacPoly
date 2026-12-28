@@ -58,6 +58,18 @@ macpoly blend save Study.macpoly Study.blend --accept-losses
 macpoly blend inspect Study.blend
 ```
 
+For MCP, use `export_blend` with `{}` to review the current scene. A Python script with `tools.run` gets the same report from `scene.tools.export_blend().result`. Inspect the errors, losses and notes with the artist before saving. If the scene changes, repeat the review.
+
+| File → Save Blender Scene Copy | MCP arguments for `export_blend` | Python inside a script |
+| --- | --- | --- |
+| Review with Keep Poses | `{}` | `scene.tools.export_blend()` |
+| Review with Edit Motion | `{"editableMotion":true}` | `scene.tools.export_blend(editable_motion=True)` |
+| Accept Losses and Save with Keep Poses | `{"outputPath":"/path/to/Study.blend","acceptLosses":true}` | `scene.tools.export_blend(output_path="Study.blend", accept_losses=True)` |
+
+For Edit Motion, keep the editable option enabled on the save call too. A confined script or a script running with `--preview` can only preflight. Choose a destination outside any MacPoly package. Other scripts need access to the destination folder. The copy is a separate file outside document undo.
+
+After a Debug app build, run `python3 -B Scripts/Parity/blend_surfaces.py`. The probe supplies the native controller's review and filename responses in process. It checks cancellation, loss refusal, the six faces of a cube, identical file bytes through AppKit, stdio MCP and the Python binding, and unchanged package contents. It does not drive the system file picker.
+
 Preflight and save report the same JSON inventory of object, mesh, polygon and material counts, errors, losses and notes. Errors block publication even with `--accept-losses`. Scene settings always differ, so save needs explicit loss acceptance. MacPoly parses the generated stream, rebuilds its meshes and checks correspondence before exclusive publication. Existing destinations are never replaced.
 
 | Authored data | What the new file contains |
@@ -76,13 +88,13 @@ The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh
 
 ### Editing a shared material after export
 
-When two objects use one mesh, **File → Save Blender Scene Copy** and `macpoly blend save` take the first object's material slots as the mesh defaults. Each later object overrides only the slots where its assignment differs, including an explicitly empty slot. Replace the mesh material in Blender and every user of that shared slot updates. Object overrides keep their own assignments. MacPoly stores the resulting assignments and preserves object order. An override that matches the first user's assignment, even an empty one, becomes a mesh link on export. If the first user overrides the mesh default, a later mesh link can become an object override.
+When two objects share one mesh in the exported file, **File → Save Blender Scene Copy** and `macpoly blend save` take the first object's material slots as the mesh defaults. Each later object overrides only the slots where its assignment differs, including an explicitly empty slot. Replace the mesh material in Blender and every user of that shared slot updates. Object overrides keep their own assignments. MacPoly stores the resulting assignments and preserves object order. An override that matches the first user's assignment, even an empty one, becomes a mesh link on export. If the first user overrides the mesh default, a later mesh link can become an object override.
 
-Before conversion, `macpoly blend inspect` names each affected object, mesh and link direction. It lists up to eight one-based slot numbers per direction and counts any others. Review these changes before using `macpoly blend convert` with `--accept-losses`. Without approval, conversion leaves no package. Keep the source if you need its original link flags.
+Before conversion, `macpoly blend inspect` names affected objects, meshes and link directions. Relative shape keys can give each object a separate mesh on export. When sharing depends on the imported skin weights, the report marks that uncertainty. Unavailable materials become empty slots. It lists up to eight one-based slot numbers per direction and counts any others. Review these changes before using `macpoly blend convert` with `--accept-losses`. Without approval, conversion leaves no package. Keep the source if you need its original link flags.
 
 Run `python3 Scripts/Parity/blend_shared_slots.py --output .build/parity/shared-slots.json` after building the Debug CLI, or supply `--cli` for another build. The probe creates a Blender scene with an animated parent, two users of one mesh, three Principled materials and an Array followed by Subdivision on one user. It converts through a saved MacPoly package, rejects a save without approval and reopens the approved copy in Blender. It replaces the first mesh material in both the original and returned scenes, saves separate copies and reopens them. The checks compare both objects' slot links, face assignments, colors and evaluated world positions at 25 times before and after the edit.
 
-With Blender 5.3.0 (`02f0899d78e3`) and the Debug CLI at `1c7252926`, the second object kept Enamel after replacing it with Repaint on the mesh. With per-slot overrides, both users picked up Repaint and the second kept its separate Accent trim. All 1,500 sampled world positions matched exactly before the edit and all 1,500 matched after reopening the edit. Refusing loss approval left no file. This run exercised the CLI and Blender in background mode. The native sheet shares the writer but was not exercised. There is no direct MCP tool or scripting binding for this scene save.
+With Blender 5.3.0 (`02f0899d78e3`) and the Debug CLI at `1c7252926`, the second object kept Enamel after replacing it with Repaint on the mesh. With per-slot overrides, both users picked up Repaint and the second kept its separate Accent trim. All 1,500 sampled world positions matched exactly before the edit and all 1,500 matched after reopening the edit. Refusing loss approval left no file. This run exercised the CLI and Blender in background mode. The native sheet shares the writer but was not exercised. For current automation coverage see [Save a new Blender scene](#save-a-new-blender-scene).
 
 The same probe also checks a static scene with no other conversion losses. On Blender 5.3.0 (`02f0899d78e3`), inspection reported three link changes. Left's first override became a mesh link, Right's first mesh link became an override and Right's matching trim override became a mesh link. Conversion without approval left no package. After approval, both objects initially showed their original materials. Replacing both mesh materials in Blender changed the returned Left's paint and both objects' trim. In the source, only Right's paint and Left's trim changed. Native tests separately check the expected object order, mesh identity, material assignments and explicit empty overrides.
 

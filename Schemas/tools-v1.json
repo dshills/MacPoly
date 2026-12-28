@@ -17168,6 +17168,28 @@
     },
     {
       "changes" : false,
+      "name" : "export_blend",
+      "settings" : {
+        "properties" : {
+          "acceptLosses" : {
+            "description" : "Approve the reported losses for this copy. Default false. Errors still block saving.",
+            "type" : "boolean"
+          },
+          "editableMotion" : {
+            "description" : "Keep supported IK controls and animation strips editable. Default false for solved poses.",
+            "type" : "boolean"
+          },
+          "outputPath" : {
+            "description" : "New local .blend file in an existing folder. Omit for preflight.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file."
+    },
+    {
+      "changes" : false,
       "name" : "export_glb",
       "settings" : {
         "properties" : {

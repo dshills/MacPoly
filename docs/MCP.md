@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**458 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 Use [Character Studio](CHARACTER_STUDIO_MCP.md) to build a draft, [compare portrait previews](CHARACTER_STUDIO_MCP.md#preview-and-measure-before-insertion) and [review a rigged GLB](CHARACTER_STUDIO_MCP.md#review-a-rigged-glb) before saving. You can also measure, edit and photograph a character already in the scene.
@@ -14,6 +14,10 @@ MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP
 Ask the agent to “make it look realistic”. Call `make_realistic` with no arguments for the scene, or pass `objects` for a selection. First use `{"preview":true}` for a dry run. The full scene keeps lamp positions and custom render settings. It softens hard default shadows, adds contact shading and gives a bare studio a soft key light. Plain surfaces get procedural color, normal and roughness maps where appropriate. Try Honey for scattering, Polished Floor for angle-dependent reflections and Water for moving caustics. Sunlight can reveal haze. Emission can trigger bloom. The scene uses ACES tone mapping. Repeating the same request leaves finished surfaces alone. Use `render_frame` with `engine` set to `pathtracer` to see the result. Undo reverts the treatment in one step.
 
 For a rainy shot, call `make_realistic` with `{"weather":"rain"}`. Snow works the same way. The separate `weather` tool takes `kind` of `inspect`, `rain`, `snow`, `storm` or `stop`. It can change the wind, wetness or amount without changing any materials.
+
+## Save a Blender scene copy
+
+Find `export_blend` with `tools_find` and call it with `{}` first. Review `errors`, `losses` and `notes` with the artist. If they approve, repeat with `{"outputPath":"/path/to/Study.blend","acceptLosses":true}`. For live IK and compatible strips, set `editableMotion` to true on both calls. Repeat the review if the scene changes. See [native and scripting examples](PARITY_BLEND.md#save-a-new-blender-scene).
 
 ## Check a modeling step
 

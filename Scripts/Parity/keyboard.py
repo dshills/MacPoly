@@ -9,32 +9,37 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def run(derived):
+def build_probe(derived, work, source):
     products = derived / "Build/Products/Debug"
     objects = (derived / "Build/Intermediates.noindex/MacPoly.build/Debug/MacPoly.build"
                / "Objects-normal/arm64/MacPoly.LinkFileList")
     if not objects.is_file():
-        raise ValueError("Build MacPoly in Debug for arm64 before running the keyboard smoke")
+        raise ValueError("Build MacPoly in Debug for arm64 before running an AppKit probe")
     paths = [Path(line) for line in objects.read_text().splitlines() if line]
     # Use the same typechecked code as the debug app. Replace only its @main.
     names = {path.name for path in paths}
     required = {"MacPolyApp.o", "KeyframeBrowser.o", "NodeGraphEditorView.o", "DocumentEditorState.o"}
     if not required <= names or not all(path.is_file() and path.suffix == ".o" for path in paths):
         raise ValueError("Missing Debug application objects. Regenerate the project and rebuild the MacPoly app.")
+    inputs = work / "input.list"
+    inputs.write_text("".join(f"{path}\n" for path in paths if path.name != "MacPolyApp.o"))
+    exe = work / source.stem
+    subprocess.run([
+        "xcrun", "swiftc", "-j", "2", "-swift-version", "6", "-target", "arm64-apple-macos15.0",
+        "-parse-as-library", "-module-name", "KeyboardSmoke", "-I", products, "-L", products,
+        "-I", ROOT / "Sources/PolyGeometry/include", "-Xlinker", "-filelist", "-Xlinker", inputs,
+        "-lPolyMCP", "-lPolyJobs", "-lPolyMetal", "-lPolyExchange", "-lPolyEvaluation", "-lPolyStorage",
+        "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz", "-framework", "SceneKit", "-framework",
+        "ModelIO", "-framework", "ImageIO", "-framework", "Security", source,
+        "-o", exe,
+    ], check=True, timeout=120)
+    return exe
+
+
+def run(derived):
     with tempfile.TemporaryDirectory(prefix="macpoly-keyboard-") as temp:
         work = Path(temp)
-        inputs = work / "input.list"
-        inputs.write_text("".join(f"{path}\n" for path in paths if path.name != "MacPolyApp.o"))
-        exe = work / "keyboard"
-        subprocess.run([
-            "xcrun", "swiftc", "-j", "2", "-swift-version", "6", "-target", "arm64-apple-macos15.0",
-            "-parse-as-library", "-module-name", "KeyboardSmoke", "-I", products, "-L", products,
-            "-I", ROOT / "Sources/PolyGeometry/include", "-Xlinker", "-filelist", "-Xlinker", inputs,
-            "-lPolyMCP", "-lPolyJobs", "-lPolyMetal", "-lPolyExchange", "-lPolyEvaluation", "-lPolyStorage",
-            "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz", "-framework", "SceneKit", "-framework",
-            "ModelIO", "-framework", "ImageIO", "-framework", "Security", Path(__file__).with_suffix(".swift"),
-            "-o", exe,
-        ], check=True, timeout=120)
+        exe = build_probe(derived, work, Path(__file__).with_suffix(".swift"))
         env = dict(os.environ, MACPOLY_ISOLATED_DEFAULTS="1")
         result = subprocess.run([exe], check=True, timeout=30, env=env, text=True, stdout=subprocess.PIPE)
         payload = json.loads(result.stdout)

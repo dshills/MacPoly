@@ -5,6 +5,18 @@ import UniformTypeIdentifiers
 
 extension StudioWindowController {
     @objc public func saveBlenderSceneCopy(_ sender: Any?) {
+        do {
+            try saveBlenderCopy(review: { $0.runModal() }, choose: { name in
+                let panel = NSSavePanel()
+                panel.title = "Save Blender Scene Copy"
+                panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
+                panel.nameFieldStringValue = name
+                return panel.runModal() == .OK ? panel.url : nil
+            })
+        } catch { NSApp.presentError(error) }
+    }
+
+    func saveBlenderCopy(review: (NSAlert) -> NSApplication.ModalResponse, choose: (String) -> URL?) throws {
         let doc = macPolyDocument.editorState.snapshot
         var editable = false
         if doc.skeletons.values.contains(where: { !$0.ikConstraints.isEmpty }) ||
@@ -15,7 +27,7 @@ extension StudioWindowController {
             mode.addButton(withTitle:"Keep Poses")
             mode.addButton(withTitle:"Edit Motion")
             mode.addButton(withTitle:"Cancel")
-            switch mode.runModal() {
+            switch review(mode) {
             case .alertFirstButtonReturn: break
             case .alertSecondButtonReturn: editable = true
             default: return
@@ -38,16 +50,10 @@ extension StudioWindowController {
         notice.accessoryView = scroll
         notice.addButton(withTitle:report.isBlocked ? "OK" : "Accept Losses and Save…")
         if !report.isBlocked { notice.addButton(withTitle:"Cancel") }
-        guard notice.runModal() == .alertFirstButtonReturn, !report.isBlocked else { return }
-        let panel = NSSavePanel()
-        panel.title = "Save Blender Scene Copy"
-        panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
-        panel.nameFieldStringValue = doc.name + ".blend"
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        do {
-            try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true,editableMotion:editable)
-            macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
-        } catch { NSApp.presentError(error) }
+        guard review(notice) == .alertFirstButtonReturn, !report.isBlocked,
+              let destination = choose(doc.name + ".blend") else { return }
+        try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true,editableMotion:editable)
+        macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
     }
 
     @objc public func migrateBlendAction(_ sender: Any?) {

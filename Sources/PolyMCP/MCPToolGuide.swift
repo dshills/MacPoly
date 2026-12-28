@@ -200,6 +200,7 @@ enum MCPToolGuide {
         "mesh_boolean": ["hole", "holes", "subtract", "union"],
         "mesh_bevel": ["edges", "softer", "rounder", "sharp"],
         "scene_reference_picture": ["photo", "guide", "reference", "drawing", "sketch"],
+        "export_blend": ["blend", "native", "copy", "preflight"],
         "export_glb": ["blender", "web", "website", "send"], "export_usdz": ["iphone", "ipad", "ar", "vision", "quicklook"],
         "mesh_decimate": ["fewer", "lighter", "simpler"]
     ]

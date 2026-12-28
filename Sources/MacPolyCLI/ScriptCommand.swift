@@ -145,7 +145,8 @@ enum ScriptCommand {
             }
             let result = try ScriptRunner.run(program, snapshot: start, selection: history.effectiveSelection,
                 label: options.script.deletingPathExtension().lastPathComponent, services: .traced(),
-                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()), needs: needs,
+                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent(), preview: options.output == nil),
+                needs: needs,
                 approve: { request in
                     switch request {
                     case .permissions(let names):

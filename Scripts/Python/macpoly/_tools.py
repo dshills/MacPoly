@@ -3104,6 +3104,15 @@ class Tools:
         """
         return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "backgroundVideo": background_video, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "foregroundMask": foreground_mask, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shadowCatcher": shadow_catcher, "shadowDirection": shadow_direction, "shadowStrength": shadow_strength, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
 
+    def export_blend(self, *, accept_losses: bool | None = None, editable_motion: bool | None = None, output_path: str | None = None) -> Any:
+        """Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+
+        accept_losses: Approve the reported losses for this copy. Default false. Errors still block saving.
+        editable_motion: Keep supported IK controls and animation strips editable. Default false for solved poses.
+        output_path: New local .blend file in an existing folder. Omit for preflight.
+        """
+        return self._run('export_blend', {"acceptLosses": accept_losses, "editableMotion": editable_motion, "outputPath": output_path})
+
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, clip: str | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
 

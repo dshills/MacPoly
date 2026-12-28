@@ -743,6 +743,18 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
         MCPToolSchema(
+            name: "export_blend",
+            description: "Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("New local .blend file in an existing folder. Omit for preflight."),
+                    "acceptLosses": MCPSchemaBuilder.boolean("Approve the reported losses for this copy. Default false. Errors still block saving."),
+                    "editableMotion": MCPSchemaBuilder.boolean("Keep supported IK controls and animation strips editable. Default false for solved poses.")
+                ],
+                required: []
+            )
+        ),
+        MCPToolSchema(
             name: "export_glb",
             description: "Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.",
             inputSchema: MCPSchemaBuilder.object(
@@ -4711,6 +4723,7 @@ internal struct MCPToolRegistry: Sendable {
             case "render_frame": return try await handleRenderFrame(arguments)
             case "render_multiview_contact_sheet": return try await handleRenderMultiviewContactSheet(arguments)
             case "render_movie": return try await handleRenderMovie(arguments)
+            case "export_blend": return try await handleExportBlend(arguments)
             case "export_glb": return try await handleExportGLB(arguments)
             case "export_obj": return try await handleExportOBJ(arguments)
             case "export_usdz": return try await handleExportUSDZ(arguments)
@@ -7345,6 +7358,30 @@ internal struct MCPToolRegistry: Sendable {
             "bytes": .int(result.bytes),
             "sha256": .string(result.sha256)
         ]))
+    }
+
+    private func handleExportBlend(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        for key in ["editableMotion", "acceptLosses"] {
+            if let value = args[key], value.boolValue == nil {
+                throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
+            }
+        }
+        let snapshot = await host.readSnapshot()
+        let editable = args["editableMotion"]?.boolValue ?? false
+        let destination = try args["outputPath"].map { _ in resolvePathURL(try requireString("outputPath", in: args)) }
+        let report: BlendSaveReport
+        if let destination {
+            report = try BlendSave.write(snapshot: snapshot, to: destination,
+                                         acceptLosses: args["acceptLosses"]?.boolValue ?? false, editableMotion: editable)
+        } else {
+            report = BlendSave.preflight(snapshot: snapshot, editableMotion: editable)
+        }
+        let data = try JSONEncoder().encode(report)
+        var result = try JSONDecoder().decode(JSONValue.self, from: data).objectValue ?? [:]
+        result["blocked"] = .bool(report.isBlocked)
+        result["editableMotion"] = .bool(editable)
+        if let destination { result["outputPath"] = .string(destination.path) }
+        return .json(.object(result))
     }
 
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

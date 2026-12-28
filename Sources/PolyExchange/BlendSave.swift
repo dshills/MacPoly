@@ -28,6 +28,10 @@ public enum BlendSave {
         guard url.isFileURL && url.pathExtension.lowercased() == "blend" else {
             throw ExchangeError.invalidInput("Choose a new local .blend file.")
         }
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard !parent.pathComponents.contains(where: { $0.lowercased().hasSuffix(".macpoly") }) else {
+            throw ExchangeError.invalidInput("Save the Blender copy outside MacPoly project packages.")
+        }
         let plan = BlendSavePlan(snapshot, editableMotion:editableMotion)
         let report = plan.report
         guard !report.isBlocked else { throw ExchangeError.unsupportedFeature(report.errors.joined(separator:" ")) }
