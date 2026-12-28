@@ -12425,6 +12425,8 @@ type CharacterStudioEditFace struct {
 type CharacterStudioEditTool struct {
 	// Body or armature name or UUID from character_studio_inspect.
 	Character string `json:"character"`
+	// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
+	Age *float64 `json:"age,omitempty"`
 	// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
 	CranialDepthMm *float64                 `json:"cranialDepthMM,omitempty"`
 	Face           *CharacterStudioEditFace `json:"face,omitempty"`
@@ -12434,6 +12436,8 @@ type CharacterStudioEditTool struct {
 	HeightMeters *float64 `json:"heightMeters,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
+	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
+	SkinTone *float64 `json:"skinTone,omitempty"`
 	// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
 	Weights map[string]any `json:"weights,omitempty"`
 }

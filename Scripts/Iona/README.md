@@ -36,6 +36,17 @@ The on-device Vision landmark detector estimates proportions. The front view set
 
 **Automation.** In MCP use `scene_reference_picture` with `action: "add"` to import each file into a scratch project. Use distinct names such as Front and Side. Submit `{"character":"Iona","frontPhoto":"Front","profilePhoto":"Side"}` to `character_studio_review`, inspect `after.face.photoFit`, then use the approved checkpoint with `character_studio_apply`. In a script with `tools.run`, call `scene.tools.character_studio_edit(character="Iona", front_photo="Front", profile_photo="Side")`. Both paths use the original picture pixels. Reference pictures added explicitly to a scene are stored in that scene. Submit weight edits separately, for example `weights={"Photo nose": 0.7}`.
 
+### Age and Skin Tone
+
+Open an Iona master or fitted Iona project. In **File → Character Studio… → Scene portrait… → Appearance**, both sliders are relative to the fitted character. A value of zero restores the fitted look for that control. **Restore saved values** recalls the values at the start of this edit, respecting any locks. Compare the preview with the original, refine it and apply the changes together for one undo.
+
+* **Age** runs from younger to older. It affects cheek and jaw contours, folds, fine lines, surface roughness and the amount of silver in the fitted hair. The numbers represent visual changes, not years.
+* **Skin Tone** runs from deeper to lighter. It preserves fine skin texture and the shape of the face. It leaves the hair and eyes alone.
+
+The appearance state travels with the editable scene. Resetting Age rebinds the original atlas and leaves the inactive shape and one reusable texture in the project. The controls require Iona’s calibrated body and fitted hair. They do not change generic character presets.
+
+The panel displays −100 through +100. Automation uses −1 through +1. For example, apply Age +75 and Skin Tone −20 to a script copy with `scene.tools.character_studio_edit(character="Iona", age=0.75, skin_tone=-0.2)`. MCP takes `age` and `skinTone` on `character_studio_review` before `character_studio_apply`. Omit a value to keep it unchanged. Apply a new photo fit separately.
+
 ### Focused local check
 
 From the repository root, point `P` at a testable Debug products directory, and `source` at the untouched master. Use a fresh scratch directory on a Mac with Metal.
@@ -53,6 +64,15 @@ xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-
 MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_OFFSCREEN=1 MACPOLY_RECOVERY_DIR="$run/Recovery" \
   HOME="$run" CFFIXED_USER_HOME="$run" "$run/check" "$source" "$run"
 python3 Scripts/Iona/check-portrait.py "$P/macpoly" "$source" "$run/native.macpoly"
+```
+
+For appearance, set `fitted` to an unedited fitted Iona scene. Test lock, reset, preview, apply, undo, redo, reopening and agreement with MCP and Python.
+
+```sh
+look=$(mktemp -d "$PWD/.build/appearance.XXXXXX")
+MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_OFFSCREEN=1 MACPOLY_RECOVERY_DIR="$look/Recovery" \
+  HOME="$look" CFFIXED_USER_HOME="$look" "$run/check" "$fitted" "$look" --appearance
+python3 Scripts/Iona/check-portrait.py "$P/macpoly" "$fitted" "$look/native.macpoly" --appearance
 ```
 
 For a fresh photo test, run the same check binary with two additional arguments, the absolute front and profile file paths. Use a new scratch directory. Then run the automation comparison against the temporary scene with picture resources.

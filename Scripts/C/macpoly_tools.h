@@ -10927,22 +10927,26 @@ static inline mp_tool_reply mp_tool_character_studio_add(mp_scene *scene, mp_too
 
 typedef struct {
     const char *character; /* Required. Body or armature name or UUID from character_studio_inspect. */
+    mp_number age; /* Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve. */
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
     const char *front_photo; /* Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
     mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
+    mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
 /* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
+    mp_set_number(&w, "age", settings.age);
     mp_set_number(&w, "cranialDepthMM", settings.cranial_depth_mm);
     mp_set_json(&w, "face", settings.face);
     mp_set_text(&w, "frontPhoto", settings.front_photo);
     mp_set_number(&w, "heightMeters", settings.height_meters);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
+    mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);
     return mp_tool(scene, "character_studio_edit", mp_end(&w));
 }

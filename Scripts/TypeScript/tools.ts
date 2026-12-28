@@ -8717,6 +8717,8 @@ export interface CharacterStudioAddTool {
 export interface CharacterStudioEditTool {
   /** Body or armature name or UUID from character_studio_inspect. */
   readonly character: string;
+  /** Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve. */
+  readonly age?: number;
   /** Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
   readonly cranialDepthMM?: number;
   readonly face?: { readonly amount?: number; readonly blush?: number; readonly browArch?: number; readonly browHeight?: number; readonly browThickness?: number; readonly browTilt?: number; readonly cheeks?: number; readonly chin?: number; readonly definition?: number; readonly eyeHeight?: number; readonly eyeLevel?: number; readonly eyeSpacing?: number; readonly eyeTilt?: number; readonly eyeWidth?: number; readonly faceLength?: number; readonly faceWidth?: number; readonly highlight?: number; readonly iris?: number; readonly jaw?: number; readonly lashTips?: number; readonly lashes?: number; readonly lipColor?: number; readonly lips?: number; readonly look?: "calm" | "smirk" | "fierce"; readonly lowerLashes?: number; readonly mouthLevel?: number; readonly mouthWidth?: number; readonly noseLevel?: number; readonly noseShade?: number; readonly noseSize?: number; readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier"; readonly reset?: boolean; readonly upperLid?: number; };
@@ -8726,6 +8728,8 @@ export interface CharacterStudioEditTool {
   readonly heightMeters?: number;
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
   readonly profilePhoto?: string;
+  /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
+  readonly skinTone?: number;
   /** Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
   readonly weights?: Json;
 }

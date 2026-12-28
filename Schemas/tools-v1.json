@@ -29752,6 +29752,10 @@
       "name" : "character_studio_edit",
       "settings" : {
         "properties" : {
+          "age" : {
+            "description" : "Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.",
+            "type" : "number"
+          },
           "character" : {
             "description" : "Body or armature name or UUID from character_studio_inspect.",
             "type" : "string"
@@ -29921,6 +29925,10 @@
           "profilePhoto" : {
             "description" : "Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.",
             "type" : "string"
+          },
+          "skinTone" : {
+            "description" : "Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.",
+            "type" : "number"
           },
           "weights" : {
             "additionalProperties" : {

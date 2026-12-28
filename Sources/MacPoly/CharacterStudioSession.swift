@@ -5425,6 +5425,7 @@ private actor CharacterStudioPreview {
         var camera: ObjectID
         var frame: Int
         var weights: [Double]
+        var appearance: StudioPortraitAppearance
         var refined = false
         var fitRevision = 0
     }
@@ -5460,7 +5461,29 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var reviewed: DocumentCommand?
     var problem: String?
 
-    var photoPage = false
+    enum Page { case sculpt, photos, appearance }
+    var page: Page = .sculpt
+    var photoPage: Bool {
+        get { page == .photos }
+        set { page = newValue ? .photos : .sculpt }
+    }
+    let initialAppearance: StudioPortraitAppearance
+    private(set) var appearance: StudioPortraitAppearance
+    enum Attribute: String, CaseIterable {
+        case age = "Age", tone = "Skin Tone"
+        var path: WritableKeyPath<StudioPortraitAppearance, Double> {
+            self == .age ? \.age : \.skinTone
+        }
+    }
+    var protectedAttributes = Set<Attribute>()
+
+    func adjust(_ attribute: Attribute, to value: Double) {
+        guard supportsPhotos, !comparing, !protectedAttributes.contains(attribute),
+              StudioPortraitAppearance.range.contains(value), appearance[keyPath: attribute.path] != value else { return }
+        appearance[keyPath: attribute.path] = value
+        refined = false
+        problem = nil
+    }
     private(set) var frontPhoto: CGImage?
     private(set) var sidePhoto: CGImage?
     private(set) var loading = false
@@ -5588,6 +5611,8 @@ private actor CharacterStudioPreview {
         self.editor = editor
         original = scene
         person = id
+        initialAppearance = StudioPortraitAppearance(in: scene, person: id)
+        appearance = initialAppearance
         name = actor.name
         var controls = shapes.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
         depth = StudioCranialDepth(in: scene, person: id)
@@ -5598,16 +5623,17 @@ private actor CharacterStudioPreview {
         baseCount = controls.count
         if depth != nil && photoKeys.map(\.name) == StudioPhotoFit.names {
             controls += photoKeys.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
-            photoPage = true
+            page = .photos
         }
         keys = controls
         values = controls.map(\.weight)
     }
 
     var view: View {
-        View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values, refined: refined, fitRevision: comparing ? 0 : fitRevision)
+        View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
+             appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision)
     }
-    var changed: Bool { staged != nil || values != keys.map(\.weight) }
+    var changed: Bool { appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -5651,6 +5677,10 @@ private actor CharacterStudioPreview {
             try await Task.sleep(for: .milliseconds(120))
             try Task.checkCancellation()
             var edit = command(sample)
+            if sample.appearance != initialAppearance {
+                let look = try await painter.appearance(original, person: person, target: sample.appearance)
+                edit = .batch(commands: [edit, look], label: "Edit portrait of \(name)")
+            }
             if let depth, sample.weights[baseCount - 1] != depth.millimeters {
                 let target = sample.weights[baseCount - 1]
                 let change = try await painter.reshape(original, depth: depth, target: target)
@@ -5685,6 +5715,10 @@ private actor StudioPortraitPainter {
     private let evaluator = SceneEvaluator()
     private var raster: OffscreenRenderer?
     private var tracer: MetalPathTracer?
+
+    func appearance(_ base: DocumentSnapshot, person: ObjectID, target: StudioPortraitAppearance) throws -> DocumentCommand {
+        try target.edit(in: base, person: person)
+    }
 
     func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
         try depth.edit(in: base, to: target)

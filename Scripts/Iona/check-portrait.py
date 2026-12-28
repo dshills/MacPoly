@@ -9,7 +9,7 @@ import tempfile
 EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 
 
-def verify(cli, project, photos=False):
+def verify(cli, project, photos=False, appearance=False):
     with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
@@ -43,6 +43,22 @@ def verify(cli, project, photos=False):
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
+            if appearance:
+                def pair(data):
+                    return data["face"]["age"], data["face"]["skinTone"]
+                for fields in (dict(age=-1.001), dict(skinTone=1.01), dict(age="old"), dict(age=0.4, frontPhoto="Front", profilePhoto="Side")):
+                    rejected = ask("tools/call", dict(name="character_studio_review",
+                                   arguments=dict(character="Iona", **fields)))
+                    assert rejected.get("isError")
+                proposal = call("review", character="Iona", age=.75, skinTone=-.2)
+                assert pair(proposal["before"]) == (0, 0)
+                assert pair(proposal["after"]) == (.75, -.2)
+                assert pair(call("inspect", character="Iona")["state"]) == (0, 0)
+                accepted = call("apply", checkpoint=proposal["checkpoint"], accept=True)
+                assert pair(call("inspect", character="Iona")["state"]) == (.75, -.2)
+                partial = call("review", character="Iona", skinTone=.3)
+                assert pair(partial["after"]) == (.75, .3)
+                return accepted["semanticHash"]
             if photos:
                 for invalid in (dict(frontPhoto="Front"), dict(frontPhoto="Side", profilePhoto="Front"),
                                 dict(frontPhoto="Front", profilePhoto="Missing")):
@@ -74,14 +90,16 @@ def verify(cli, project, photos=False):
             server.stdin.close()
 
 
-def compare(cli, source, native, photos=False):
+def compare(cli, source, native, photos=False, appearance=False):
     scripts = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(dir=native.parent) as folder:
         path = Path(folder)
         project = shutil.copytree(source, path / "mcp.macpoly")
-        digest = verify(cli, project, photos)
+        digest = verify(cli, project, photos, appearance)
         code = path / "portrait.py"
         settings = 'front_photo="Front", profile_photo="Side"' if photos else f'cranial_depth_mm=202.5, weights={EDITS!r}'
+        if appearance:
+            settings = 'age=0.75, skin_tone=-0.2'
         code.write_text('import macpoly\nwith macpoly.script("Iona", needs=["tools.run"]) as scene:\n'
                         f'    scene.tools.character_studio_edit(character="Iona", {settings})\n')
         saved = path / "script.macpoly"
@@ -103,4 +121,4 @@ def compare(cli, source, native, photos=False):
 
 if __name__ == "__main__":
     photos = sys.argv[-1] == "--photos"
-    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos)
+    compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), photos=photos, appearance=sys.argv[-1] == "--appearance")

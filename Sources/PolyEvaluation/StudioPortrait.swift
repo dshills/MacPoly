@@ -942,9 +942,9 @@ public struct StudioCranialDepth: Sendable {
     public static let range = 184.0...210.0
     public let millimeters: Double
     private let rear: Double
-    private let chin: Double
+    fileprivate let chin: Double
     private let body: ObjectID
-    private let hair: ObjectID
+    fileprivate let hair: ObjectID
 
     public init?(in scene: DocumentSnapshot, person: ObjectID) {
         // The field is calibrated for the Iona portrait and its fitted ribbon
@@ -1025,5 +1025,274 @@ public struct StudioCranialDepth: Sendable {
             edits.append(.replaceMesh(meshID: key, newMesh: next, label: label))
         }
         return .batch(commands: edits, label: label)
+    }
+}
+
+/// Relative offsets from a saved Iona portrait, independent of the four photo-fit keys.
+/// Values travel with the body. Ordinary mesh, texture and material commands make the
+/// result visible even in renderers that know nothing about the portrait editor.
+public struct StudioPortraitAppearance: Equatable, Sendable {
+    public var age: Double
+    public var skinTone: Double
+    public static let range = -1.0...1.0
+    private static let ageKey = "Studio.Age"
+    private static let toneKey = "Studio.SkinTone"
+
+    public init(in scene: DocumentSnapshot, person: ObjectID) {
+        func read(_ key: String) -> Double {
+            scene.propertyAnimation?.custom.first { $0.path == CustomProperty(objectID: person, key: key, value: 0).path }?.value ?? 0
+        }
+        age = read(Self.ageKey)
+        skinTone = read(Self.toneKey)
+    }
+
+    public static func reliefID(_ person: ObjectID) -> ShapeKeyID {
+        var bytes = person.rawValue.uuid
+        bytes.0 ^= 0xd5
+        bytes.1 ^= 0xc8
+        return ShapeKeyID(rawValue: UUID(uuid: bytes))
+    }
+
+    public func edit(in scene: DocumentSnapshot, person: ObjectID) throws -> DocumentCommand {
+        let start = Self(in: scene, person: person)
+        guard [age, skinTone, start.age, start.skinTone].allSatisfy(Self.range.contains) else {
+            throw PolyCoreError.invalidOperation("Age and Skin Tone are relative values between −1 and 1.")
+        }
+        guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
+              let depth = StudioCranialDepth(in: scene, person: person),
+              let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 13,
+              let mesh = scene.meshes[body.meshID], scene.objectsUsingMesh(body.meshID) == [person],
+              let hair = scene.objects[depth.hair]?.kind.meshData else {
+            throw PolyCoreError.invalidOperation("Choose an unlocked Iona portrait with its own mesh, skin and fitted hair.")
+        }
+        var edits: [DocumentCommand] = []
+        var animation = scene.propertyAnimation ?? PropertyAnimation()
+        for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone)] where value != old {
+            let property = CustomProperty(objectID: person, key: key, value: value)
+            guard !animation.curves.contains(where: { $0.target == property.path }),
+                  !animation.drivers.contains(where: { $0.target == property.path || $0.variables.values.contains(property.path) }) else {
+                throw PolyCoreError.invalidOperation("Disconnect the keyed or driven appearance property before editing it.")
+            }
+            animation.custom.removeAll { $0.path == property.path }
+            if value != 0 { animation.custom.append(property) }
+        }
+        if self != start { edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation)) }
+
+        // Work in log odds, so moving either direction stays in gamut without
+        // clipping the original channels or quantizing the material on each edit.
+        func shift(_ v: Double, _ distance: Double) -> Double {
+            guard distance != 0, v > 0, v < 1 else { return v }
+            let u = v * exp(distance)
+            return u / (1 - v + u)
+        }
+        func unique(_ id: MaterialID, _ owner: ObjectID) throws -> MaterialResource {
+            guard let m = scene.materials[id], scene.objectsUsingMaterial(id) == [owner],
+                  scene.objects[owner]?.kind.meshData?.materialSlots.filter({ $0 == id }).count == 1 else {
+                throw PolyCoreError.invalidOperation("Make each portrait material unique before adjusting appearance.")
+            }
+            return m
+        }
+
+        var atlas: (was: ImageID, next: ImageID)?
+        if age != start.age {
+            guard !scene.effectiveLocked(objectID: depth.hair) else { throw PolyCoreError.objectLocked(depth.hair) }
+            let key = Self.reliefID(person)
+            let old = body.shapeKeys.first { $0.id == key }
+            guard !body.shapeKeys.contains(where: \.isSolo),
+                  old?.weight ?? 0 == start.age, old?.isMuted != true,
+                  old == nil || (old?.range == Self.range && old?.name == "Portrait age"),
+                  !body.faceControls.contains(where: { $0.links.contains { $0.shapeKeyID == key } }),
+                  !scene.clips.values.contains(where: { $0.tracks.contains { $0.target == .shapeKeyWeight(person, key) } }),
+                  !animation.curves.contains(where: { $0.target.owner == person.rawValue && $0.target.element == key.rawValue }),
+                  !animation.drivers.contains(where: { $0.target.owner == person.rawValue && $0.target.element == key.rawValue }) else {
+                throw PolyCoreError.invalidOperation("Restore the original Portrait age shape and disconnect animation before adjusting Age.")
+            }
+            if old != nil {
+                edits.append(.setShapeKeyWeight(objectID: person, shapeKeyID: key, weight: age))
+            } else {
+                let deltas = Self.relief(mesh, chin: depth.chin)
+                edits.append(.addShapeKey(objectID: person, shapeKey: ShapeKey(id: key, name: "Portrait age",
+                    weight: age, vertexDeltas: deltas, range: Self.range)))
+            }
+            guard let skin = body.materialSlots[0], let image = scene.materials[skin]?.baseColorTexture?.imageID else {
+                throw PolyCoreError.invalidOperation("Age needs the original Iona skin atlas.")
+            }
+            // Photo fits share their atlas with the lips. The master has a
+            // separate lip map with its own UV layout, which stays bound.
+            var users: Set<MaterialID> = [skin]
+            if let lip = body.materialSlots[6], scene.materials[lip]?.baseColorTexture?.imageID == image {
+                users.insert(lip)
+            }
+            atlas = (image, try skinImage(in: scene, bound: image, original: start.age == 0, users: users, edits: &edits))
+            // Independently lift the highlights and the lowlights of the fitted
+            // ribbons. A positive offset introduces silver in stages.
+            for (slot, id) in hair.materialSlots.enumerated() {
+                guard let id else { continue }
+                var m = try unique(id, depth.hair)
+                func silver(_ a: Double) -> Double {
+                    let lift = [0.6, 1.3, 3.2, 1.55, 2.45, 1.05, 2.1, 1.25, 0.92][slot % 9]
+                    return a >= 0 ? a * lift : a * (slot >= 7 ? 2.9 : 0.66)
+                }
+                // Scale chroma about the mean in the same space. Lightening
+                // alone turns red strands yellow. The ratio is reversible.
+                let light = silver(age) - silver(start.age)
+                let ratio = exp(-2.3 * (max(age, 0) - max(start.age, 0)))
+                let odds = (0..<3).map { i in
+                    let v = min(1 - 1e-10, max(1e-10, m.baseColorFactor[i]))
+                    return log(v) - log1p(-v)
+                }
+                let neutral = odds.reduce(0, +) / 3
+                for i in 0..<3 {
+                    let chroma = (odds[i] - neutral) * (ratio - 1)
+                    m.baseColorFactor[i] = shift(m.baseColorFactor[i], light + chroma)
+                }
+                edits.append(.updateMaterial(material: m))
+            }
+        }
+
+        for slot in [0, 1, 6, 12] {
+            guard let id = body.materialSlots[slot] else { continue }
+            var m = try unique(id, person)
+            if let atlas, slot == 0 || slot == 6, m.baseColorTexture?.imageID == atlas.was {
+                m.baseColorTexture?.imageID = atlas.next
+            }
+            func pigment(_ t: Double) -> Double { t > 0 ? 0.67 * t : 0.86 * t }
+            let tone = (pigment(skinTone) - pigment(start.skinTone)) * (slot == 6 ? 0.62 : 1)
+            for i in 0..<3 {
+                let offset = tone * [1.84, 1.97, 2.04][i]
+                m.baseColorFactor[i] = shift(m.baseColorFactor[i], offset)
+                m.subsurfaceColor[i] = shift(m.subsurfaceColor[i], offset * 0.55)
+            }
+            if slot == 0 {
+                m.roughnessFactor = shift(m.roughnessFactor, (age - start.age) * 0.52)
+            }
+            if scene.materials[id] != m { edits.append(.updateMaterial(material: m)) }
+        }
+        return .batch(commands: edits, label: "Edit portrait appearance")
+    }
+
+    private static func relief(_ mesh: MeshHandle, chin: Double) -> [UInt64: SIMD3<Double>] {
+        var skin = Set<UInt64>()
+        let corners = mesh.corners
+        for f in mesh.faces where f.materialSlot == 0 {
+            for k in 0..<Int(f.cornerCount) { skin.insert(corners[Int(f.cornerStart) + k].vertexID) }
+        }
+        var result: [UInt64: SIMD3<Double>] = [:]
+        for v in mesh.vertices where skin.contains(v.id) {
+            let x = abs(v.position.x * 1000), y = (v.position.y - chin) * 1000, z = v.position.z * 1000
+            guard y > 4, y < 116, z > 18 else { continue }
+            func pad(_ cx: Double, _ cy: Double, _ w: Double, _ h: Double) -> Double {
+                let u = (x - cx) / w, t = (y - cy) / h
+                return exp(-u*u - t*t)
+            }
+            let cheek = pad(42, 82, 17, 19)
+            let lower = pad(46, 38, 13, 17)
+            let fold = pad(26 - (y - 58) * 0.34, 58, 5, 15)
+            let lid = pad(33, 108, 15, 4.8)
+            let trough = pad(32, 101, 15, 4.2)
+            let mask = min(1, (116-y)/6, (z-18)/38, (y-4)/15)
+            let side = v.position.x < 0 ? -1.0 : 1.0
+            let d = SIMD3(side*(1.9*lower - 1.1*cheek), -3.8*lower - 3.1*cheek - 0.68*lid,
+                          1.24*lid - 0.97*trough - 1.86*cheek - 1.22*fold + 1.87*lower)
+            if simd_length(d) * mask > 0.001 { result[v.id] = d * (0.001 * mask) }
+        }
+        return result
+    }
+
+    // Keep the source immutable and reuse one working atlas. Returning to zero
+    // rebinds the source pixels directly, avoiding successive blurs on reopen.
+    private func skinImage(in scene: DocumentSnapshot, bound: ImageID, original: Bool, users: Set<MaterialID>,
+                           edits: inout [DocumentCommand]) throws -> ImageID {
+        func paired(_ id: ImageID) -> ImageID {
+            var bytes = id.rawValue.uuid
+            bytes.0 ^= 0xa7
+            bytes.1 ^= 0x35
+            return ImageID(rawValue: UUID(uuid: bytes))
+        }
+        let source = original ? bound : paired(bound)
+        let work = paired(source)
+        func title(_ sha: String) -> String { "Portrait detail • " + sha.prefix(16) }
+        if let prior = scene.images[work] {
+            guard prior.name == title(prior.sha256), Set(scene.materialsUsingImage(work)).isSubset(of: users),
+                  !scene.referencePictures.contains(where: { $0.imageID == work }), scene.environment.hdriImageID != work else {
+                throw PolyCoreError.invalidOperation("The portrait detail image was painted, renamed or shared. Restore it before changing Age.")
+            }
+        }
+        guard let image = scene.images[source], !image.isMissingOrCorrupt,
+              image.width == image.height, (512...4096).contains(image.width) else {
+            throw PolyCoreError.invalidOperation("Restore the original square Iona skin atlas before adjusting Age.")
+        }
+        if age == 0 { return source }
+        guard let map = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: true), map.width == image.width,
+              map.height == image.height else { throw PolyCoreError.invalidOperation("Cannot decode the portrait skin.") }
+        let bytes = try Self.detail(map.bytes, width: map.width, age: age)
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: map.width, height: map.height, isSRGB: true).get()
+        let sha = ImageResource.computeSHA256Hex(png)
+        let atlas = ImageResource(id: work, name: title(sha), sha256: sha, format: .png, width: map.width,
+                                  height: map.height, encodedBytes: png)
+        if scene.images[work] == nil { edits.append(.addImage(image: atlas)) }
+        else if scene.images[work]?.sha256 != sha { edits.append(.relinkImage(imageID: work, newImage: atlas)) }
+        return work
+    }
+
+    private static func detail(_ pixels: [UInt8], width n: Int, age: Double) throws -> [UInt8] {
+        var output = pixels
+        let radius = max(2, n / 180)
+        let older = max(age, 0)
+        func bell(_ x: Double) -> Double { exp(-x*x) }
+        func line(_ distance: Double, _ width: Double) -> Double {
+            let t = distance / width
+            return bell(t) - 0.38 * bell(t - 1.67)
+        }
+        // The Iona atlas spans 0.8 head units. Use the neutral UV coordinates
+        // for stable skin markings that travel with the smile and blink.
+        for j in n/10 ..< 7*n/8 {
+            if j.isMultiple(of: 32) { try Task.checkCancellation() }
+            let y = 0.8 * (1 - (Double(j)+0.5)/Double(n))
+            for i in n/5 ..< 4*n/5 {
+                let u = 0.8 * ((Double(i)+0.5)/Double(n)-0.5)
+                let x = abs(u)
+                var shade = 0.0
+                if older > 0 {
+                    if y > 0.596 {
+                        let bend = 0.008 * sin(27*u+0.4) + 0.004 * sin(67*u)
+                        let h = y + 0.023 * bell(x/0.12)
+                        let forehead = line(h-0.647-bend*0.29, 0.0021) + 0.76*line(h-0.674+bend*0.15, 0.002)
+                        shade += 23 * forehead * bell(x/0.124)
+                    }
+                    if y > 0.38 && y < 0.57 {
+                        let d = x-0.133
+                        let rim = y-0.449-3.9*d*d-0.003*sin(45*u)
+                        shade += 29 * line(rim, 0.0037) * bell(d/0.053)
+                        shade += 16 * line(rim+0.014, 0.003) * bell(d/0.039)
+                        if x > 0.175 {
+                            let q = x-0.19
+                            let rays = line(y-0.493-0.24*q,0.0023) + line(y-0.49+0.51*q,0.0024) + 0.81*line(y-0.482+0.98*q,0.002)
+                            shade += 23 * rays * bell((q-0.018)/0.018)
+                        }
+                    }
+                    let groove = x-0.077-0.049*tanh((0.321-y)*11)
+                    shade += 32 * line(groove,0.006) * bell((y-0.273)/0.062)
+                    shade += 20 * line(x-0.11+(y-0.204)*0.32,0.005) * bell((y-0.192)/0.034)
+                }
+                let k = 4*(j*n+i)
+                let mouth = min(1, pow(x/0.116, 4) + pow((y-0.222)/0.053, 4))
+                let mask = min(1, (0.24-x)*25, (y-0.1)*25, (0.72-y)*25, mouth)
+                for c in 0..<3 {
+                    let p = k+c
+                    let v = Double(pixels[p])
+                    let h = Int(pixels[p-4*radius]) + Int(pixels[p+4*radius])
+                    let b = Int(pixels[p-4*radius*n]) + Int(pixels[p+4*radius*n])
+                    let smooth = Double(h+b)*0.25
+                    // Skin smoothing must not erase the brows or lighten lash roots.
+                    let brow = min(1, max(0, abs(y - 0.565) - 0.037) * 36)
+                    let blend = age < 0 ? brow : 1
+                    let amount = blend * ((v-smooth)*(age < 0 ? 0.47 : 0.31) + (v-240)*(age < 0 ? 0.14 : 0.23))
+                    let next = v + mask*(age*amount - older*shade)
+                    output[p] = UInt8(max(0,min(255,next.rounded())))
+                }
+            }
+        }
+        return output
     }
 }

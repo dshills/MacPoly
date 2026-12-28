@@ -4,6 +4,7 @@ import SwiftUI
 import PolyCore
 import PolyStorage
 import PolyExchange
+import PolyEvaluation
 @testable import MacPoly
 
 @main @MainActor struct PortraitCheck {
@@ -20,6 +21,7 @@ import PolyExchange
         let scene = try PackageReader().read(at: input).snapshot
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
+        let checkLook = CommandLine.arguments.last == "--appearance"
         let photos = CommandLine.arguments.count == 5
         if photos {
             // Supply the file URLs at the same boundary used by the two
@@ -39,7 +41,7 @@ import PolyExchange
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition(initial.count == 4 && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        precondition((checkLook || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
         precondition(abs(initial[3] - 189.3791411514164) < 1e-8)
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
@@ -85,6 +87,98 @@ import PolyExchange
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if checkLook {
+            portrait.page = .appearance
+            portrait.camera = portrait.cameras.first { scene.objects[$0]?.name.hasSuffix("Face") == true }!
+            let id = portrait.person
+            let baseline = portrait.appearance
+            precondition(baseline.age == 0 && baseline.skinTone == 0)
+            portrait.adjust(.age, to: .infinity)
+            portrait.adjust(.tone, to: -1.01)
+            precondition(!portrait.changed)
+            try await capture("Baseline")
+            try await press("lock.age")
+            portrait.adjust(.age, to: 0.75)
+            precondition(!portrait.changed)
+            try await press("lock.age")
+            portrait.adjust(.age, to: -0.9)
+            portrait.adjust(.tone, to: 0.45)
+            try await Task.sleep(for: .milliseconds(250))
+            try await press("zero.skinTone")
+            precondition(portrait.appearance.age == -0.9 && portrait.appearance.skinTone == 0)
+            try await press("zero.age")
+            precondition(!portrait.changed)
+            portrait.adjust(.age, to: 0.75)
+            portrait.adjust(.tone, to: -0.2)
+            try await Task.sleep(for: .milliseconds(250))
+            try await press("original")
+            precondition(portrait.view.appearance == baseline && !portrait.ready)
+            try await press("original")
+            try await press("refine")
+            try await capture("Appearance")
+            precondition(portrait.ready && editor.committedSnapshot.semanticHash() == original)
+            try await press("apply")
+            let edited = editor.committedSnapshot
+            let fit = StudioPortraitAppearance(in: edited, person: id)
+            precondition(fit.age == 0.75 && fit.skinTone == -0.2)
+            precondition(edited.clips == scene.clips && edited.skeletons == scene.skeletons && edited.meshes == scene.meshes)
+            let prior = scene.objects[id]!.kind.meshData!
+            let body = edited.objects[id]!.kind.meshData!
+            precondition(body.shapeKeys.dropLast().elementsEqual(prior.shapeKeys) && body.skinBinding == prior.skinBinding)
+            precondition(body.shapeKeys.last?.weight == 0.75 && body.shapeKeys.last?.id == StudioPortraitAppearance.reliefID(id))
+            let skin = prior.materialSlots[0]!, lips = prior.materialSlots[6]!
+            let oldSkin = scene.materials[skin]!.baseColorTexture!.imageID
+            let oldLips = scene.materials[lips]!.baseColorTexture!.imageID
+            let newSkin = edited.materials[skin]!.baseColorTexture!.imageID
+            precondition(newSkin != oldSkin && edited.images[oldSkin] == scene.images[oldSkin])
+            precondition(edited.materials[lips]!.baseColorTexture!.imageID == (oldLips == oldSkin ? newSkin : oldLips))
+            let hash = edited.semanticHash()
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: edited, to: copy)
+            let saved = try PackageReader().read(at: copy).snapshot
+            let savedEditor = DocumentEditorState(initialSnapshot: saved)
+            let reopened = try StudioScenePortrait(savedEditor)
+            precondition(!saved.isReadOnly && reopened.appearance == fit && saved.semanticHash() == hash)
+            func changed(_ base: DocumentSnapshot, _ next: StudioPortraitAppearance) throws -> DocumentSnapshot {
+                let change = try next.edit(in: base, person: id)
+                return try DocumentReducer.apply(command: change, to: base, selection: .init()).get().snapshot
+            }
+            var tone = fit
+            tone.skinTone = 1
+            let changedTone = try changed(saved, tone)
+            precondition(changedTone.images == saved.images && changedTone.objects == saved.objects)
+            var younger = tone
+            younger.age = -1
+            let changedAge = try changed(changedTone, younger)
+            precondition(changedAge.images.count == saved.images.count)
+            let reset = try changed(changedAge, baseline)
+            precondition(StudioPortraitAppearance(in: reset, person: id) == baseline)
+            for (key, original) in scene.materials {
+                let actual = reset.materials[key]!
+                precondition(actual.baseColorTexture == original.baseColorTexture)
+                // The input's transparent brows still cache the master color.
+                // Every document edit resolves that link against the fitted scalp.
+                var expected = original.baseColorFactor
+                precondition(actual.colorLink == original.colorLink)
+                if let link = original.colorLink {
+                    precondition(link.shade == ColorLink.brows && original.baseColorFactor.w == 0)
+                    let source = scene.materials[link.material]!
+                    for i in 0..<3 { expected[i] = source.baseColorFactor[i] * link.shade }
+                }
+                for i in 0..<4 {
+                    precondition(abs(actual.baseColorFactor[i] - expected[i]) < 1e-10, original.name)
+                }
+                precondition(abs(actual.roughnessFactor-original.roughnessFactor) < 1e-10)
+            }
+            var invalid = fit
+            invalid.skinTone = .nan
+            precondition((try? invalid.edit(in: saved, person: id)) == nil)
+            print("PASS appearance, native controls, lock, compare, apply, undo, redo, reopen, independence and reset", hash)
+            return
         }
         if photos {
             try await capture("Import")

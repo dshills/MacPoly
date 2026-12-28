@@ -15001,6 +15001,8 @@ impl Fields for CharacterStudioAddTool<'_> {
 pub struct CharacterStudioEditTool<'a> {
     /// Body or armature name or UUID from character_studio_inspect.
     pub character: &'a str,
+    /// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
+    pub age: Option<f64>,
     /// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
     pub cranial_depth_mm: Option<f64>,
     pub face: Option<&'a Json>,
@@ -15010,17 +15012,21 @@ pub struct CharacterStudioEditTool<'a> {
     pub height_meters: Option<f64>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
     pub profile_photo: Option<&'a str>,
+    /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
+    pub skin_tone: Option<f64>,
     /// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
     pub weights: Option<&'a Json>,
 }
 impl Fields for CharacterStudioEditTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("character", &self.character);
+        out.optional("age", &self.age);
         out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
         out.optional("frontPhoto", &self.front_photo);
         out.optional("heightMeters", &self.height_meters);
         out.optional("profilePhoto", &self.profile_photo);
+        out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);
     }
 }

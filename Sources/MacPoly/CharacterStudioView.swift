@@ -4143,12 +4143,15 @@ struct StudioScenePortraitView: View {
             }
             Divider()
             if portrait.supportsPhotos {
-                Picker("Portrait controls", selection: $portrait.photoPage) {
-                    Text("Sculpt").tag(false)
-                    Text("Photo fit").tag(true)
+                Picker("Portrait controls", selection: $portrait.page) {
+                    Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
+                    Text("Photo fit").tag(StudioScenePortrait.Page.photos)
+                    Text("Appearance").tag(StudioScenePortrait.Page.appearance)
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.photoPage {
+            if portrait.page == .appearance {
+                appearanceControls
+            } else if portrait.photoPage {
                 photoControls
             } else {
                 HStack {
@@ -4164,6 +4167,55 @@ struct StudioScenePortraitView: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private var appearanceControls: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("APPEARANCE").font(.caption.bold()).foregroundStyle(gold)
+            ForEach(StudioScenePortrait.Attribute.allCases, id: \.self) { item in
+                let value = Binding<Double>(
+                    get: { portrait.view.appearance[keyPath: item.path] },
+                    set: { portrait.adjust(item, to: $0) })
+                let locked = portrait.protectedAttributes.contains(item)
+                let key = item == .age ? "age" : "skinTone"
+                VStack(spacing: 5) {
+                    HStack {
+                        Text(item.rawValue).fontWeight(.medium)
+                        Spacer()
+                        Text(String(format: "%+.0f", value.wrappedValue * 100)).monospacedDigit()
+                        Button {
+                            if locked { portrait.protectedAttributes.remove(item) }
+                            else { portrait.protectedAttributes.insert(item) }
+                        } label: { Image(systemName: locked ? "lock.fill" : "lock.open") }
+                        .buttonStyle(.plain).foregroundStyle(locked ? gold : Color.secondary)
+                        .accessibilityLabel((locked ? "Unlock " : "Lock ") + item.rawValue)
+                        .accessibilityIdentifier("studio.profile.lock." + key)
+                        Button { portrait.adjust(item, to: 0) } label: { Image(systemName: "arrow.counterclockwise") }
+                            .disabled(locked || value.wrappedValue == 0)
+                            .accessibilityLabel("Zero " + item.rawValue)
+                            .accessibilityIdentifier("studio.profile.zero." + key)
+                    }
+                    Slider(value: value, in: StudioPortraitAppearance.range, step: 0.01)
+                        .disabled(locked)
+                        .accessibilityLabel(item.rawValue).accessibilityIdentifier("studio.profile." + key)
+                        .accessibilityValue(Text(String(format: "%+.0f", value.wrappedValue * 100)))
+                    HStack {
+                        Text(item == .age ? "Younger" : "Deeper")
+                        Spacer()
+                        Text("0")
+                        Spacer()
+                        Text(item == .age ? "Older" : "Lighter")
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Button("Restore saved values") {
+                for item in StudioScenePortrait.Attribute.allCases {
+                    portrait.adjust(item, to: portrait.initialAppearance[keyPath: item.path])
+                }
+            }.disabled(portrait.appearance == portrait.initialAppearance)
+            Text("Zero returns to the fitted portrait. Age changes cheek and jaw fullness, skin lines and silver strands. Skin Tone keeps the texture and changes pigmentation.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.disabled(portrait.comparing || portrait.loading)
     }
 
     private func control(_ index: Int) -> some View {
