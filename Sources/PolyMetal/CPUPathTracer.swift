@@ -621,7 +621,8 @@ private struct CPUIntegrator: Sendable {
         return nearest.isFinite ? nearest : 0
     }
 
-    func trace(_ x: Int, _ y: Int, _ sample: Int, passes: UnsafeMutablePointer<Pixel>?) -> Contribution {
+    func trace(_ x: Int, _ y: Int, _ sample: Int, passes: UnsafeMutablePointer<Pixel>?,
+               observeGlass: ((CPUPathTracer.GlassEvent) -> Void)? = nil) -> Contribution {
         var result = Contribution()
         var rng = RaySampler(x,y,sample,stratified:calibrated)
         var (o,d) = ray(x,y,sample,&rng)
@@ -977,6 +978,9 @@ private struct CPUIntegrator: Sendable {
                 light(CPUVolumeTracer.away(rough))
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
+                #if DEBUG
+                let incoming = d, before = throughput
+                #endif
                 let eta = inside ? m.eta : 1/m.eta
                 let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                 let next = simd_refract(d,h,eta)
@@ -1004,6 +1008,11 @@ private struct CPUIntegrator: Sendable {
                     let ll = smithLambda(simd_dot(n,d),alpha:a)
                     throughput *= (1+lv)/(1+lv+ll)
                 }
+                #if DEBUG
+                observeGlass?(.init(sample: sample, bounce: bounce, material: m.rough, effective: rough,
+                                    incoming: incoming, outgoing: d, before: before, after: throughput,
+                                    normal: ng, reflectionProbability: proposal.probability, transmitted: transmitted != nil))
+                #endif
                 // Light inside a clear object goes on past the chosen number of bounces, as in the ray tracer (kPTMaxClearBounces).
                 clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
@@ -1183,6 +1192,30 @@ public struct CPUPathTracer: Sendable {
               scene.materials.values.contains(where: { $0.skinProfile != nil && $0.subsurfaceFactor > 0 }) else { return nil }
         return "CPU rendering approximates skin as a local surface. Use Metal ray tracing for scattering, thickness and skin detail."
     }
+
+    struct GlassEvent {
+        let sample, bounce: Int
+        let material, effective: Float
+        let incoming, outgoing, before, after, normal: SIMD3<Float>
+        let reflectionProbability: Float
+        let transmitted: Bool
+    }
+
+    #if DEBUG
+    /// Inspect a pixel's actual glass events without recording paths in normal renders.
+    /// Roughness includes the material floor before any broadening by previous bounces.
+    func inspectGlass(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
+                      x: Int, y: Int) throws -> [GlassEvent] {
+        try plan.validate(settings: settings)
+        let integrator = try CPUIntegrator(packet: packet, settings: settings.focused(by: packet.activeCamera),
+                                           plan: plan, liveMaterials: liveMaterials, isCancelled: { false })
+        var events = [GlassEvent]()
+        for i in 0..<settings.samplesPerPixel {
+            _ = integrator.trace(x, y, plan.sampleStart + i, passes: nil) { events.append($0) }
+        }
+        return events
+    }
+    #endif
 
     private let liveMaterials = LiveMaterialMaps()
     public init() {}

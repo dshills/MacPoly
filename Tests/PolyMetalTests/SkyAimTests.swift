@@ -361,6 +361,91 @@ final class SkyAimTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: report).write(to: url, options: .withoutOverwriting)
     }
 
+    #if DEBUG
+    func testWindowRoughnessAfterGlossyAndDiffuseBounces() throws {
+        let settings = PathTracerSettings(samplesPerPixel: 4096, maxBounces: 4, enableDenoiser: false)
+        let plan = PathTraceTilePlan(width: 48, height: 48)
+        for metallic: Double in [1, 0] {
+            let room = try windowRoom(metallic: metallic, roughness: 0.65, uniformSky: 204.0 / 512.0)
+            // Restrict to paths from the wall directly to the pane. A dielectric
+            // wall can give both diffuse and specular paths, a conductor only specular.
+            let events = try CPUPathTracer().inspectGlass(packet: room, settings: settings, plan: plan,
+                                                          x: 24, y: 24)
+            let hits = events.filter { $0.bounce == 1 }
+            XCTAssertFalse(hits.isEmpty)
+            XCTAssertTrue(hits.allSatisfy { $0.material == 0.035 && $0.effective >= $0.material })
+            let broadened = hits.filter { $0.effective > $0.material }.count
+            print("GLOSS_WINDOW_CPU metallic=\(metallic) paneHits=\(hits.count) broadened=\(broadened)")
+            if metallic == 1 {
+                XCTAssertEqual(broadened, 0)
+                checkParallelPane(events)
+            } else {
+                XCTAssertGreaterThan(broadened, 0)
+            }
+        }
+    }
+
+    private func checkParallelPane(_ events: [CPUPathTracer.GlassEvent]) {
+        var count = 0
+        for (entry, exit) in zip(events, events.dropFirst()) {
+            guard entry.sample == exit.sample, entry.bounce == 1, exit.bounce == 2,
+                  entry.transmitted, exit.transmitted, abs(entry.normal.z) > 0.9999,
+                  abs(exit.normal.z) > 0.9999 else { continue }
+            count += 1
+            // For a smooth, untinted air/glass/air slab Snell refraction
+            // reverses at exit. Radiance's two index-squared factors cancel.
+            let n = 1.5, ci = Double(entry.incoming.z)
+            let ct = sqrt(1 - (1 - ci * ci) / (n * n))
+            XCTAssertEqual(Double(entry.outgoing.z), ct, accuracy: 1e-6)
+            XCTAssertLessThan(simd_distance(entry.incoming, exit.outgoing), 1e-5)
+            XCTAssertLessThan(simd_distance(entry.before, exit.after), 1e-5)
+            // Selection probability carries Fresnel loss on this delta path.
+            let s = (ci - n * ct) / (ci + n * ct)
+            let p = (n * ci - ct) / (n * ci + ct)
+            let reflection = (s * s + p * p) / 2
+            XCTAssertEqual(Double(entry.reflectionProbability), reflection, accuracy: 1e-6)
+            XCTAssertEqual(Double(exit.reflectionProbability), reflection, accuracy: 1e-6)
+        }
+        print("GLOSS_WINDOW_CPU parallelTransmissions=\(count)")
+        XCTAssertGreaterThan(count, 0)
+    }
+    #endif
+
+    /// CPU reference without Metal's window proposal. The CPU integrator
+    /// always evaluates the full sample count, so no 16-sample blocks are needed.
+    func testGlossThroughGlassCPUReference() throws {
+        guard let path = ProcessInfo.processInfo.environment["MACPOLY_WINDOW_CPU_CAPTURE"] else {
+            throw XCTSkip("Set MACPOLY_WINDOW_CPU_CAPTURE to save the six CPU reference frames.")
+        }
+        let light: Float = 204.0 / 512.0
+        let room = try windowRoom(metallic: 1, roughness: 0.65, uniformSky: light)
+        let tracer = CPUPathTracer(), side = 48
+        var rows = [[String: Any]]()
+        for spp in [64, 768] {
+            let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 4, enableDenoiser: false)
+            for i in 0..<3 {
+                let start = (spp == 64 ? 0 : 192) + i * spp
+                var pixels = [Double]()
+                // The CPU tracer runs one worker per row. Limit this long capture to two.
+                for y in stride(from: 0, to: side, by: 2) {
+                    let plan = PathTraceTilePlan(width: side, height: side, tileSize: side,
+                                                 cropY: y, cropHeight: 2, sampleStart: start)
+                    try tracer.renderTiles(packet: room, settings: settings, plan: plan) { tile in
+                        pixels += tile.beauty.map { (Double($0.x) + Double($0.y) + Double($0.z)) / 3 }
+                    }
+                }
+                XCTAssertEqual(pixels.count, side * side)
+                let mean = pixels.reduce(0, +) / Double(pixels.count)
+                print("GLOSS_WINDOW_CPU spp=\(spp) start=\(start) mean=\(mean)")
+                rows.append(["aimed": false, "spp": spp, "start": start, "pixels": pixels])
+            }
+        }
+        let report: [String: Any] = ["sky": light, "side": side, "maxBounces": 4,
+                                    "device": "MacPoly CPU", "calibrated": room.calibratedLighting,
+                                    "denoise": false, "adaptive": false, "rows": rows]
+        try JSONSerialization.data(withJSONObject: report).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+    }
+
     /// Optional warm render comparison with Scripts/Parity/window_gloss_blender.py.
     private func benchmarkWindow(_ scene: RenderPacket) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }

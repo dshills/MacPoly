@@ -109,4 +109,38 @@ python3 Scripts/Parity/window_gloss_tests.py
 
 Both captures store all 48 × 48 linear RGB averages for each trial. The verifier recomputes mean and grain from those pixels. Each aimed Metal trial must fall within 0.00030 of the median unfiltered Cycles mean at 768 samples. The filtered reference is a negative control and must lie outside that tolerance. At 64 samples the aimed mean must also be within 8% of its unassisted counterpart and grain must be below 28% of unassisted grain. Exit 1 means a comparison failed and exit 2 means invalid input. A skipped Metal test leaves no candidate to compare.
 
-On Blender 5.3.0 (`02f0899d78e3`), three 768-sample CPU trials gave a median linear mean of 0.006620 with Filter Glossy off and 0.005199 with it on. At identical seeds, enabling the filter reduced the mean by 21.18% to 21.48%. The difference persists after matching the camera and sky. This check measures light returned through the pane and local grain. It leaves full-image fidelity, other material settings and equal-quality render time open.
+On Blender 5.3.0 (`02f0899d78e3`), three 768-sample CPU trials gave a median linear mean of 0.006620 with Filter Glossy off and 0.005199 with it on. At identical seeds, enabling the filter reduced the mean by 21.18% to 21.48%. The difference persists after matching the camera and sky. The mean alone does not show where the light falls. The following checks compare full frames and individual light paths.
+
+### Checking the pane independently of Cycles
+
+The Debug CPU probe follows 4,096 samples at pixel (24, 24) in the same room. It records the roughness used at the glass, the incoming and outgoing directions, the path weight and the reflection probability. The pane has authored roughness 0.02. The CPU material floor raises it to 0.035, still below the smooth-interface cutoff of 0.04.
+
+Of the 152 paths that went directly from the metallic wall to the pane, none broadened that lobe. Replacing the wall with a dielectric control broadened 105 of 120 hits. The calibrated CPU tracer raises the roughness floor after diffuse and volume events. The first glossy reflection here leaves it unchanged.
+
+For 147 paths transmitted through both parallel faces, the test checked Snell’s law on entry and the Fresnel reflection probability at each interface for index 1.5. The outgoing ray must be parallel to the incoming ray. The two index-squared factors in the path weight must cancel. Fresnel still reduces expected transmitted light through the probability of taking each branch. These checks passed. They apply to the smooth, untinted slab model and do not establish the accuracy of every indirect path or a bug in Cycles.
+
+Run the probe with the Debug bundle above. The second command saves an optional CPU capture using the same sample ranges as Metal, with two rows in flight. It takes several minutes. Reuse the earlier Metal and Cycles captures from the same fixture.
+
+```sh
+bundle=.build/DerivedData/Build/Products/Debug/PolyMetalTests.xctest
+xcrun xctest -XCTest PolyMetalTests.SkyAimTests/testWindowRoughnessAfterGlossyAndDiffuseBounces "$bundle"
+MACPOLY_WINDOW_CPU_CAPTURE="$out/cpu.json" xcrun xctest \
+  -XCTest PolyMetalTests.SkyAimTests/testGlossThroughGlassCPUReference "$bundle"
+python3 Scripts/Parity/window_gloss_compare.py "$out/cycles/report.json" "$out/metal.json" --cpu "$out/cpu.json"
+```
+
+### Full-frame results
+
+For each renderer and sample count, the verifier averages three frames pixel by pixel, flipping the bottom-up Cycles capture into native film order. Relative RMSE divides the RMS pixel difference by the reference frame’s RMS, with no exposure adjustment. The table uses all 2,304 linear grayscale pixels. Mean and horizontal grain are medians of the three individual trials. The MacPoly CPU tracer has no window proposal.
+
+| Renderer | Samples | Mean | Grain | Relative RMSE vs Cycles off | Relative RMSE vs Cycles on |
+|---|---:|---:|---:|---:|---:|
+| MacPoly CPU | 64 | 0.006794 | 0.003897 | 43.48% | 60.96% |
+| Metal, unassisted | 64 | 0.006710 | 0.002478 | 36.75% | 52.21% |
+| Metal, aimed | 64 | 0.006731 | 0.000562 | 30.90% | 46.49% |
+| MacPoly CPU | 768 | 0.006728 | 0.001086 | 12.75% | 33.12% |
+| Metal, aimed | 768 | 0.006729 | 0.000152 | 8.91% | 30.98% |
+
+At 768 samples the Metal and CPU median means differed by 0.016%. Their mean frames still differed by 9.38% relative RMSE with CPU as reference. Sampling noise contributes to these errors. The RMS distance of individual trials from their own mean frame was 0.000883 for MacPoly CPU, 0.000124 for Metal and 0.000817 for both Cycles settings. The report leaves this scatter visible and makes no noise subtraction.
+
+Every CPU trial must meet the same 0.00030 energy and negative-control checks as aimed Metal. Each native 768-sample mean frame must also have lower absolute RMSE against unfiltered Cycles than against filtered Cycles. These are regression checks for this room. Matching the filtered look, convergence at higher sample counts, other materials and equal-quality render time remain open.
