@@ -1,7 +1,8 @@
 """Compare one continuous vertex drag in Release MacPoly and headless Blender.
 
---dense runs a strict 8² seamed slide gate before the 128², 80-warm-step
-benchmark. The default grid mode requires both slides and lifts to match.
+--seamed checks slides and lifts with custom corner normals on 8² and 32²
+grids. --dense runs the 8² pair before the 128², 80-warm-step slide benchmark.
+The default grid mode requires both ordinary slides and lifts to match.
 """
 import argparse
 import collections
@@ -59,7 +60,7 @@ def build():
 def compile_driver():
     subprocess.run(["swiftc", "-O", "-j", "2", "-swift-version", "6", "-parse-as-library", "-target", "arm64-apple-macosx15.0",
                     "-module-cache-path", BUILD / "SwiftModules", "-I", PRODUCTS, "-I", "Sources/PolyGeometry/include",
-                    "-L", PRODUCTS, "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
+                    "-L", PRODUCTS, "-lPolyEvaluation", "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
                     HERE / "drag.swift", "-o", BUILD / "drag"], check=True)
     info = dict(head=revision(), swift=subprocess.check_output(["swiftc", "--version"], text=True,
                                                                stderr=subprocess.STDOUT).strip(),
@@ -139,8 +140,11 @@ def summarize(path, run, gesture):
         if not previous < s["probe"] <= delta + EPS or not 0 <= s["edit_ms"] <= s["ms"]:
             raise ValueError(f"{path} stalled or invalid step: {s}")
         previous = s["probe"]
-        if gesture.get("dense") and s["cage_faces"] != n**2:
-            raise ValueError(f"Connectivity changed: {s}")
+        if gesture.get("dense"):
+            # Only native lifts split the four incident warped quads.
+            splits = 4 if gesture["axis"] == 1 and path != "blender" else 0
+            if s["cage_faces"] != n**2 + splits:
+                raise ValueError(f"{path} unexpected cage connectivity: {s}")
         # The editable lift may split quads. The evaluated surface must still match.
         if (s["vertices"], s["faces"]) != (4 * (2*n+1)**2, 16*n*n) or abs(s["probe"] - 9*delta/16) > EPS:
             raise ValueError(f"{path} expected regular level-one Catmull-Clark result: {s}")
@@ -219,14 +223,16 @@ def measure(folder, gesture):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dense", action="store_true", help="8² correctness gate then 128² UV-seamed slide, 80 warm samples")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dense", action="store_true", help="8² correctness gates then 128² UV-seamed slide, 80 warm samples")
+    mode.add_argument("--seamed", action="store_true", help="8² and 32² UV-seamed slides and lifts, 4 warm samples")
     parser.add_argument("--grids", type=int, nargs="+")
     parser.add_argument("--samples", type=int, help="warm steps per gesture (default 21)")
     parser.add_argument("--reuse", action="store_true", help="skip compilation, use existing private binary")
     parser.add_argument("--strict", action="store_true", help="accepted for compatibility (geometry checks are always strict)")
     args = parser.parse_args()
-    if args.dense and (args.grids is not None or args.samples is not None):
-        parser.error("--dense fixes both grids and sample counts")
+    if (args.dense or args.seamed) and (args.grids is not None or args.samples is not None):
+        parser.error("Seamed modes fix both grids and sample counts")
     args.grids = args.grids or [8, 32]
     args.samples = 21 if args.samples is None else args.samples
     if not 1 <= args.samples <= 100 or len(set(args.grids)) != len(args.grids) or any(
@@ -240,20 +246,22 @@ def main():
     print("Evidence", out, flush=True)
     report = dict(head=revision(), binary=json.loads((BUILD / "binary.json").read_text()),
                   macos=platform.mac_ver()[0], arch=platform.machine(), reused_binary=args.reuse, cases={})
-    if args.dense:
+    if args.dense or args.seamed:
         report["protocol"] = dict(quality="viewport", warmup_edits=SKIP, percentile="nearest rank",
                                   peak="Darwin process high-water RSS through last changed edit",
                                   final_capture="after timing and RSS samples", control="unchanged scene",
                                   topology="unwelded Mirror X, Catmull-Clark 1, Array x2 at +8 m X",
-                                  gesture="planar +X slide at UV seam, split normals on outer quarters")
+                                  gesture="+X slide or +Y lift at UV seam, split normals on outer quarters")
         if report["binary"].get("driver_sha256") != hashlib.sha256((HERE / "drag.swift").read_bytes()).hexdigest():
             raise ValueError("Rebuild the dense driver before reuse")
-        for n, count in ((8, 4), (128, 80)):
-            name = f"{n}-seamed-slide"
+        cases = [(8, 0, 4), (8, 1, 4)]
+        cases += [(128, 0, 80)] if args.dense else [(32, 0, 4), (32, 1, 4)]
+        for n, axis, count in cases:
+            name = f"{n}-seamed-{'lift' if axis else 'slide'}"
             print(name, flush=True)
             steps = count + SKIP
             offsets = [0.5 / n * i / steps for i in range(1, steps + 1)]
-            case = measure(out / name, dict(n=n, axis=0, dense=True, offsets=offsets))
+            case = measure(out / name, dict(n=n, axis=axis, dense=True, offsets=offsets))
             report["cases"][name] = case
             (out / "result.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
             if not case["cross"]["equal"]:

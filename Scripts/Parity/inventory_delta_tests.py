@@ -15,7 +15,7 @@ class InventoryDeltaTests(unittest.TestCase):
         self.other = "modifier:ARRAY"
         self.review = inv.read_review()
         self.cat = {"tests": inv.catalogue.assignments(), "reference": "example", "rows": {
-            self.key: {"state": "candidate"}, self.other: {"state": "unreviewed"}}}
+            self.key: {"state": "candidate"}, self.other: {"state": "unreviewed", "test": "Q08"}}}
         self.ref = {"entries": {self.key: {"label": "Mirror"}, self.other: {"label": "Array"}},
                     "version": "test", "build": "fixture"}
 
@@ -39,6 +39,19 @@ class InventoryDeltaTests(unittest.TestCase):
         old.update("operator:" + op for op in p00["fileMenu"])
         self.assertFalse(old - set(rows))
         self.assertFalse({f"Q{n:02}" for n in range(3, 33)} - {v[0] for v in rows.values()})
+
+    def testDrawingLocatorStillRequiresTheOriginalPressureTest(self):
+        locator = self.review["rows"]["rna:GreasePencilDrawing"][4]
+        self.assertEqual(locator, "Tests/PolyMetalTests/DrawingRendererTests.swift#testPressure")
+        declaration = "func testPressureOcclusionAndTrackedMatte() throws {"
+        self.assertEqual(inv.anchor(locator, "check", {})["text"], declaration)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(inv, "ROOT", Path(tmp).resolve()):
+            path = inv.ROOT / locator.split("#")[0]
+            path.parent.mkdir(parents=True)
+            for count in (0, 2):
+                path.write_text("func testPressureOther() {}\n" + (declaration + "\n") * count)
+                with self.assertRaisesRegex(ValueError, f"found {count}"):
+                    inv.anchor(locator, "check", {})
 
     def testFollowupOnlyRevisitsIndividualGapsAndResolvesTests(self):
         before = deepcopy(self.review)
@@ -98,6 +111,29 @@ class InventoryDeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inv.extend_modeling(combined, group, cat)
 
+    def testEditingReviewValidatesEveryLocatorWithoutCreditingSockets(self):
+        group = inv.modeling_group("editing")
+        rows = {key: {"state": "unreviewed", "test": fields[0]} for key, fields in group["rows"].items()}
+        cat = {**self.cat, "rows": rows}
+        prior = inv.modeling_group()
+        combined = inv.extend_modeling(prior, group, cat, include_nodes=True)
+        self.assertEqual(len(combined["rows"]) - len(prior["rows"]), 25)
+        cache = {}
+        for key, fields in group["rows"].items():
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.review["rows"])
+                _, evidence = inv.proposal(key, fields, cat, cache)
+                self.assertEqual(evidence[1]["kind"], "test")
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(prior, group, cat)
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(combined, group, cat, include_nodes=True)
+        for key in ("socket:GeometryNodeCurveToPoints.in.Count", "node:ShaderNodeValue"):
+            fields = group["rows"]["node:GeometryNodeCurveToPoints"]
+            rows[key] = {"state": "unreviewed", "test": fields[0]}
+            with self.assertRaises(ValueError):
+                inv.extend_modeling(prior, {"rows": {key: fields}}, cat, include_nodes=True)
+
     def testModelingCannotChangePriorCasesOrCreditOptions(self):
         mesh = "operator:mesh.select_more"
         option = "option:mesh.select_more.use_face_step"
@@ -111,6 +147,8 @@ class InventoryDeltaTests(unittest.TestCase):
         self.assertEqual(files["inventory.json"]["rows"][option], rows[option])
         self.assertEqual(files["summary.json"]["qualified"], 0)
         self.assertEqual(files["summary.json"]["checksRun"], 0)
+        self.assertEqual(files["summary.json"]["unreviewedByKind"], {"option": 1})
+        self.assertEqual(files["summary.json"]["unreviewedByTest"], {"Q11": 1})
         for key, value in [(option, fields), ("operator:mesh.invalid", fields),
                            (mesh, ["Q10", *fields[1:]]), (mesh, [*fields[:4], "docs/scope.md#Example"])]:
             with self.assertRaises(ValueError):

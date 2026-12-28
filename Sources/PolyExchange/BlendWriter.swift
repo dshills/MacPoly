@@ -206,11 +206,14 @@ final class BlendWriter {
                 "slot_name":.str("OB"+object.name),"act_influence":.f(1)])
         }
         if slots > 0 {
-            if plan.slotOverrides.contains(object.id), let mesh {
+            if let flags = plan.slotOverrides[object.id], let mesh {
                 var links = Data()
-                for id in mesh.materialSlots { links.blendInt(id.flatMap { plan.materialAddresses[$0] } ?? 0,8) }
+                for (id,flag) in zip(mesh.materialSlots,flags) {
+                    let address = flag == 0 ? nil : id.flatMap { plan.materialAddresses[$0] }
+                    links.blendInt(address ?? 0,8)
+                }
                 try raw(links,80)
-                try raw(Data(repeating:1,count:slots),96)
+                try raw(flags,96)
             } else {
                 try raw(Data(count:slots*8),80)
                 try raw(Data(count:slots),96)

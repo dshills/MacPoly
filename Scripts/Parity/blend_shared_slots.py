@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Q32. Change one shared mesh material after a Blender → MacPoly → Blender trip."""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+def check(ok, detail):
+    if not ok:
+        raise RuntimeError(str(detail))
+
+
+def blender(mode, root):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import blender_guard  # noqa: F401
+    import bpy
+
+    def save(name):
+        path = root / (name + ".blend")
+        check(bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=False) == {"FINISHED"}, path)
+
+    def load(name):
+        path = root / (name + ".blend")
+        check(bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False) == {"FINISHED"}, path)
+        return bpy.context.scene
+
+    def material(name, color):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (*color, 1)
+        return mat
+
+    def sample(name):
+        scene = load(name)
+        a, b, rail = (scene.objects[k] for k in ("Left", "Right", "Rail"))
+        check(a.data == b.data and a.parent == b.parent == rail, "lost shared mesh or parent")
+        check(len(scene.objects) == 3 and rail.animation_data.action, "missing editable motion")
+        check([(m.type, m.name) for m in a.modifiers] == [("ARRAY", "Pair"), ("SUBSURF", "Polish")]
+              and not b.modifiers, "wrong modifier stack")
+        check(a.modifiers[0].count == 2 and a.modifiers[1].levels == 1, "wrong stack settings")
+        slots = {obj.name: [(s.link, s.material.name) for s in obj.material_slots] for obj in (a, b)}
+        colors = {}
+        for obj in (a, b):
+            for s in obj.material_slots:
+                shader, = [n for n in s.material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]
+                colors[s.material.name] = list(shader.inputs["Base Color"].default_value)
+        check((scene.frame_start, scene.frame_end, scene.render.fps) == (1, 13, 24), "wrong timeline")
+        samples = []
+        for i in range(25):
+            scene.frame_set(1+i//2, subframe=(i % 2)/2)
+            graph = bpy.context.evaluated_depsgraph_get()
+            if i == 12:
+                check(math.isclose(rail.location.x, 1.25, abs_tol=1e-6), "missing middle key displacement")
+            for obj, count in ((a, 52), (b, 8)):
+                evaluated = obj.evaluated_get(graph)
+                check(len(evaluated.data.vertices) == count, (name, obj.name, "wrong evaluated vertex count"))
+                samples.extend(sorted(list(evaluated.matrix_world @ v.co) for v in evaluated.data.vertices))
+        return dict(slots=slots, colors=colors, vertices=samples,
+                    faceSlots=[p.material_index for p in a.data.polygons])
+
+    check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
+    if mode == "Source":
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        scene.frame_start, scene.frame_end, scene.render.fps = 1, 13, 24
+        rail = bpy.data.objects.new("Rail", None)
+        scene.collection.objects.link(rail)
+        for frame, x in ((1, 0), (7, 1.25), (13, -.5)):
+            rail.location.x = x
+            rail.keyframe_insert(data_path="location", index=0, frame=frame)
+        curve, = rail.animation_data.action.layers[0].strips[0].channelbags[0].fcurves
+        for key in curve.keyframe_points:
+            key.interpolation = "LINEAR"
+        scene.frame_set(1)
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        left = bpy.context.object
+        left.name, left.parent = "Left", rail
+        left.data.materials.append(material("Enamel", (.25, .5, .75)))
+        left.data.materials.append(material("Trim", (.875, .25, .125)))
+        left.data.polygons[1].material_index = 1
+        right = bpy.data.objects.new("Right", left.data)
+        scene.collection.objects.link(right)
+        right.parent, right.location.y = rail, 2
+        right.material_slots[1].link = "OBJECT"
+        right.material_slots[1].material = material("Accent", (.5, .875, .25))
+        pair = left.modifiers.new("Pair", "ARRAY")
+        pair.count, pair.use_relative_offset, pair.use_constant_offset = 2, False, True
+        pair.constant_offset_displace = (2, 0, 0)
+        polish = left.modifiers.new("Polish", "SUBSURF")
+        polish.levels, polish.render_levels, polish.use_limit_surface = 1, 2, False
+        save(mode)
+
+    before = sample(mode)
+    # Replace the mesh binding, not the material's color. An accidental
+    # object-level override can display identical colors until this edit.
+    scene = bpy.context.scene
+    scene.frame_set(1)
+    scene.objects["Left"].data.materials[0] = material("Repaint", (.5, .25, .125))
+    save(mode + "Edit")
+    after = sample(mode + "Edit")
+    result = dict(build=bpy.app.build_hash.decode(), version=bpy.app.version_string, before=before, after=after)
+    (root / (mode + ".json")).write_text(json.dumps(result, allow_nan=False))
+
+
+def main():
+    script = Path(__file__).resolve()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--blender", type=Path, default=Path("/Applications/Blender.app/Contents/MacOS/Blender"))
+    parser.add_argument("--cli", type=Path, default=script.parents[2] / ".build/DerivedData/Build/Products/Debug/macpoly")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="shared-slots-", dir=args.output.parent) as temp:
+        root = Path(temp).resolve()
+        profile = dict(HOME=str(root), TMPDIR=str(root))
+
+        def run(*command, env, code=0):
+            result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=120)
+            if result.returncode != code:
+                raise RuntimeError(f"{command} returned {result.returncode}\n{result.stdout[-1200:]}\n{result.stderr[-1000:]}")
+            return result.stdout
+
+        def reference(mode):
+            run(args.blender, "-b", "--factory-startup", "--disable-autoexec", "--offline-mode", "-t", "1",
+                "--python-exit-code", "1", "--python", script, "--", mode, root,
+                env=dict(os.environ, **profile, BLENDER_USER_RESOURCES=str(root / "resources"), OMP_NUM_THREADS="1"))
+            return json.loads((root / (mode + ".json")).read_text())
+
+        def native(*arguments, code=0):
+            return run(args.cli.resolve(), "blend", *arguments, env=dict(profile, PATH="/nonexistent"), code=code)
+
+        baseline = reference("Source")
+        source, native_doc, returned = root / "Source.blend", root / "Shared.macpoly", root / "Returned.blend"
+        original = source.read_bytes()
+        read = json.loads(native("convert", source, native_doc, "--accept-losses"))
+        native("save", native_doc, returned, code=4)
+        check(not returned.exists(), "published without loss approval")
+        write = json.loads(native("save", native_doc, returned, "--accept-losses"))
+        check((write["objects"], write["meshes"], write["materials"]) == (3, 1, 3), write)
+        observed = reference("Returned")
+        check(original == source.read_bytes(), "modified source")
+        results = {}
+        for stage, shared in (("before", "Enamel"), ("after", "Repaint")):
+            a, b = baseline[stage], observed[stage]
+            expected = dict(Left=[["DATA", shared], ["DATA", "Trim"]], Right=[["DATA", shared], ["OBJECT", "Accent"]])
+            check(a["slots"] == expected == b["slots"],
+                  (stage, "expected", expected, "returned", b["slots"], "after edit", observed["after"]["slots"]))
+            check(a["colors"] == b["colors"] and a["faceSlots"] == b["faceSlots"] == [0, 1, 0, 0, 0, 0],
+                  (stage, "material mismatch", a["colors"], b["colors"], b["faceSlots"]))
+            check(len(a["vertices"]) == len(b["vertices"]) == 25 * (52 + 8), "missing position samples")
+            error = max(math.dist(x, y) for x, y in zip(a["vertices"], b["vertices"]))
+            check(error < 1e-5, error)
+            results[stage] = dict(slots=b["slots"], positions=len(b["vertices"]), maxErrorMeters=error)
+        report = dict(version=baseline["version"], build=baseline["build"], results=results,
+                      cliSHA256=hashlib.sha256(args.cli.read_bytes()).hexdigest(),
+                      refusedWithoutApproval=True, conversionLosses=read["conversionLosses"], saveLosses=write["losses"])
+        with args.output.open("x") as output:
+            json.dump(report, output, indent=2, allow_nan=False)
+            output.write("\n")
+        print("Blender", report["version"], results)
+
+
+if __name__ == "__main__":
+    if "--" in sys.argv:
+        blender(sys.argv[-2], Path(sys.argv[-1]))
+    else:
+        main()

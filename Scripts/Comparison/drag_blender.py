@@ -7,6 +7,8 @@ from time import perf_counter_ns
 
 import bpy
 
+SPLIT_LIMIT_DEG = 0.1
+
 
 def peak_rss():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # Darwin bytes
@@ -67,7 +69,7 @@ def surface(mesh):
                             uv=[list(uv[i].vector) for i in f.loop_indices]) for f in mesh.polygons])
 
 
-def verify_dense(mesh, n, folder):
+def verify_dense(mesh, n, folder, axis):
     """Compare the final native and Blender surfaces after the last RSS sample."""
     import numpy as np
 
@@ -119,8 +121,18 @@ def verify_dense(mesh, n, folder):
     split = get(mesh.corner_normals, "vector", 3)[corners]
     # Require the two authored bands and the neutral central patch. This
     # would fail even if both tools silently regenerated flat normals.
-    tilted = np.abs(split[:, 0]) > 0.5
-    require(tilted.sum() == 2*nf, "Wrong number of authored split normals")
+    # Columns are sorted by lattice position. A mirror swaps the two outer
+    # bands but preserves the extent of the neutral middle half.
+    tilted = np.ones((4, 2*n, 2*n, 4), dtype=bool)
+    tilted[:, :, n//2:3*n//2, :] = False
+    tilted = tilted.ravel()
+    require(np.array_equal(np.abs(split[:, 0]) > 0.5, tilted), "Incorrect authored split-normal bands")
+    # A frozen neutral band used to pass the slide and fail the lift. Check
+    # independently that the reference actually exercises this distinction.
+    central = split[~tilted]
+    rest_angles = np.degrees(np.arctan2(np.hypot(central[:, 0], central[:, 2]), central[:, 1]))
+    moved = int((rest_angles > SPLIT_LIMIT_DEG).sum())
+    require((moved > 0) == (axis == 1), "Unexpected neutral-band normal response")
     seam = get(mesh.edges, "use_seam", dtype=np.bool_).ravel()
     flags = seam[get(mesh.loops, "edge_index", dtype=np.int32).ravel()[corners]]
     # Both sides of every seam must have the flag and separate atlas coordinates.
@@ -160,11 +172,12 @@ def verify_dense(mesh, n, folder):
     angle = float(np.degrees(np.arctan2(np.linalg.norm(np.cross(native, split), axis=1),
                                          (native*split).sum(axis=1))).max())
     result = dict(vertices=nv, faces=nf, corners=4*nf, seams=int(seam.sum()), winding_errors=0,
-                  tilted_split_corners=int(tilted.sum()),
+                  tilted_split_corners=int(tilted.sum()), moved_neutral_corners=moved,
+                  max_neutral_tilt_deg=float(rest_angles.max()),
                   max_position_error=error(points[v], reference), max_uv_error=error(uvs[c], uv),
                   max_normal_error=error(normals[f], geometric), max_split_angle_deg=angle)
     result["equal"] = (result["max_position_error"] <= 1e-5 and result["max_uv_error"] <= 1e-5 and
-                       result["max_normal_error"] <= 1e-4 and angle <= 0.1)
+                       result["max_normal_error"] <= 1e-4 and angle <= SPLIT_LIMIT_DEG)
     return result
 
 
@@ -197,7 +210,7 @@ def run(gesture, folder):
     result = dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(),
                   threads=bpy.context.scene.render.threads, setup_peak_bytes=setup, samples=samples)
     if dense:
-        result["checks"] = verify_dense(mesh, n, folder)
+        result["checks"] = verify_dense(mesh, n, folder, axis)
     else:
         result["surface"] = surface(mesh)
     return result
