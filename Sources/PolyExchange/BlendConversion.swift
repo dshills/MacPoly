@@ -439,6 +439,7 @@ extension BlendRecord {
         }
         try BlendLimits.check(positions.count == vertices && indices.count == loops)
         let materialCount = try short("totcol")
+        try BlendLimits.check(materialCount >= 0,"Invalid mesh material slot count.")
         var assignments = [MaterialID?]()
         if materialCount > 0 {
             let mat = try target("mat")

@@ -324,6 +324,117 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertThrowsError(try damaged.convert(acceptLosses:true))
     }
 
+    func testNegativeMaterialCountWithoutObjectFlagsIsRejected() throws {
+        var bytes = try BlendWriter(plan:.init(DocumentSnapshot.makeDefault())).encode()
+        let archive = try BlendArchive(bytes)
+        let mesh = try archive.record(XCTUnwrap(archive.blocks.first { $0.code == "ME" }))
+        let object = try archive.record(XCTUnwrap(archive.blocks.first { $0.code == "OB" }))
+        let count = try mesh.field("totcol"), flags = try object.field("matbits")
+        bytes.replaceSubrange(count..<(count+2),with:[255,255])
+        bytes.replaceSubrange(flags..<(flags+8),with:Data(count:8))
+        let project = try BlendProject(source:URL(fileURLWithPath:"Negative.blend"),data:bytes)
+        XCTAssertTrue(project.inventory.conversionLosses.contains { $0.contains("Invalid mesh material slot count") })
+        XCTAssertThrowsError(try project.convert(acceptLosses:true))
+    }
+
+    func testExcludedMaterialsCompareAsEmptyBindings() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let material = try XCTUnwrap(data.materialSlots.first ?? nil)
+        data.materialSlots = [nil]
+        let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objects[twin.id] = twin
+        doc.objectOrder.append(twin.id)
+        doc.collections[twin.collectionID]?.objectIDs.append(twin.id)
+        let plan = BlendSavePlan(doc)
+        let original = try BlendWriter(plan:plan).encode()
+        let archive = try BlendArchive(original)
+        let address = try XCTUnwrap(plan.materialAddresses[material])
+        let block = try archive.target(UInt64(address),scope:-1)
+        let id = try archive.record(block).nested("id")
+        for field in ["lib","override_library"] {
+            var bytes = original
+            bytes[try id.field(field)] = 1
+            let project = try BlendProject(source:URL(fileURLWithPath:"Excluded.blend"),data:bytes)
+            let losses = project.inventory.conversionLosses
+            XCTAssertTrue(losses.contains { $0.contains("unavailable materials become empty") })
+            XCTAssertTrue(losses.contains { $0.contains("Twin,") && $0.contains("OBJECT to DATA") })
+            let converted = try project.convert(acceptLosses:true)
+            XCTAssertTrue(converted.materials.isEmpty)
+            let saved = BlendSavePlan(converted)
+            XCTAssertFalse(saved.report.isBlocked)
+            XCTAssertTrue(saved.slotOverrides.isEmpty)
+        }
+    }
+
+    func testSharedMeshLinkPredictionsAccountForShapeAndSkinCopies() throws {
+        for skin in [false,true] {
+            var doc = DocumentSnapshot.makeDefault()
+            let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+            var data = try XCTUnwrap(base.kind.meshData)
+            let shared = try XCTUnwrap(data.materialSlots.first ?? nil)
+            let mesh = try XCTUnwrap(doc.meshes[data.meshID])
+            let copper = MaterialResource(name:"Copper")
+            doc.materials[copper.id] = copper
+            data.materialSlots = [copper.id,shared]
+            if skin {
+                let rig = SkeletonResource.makeTwoBoneRig()
+                doc.skeletons[rig.id] = rig
+                data.skinBinding = .init(skeletonID:rig.id,vertexWeights:[
+                    mesh.vertices[0].id:.init(jointIndices:[0,0,0,0],weights:[1,0,0,0])
+                ])
+            } else {
+                data.shapeKeys = [.init(name:"Lift",vertexDeltas:[mesh.vertices[0].id:[0,0.1,0]])]
+            }
+            doc.objects[base.id]?.kind = .mesh(data)
+            // Add the second user after export planning so the source still shares the mesh.
+            var plan = BlendSavePlan(doc)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+            data.materialSlots = [shared,copper.id]
+            let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+            plan.addresses[twin.id] = 100_000+plan.objects.count*64
+            plan.objects.append(twin)
+            plan.meshes[0].slots = [shared,shared]
+            plan.slotOverrides[base.id] = Data([1,0])
+            plan.slotOverrides[twin.id] = Data([0,1])
+            let project = try BlendProject(source:URL(fileURLWithPath:"Split.blend"),data:BlendWriter(plan:plan).encode())
+            let losses = project.inventory.conversionLosses.filter { $0.hasPrefix("Object Twin, mesh ") }
+            XCTAssertEqual(losses.count,1,"\(losses)")
+            XCTAssertFalse(losses.contains { $0.contains("DATA to OBJECT") })
+            if skin {
+                XCTAssertTrue(losses.contains { $0.contains("depends on whether imported skin weights") })
+            } else {
+                XCTAssertTrue(losses.contains { $0.contains("slot 2 ") && $0.contains("OBJECT to DATA") })
+            }
+            let converted = try project.convert(acceptLosses:true)
+            XCTAssertEqual(converted.meshes.count,1)
+            let saved = BlendSavePlan(converted)
+            XCTAssertFalse(saved.report.isBlocked,saved.report.errors.description)
+            XCTAssertEqual(saved.meshes.count,2)
+            XCTAssertTrue(saved.slotOverrides.isEmpty)
+
+            // Dormant armature modifiers and absolute keys do not split the mesh.
+            let archive = project.archive
+            var dormant = archive.data
+            for block in archive.blocks {
+                if skin && archive.layouts[block.schema].name == "ArmatureModifierData" {
+                    dormant[try archive.record(block).nested("modifier").field("mode")] = 0
+                } else if !skin && block.code == "KE" {
+                    dormant[try archive.record(block).field("type")] = 0
+                }
+            }
+            let plain = try BlendProject(source:project.source,data:dormant)
+            let unchanged = plain.inventory.conversionLosses.filter { $0.hasPrefix("Object Twin, mesh ") }
+            XCTAssertEqual(unchanged.count,1,"\(unchanged)")
+            XCTAssertTrue(unchanged.contains { $0.contains("slot 1 ") && $0.contains("DATA to OBJECT") })
+            let plainPlan = try BlendSavePlan(plain.convert(acceptLosses:true))
+            XCTAssertFalse(plainPlan.report.isBlocked)
+            XCTAssertEqual(plainPlan.meshes.count,1)
+            XCTAssertEqual(Array(plainPlan.slotOverrides.values),[Data([1,1])])
+        }
+    }
+
     func testMaterialLinkLossesPreserveEffectiveSlotsAndObjectOrder() throws {
         var doc = DocumentSnapshot.makeDefault()
         let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })

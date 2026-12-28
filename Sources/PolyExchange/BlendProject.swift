@@ -62,7 +62,8 @@ public struct BlendProject {
         var resources = [BlendInventory.Resource](), tables = [String:Int]()
         var paths = [String:Binding](), losses = Set<String>()
         var owners = [Int:String]()
-        var firstOverrides = [UInt64:[Int:UInt64]]()
+        var meshUsers = [UInt64:[Int]]()
+        var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
         var totalPathBytes = 0
         var surfaces = [UInt64:BlendSurfaceRecord]()
         var proceduralNodes = [Int:Set<String>]()
@@ -107,6 +108,7 @@ public struct BlendProject {
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
                 case "Material":
                     guard !linked && !overrides else { break }
+                    if block.code == "MA" { localMaterials.insert(block.address) }
                     if let surface = try? BlendSurfaceRecord(record) {
                         surfaces[block.address] = surface
                         losses.formUnion(surface.losses)
@@ -136,14 +138,7 @@ public struct BlendProject {
                         losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
                     }
                     if block.code == "OB", try record.short("type") == 1 {
-                        // Keep the original available for inspection and source-copy
-                        // edits. Conversion still validates every slot after approval.
-                        do {
-                            try record.inventoryMaterialLinks(owner:String(owner.dropFirst(2)),
-                                                              first:&firstOverrides,losses:&losses)
-                        } catch {
-                            losses.insert("Object \(owner.dropFirst(2)) has unreadable material links. "+ExchangeError.plainText(error))
-                        }
+                        meshUsers[try record.pointer("data"),default:[]].append(block.scope)
                     }
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
@@ -220,8 +215,23 @@ public struct BlendProject {
                 }
             default:
                 if type == "ArmatureModifierData" {
+                    if try record.mayImportSkin() { possibleSkin.insert(block.scope) }
                     losses.insert("Only basic armature bindings with deform weights convert. Masks and envelope deformation stay in the Blender copy.")
                 } else if type.hasSuffix("ModifierData") { losses.insert("\(type) stays in the Blender copy.") }
+            }
+        }
+        // The material blocks and enabled rig modifiers may follow their users.
+        for (ref,users) in meshUsers {
+            guard let block = try? a.target(ref,scope:-1), block.code == "ME" else { continue }
+            let mesh = try a.record(block)
+            guard mesh.layout.name == "Mesh" else { continue }
+            do {
+                try mesh.inventoryMaterialLinks(users:users,materials:localMaterials,
+                                                possibleSkin:possibleSkin,losses:&losses)
+            } catch {
+                // Keep the source inspectable. Conversion checks the arrays again.
+                losses.insert("Mesh \(try mesh.nested("id").string("name").dropFirst(2)) has unreadable material links. "
+                              + ExchangeError.plainText(error))
             }
         }
         var ramps = [BlendRampPositions]()
@@ -346,43 +356,92 @@ private extension BlendRecord {
 }
 
 private extension BlendRecord {
-    // Conversion and BlendSavePlan both visit local objects in file order.
-    // Saving makes the first user's effective bindings the mesh defaults.
-    func inventoryMaterialLinks(owner:String, first:inout [UInt64:[Int:UInt64]], losses:inout Set<String>) throws {
-        let ref = try pointer("data")
-        guard let block = try? archive.target(ref,scope:-1), block.code == "ME" else { return }
-        let mesh = try archive.record(block)
-        guard mesh.layout.name == "Mesh" else { return }
-        let count = try mesh.short("totcol")
+    // Match importRigs' modifier gates without opening an external library or
+    // evaluating the weights a second time during inspection.
+    func mayImportSkin() throws -> Bool {
+        guard try short("deformflag") & 1 != 0, try nested("modifier").int("mode") & 3 != 0,
+              let target = try? archive.target(pointer("object"),scope:-1) else { return false }
+        if target.code == "ID" { return true }
+        guard target.code == "OB", let host = try? archive.record(target),
+              try host.short("type") == 25 else { return false }
+        let id = try host.nested("id")
+        return try id.pointer("lib") == 0 && id.pointer("override_library") == 0
+    }
+
+    // Users are local objects in file order. Save normally takes the first
+    // user's effective bindings as defaults, but each split mesh gets its own.
+    func inventoryMaterialLinks(users:[Int], materials:Set<UInt64>, possibleSkin:Set<Int>,
+                                losses:inout Set<String>) throws {
+        let count = try short("totcol")
+        try BlendLimits.check(count >= 0,"Invalid mesh material slot count.")
+        let name = String(try nested("id").string("name").dropFirst(2))
         guard count <= BlendSavePlan.maximumMaterialSlots else {
-            losses.insert("Object \(owner) exceeds the Blender export limit of \(BlendSavePlan.maximumMaterialSlots) material slots.")
+            losses.insert("Mesh \(name) exceeds the Blender export limit of \(BlendSavePlan.maximumMaterialSlots) material slots.")
             return
         }
-        let overrides = try materialOverrides(slotCount:count)
-        if first[ref] == nil { first[ref] = overrides }
-        guard let defaults = first[ref], !defaults.isEmpty || !overrides.isEmpty else { return }
-        let slots = try mesh.target("mat")
-        try BlendLimits.check(slots.length == count*8)
-        // Unchanged DATA links never need inspection. Include the first user's
-        // overrides because a later DATA link can become an OBJECT override.
-        var toData = [Int](), toObject = [Int]()
-        for index in Set(defaults.keys).union(overrides.keys) {
-            let material = try archive.value(slots.start+index*8,UInt64.self)
-            let saved = defaults[index] ?? material
-            if let value = overrides[index] {
-                if value == saved { toData.append(index+1) }
-            } else if saved != material {
-                toObject.append(index+1)
+        var slots = [UInt64]()
+        if count > 0 {
+            let array = try target("mat")
+            try BlendLimits.check(array.length == count*8)
+            slots = try (0..<count).map { try archive.value(array.start+$0*8,UInt64.self) }
+        }
+        // Only relative non-basis keys become editable shapes. An active rig
+        // can split this mesh if weights match bones, including linked bones
+        // that inspection cannot resolve without opening another file.
+        var split = false, maySplit = false
+        if users.count > 1 && count > 0 {
+            if let key = try shapeKeyBlock(), try key.byte("type") == 1 {
+                let basis = try key.pointer("refkey")
+                split = try key.list("block",expected:"KeyBlock").contains { $0.0 != basis }
+            }
+            if !split, users.contains(where:possibleSkin.contains), layout.fields["vdata"] != nil,
+               try nested("vdata").int("totlayer") > 0, try nested("vertex_group_names").pointer("first") != 0 {
+                maySplit = true
             }
         }
-        guard !toData.isEmpty || !toObject.isEmpty else { return }
-        let name = try mesh.nested("id").string("name").dropFirst(2)
-        for (indices,change) in [(toData,"OBJECT to DATA"),(toObject,"DATA to OBJECT")] where !indices.isEmpty {
-            let numbers = indices.sorted().prefix(8).map(String.init).joined(separator:", ")
-            let more = indices.count > 8 ? " and \(indices.count-8) more" : ""
-            let label = indices.count == 1 ? "slot" : "slots"
-            losses.insert("Object \(owner), mesh \(name), material \(label) \(numbers)\(more) — Blender export changes the link from \(change). "
-                + "Material assignments survive but mesh edits can affect different objects.")
+        var defaults = [UInt64]()
+        for (position,scope) in users.enumerated() {
+            let object = try archive.record(archive.blocks[scope])
+            let owner = String(try object.nested("id").string("name").dropFirst(2))
+            let overrides: [Int:UInt64]
+            do { overrides = try object.materialOverrides(slotCount:count) }
+            catch {
+                losses.insert("Object \(owner) has unreadable material links. "+ExchangeError.plainText(error))
+                return
+            }
+            var effective = slots
+            for (index,value) in overrides { effective[index] = value }
+            // Conversion imports local material records only. All other
+            // references collapse to the same assignment as an empty slot.
+            var missing = false
+            for index in effective.indices where effective[index] != 0 && !materials.contains(effective[index]) {
+                effective[index] = 0
+                missing = true
+            }
+            if missing {
+                losses.insert("Object \(owner), mesh \(name): unavailable materials become empty slots.")
+            }
+            if position == 0 { defaults = effective }
+            var toData = [Int](), toObject = [Int](), uncertain = [Int]()
+            for i in effective.indices {
+                let objectLink = overrides[i] != nil
+                if split || defaults[i] == effective[i] {
+                    if objectLink { toData.append(i+1) }
+                } else if maySplit {
+                    uncertain.append(i+1)
+                } else if !objectLink {
+                    toObject.append(i+1)
+                }
+            }
+            for (indices,change) in [(toData,"OBJECT to DATA"),(toObject,"DATA to OBJECT"),(uncertain,"")] where !indices.isEmpty {
+                let numbers = indices.prefix(8).map(String.init).joined(separator:", ")
+                let more = indices.count > 8 ? " and \(indices.count-8) more" : ""
+                let label = indices.count == 1 ? "slot" : "slots"
+                let prefix = "Object \(owner), mesh \(name), material \(label) \(numbers)\(more) — "
+                losses.insert(prefix + (change.isEmpty
+                    ? "The exported link depends on whether imported skin weights require separate mesh copies."
+                    : "Blender export changes the link from \(change). Mesh edits can affect different objects."))
+            }
         }
     }
 }
