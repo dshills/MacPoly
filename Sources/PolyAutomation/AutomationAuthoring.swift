@@ -727,10 +727,13 @@ extension AutomationAuthoring {
         m.patternScale = try s.number("patternScale", m.patternScale, in: 0.05...100)
         m.subsurfaceFactor = try s.number("subsurface", m.subsurfaceFactor, in: unit)
         m.subsurfaceColor = try s.vector3("subsurfaceColor", m.subsurfaceColor, in: unit)
-        if let settings, settings["skinRadiusMM"] != nil || settings["skinMask"] != nil || settings["skinDetail"] != nil {
-            let radius = settings["skinRadiusMM"] == nil ? nil : try s.vector3("skinRadiusMM", in: 0...10)
-            let mask = settings["skinMask"] == nil ? nil : try s.flag("skinMask", false)
-            try m.setSkin(radiusMM: radius, mask: mask, detail: s.optionalNumber("skinDetail", in: 0...2))
+        // Read every supported key for diagnostics, but do not create a
+        // profile on materials that have no profile edits.
+        let radius = try s.optionalVector3("skinRadiusMM", in: 0...10)
+        let mask = try s.optionalFlag("skinMask")
+        let detail = try s.optionalNumber("skinDetail", in: 0...2)
+        if radius != nil || mask != nil || detail != nil {
+            try m.setSkin(radiusMM: radius, mask: mask, detail: detail)
         }
         let cutoff = try s.optionalNumber("alphaCutoff", in: unit)
         let mode = try s.optionalText("alphaMode")

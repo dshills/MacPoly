@@ -312,6 +312,18 @@ final class ScriptingTests: XCTestCase {
         }
     }
 
+    func testMaterialSettingsDistinguishOmittedValuesFromFalseAndZero() throws {
+        var material = MaterialResource(name: "Sample")
+        try AutomationAuthoring.configure(&material, settings: ["roughness": .number(0.3)], context: "material.set")
+        XCTAssertNil(material.skinProfile)
+        try AutomationAuthoring.configure(&material, settings: ["skinMask": .flag(false), "skinDetail": .number(0)], context: "material.set")
+        let profile = try XCTUnwrap(material.skinProfile)
+        XCTAssertFalse(profile.mask)
+        XCTAssertEqual(profile.detail, 0)
+        try AutomationAuthoring.configure(&material, settings: ["metallic": .number(0.2)], context: "material.set")
+        XCTAssertEqual(material.skinProfile, profile)
+    }
+
     func testDescriptionListsEveryMaterialSetting() throws {
         let data = try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [
             ["op": "material.add", "materialID": UUID().uuidString, "name": "A", "settings": ["zz": 1]] as Record]] as Record)
