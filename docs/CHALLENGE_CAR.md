@@ -64,3 +64,29 @@ The independent check isolates a copy of each reopened lamp above a white diffus
 On `9382d5690` with Blender 5.3.0, the largest light transform column error was 5.59 × 10⁻⁷. The worst panel channel differed by 0.085%. Using the overhead intensity directly as watts in a negative control underlit the card by 95.79%. The run took 1.12 s to create the file and 9.89 s to reopen, preview and verify, including process starts. See `report.json` for measurements and input hashes.
 
 This reconstructs one known setup using the native source. A standalone GLB has insufficient data to recover these lights. Native postprocessing such as bloom and vignette is not reproduced. The measurements do not establish agreement for the full rendered image or for calibrated light units.
+
+## Where the neutral benchmark stops converging
+
+This separate 800 × 560 control gives all 39 objects one neutral metal material. It excludes the production car’s paint and baked patterns. The [analysis](../Scripts/Parity/challenge_car_convergence.py) reads the original paired controls and the higher sample counts collected by [challenge_quality.py](../Scripts/Parity/challenge_quality.py). Supply the two original `pair-Hypercar` directories so their absolute receipt paths remain valid.
+
+```sh
+PY=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$PY" -B Scripts/Parity/challenge_car_convergence_tests.py
+"$PY" -B Scripts/Parity/challenge_car_convergence.py \
+  "$ORIGINAL/pair-Hypercar" "$SWEEP/pair-Hypercar" .build/car-convergence.json
+```
+
+Each MacPoly render is compared to the same mean of two independent 1024 spp Cycles frames. The table pools the two individual squared errors before taking the square root. The last three columns divide that squared error into estimated contributions.
+
+| MacPoly spp | Individual relative RMS | Pooled RMS | MacPoly noise | Cycles reference noise | Repeatable difference |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | 6.48%, 6.41% | 6.45% | 85.72% | 3.81% | 10.46% |
+| 1024 | 5.98%, 5.99% | 5.99% | 84.87% | 4.42% | 10.71% |
+
+Neither individual 1024 spp frame meets the 5% target. Averaging the two MacPoly frames first gives 4.54% at twice the sampling cost. MacPoly’s estimated noise power fell just 14.65% from 512 to 1024 spp. The repeatable component fell from 2.09% to 1.96% relative RMS.
+
+For each engine, one quarter of the squared difference between replicates estimates noise in their mean. A single render contributes twice that noise power. The script checks that subtracting both mean noise estimates from the squared difference between means gives the same result as averaging the two cross-products of disjoint MacPoly-minus-Cycles differences. Region estimates retain negative values. Two replicates give limited precision, and correlated sampling could affect this split. A repeatable discrepancy alone cannot identify which engine is wrong.
+
+The search for disjoint 128 × 128 windows used only the 256 spp pairs. At top-left origins (226, 342) and (649, 118), these windows captured 43.93% and 43.97% of the frame’s estimated repeatable error power on the held-out 512 and 1024 spp runs respectively. The report separately labels exploratory crops chosen after viewing higher-sample comparisons.
+
+At 1024 spp, StudioWall contributed 48.2% of repeatable error power, ApexV12Hypercar 17.9%, RevealTurntable 11.4% and Wheel_FL 7.3%. The wall and turntable together contributed 73.2% of MacPoly sampling noise. Investigate lighting and sampling there before changing car materials. The labels come from projecting the frozen triangles and checking saved depths on 370,340 pixels whose 5 × 5 neighborhoods have the same object. Across six native frames the largest 90th-percentile interior depth error was below 0.25 mm. Silhouettes can mix several surfaces within one pixel.
