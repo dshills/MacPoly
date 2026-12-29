@@ -120,6 +120,19 @@ struct GeometryPartRunner {
 
     // MARK: Copies
 
+    // Equal settings share one evaluated prototype. Keep consecutive depth
+    // runs separate so partial realization still consumes the original levels.
+    private struct Copies {
+        var runs: [(depth: Int, placements: [RenderPlacement])] = []
+        var count = 0
+
+        mutating func append(_ placement: RenderPlacement, depth: Int) {
+            if runs.last?.depth != depth { runs.append((depth, [])) }
+            runs[runs.count - 1].placements.append(placement)
+            count += 1
+        }
+    }
+
     private func copies(_ mesh: MeshHandle?, _ sets: [GeometryInstanceSet], _ held: StoredValueFlow.Held, _ budget: inout Int) throws -> Outcome {
         guard !sets.isEmpty else {
             guard (mesh?.faceCount ?? 0) == 0 else { throw problem("There are no copies here. Connect Instance on Points, or choose Every Face or Every Separate Piece.") }
@@ -127,7 +140,7 @@ struct GeometryPartRunner {
         }
         let count = sets.reduce(0) { $0 + $1.placements.count }
         let readsValues = graph.partBody(of: node, settings: [:])?.usesStoredValues == true
-        var order: [Key] = [], members: [Key: [RenderPlacement]] = [:], sources: [Key: MeshHandle] = [:], number = 0
+        var order: [Key] = [], members: [Key: Copies] = [:], sources: [Key: MeshHandle] = [:], number = 0
         for set in sets {
             let extent = set.prototype.bounds.extents
             for placement in set.placements {
@@ -147,7 +160,7 @@ struct GeometryPartRunner {
                     sources[key] = set.prototype
                     try limited(order.count)
                 }
-                members[key, default: []].append(placement)
+                members[key, default: Copies()].append(placement, depth: set.depth)
                 number += 1
             }
         }
@@ -160,20 +173,27 @@ struct GeometryPartRunner {
             if result.mesh.faceCount > 0 {
                 guard own.count <= budget else { throw tooMany() }
                 budget -= own.count
-                made.append(try GeometryInstanceSet(prototype: result.mesh, placements: own))
+                for run in own.runs {
+                    var set = try GeometryInstanceSet(prototype: result.mesh, placements: run.placements)
+                    set.depth = run.depth
+                    made.append(set)
+                }
                 if let values = result.held?.mesh { after.shared[ObjectIdentifier(result.mesh)] = values }
             }
             after.shared.merge(result.held?.shared ?? [:]) { first, _ in first }
             for inner in result.instanceSets where !inner.placements.isEmpty {
                 guard inner.placements.count <= budget / own.count else { throw tooMany() }
                 budget -= own.count * inner.placements.count
-                var set = try GeometryInstanceSet(prototype: inner.prototype, placements: own.flatMap { outer in
-                    inner.placements.map { $0.nested(in: outer) }
-                })
-                set.depth = inner.depth + 1
-                made.append(set)
+                for run in own.runs {
+                    var set = try GeometryInstanceSet(prototype: inner.prototype, placements: run.placements.flatMap { outer in
+                        inner.placements.map { $0.nested(in: outer) }
+                    })
+                    set.depth = inner.depth + run.depth
+                    made.append(set)
+                }
                 after.rowsMayOmitCopies = true
-                try after.rows.add(outer: own.map(\.stableID), of: held.rows, inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
+                try after.rows.add(outer: own.runs.flatMap { $0.placements.map(\.stableID) }, of: held.rows,
+                                   inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
             }
         }
         return Outcome(mesh: mesh ?? .empty(id: id), sets: made, held: after)

@@ -14,6 +14,8 @@ Add **Realize Instances** before the output. **Realize All** consumes all nestin
 
 For example, instance a cluster containing a box and three shared saplings twice. Depth one builds two boxes and keeps six saplings shared. A second depth-one node builds those six saplings. Depth two on the original cluster achieves the same full expansion. Existing mesh geometry flows through either operation.
 
+A group set to **Every Copy** keeps each incoming copy’s depth. If the group itself creates instances, their levels add to the parent’s remaining depth. Copies at different depths can still share one evaluated mesh. For example, a cluster with two direct and four mirrored nested copies of a two-material cube pair produces 24 faces at depth one. The four mirrored pairs stay shared until the next level, bringing the total to 72 faces.
+
 **Start** and **Count** independently select a contiguous range in the incoming flattened placement stream. **All remaining placements** includes every placement from Start onward. A count of zero affects none. The range acts on leaf placements, so it can split a cluster. Remaining levels are stored per prototype batch alongside the composed leaf transforms. The existing triangle and placement limits still apply.
 
 When realizing in stages, each pass keeps the existing vertices first, even if they have no faces. It appends the newly selected copies in incoming order. A copy with only loose vertices contributes an empty face range and keeps its stable ID. The memory limit includes both the existing geometry and the selected copies.
