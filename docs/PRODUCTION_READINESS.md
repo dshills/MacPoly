@@ -1,0 +1,63 @@
+# Five production challenges
+
+A shot is ready when it survives editing, reopen, rendering and delivery for its intended use. These are first passes. They do not close a Blender parity requirement. Keep failures visible in the [scorecard](PARITY_SCORECARD.md) until the relevant workflow passes on a named build.
+
+| Challenge | Reproduced | Next acceptance test |
+| --- | --- | --- |
+| [Hypercar in motion](CHALLENGE_CAR.md) | Blender 5.3 received all 39 meshes. All 200 wheel and brake transforms per reader matched the analytic motion. GLB now requires approval to drop the carbon weave and intake pattern. | Bake every affected part, check the delivered reflections in motion and compare a revised shot after a return trip. |
+| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The saved-camera receipt was corrected on M4. Recheck the fix on M1, then verify the other clients and an animated transition. |
+| [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | Resolve repeatability below, then compare converged daylight and lamp-only renders with matched scene materials. |
+| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the independent terrain test. Growth, partial realization and undo survived the workflow. Release evaluated one million nested placements and refused 1,001,000. | Measure interactive frame times and peak GPU memory while editing and scrubbing, then deliver a real scene to a second application. |
+| [Mira character motion](CHALLENGE_CHARACTER.md) | After Blender save and reopen, 8,778 joint positions and 3,144 sampled hair and skirt points stayed within 0.001 mm of the source. A deliberate 10 mm error failed. | Review deformations over time, contacts, shading and an edited return trip. This generated fixture uses mesh hair. |
+
+The four workstreams now share these shots. Rendering checks quality and repeatability. Modeling checks dimensions, assembly and edits. Procedural evaluation checks growth, animation and scale. Exchange checks the receiving application's result and explicit losses. Measure end-to-end authoring time, interactive response and memory in both apps before ranking them. Native UI, MCP and scripting still need equivalent edit, persistence and rejection checks.
+
+## Evidence boundaries
+
+The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
+
+One M4 Pro Release library run measured 7.97 ms to evaluate 100,000 nested instances, 8.30 ms to edit the crown and 1.95 ms for bark. One million took 61.56 ms with 351,584,256 peak resident bytes for the process. This is a CPU evaluation measurement. It excludes drawing, interactive latency and export.
+
+## Repeatability on original materials
+
+Run each command independently with the tracked Release CLI and FFmpeg. Every output directory must be new. The script writes a report before failing on a repeat or crop mismatch. A full repeat needs identical PNG bytes and decoded pixels. The crop must match both decoded frames. Inspect the counts even when a difference is hard to see.
+
+```sh
+cli="$PWD/.build/DerivedData/Build/Products/Release/macpoly"
+python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/production-shots
+python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/production-raw --scene Lounge --no-denoise
+```
+
+The M1 mini repeated the original Watch and Hypercar exactly at 1600 × 900, frame 0, 16 samples, six bounces, 256-pixel tiles and default denoising. Two Lounge frames differed at 50 pixels, with a peak channel gap of 2/255. The crop starting at (503, 251) differed from the two frames at 26 and 44 pixels. Without denoising, three full-frame pixels differed and the crop differed at two pixels per comparison. Alpha was stable. Variation exists before filtering. Four one-sample launches at each of sample starts 0, 1 and 5 matched within each group on a 16 × 16 region around pixel (706, 493). They did not reproduce the 16-sample issue. The origin remains under investigation.
+
+## Neutral lighting controls
+
+Use Blender 5.3 with Metal. Build MacPolyCLI in Release first. The script requires fresh directories and checks the source fingerprints, evaluated geometry, camera, panels, reopened package, reference JSON, receipts, EXR channels and the sample schedules.
+
+```sh
+root=$(mktemp -d "$PWD/.build/production-controls.XXXXXX")
+for shot in Hypercar Watch Lounge; do
+  bash Scripts/Parity/hypercar_control.sh "$root/pair-$shot" Release "$shot"
+done
+python=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$python" -B Scripts/Parity/challenge_controls.py "$root" --render cycles --render macpoly
+"$python" -B Scripts/Parity/challenge_controls.py "$root"
+```
+
+Hypercar has 106,988 triangles after the rim correction. Watch has 119,423. Both use one neutral metal. Lounge has 111,288 triangles and uses neutral plaster with only the rectangular daylight panel active. Two unfiltered renders per engine use 800 × 560, 256 samples, eight bounces, indirect clamp 10 and a black world. MacPoly starts at samples 0 and 8,192. Cycles uses seeds 6041 and 6042.
+
+The comparison divides the RMS difference between mean linear RGB frames by the RMS of the Cycles pair mean. Within-engine pair differences use the same denominator and show the scale of sampling variation. The signed bias compares overall mean RGB. Cycles is a reference with sampling error. These controls do not measure full-material appearance, equal-quality speed or artistic preference.
+
+## First M4 Pro results
+
+Both full renders and the crop matched exactly on all three original shots. The unfiltered Lounge rerun also matched. Each pair ran in fresh processes. The elapsed times in the CLI receipts were 1.78 and 1.71 seconds for Watch, 1.77 and 2.01 for Hypercar, and 6.52 and 2.71 for Lounge. The first interior was much slower, so retain both observations. Peak tile storage was 58,253,568 bytes. Pixel hashes differ between the M1 and M4 for each scene. No cross-device pixel count is inferred from hashes.
+
+The neutral M4 Pro controls produced these two-run medians. MacPoly time includes trace and EXR encoding with overlapping writes counted once. Blender time covers the Cycles render call including the still write. Other CPU work was active. These timings are diagnostic and exclude application launch.
+
+| Control | MacPoly | Cycles 5.3 | Relative RMS between means | Signed brightness bias | MacPoly pair difference | Cycles pair difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hypercar | 7.45 s | 3.37 s | 6.42% | +1.93% | 10.78% | 5.30% |
+| Watch | 6.96 s | 2.89 s | 2.84% | +0.83% | 3.79% | 3.59% |
+| Lounge | 7.61 s | 5.20 s | 3.95% | −0.11% | 6.86% | 2.82% |
+
+Prioritize convergence of the car reflections and interior indirect light. Compare independent sample sets to a higher-sample reference, examine the same highlight and shadow regions and measure time to a fixed image target. Keep the unmodified delivery scenes separate from the neutral controls.

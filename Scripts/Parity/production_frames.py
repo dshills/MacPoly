@@ -101,7 +101,7 @@ def verify_repeat(out, width, height, index, pixels, full_hash, repeat_hash, edg
                      f"max channel delta {maximum}, bounds ({left},{top})–({right},{bottom}), see {path}")
 
 
-def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4, *, partial=False, engine="metal"):
+def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4, *, partial=False, engine="metal", denoised=False):
     result = receipt["result"]
     w, h = size
     tiles = math.ceil(w/tile) * math.ceil(h/tile)
@@ -112,11 +112,11 @@ def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4, *, parti
             (result["width"], result["height"], result["engine"], result["sampleStart"],
              result["samplesPerPixel"]) == (w, h, engine, sample_start, spp), "Wrong frame or settings")
     m = result["metrics"]
-    validate_metrics(m, tiles, resumed, partial)
+    validate_metrics(m, tiles, resumed, partial, denoised=denoised)
     return m
 
 
-def validate_metrics(m, tiles, resumed, partial):
+def validate_metrics(m, tiles, resumed, partial, *, denoised=False):
     require(all(type(m[k]) is int for k in ("completedTiles", "totalTiles", "retriedTiles", "resumedTiles")),
             "Expected integer tile counts")
     require((m["completedTiles"], m["totalTiles"], m["retriedTiles"]) == (tiles, tiles, 0),
@@ -130,8 +130,9 @@ def validate_metrics(m, tiles, resumed, partial):
     require(all(type(v) in (int, float) and math.isfinite(v)
                 for v in (duration, tracing, m["denoiseMilliseconds"])), "Invalid timing type")
     require(tracing == 0 if resumed and not partial else tracing > 0, "Tracing contradicts cache use")
-    require(duration > 0 and m["denoiseMilliseconds"] == 0,
-            "Invalid timing or denoising unexpectedly enabled")
+    denoise = m["denoiseMilliseconds"]
+    require(duration > 0 and (denoise > 0 if denoised else denoise == 0),
+            "Invalid timing or unexpected denoising state")
 
 
 def varied(pixels):
