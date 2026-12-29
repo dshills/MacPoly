@@ -289,8 +289,15 @@ final class StoredValueFlow {
             let replacements = link.toSocket == "GeometryB" ? joinedIDs[node.id] : nil
             // A filtered-out branch can still describe its empty columns for
             // inspection. Only an actual instance component contributes names.
-            let hasCopies = sets(link.fromNodeID).contains { !$0.placements.isEmpty }
-            for (name, original) in one.rows.layers where hasCopies {
+            let copies = sets(link.fromNodeID)
+            let count = copies.reduce(0) { $0 + $1.placements.count }
+            var rows = one.rows
+            // A sibling branch may still own an ID this branch realized or
+            // deleted. Drop stale rows before remapping the live collisions.
+            if count > 0, rows.layers.values.contains(where: { ($0.joinedRows ?? $0.rows).ids.count > count }) {
+                try Self.compact(&rows, keeping: Set(copies.flatMap { $0.placements.map(\.stableID) }))
+            }
+            for (name, original) in rows.layers where count > 0 {
                 var layer = original
                 if let replacements {
                     layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column)
@@ -401,14 +408,15 @@ final class StoredValueFlow {
         }
         result.mesh = matches(parts, target) ? StoredMeshValues(mesh: target, layers: try Self.combine(parts)) : nil
         if parts.count > baseCount {
-            try Self.compact(&result.rows, keeping: left)
+            // A series of small realizations can keep sharing its columns
+            // until at least half the rows are stale.
+            try Self.compact(&result.rows, keeping: left, minimumCount: 2 * left.count)
         }
         return result
     }
 
-    // A series of small realizations can keep sharing its columns until at
-    // least half the rows are stale. Preserve sparse defaults and empty types.
-    private static func compact(_ values: inout StoredRowValues, keeping left: Set<UInt64>) throws {
+    // Preserve sparse defaults and empty types when pruning old IDs.
+    private static func compact(_ values: inout StoredRowValues, keeping left: Set<UInt64>, minimumCount: Int = 0) throws {
         var filtered: [ObjectIdentifier: StoredRowValues.Rows] = [:]
         func remaining(_ rows: StoredRowValues.Rows) -> StoredRowValues.Rows {
             let key = ObjectIdentifier(rows)
@@ -420,7 +428,7 @@ final class StoredValueFlow {
         }
         for (name, layer) in values.layers {
             let count = (layer.joinedRows ?? layer.rows).ids.count
-            guard count > 0, count >= 2 * left.count else { continue }
+            guard count > left.count, count >= minimumCount else { continue }
             let rows = remaining(layer.rows)
             let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)
             values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining))

@@ -277,6 +277,12 @@ For a color example, store `Tint` only on the left copies. In **Store Value** us
 
 The shelf probe adds four color graphs for both socket orders and both realization modes. It checks position, `Bank` and all four channels at each vertex through the editor controller, MCP, Python and Blender. Each graph must keep the authored color on 32 left vertices and give the 32 right vertices transparent black, RGBA (0, 0, 0, 0). The CPU test also realizes just the right copies. Missing rows in a named instance color use transparent black. A missing layer when joining two meshes still uses opaque black.
 
+### Rejoining copies after partial realization
+
+When two branches share a row of instances, each contributes only the values of its remaining copies to **Join Geometry**. A copy already realized on the left keeps its values on the mesh. Its former instance ID can still belong to a live copy on the right.
+
+The [CPU regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) splits three boxes into two rows. It realizes the middle box on the left and moves the other two up one unit with **Translate Instances**. After joining in either socket order, five copies remain. The middle box on the right must keep its own side number and transparent black tint. A final **Realize Instances** checks all 48 corner positions, slot indices, side numbers and colors.
+
 ### Joining whole numbers and fractions
 
 When two inputs store the same scalar name, **Join Geometry** and **Realize Instances** now preserve fractions in either socket order. A number takes precedence over a whole number, and either takes precedence over a yes/no value. Yes becomes 1 and no becomes 0. On meshes the output domain is chosen separately, in order of priority from face corners to vertices, edges and faces. A realized instance contributes a vertex value.

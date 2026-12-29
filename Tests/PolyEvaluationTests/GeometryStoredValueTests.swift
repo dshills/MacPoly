@@ -728,6 +728,57 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testRejoiningPartlyRealizedSiblingsOnlyUsesLiveRows() throws {
+        for reverse in [false, true] {
+            var chain = Chain()
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            let line = chain.add(.curveLine, ["end": .vec3([6, 0, 0])], from: [])
+            let sites = chain.add(.curveToPoints, ["count": .int(3)], from: [(line, "Curve", "Curve")])
+            let row = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+            chain.add(.transform, ["translation": .vec3([-12, 0, 0])])
+            chain.add(.storeValue, ["name": .string("Side"), "on": .string("instance"), "value": .float(-1)])
+            chain.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")],
+                      .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+            let tint = SIMD4(0.25, 0.5, 0.75, 0.625)
+            chain.add(.storeValue, ["name": .string("Tint"), "on": .string("instance")],
+                      .init(nodes: [.init("c", .constant, value: .color(tint))], outputs: ["value": "c"]))
+            // The left branch consumes the middle ID. The right still needs it.
+            chain.add(.realizeInstances, ["start": .int(1), "count": .int(1)])
+            let left = chain.add(.translateInstances, ["translation": .vec3([0, 1, 0]), "local": .bool(false)])
+            chain.add(.transform, ["translation": .vec3([6, 0, 0])], from: [(row, "Geometry", "Geometry")])
+            let right = chain.add(.storeValue, ["name": .string("Side"), "on": .string("instance"), "value": .float(1)])
+            chain.add(.joinGeometry, from: [(reverse ? right : left, "Geometry", "GeometryA"),
+                                            (reverse ? left : right, "Geometry", "GeometryB")])
+            let joined = try chain.run()
+            let placements = joined.instanceSets.flatMap(\.placements)
+            XCTAssertEqual(placements.count, 5)
+            for item in placements {
+                let isLeft = item.localMatrix.columns.3.x < 0
+                XCTAssertEqual(joined.held?.rows.layers["Side"]?.value(item.stableID), .float(isLeft ? -1 : 1))
+                XCTAssertEqual(joined.held?.rows.layers["Tint"]?.value(item.stableID), .color(isLeft ? tint : .zero))
+            }
+
+            chain.add(.realizeInstances)
+            let all = try chain.run()
+            let layers = try XCTUnwrap(all.held?.mesh?.layers)
+            let positions = all.mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+            var expected = Set<SIMD3<Double>>()
+            for center in [SIMD3<Double>(-12, 1, 0), [-9, 0, 0], [-6, 1, 0], [6, 0, 0], [9, 0, 0], [12, 0, 0]] {
+                for i in 0..<8 {
+                    let offset = SIMD3<Double>(i & 1 == 0 ? -0.5 : 0.5, i & 2 == 0 ? -0.5 : 0.5, i & 4 == 0 ? -0.5 : 0.5)
+                    expected.insert(center + offset)
+                }
+            }
+            XCTAssertEqual(positions.count, 48)
+            XCTAssertEqual(Set(positions), expected)
+            let x = positions.map(\.x)
+            XCTAssertEqual(layers["Slot"]?.column, .ints(x.map { $0 < 0 ? Int((($0 + 12) / 3).rounded()) : 0 }))
+            XCTAssertEqual(layers["Side"]?.column, .floats(x.map { $0 < 0 ? -1 : 1 }))
+            XCTAssertEqual(layers["Tint"]?.column, .colors(x.map { $0 < 0 ? tint : .zero }))
+        }
+    }
+
     func testMissingInstanceValuesStayZeroThroughNestedAndPartialRealization() throws {
         for reverse in [false, true] {
             for disjoint in [false, true] {
