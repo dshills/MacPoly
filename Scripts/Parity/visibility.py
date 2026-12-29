@@ -13,7 +13,7 @@ def run(derived, work):
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR")}
     env.update(HOME=str(work), CFFIXED_USER_HOME=str(work), MACPOLY_ISOLATED_DEFAULTS="1",
                MACPOLY_RECOVERY_DIR=str(work / "recovery"))
-    subprocess.run([exe], env=env, check=True, timeout=90)
+    subprocess.run([exe, ROOT / "Examples/HypercarStudioReveal.macpoly"], env=env, check=True, timeout=90)
 
 
 if __name__ == "__main__":

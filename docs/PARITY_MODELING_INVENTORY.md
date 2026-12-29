@@ -170,3 +170,20 @@ The **Object Info** graph uses Original space so moving the host moves the copy.
 An orthographic width of 8 across 800 logical points gives 100 points per scene unit. Dragging the Move tool's XY handle 200 points right and 50 up must move the host by (2, 0.5, 0) within 0.000001 scene units. Escape must restore the original scene without a history step. A completed drag must create one step, expose the cube at the old position and make the copy selectable at the new one. Undo and redo must restore both scene contents and pick results.
 
 All eight cases passed on the M4 Pro, crossing ordinary and reflected hosts, retained and realized copies, and 1× and 2× drawable scales. This exercises the pointer handlers and the editor's transform history. Physical input routing, visible display presentation and Blender interaction timing remain unverified.
+
+### Exposing a brake in Hypercar Studio Reveal
+
+The same [pointer probe](../Scripts/Parity/visibility.swift) opens the tracked [Hypercar Studio Reveal](../Examples/HypercarStudioReveal.macpoly) package read-only and edits an in-memory copy at 1× and 2×. It looks along −X at the rear-left wheel from two metres away. A 27 mm lens on a 36 mm horizontal sensor gives a focal length of 600 logical points in this 800 × 600 view. Dragging the Move tool’s YZ handle 222 points right and 132 up must translate only that wheel by (0, 0.44, −0.74) metres within 0.000001 metres.
+
+For each click at (x, y), the probe casts a ray from (2.85, 0.49, −1.32) along (−1, (300 − y) / 600, (400 − x) / 600) against the saved mesh positions. It independently computes the nearest triangle before and after the prescribed translation. The expected picks are fixed as a second check on the scene and the ray calculation.
+
+| Logical point | Before and after undo | After the drag and redo |
+| --- | --- | --- |
+| (405, 296) | Rear-left wheel | Rear-left brake |
+| (622, 168) | Car body | Rear-left wheel |
+| (744, 158) | Studio wall | Rear-left tire |
+| (760, 158) | Studio wall | Studio wall |
+
+Perspective brings the near side of the tire into the third ray, beyond the wheel’s radius projected at the pivot depth. The fourth ray clears the tire throughout. The check compares the live preview, committed document, history count, undo and redo, repeating all four picks in each committed state. It uses the native viewport mouse handlers and a hidden window with the same limitations as the reflected-copy check.
+
+Both display scales passed on the M4 Pro, including 32 production-scene picks across the two scales. The eight reflected-copy cases also passed in the same run.
