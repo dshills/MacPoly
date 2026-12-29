@@ -150,6 +150,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         }
     }
 
+    let surfaceArchive: (any MTLBinaryArchive)?
     let pointColors: PointColorPipelines
     let glass: LiveGlass
     let mirrorShaders = ScreenMirror.Shaders()
@@ -213,23 +214,27 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
-        var colors = false
-        let meshConstants = MTLFunctionConstantValues()
-        meshConstants.setConstantValue(&colors, type: .bool, index: 2)
-        let meshVertex = PendingFunction(loaded.library, "mesh_vertex_instanced", meshConstants)
-        pointColors = PointColorPipelines(library: loaded.library)
+        // This archive is a read-only optimization. An absent or incompatible archive
+        // leaves normal compilation available, including after an OS update.
+        let archive: (any MTLBinaryArchive)?
+        if loaded.origin == .precompiledMetallib,
+           let url = bundle.url(forResource: "MacPolySurfaces", withExtension: "metallib") {
+            let descriptor = MTLBinaryArchiveDescriptor()
+            descriptor.url = url
+            archive = try? device.makeBinaryArchive(descriptor: descriptor)
+        } else {
+            archive = nil
+        }
+        surfaceArchive = archive
+        let meshVertex = PendingFunction(loaded.library, "mesh_vertex_instanced", SurfacePipeline.meshConstants())
+        pointColors = PointColorPipelines(library: loaded.library, archive: archive)
         glass = LiveGlass(library: loaded.library)
         clearShadows = ClearShadows(library: loaded.library)
         ink = InkPipelines(library: loaded.library)
         softShade = SoftShade(library: loaded.library)
         lightShafts = LightShafts(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) -> PendingFunction {
-            let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, simple = simple, colors = false
-            constants.setConstantValue(&cutout, type: .bool, index: 0)
-            constants.setConstantValue(&stage, type: .bool, index: 1)
-            constants.setConstantValue(&colors, type: .bool, index: 2)
-            constants.setConstantValue(&simple, type: .bool, index: 4)
+            let constants = SurfacePipeline.fragmentConstants(stage: stage, cutout: cutout, plain: simple)
             return PendingFunction(loaded.library, "pbr_fragment_instanced", constants)
         }
         typealias Fragments = (base: PendingFunction, simple: PendingFunction, mask: PendingFunction)
@@ -258,22 +263,8 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         let meshV = try meshVertex.value()
         func surfacePipeline(_ label: String, _ fragment: any MTLFunction, blended: Bool = false) -> PendingPipeline {
-            let desc = MTLRenderPipelineDescriptor()
+            let desc = SurfacePipeline.descriptor(vertex: meshV, fragment: fragment, blended: blended, archive: archive)
             desc.label = label
-            desc.vertexFunction = meshV
-            desc.fragmentFunction = fragment
-            let att = desc.colorAttachments[0]!
-            att.pixelFormat = .rgba16Float
-            if blended {
-                att.isBlendingEnabled = true
-                att.rgbBlendOperation = .add
-                att.alphaBlendOperation = .add
-                att.sourceRGBBlendFactor = .one
-                att.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                att.sourceAlphaBlendFactor = .one
-                att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            }
-            desc.depthAttachmentPixelFormat = .depth32Float
             return PendingPipeline(device, desc)
         }
         // Start all four pipelines before waiting. X-ray and blending share the cutout fragment.

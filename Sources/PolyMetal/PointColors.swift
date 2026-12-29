@@ -53,11 +53,15 @@ typealias SolidSurfacePipelines = (opaque: any MTLRenderPipelineState, plain: an
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, soft, varied, rippled, wet, softSun, lamps: Bool }
+    private typealias Kind = SurfacePipeline.Variant
+    private let archive: (any MTLBinaryArchive)?
     private var made: [Kind: SurfacePipelines] = [:]
     private var reflected: [Kind: SolidSurfacePipelines] = [:]
 
-    init(library: any MTLLibrary) { self.library = library }
+    init(library: any MTLLibrary, archive: (any MTLBinaryArchive)? = nil) {
+        self.library = library
+        self.archive = archive
+    }
 
     func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SurfacePipelines {
         lock.lock()
@@ -100,31 +104,16 @@ final class PointColorPipelines: @unchecked Sendable {
 
     private func start(_ kind: Kind, mirrors: Bool) throws -> Pending {
         func functions(cutout: Bool, plain: Bool = false) -> () throws -> Functions {
-            let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = kind.stage, colors = kind.colors, drawn = kind.drawn && !plain
-            var soft = kind.soft, varied = kind.varied, rippled = kind.rippled, plain = plain
-            var wet = kind.wet, mirrors = mirrors, softSun = kind.softSun, lamps = kind.lamps
-            constants.setConstantValue(&cutout, type: .bool, index: 0)
-            constants.setConstantValue(&stage, type: .bool, index: 1)
-            constants.setConstantValue(&colors, type: .bool, index: 2)
-            constants.setConstantValue(&plain, type: .bool, index: 4)
-            constants.setConstantValue(&mirrors, type: .bool, index: 5)
-            constants.setConstantValue(&drawn, type: .bool, index: 8)
-            constants.setConstantValue(&varied, type: .bool, index: 11)
-            constants.setConstantValue(&soft, type: .bool, index: 14)
-            constants.setConstantValue(&lamps, type: .bool, index: 15)
-            constants.setConstantValue(&softSun, type: .bool, index: 16)
-            constants.setConstantValue(&rippled, type: .bool, index: 12)
-            constants.setConstantValue(&wet, type: .bool, index: 13)
-            let label = drawn ? "MacPoly.PBR.Anime" : varied && !colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
+            let constants = kind.constants(cutout: cutout, plain: plain, mirrors: mirrors)
+            let label = kind.drawn && !plain ? "MacPoly.PBR.Anime"
+                : kind.varied && !kind.colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
             let vertex = PendingFunction(library, "mesh_vertex_instanced", constants)
             let fragment = PendingFunction(library, "pbr_fragment_instanced", constants)
             return { (label, try vertex.value(), try fragment.value()) }
         }
         let base = functions(cutout: false)
         let masked = functions(cutout: true)
-        let simple = (kind.soft || kind.rippled || kind.wet || kind.softSun || kind.lamps) && !kind.colors
-        let fast = simple ? functions(cutout: false, plain: true) : nil
+        let fast = kind.hasPlain ? functions(cutout: false, plain: true) : nil
 
         let opaque = try pipeline(base())
         let mask = try masked()
@@ -134,20 +123,9 @@ final class PointColorPipelines: @unchecked Sendable {
     }
 
     private func pipeline(_ functions: Functions, blended: Bool = false) -> PendingPipeline {
-        let descriptor = MTLRenderPipelineDescriptor()
+        let descriptor = SurfacePipeline.descriptor(vertex: functions.vertex, fragment: functions.fragment,
+                                                    blended: blended, archive: archive)
         descriptor.label = functions.label
-        descriptor.vertexFunction = functions.vertex
-        descriptor.fragmentFunction = functions.fragment
-        descriptor.depthAttachmentPixelFormat = .depth32Float
-        let target = descriptor.colorAttachments[0]!
-        target.pixelFormat = .rgba16Float
-        if blended {
-            target.isBlendingEnabled = true
-            target.sourceRGBBlendFactor = .one
-            target.destinationRGBBlendFactor = .oneMinusSourceAlpha
-            target.sourceAlphaBlendFactor = .one
-            target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        }
         return PendingPipeline(library.device, descriptor)
     }
 }
