@@ -170,10 +170,119 @@ struct Results: Codable {
     var feetWithAddedKeys = [String: Int]()
 }
 
+// Verify an existing disposable project. This entry point never rewrites the
+// original experiment's report, or uses its measurements as the reference.
+struct DeliveryReport: Codable {
+    var native = Stats(), returned = Stats()
+    var worstReopenedMeshError = 0.0, worstBakedDifference = 0.0
+    var worstJointDifference = 0.0, worstWholeFrameSoleDifference = 0.0
+    var shiftedHalfFrameMM = 0.0
+    var halfFrameControlIgnored = false, wholeFrameControlDelivered = false
+    var byteIdentical = false
+}
+
+func verifyReturn(_ input: URL, _ directory: URL, source: Wave, baseline: Wave, originalGLB: URL) throws {
+    let copy = try Wave(PackageReader().read(at: input).snapshot)
+    var restored = copy.scene
+    var stripped = copy.clip
+    for foot in copy.feet {
+        let i = try keyIndex(foot, in: stripped)
+        let keys = stripped.tracks[i].keyframes
+        try require(keys.count == 161, "Expected the corrected project")
+        for (n, key) in keys.enumerated() {
+            try require(key.tick == stripped.tick(atFrame: 1) * Int64(n) / 2, "Unexpected foot timing")
+        }
+        stripped.tracks[i].keyframes = stride(from: 0, through: 160, by: 2).map { keys[$0] }
+    }
+    restored.clips[stripped.id] = stripped
+    try require(restored.semanticHash() == source.scene.semanticHash(), "Project differs beyond the foot midpoints")
+
+    let delivery = try StudioDelivery.export(copy.scene, bodyID: copy.body)
+    let file = directory.appendingPathComponent("Wave-midpoints.glb")
+    try delivery.data.write(to: file, options: .withoutOverwriting)
+    try Data(delivery.report.utf8).write(to: directory.appendingPathComponent("delivery.txt"), options: .withoutOverwriting)
+    let imported = try GLBImporter.importGLB(from: file)
+    try require(!imported.isPartialPreview && imported.report.errors.isEmpty, "Partial reimport")
+    let package = directory.appendingPathComponent("Reopened.macpoly")
+    _ = try PackageWriter().write(snapshot: imported.snapshot, to: package)
+    let reopened = try Wave(PackageReader().read(at: package).snapshot)
+    try require(reopened.scene.semanticHash() == imported.snapshot.semanticHash(), "Reimport changed on reopen")
+    let originalBytes = try Data(contentsOf: originalGLB)
+    var report = DeliveryReport()
+    report.byteIdentical = delivery.data == originalBytes
+    let initial = try copy.sample(0), after = try reopened.sample(0)
+    let base = copy.sole(initial), next = reopened.sole(after)
+    let jointNames = baseline.rig.joints.map(\.name)
+    try require(jointNames.count == 57 && jointNames == reopened.rig.joints.map(\.name)
+                && baseline.bind == reopened.bind, "Baked rig or shoe identity changed")
+    let order = try copy.bind.map { p -> Int in
+        guard let i = reopened.bind.indices.min(by: { simd_distance_squared(p, reopened.bind[$0]) < simd_distance_squared(p, reopened.bind[$1]) }),
+              simd_distance(p, reopened.bind[i]) < 1e-5 else { throw Failure(reason: "Missing sole point") }
+        return i
+    }
+    for q in 0...(80 * steps) {
+        let native = try copy.sample(q), result = try reopened.sample(q), reference = try baseline.sample(q)
+        let authored = copy.sole(native), received = reopened.sole(result), expected = baseline.sole(reference)
+        let matched = order.map { received[$0] }
+        try report.native.add(copy, pose: native, first: initial, points: authored, base: base, baked: matched, q: q)
+        try report.returned.add(reopened, pose: result, first: after, points: received, base: next, baked: expected, q: q)
+        report.worstBakedDifference = max(report.worstBakedDifference, distance(received, expected))
+        if q.isMultiple(of: steps) {
+            report.worstWholeFrameSoleDifference = max(report.worstWholeFrameSoleDifference, distance(authored, matched))
+        }
+        for (a, b) in zip(baseline.rig.joints, reopened.rig.joints) {
+            let d = simd_distance(reference.joint(a).transformPoint(.zero), result.joint(b).transformPoint(.zero))
+            report.worstJointDifference = max(report.worstJointDifference, d * 1000)
+        }
+        if [0, 2, 4, 20, 28, 320, 640].contains(q) {
+            report.worstReopenedMeshError = max(report.worstReopenedMeshError,
+                distance(received, try reopened.nativeSole(result)), distance(authored, try copy.nativeSole(native)))
+        }
+    }
+
+    // Same deliberate tilt, first between frames and then on the next frame.
+    // The second control catches stale output or a disconnected rotation channel.
+    func keyIndex(_ foot: JointNode, in clip: AnimationClip) throws -> Int {
+        guard let i = clip.tracks.firstIndex(where: { $0.target == .jointRotation(copy.rig.id, foot.id) }) else {
+            throw Failure(reason: "Missing foot rotation")
+        }
+        return i
+    }
+    let i = try keyIndex(copy.feet[0], in: copy.clip)
+    for n in [1, 2] {
+        var project = copy.scene, clip = copy.clip
+        guard case .quat(let old) = clip.tracks[i].keyframes[n].value else { throw Failure(reason: "Expected quaternion") }
+        clip.tracks[i].keyframes[n].value = .quat(old * Quatd(axis: [1, 0, 0], angleDegrees: 4))
+        project.clips[clip.id] = clip
+        let changed = try Wave(project)
+        let bytes = try StudioDelivery.export(project, bodyID: copy.body).data
+        if n == 1 {
+            report.shiftedHalfFrameMM = distance(try changed.nativeSole(changed.sample(4)), try copy.nativeSole(copy.sample(4)))
+            report.halfFrameControlIgnored = bytes == delivery.data
+        } else {
+            let altered = try Wave(GLBImporter.importGLB(data: bytes).snapshot)
+            let diff = try distance(altered.sole(altered.sample(8)), reopened.sole(reopened.sample(8)))
+            report.wholeFrameControlDelivered = bytes != delivery.data && diff > 1
+        }
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(report).write(to: directory.appendingPathComponent("return.json"), options: .withoutOverwriting)
+    try require(report.native.passes && report.returned.passes && report.worstJointDifference <= 0.1
+                && report.worstReopenedMeshError < 0.001 && report.byteIdentical, "Return contact or identity failure")
+    try require(report.shiftedHalfFrameMM > 1 && report.halfFrameControlIgnored && report.wholeFrameControlDelivered,
+                "Recheck the exporter sampling policy")
+}
+
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2])
 let original = try Wave(PackageReader().read(at: root.appendingPathComponent("Mira.macpoly")).snapshot)
 let baked = try Wave(GLBImporter.importGLB(from: root.appendingPathComponent("Mira.glb")).snapshot)
+if CommandLine.arguments.count == 4 {
+    try verifyReturn(URL(fileURLWithPath: CommandLine.arguments[3]), output.deletingLastPathComponent(),
+                     source: original, baseline: baked, originalGLB: root.appendingPathComponent("Mira.glb"))
+    exit(0)
+}
 let proposed = try original.resampled()
 let scratch = output.deletingLastPathComponent().appendingPathComponent("Wave-midpoints.macpoly")
 _ = try PackageWriter().write(snapshot: proposed, to: scratch)
