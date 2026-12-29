@@ -312,6 +312,29 @@ On `1853cfe64` with the additional test, all 1,000,000 placements shared one pro
 
 The standalone Debug test took 20.912 seconds, including the refusal, both evaluations and all comparisons. Its peak resident set was 727,449,600 bytes (macOS `wait4`). Placement records alone held 112,000,000 bytes. This check covers the stored values and a bounded realization. The [Release terrain measurements](PARITY.md#w05-local-measurements) use a separate scene and workload. Full realization, export, GPU rendering and a Blender comparison of the million-panel field remain untested.
 
+### W05 selection and Metal placement residency
+
+`PlacementMetalTests/testPlacementSelectionChangesAndReturns` evaluates two nested **Instance on Points** nodes. Each row holds 1,000 reflected cubes. An orthographic camera maps each center to the center of its own pixel. The default run uses 10,000 copies. Run both larger sizes on a Metal Mac with the following commands.
+
+```sh
+xcodebuild build-for-testing -project MacPoly.xcodeproj -scheme MacPoly-Focused-MetalTests \
+  -configuration Debug -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData -jobs 2
+MACPOLY_W05_SELECTION=1 xcrun xctest \
+  -XCTest PolyMetalTests.PlacementMetalTests/testPlacementSelectionChangesAndReturns \
+  .build/DerivedData/Build/Products/Debug/PolyMetalTests.xctest
+```
+
+The first and last cubes are A and B. C and D straddle the middle row boundary. Starting with no selection, the test selects A, B, A, C, D, B, B and clears the selection. Each pick supplies the stable ID for the next evaluation. The test checks every copy’s transient ID and selection bit, the selected matrix, rejection of stale pick results and reuse of the prototype. A recently used selection must reuse the existing placement page while it fits in the cache.
+
+On `2367dad5f` with this test, all three sizes passed on the M4 Pro. Mesh evaluations, display triangulations and additional mesh uploads stayed at zero after the initial packet. The following timings are wall-clock medians from one Debug run, excluding the initial load. The offscreen pick time includes waiting for the Metal ID pass and reading back its pixels. Upload totals include the initial page and count bytes written to shared Metal buffers. MB means 1,000,000 bytes.
+
+| Copies | Packet | New page | Cached page | Offscreen pick | Total uploaded | Peak cached |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 10.23 ms | 27.56 ms | 7.5 µs | 4.52 ms | 40 MB | 40 MB |
+| 1,000,000 | 103.21 ms | 301.24 ms | 14 µs | 25.67 ms | 560 MB | 240 MB |
+
+Selection still changes the batch generation. A different selection can therefore rebuild a full page even when all transforms and pick IDs stay fixed. Only three 80 MB pages fit in the 256 MiB placement cache. At one million copies, returning to A and immediately repeating B each reused a page. Returning to B after D and clearing the selection each cost another 80 MB. The two large cases together took 8.437 seconds with peak process RSS of 920,289,280 bytes. These measurements exclude interactive presentation and Blender comparisons. The test imposes no timing threshold.
+
 ### When only one branch stores a name
 
 A named number stored on either instance input of **Join Geometry** belongs to every joined copy. A copy without an authored number gets zero. This also applies when only the untagged branch is realized. If neither branch has the name, an outer point can still supply it.
