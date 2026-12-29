@@ -139,6 +139,29 @@ On `0647f9cdc` the output matched the original 5,590,356 bytes exactly. Each foo
 
 The pass applies to the standing Wave copy and its sampled GLB. It does not resolve the original subframe failure or prove that arbitrary subframe edits survive delivery.
 
+## Doubling Wave's sample rate on a disposable copy
+
+Run the [60 fps experiment](../Scripts/Parity/challenge_mira_double.swift) using the same two paths as the re-export check. This optional diagnostic leaves both projects and the 30 fps tests intact.
+
+```sh
+bash Scripts/Parity/challenge_mira_plant.sh "$evidence" "$copy" --double
+```
+
+The probe uses the native document reducer to change only Wave from frames 0–80 at 30 fps to 0–160 at 60 fps. It requires the same key ticks and the same last sample at 8/3 seconds. Idle stays at 30 fps through its terminal sample at 2.4 seconds. These durations measure the first-to-last key span. A player that holds the inclusive final frame for a whole frame period would end Wave 1/60 second earlier at the higher rate. Playback in such a player is unverified.
+
+The probe saves and reopens the 60 fps project, exports it to GLB, imports it and reopens the resulting native package. A refusal check requires the reducer to reject 121 fps. All outputs, including `double.json` and `times.json`, go into a fresh directory under `.build`.
+
+On `7073d3478` the source sole positions stayed unchanged across all 641 samples. After GLB delivery, peak horizontal slip was 0.017076 mm, vertical drift was 0.009765 mm, and maximum distance to the native copy was 0.085091 mm. All passed the 0.1 mm threshold. At the 161 key times the largest joint-head error was 0.000076 mm. The unmodified 60 fps GLB occupied 5,743,996 bytes, up from 5,590,356 at 30 fps.
+
+The independent binary reader found 161 Wave rotation keys per foot and 73 Idle keys. All original whole-frame foot orientations agreed within 0.000003°. In two additional exports the probe deliberately changed only the left foot at one key.
+
+| Tilt time | Recovered rotation | Recovered sole movement | Error from intended sole pose |
+| --- | ---: | ---: | ---: |
+| 1/60 s | 3.999998° | 15.035871 mm | 0.000021 mm |
+| 1/30 s | 4.000000° | 15.035880 mm | 0.000025 mm |
+
+Each tilted export also included one intermediate left-foot rotation key halfway to the next sample. The reader checks its timestamp and angle. The same half-frame tilt was lost in the 30 fps export. This test supports a 60 fps copy for edits on the half-frame grid. It leaves production defaults unchanged and does not establish preservation of arbitrary subframes or fix the original Wave contact failure.
+
 ## Remaining production work
 
 The delivery report flags loss of editable rig controls, skin scattering, studio environment lighting and stylized shading. Motion travels as sampled keys. This fixture uses modeled hair. Final strand appearance, facial motion, cloth collisions, bone twist about the joint axis, full surface coverage and return edits beyond this wrist turn remain unverified. This CPU handoff does not test an artist session, MCP, scripting or a rendered sequence.

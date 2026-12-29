@@ -32,9 +32,10 @@ struct Wave {
     let bind: [V]
     let influences: [[(bone: UInt16, share: Float)]]
 
-    init(_ scene: DocumentSnapshot) throws {
+    init(_ scene: DocumentSnapshot, fps: Int = 30) throws {
         guard let clip = scene.clips.values.first(where: { $0.name == "Mira Wave" }),
-              clip.fps == 30, clip.startFrame == 0, (clip.terminalKeyFrame ?? clip.endFrame) == 80,
+              [30, 60].contains(fps), clip.fps == fps, clip.startFrame == 0,
+              (clip.terminalKeyFrame ?? clip.endFrame) * 30 == 80 * fps,
               scene.skeletons.count == 1, let rig = scene.skeletons.values.first,
               let hips = rig.joints.first(where: { $0.name == "Hips" }) else { throw Failure(reason: "Need Mira Wave") }
         self.scene = scene
@@ -68,7 +69,9 @@ struct Wave {
         throw Failure(reason: "No shoe mesh")
     }
 
-    func sample(_ index: Int, linearAxes: [Int] = [], disableIK: Bool = false) throws -> Pose {
+    func sample(_ sourceIndex: Int, linearAxes: [Int] = [], disableIK: Bool = false) throws -> Pose {
+        // The probe timeline always counts eighths of a 30 fps frame.
+        let index = sourceIndex * (clip.fps / 30)
         let f = index / steps
         let start = clip.tick(atFrame: f)
         let tick = start + (clip.tick(atFrame: f + 1) - start) * Int64(index % steps) / Int64(steps)
@@ -278,6 +281,10 @@ let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2])
 let original = try Wave(PackageReader().read(at: root.appendingPathComponent("Mira.macpoly")).snapshot)
 let baked = try Wave(GLBImporter.importGLB(from: root.appendingPathComponent("Mira.glb")).snapshot)
+if CommandLine.arguments.count == 5 && CommandLine.arguments[4] == "--double" {
+    try verifyDouble(URL(fileURLWithPath: CommandLine.arguments[3]), output.deletingLastPathComponent(), source: original)
+    exit(0)
+}
 if CommandLine.arguments.count == 4 {
     try verifyReturn(URL(fileURLWithPath: CommandLine.arguments[3]), output.deletingLastPathComponent(),
                      source: original, baseline: baked, originalGLB: root.appendingPathComponent("Mira.glb"))
