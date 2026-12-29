@@ -81,3 +81,28 @@ A second offline Blender process reopens the saved project and inspects every vi
 On the M4 Pro at `9382d5690`, Blender 5.3.0 took 2.24 s to assemble and save and 1.12 s to reopen and verify, including both launches. The saved file was 1,894,576 bytes. All 731 trees appeared at frame 10. The largest matrix and material color errors were 2.14 × 10⁻⁶ and 3.98 × 10⁻⁸ or less, respectively, below the 0.00001 limits. Both negative controls failed as expected. See `report.json` for hashes and measurements.
 
 This test leaves animated GLB export and the editable procedural graph open. It checks Blender’s visibility state without rendering. It does not restore the omitted studio environment or verify changes to non-tree objects.
+
+## Deliver the native growth steps
+
+For the full sequence, use the same edited package and frozen GLBs as above. The [growth probe](../Scripts/Parity/challenge_forest_growth.py) also reads the original procedural graph at intermediate times. Supply a fresh output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest_growth.py .build/environment.XXXXXX/Autumn.macpoly \
+  .build/DerivedData/Build/Products/Release .build/forest-delivery .build/forest-growth
+```
+
+Open `Autumn-growth.blend` at 24 fps. Scrub the lake view through frames 0–10 to see 86 trees appear in ten groups. The earlier two-snapshot hold is a separate control.
+
+| Frame | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Trees | 645 | 654 | 662 | 671 | 679 | 688 | 697 | 705 | 714 | 722 | 731 |
+
+The [native reader](../Scripts/Parity/challenge_forest_growth.swift) compares a fresh reference evaluation with the live evaluator at 81 times. It samples quarter frames and checks 0.001 frame and one native tick on each side of every half frame. The simulation rounds the frame number to the nearest integer with ties to even. At 0.5 the count stays 645 and advances one tick later. At 1.5 it advances immediately to 662. One frame is 1,155,000 ticks here.
+
+The probe checks the counts against 860 attempts at density 0.75 plus 0.01 per simulation step. It records actual stable IDs at every sample and refuses missing samples, disappearing trees, changed matrices, altered tints or a changing prototype. The [Blender driver](../Scripts/Parity/challenge_forest_growth_blender.py) uses the final GLB and adds constant visibility keys at measured arrivals. Blender 5.3.0 switched boolean values slightly before the stored keys. The driver measures that behavior on each curve and places the key about 0.0001 frame later so the evaluated state switches on the correct tick. It refuses a curve that cannot distinguish that tick from its predecessor.
+
+### First growth run
+
+M4 Pro, checkout `37b0ace22`, Debug libraries, Blender 5.3.0. Native sampling took 3.02 s. Assembly and save took 2.39 s, and a fresh process took 1.50 s to reopen and verify. The two Blender times include launch. Every sampled viewport ID and render flag matched in both directions across 162 seeks. Maximum visible world matrix error was 2.14 × 10⁻⁶ or less against the 0.00001 limit. A deliberately delayed arrival failed the reopened check. Separate in-memory tests rejected a missing frame, an invented ID, the earlier hold and an equal-count substitution.
+
+Inspect `samples.json` for measured IDs, `births.json` for first visible ticks and `report.json` for timings, versions, hashes and key offsets. This delivery supports a fixed prototype and additions only. It verifies the sampled timeline and visibility settings without rendering. Animated GLB export, a live Blender procedural graph, non-tree motion and the original environment lighting remain outside this result.
