@@ -14,7 +14,7 @@ from production_frames import ROOT, decode, require, validate, varied, verify_cr
 # Recheck the fixtures before accepting a change to their document fingerprints.
 SCENES = {
     "CinematicWatchMacro": "85b09fc990b2be8ad37394d34977ccb05d839dd35b2800979d6dc46bd4b511c1",
-    "HypercarStudioReveal": "b11332d3c3558d1f7d520a56756459d91d95ce1d61487248ba5d918554e5f5f3",
+    "HypercarStudioReveal": "78bce18c1a7d2aca16a2c9c16b8d93dd65c44c82d1eff507a9b1b3b0c80b8567",
     "EmeraldForestVikingFjord": "6368f0a52e52e011e1d9d887612084782f8d266d26445688792211af6273e4bf"
 }
 CROP = (503, 251, 273, 263)  # crosses both axes of the default grid

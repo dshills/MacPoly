@@ -980,11 +980,6 @@ struct Visibility {
         // Direct triangle depths along -X in metres, from the authored mesh
         // positions and rays (-1, (300-y)/600, (400-x)/600). This side view
         // makes the near sidewall extend beyond the projected pivot-plane radius.
-        // Point            before                    after
-        // hub              wheel 1.8683              brake 1.9406
-        // destination      body  1.9641              wheel 1.9012
-        // tread            wall  9.8003              wheel 1.8934
-        // beyond           wall  9.6197              wall  9.6197
         let pointer = try await Pointer(scene: scene, camera: camera, scale: scale, label: label)
         let editor = pointer.editor
         defer { editor.closeEvaluation() }

@@ -424,7 +424,19 @@ Each run renders frame zero with four samples per pixel, four bounces, 256-pixel
 
 - The P10 Solstice color transform used crop-relative coordinates for dithering. A 36 × 29 crop starting at (13, 7) on a 64 × 48 CPU render changed 1,006 of 4,176 decoded channels by one level each. After using the film position, CPU and Metal matched the full image on both fresh and resumed renders. The test also covers negative coordinates in overscan.
 - The Metal timer included the final display conversion and effects in denoising time. It now counts just filter work. The unfiltered delivery check requires zero denoising time.
-- The hypercar has 576 pairs of coincident rim quads on a mesh shared by four wheels. The two windings can triangulate along opposite diagonals. Adding camera translation before subtracting triangle vertices changed the plane classification of small faces. Three wheels missed 437 overlapping triangles in all. Across three earlier repeats per resolution, 33 pixel comparisons differed, by as much as 64 code values. Direct and reflected ray checks traced them to the rim. Transforming local edges as vectors keeps translation out of the normal calculation and detects all 9,216 overlapping rim triangles. The original project and generator are unchanged. Stale Metal tile, shutter, sequence and delivery checkpoints must be rendered again.
+- The original Hypercar had 576 pairs of coincident rim quads on a mesh shared by four wheels. The two windings can triangulate along opposite diagonals. Adding camera translation before subtracting triangle vertices changed the plane classification of small faces. Three wheels missed 437 overlapping triangles in all. Across three earlier repeats per resolution, 33 pixel comparisons differed, by as much as 64 code values. Direct and reflected ray checks traced them to the rim. Transforming local edges as vectors keeps translation out of the normal calculation and detects all 9,216 overlapping rim triangles. The original overlap remains covered by the synthetic regression and the historical package below. Stale Metal tile, shutter, sequence and delivery checkpoints must be rendered again.
+
+#### Hypercar wheel geometry
+
+Use `python3 -B Scripts/Parity/hypercar_wheels.py` to check the packaged transforms and material slots against the generator. The wheel and rotor meshes turn about local Y. Applying the spoke angles about X instead put the discs across the hubs and angled the tires away from the body. All four local Y axes now face out along the car’s X axis. The front calipers face rearward and the rear calipers face forward. The generated meshes have at least 10.64 mm of undertray clearance and a 1 mm gap from rotor to caliper. The rim uses one double-sided surface. Clearance and duplicate-face checks use the generated vertices, while the delivery test checks the saved document hash.
+
+The 4K reflection measurements below, including the pixel at (1880, 1439), used the original geometry. Keep those comparisons on the same document. The previous hash starts with `b11332d3c355` and the corrected one with `78bce18c1a7d`. To reproduce the earlier scene without replacing the working example, use a fresh directory and pass the extracted package to `render-tiles`.
+
+```sh
+old=$(mktemp -d "$PWD/.build/hypercar-old.XXXXXX")
+git archive ff247d773 Examples/HypercarStudioReveal.macpoly | tar -xf - -C "$old"
+.build/DerivedData/Build/Products/Release/macpoly validate "$old/Examples/HypercarStudioReveal.macpoly" --json
+```
 
 #### Independent M1 checks
 
