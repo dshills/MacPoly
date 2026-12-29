@@ -31,9 +31,27 @@ def toolchain():
     return None
 
 
+def compile_surfaces(library, archive):
+    """Build against this exact library. Exit 77 means archiving is unavailable."""
+    helper = library.parent / "compile-pipelines"
+    subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-parse-as-library",
+                    "-swift-version", "6", "-target", "arm64-apple-macos15.0",
+                    ROOT / "Sources/PolyMetal/SurfacePipeline.swift",
+                    ROOT / "Scripts/compile_pipelines.swift", "-o", helper], check=True)
+    result = subprocess.run([helper, library, archive], check=False)
+    if result.returncode == 77:
+        print("Metal pipeline archiving unavailable. Keeping the compiled shader library.")
+        return False
+    result.check_returncode()
+    if archive.is_symlink() or not archive.is_file() or not archive.stat().st_size:
+        raise ValueError("Missing or empty Metal surface archive")
+    return True
+
+
 def stage(resources, executables):
     output = resources / "MacPolyShaders.metallib"
-    for path in (output, resources / "default.metallib"):
+    surfaces = resources / "MacPolySurfaces.metallib"
+    for path in (output, surfaces, resources / "default.metallib"):
         if path.exists() or path.is_symlink():
             raise ValueError(f"Unexpected existing shader library at {path}")
     tools = toolchain()
@@ -62,8 +80,18 @@ def stage(resources, executables):
         subprocess.run([linker, air, "-o", library], check=True)
         if library.stat().st_size == 0:
             raise ValueError("Empty Metal library")
+        archive = Path(work) / surfaces.name
+        archived = compile_surfaces(library, archive)
         library.rename(output)
+        if archived:
+            try:
+                archive.rename(surfaces)
+            except OSError:
+                output.unlink()
+                raise
     print(f"Staged {output.name} ({output.stat().st_size} bytes)")
+    if archived:
+        print(f"Staged {surfaces.name} ({surfaces.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
