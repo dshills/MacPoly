@@ -437,6 +437,96 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    private func matchedCameras(z: Double, _ cameraA: CameraData, _ cameraB: CameraData) throws
+        -> (RenderPacket, RenderPacket, String) {
+        var scene = DocumentSnapshot.makeDefault()
+        let a = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        let b = ObjectID()
+        for (id, data) in [(a, cameraA), (b, cameraB)] {
+            scene.objects[id] = SceneObject(id: id, name: id == a ? "A" : "B", collectionID: scene.rootCollectionID,
+                childOrder: id == a ? 1 : 3, transform: Transform(translation: [0, 0, z]), kind: .camera(data))
+        }
+        scene.objectOrder.append(b)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(b)
+        let evaluator = SceneEvaluator()
+        func packet(_ camera: ObjectID) -> RenderPacket {
+            evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraObjectID: camera, aspectRatio: 1)
+        }
+        let first = packet(a), second = packet(b)
+        XCTAssertEqual(first.activeCamera.viewMatrix, second.activeCamera.viewMatrix)
+        XCTAssertEqual(first.activeCamera.projMatrix, second.activeCamera.projMatrix)
+        return (first, second, scene.semanticHash())
+    }
+
+    func testCPUCheckpointDistinguishesPhysicalLensesWithEqualFraming() throws {
+        func lens(_ mm: Double) -> CameraData {
+            CameraData(projection: .perspective(focalLengthMM: mm),
+                       optics: CameraOptics(sensorWidthMM: mm, focus: CameraFocus(distance: 1, fStop: 1)))
+        }
+        let (first, second, source) = try matchedCameras(z: 4, lens(36), lens(72))
+        let plan = PathTraceTilePlan(width: 32, height: 32, tileSize: 16, sourceIdentity: source)
+        var settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cpu = CPUPathTracer()
+        func render(_ shot: RenderPacket, cached: Bool, resumed: Int) throws -> [[SIMD4<Float>]] {
+            var tiles = [[SIMD4<Float>]]()
+            let metrics = try cpu.renderTiles(packet: shot, settings: settings, plan: plan,
+                checkpointDirectory: cached ? folder : nil) { tiles.append($0.beauty) }
+            XCTAssertEqual(metrics.resumedTiles, resumed)
+            XCTAssertEqual(tiles.count, 4)
+            return tiles
+        }
+
+        // The cube is behind the plane of focus. Both lenses have the
+        // same field of view, but B's entrance pupil is twice as wide.
+        let freshA = try render(first, cached: false, resumed: 0)
+        let freshB = try render(second, cached: false, resumed: 0)
+        XCTAssertFalse(freshA.first == freshB.first, "The first tile must distinguish the two lenses")
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        XCTAssertThrowsError(try cpu.renderTiles(packet: first, settings: settings, plan: plan,
+            checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+            progress: { if $0.completedTiles == 1 { stop.withLock { $0 = true } } },
+            consume: { _ in })) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertTrue(try render(second, cached: true, resumed: 0) == freshB)
+        XCTAssertTrue(try render(first, cached: true, resumed: 1) == freshA)
+        XCTAssertTrue(try render(second, cached: true, resumed: 4) == freshB)
+
+        // Turning off the lens makes these two pinhole projections interchangeable.
+        settings.overridesCameraFStop = true
+        settings.apertureFStop = 0
+        let sharp = try render(first, cached: true, resumed: 0)
+        XCTAssertTrue(try render(second, cached: false, resumed: 0) == sharp)
+        XCTAssertTrue(try render(second, cached: true, resumed: 4) == sharp)
+    }
+
+    func testCPUCheckpointDistinguishesClippedRaysWithEqualProjections() throws {
+        // The projection clamps both far planes to 1.0001. The cube's front
+        // face is 1.00005 m away, inside the ray interval for B alone.
+        func lens(_ far: Double) -> CameraData {
+            CameraData(projection: .perspective(focalLengthMM: 50), nearClip: 1, farClip: far)
+        }
+        let (first, second, source) = try matchedCameras(z: 2.00005, lens(1.00002), lens(1.00008))
+        let plan = PathTraceTilePlan(width: 256, height: 256, cropX: 128, cropY: 128, cropWidth: 1, cropHeight: 1,
+                                     transparentBackground: true, sourceIdentity: source)
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cpu = CPUPathTracer()
+        func alpha(_ shot: RenderPacket, cached: Bool, resumed: Int) throws -> Float {
+            var pixel: SIMD4<Float>?
+            let metrics = try cpu.renderTiles(packet: shot, settings: settings, plan: plan,
+                checkpointDirectory: cached ? folder : nil) { pixel = $0.beauty.first }
+            XCTAssertEqual(metrics.resumedTiles, resumed)
+            return try XCTUnwrap(pixel).w
+        }
+        XCTAssertEqual(try alpha(first, cached: true, resumed: 0), 0)
+        XCTAssertEqual(try alpha(second, cached: false, resumed: 0), 1)
+        XCTAssertEqual(try alpha(second, cached: true, resumed: 0), 1)
+        XCTAssertEqual(try alpha(second, cached: true, resumed: 1), 1)
+        XCTAssertEqual(try alpha(first, cached: true, resumed: 1), 0)
+    }
+
     func testRestartVerifiesPayloadAndIdentity() throws {
         let scene = DocumentSnapshot.makeDefault()
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)

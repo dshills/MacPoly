@@ -51,6 +51,12 @@ Choose `--eye right` to render the other eye. The equirectangular frame looks fo
 
 An omitted light reaches every receiver. An empty receiver list blocks that light everywhere. Generated placements use their host as receiver. Links are checked against the active scene lights and cannot be combined with the studio lighting override.
 
+### Resuming after a camera switch
+
+CPU and Metal tile checkpoints now include the evaluated camera position, axes, raw clip distances, orthographic width and focal length when depth of field is enabled. Older checkpoints are left on disk and skipped on the first render. Even a pinhole camera can have the same projection matrix as a camera with a different far clip. Equivalent pinhole views can still share new tiles.
+
+The CPU regression interrupts camera A after one of four tiles. A has a 36 mm lens on a 36 mm sensor and B uses 72 mm for both. At f/1 their framing matches but B has twice the aperture diameter. B reuses zero tiles, A resumes one, and a repeat of B resumes all four. Both images match independent fresh renders. With the aperture disabled the two views share all four tiles. A separate center ray checks a face 1.00005 m away. Far clips of 1.00002 m and 1.00008 m give identical projection matrices but the face must be visible only in the second render.
+
 ## Temporal integration
 
 The shutter opens on the requested frame and closes after the selected fraction of the next interval. The scheduler samples actual subframe ticks, including camera transforms, skinning, shapes and other deformation. Each time interval consumes a disjoint portion of the global sample range. The linear result is weighted by sample count and only a complete tile is checkpointed. This favors bounded memory over reusing animation samples across tiles. Time-discrete simulation fields retain their existing nearest-frame policy.

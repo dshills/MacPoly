@@ -143,7 +143,7 @@ public extension PathTraceTilePlan {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             var hash = SHA256()
-            let key = ["MacPoly.tiles.v1", PolyCoreModule.version, engine,
+            let key = ["MacPoly.tiles.v2", PolyCoreModule.version, engine,
                        sourceIdentity ?? packet.packetIdentity.uuidString,
                        String(packet.evaluatedTick), packet.clipID?.uuidString ?? ""]
             hash.update(data: try encoder.encode(key))
@@ -171,8 +171,15 @@ public extension PathTraceTilePlan {
             if !groups.isEmpty { hash.update(data: try encoder.encode(["light-groups.v1"] + groups)) }
             // Since then the processor keeps smoke in a layer of its own. Older tiles do not fit.
             if settings.enableAOVExport, engine.contains("cpu") { hash.update(data: try encoder.encode(["smoke-layer.v1"])) }
-            withUnsafeBytes(of: packet.activeCamera.projMatrix) { hash.update(bufferPointer: $0) }
-            withUnsafeBytes(of: packet.activeCamera.viewMatrix) { hash.update(bufferPointer: $0) }
+            // Projection can clamp the clip interval or hide a change in
+            // focal length paired with a matching change in sensor width.
+            // Include the independent ray inputs, even for unnamed overrides.
+            let camera = packet.activeCamera
+            let lens = settings.apertureFStop > 0 ? camera.focalLengthMM : nil
+            hash.update(data: try encoder.encode([camera.position, camera.forward, camera.up]))
+            hash.update(data: try encoder.encode([camera.near, camera.far, camera.orthoWidth, lens]))
+            withUnsafeBytes(of: camera.projMatrix) { hash.update(bufferPointer: $0) }
+            withUnsafeBytes(of: camera.viewMatrix) { hash.update(bufferPointer: $0) }
             let identity = hash.finalize().hexText
             let folder = url.appendingPathComponent(identity, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
