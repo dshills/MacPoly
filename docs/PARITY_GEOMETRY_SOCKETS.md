@@ -307,6 +307,8 @@ The order in which a missing value acquires its type matters. Join a numbered pa
 
 The [CPU regressions](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) compare both kinds of black in both socket orders before and after staged realization. A repeated row of 8,196 copies checks eight names, including values outside 0 to 1. Each name stores only four explicit colors. All eight share the same list of IDs for the earlier numeric defaults.
 
+Simulation checkpoints account for the alpha of each implicit color the field reads. A manual resume rejects a change from opaque to transparent black, and a disk bake recomputes it. Starting from clear and mixing halfway toward opaque black for two frames gives alpha 0.75. Starting from clear and mixing with transparent black leaves alpha 0. Changing the membership of an unused copy or editing an unrelated name leaves the checkpoint valid.
+
 In the shelf assembly, use **Store Value** on instances after each **Transform**. Keep the outer `Bank` field. Try each pair below in both socket orders, realizing everything together or first realizing one level. The [probe](../Scripts/Parity/geometry_shelves.py) creates each graph with MCP `geo_nodes_edit_graph` and sets the fields with `geo_nodes_edit_fields`. The Python equivalents are `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`.
 
 | Name | Left field | Right field | Expected result on each bank |

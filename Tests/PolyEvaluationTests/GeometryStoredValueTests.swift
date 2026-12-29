@@ -1296,6 +1296,70 @@ final class GeometryStoredValueTests: XCTestCase {
         XCTAssertEqual(stateless.checkpoint, reordered.checkpoint)
     }
 
+    func testSimulationTracksOnlyEffectiveSparseColorDefaults() throws {
+        let step = GeometryFieldGroup(id: "tint", name: "Tint", sockets: [
+            .init(id: "state", name: "Last", value: .color(.zero))
+        ], nodes: [.init("last", .input, key: "state"), .stored("coat", "Coat", .color),
+                   .init("half", .constant, value: .float(0.5)),
+                   .init("next", .mixColor, inputs: ["a": "last", "b": "coat", "factor": "half"])], output: "next")
+        let program = GeometryFieldProgram(nodes: [.init("zero", .constant, value: .color(.zero)),
+            .init("shade", .simulationZone, inputs: ["initial": "zero"], key: "tint")],
+            groups: [step], outputs: ["color": "shade"])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func run(opaque: [UInt64], joined: [UInt64] = [1, 2, 3], other: Double = 1,
+                 disk: Bool = false, resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+            let layer = StoredRowValues.Layer(rows: .init([1]), column: .colors([[0.5, 1, 0, 0.5]]),
+                                              joinedRows: .init(joined), opaqueZeroRows: .init(opaque))
+            let stored = StoredValueFlow.Held(rows: .init(layers: [
+                "Coat": layer, "Other": .init(rows: .init([1]), column: .uniform(.float(other)))
+            ]))
+            return try GeometryZoneSolver.inspect(program, domain: .instance, frame: 2, resume: resume,
+                                                   cache: disk ? SimulationCache(directory: directory) : nil,
+                                                   scene: nil, stored: stored) {
+                GeometryFieldContext(positions: [.zero, .one, .zero], ids: [2, 1, 3])
+            }
+        }
+
+        // Blending halfway from clear twice gives 3/4 of the input at each ID.
+        let clear = SIMD4<Double>.zero, black = SIMD4<Double>(0, 0, 0, 0.75), tagged = SIMD4<Double>(0.375, 0.75, 0, 0.375)
+        let first = try run(opaque: [2])
+        XCTAssertEqual(first.color, [black, tagged, clear])
+        XCTAssertEqual(try run(opaque: [2], disk: true).checkpoint, first.checkpoint)
+        let changed = try run(opaque: [3])
+        XCTAssertEqual(changed.color, [clear, tagged, black])
+        XCTAssertThrowsError(try run(opaque: [3], resume: first.checkpoint))
+        XCTAssertEqual(try run(opaque: [3], disk: true).color, changed.color)
+        // A row outside the joined component defaults to opaque black too.
+        XCTAssertEqual(try run(opaque: [], joined: [1, 3], resume: first.checkpoint).checkpoint, first.checkpoint)
+        XCTAssertThrowsError(try run(opaque: [], resume: first.checkpoint))
+        // An explicit row, an absent ID and an unrelated name cannot affect the simulation.
+        let same = try run(opaque: [99, 1, 2], joined: [99, 3, 1, 2], other: 2, resume: first.checkpoint)
+        XCTAssertEqual(same.checkpoint, first.checkpoint)
+    }
+
+    func testSparseDefaultDigestReadsOnlyAffectedInputsAndIncludesLastBatch() throws {
+        let ids = (1...16385).map(UInt64.init)
+        let program = GeometryFieldProgram(nodes: [.stored("coat", "Coat", .color)], outputs: ["color": "coat"])
+        let dense = StoredRowValues.Layer(rows: .init(ids), column: .uniform(.color(.one)))
+        let numeric = StoredRowValues.Layer(rows: .init([]), column: .ints([]), joinedRows: .init(ids))
+        func digest(_ layer: StoredRowValues.Layer, _ program: GeometryFieldProgram, needsIDs: Bool) throws -> Data {
+            var calls = 0
+            let result = try GeometryFieldInterpreter.storedInputDigest(program, domain: .instance, readerIDs: {
+                calls += 1
+                return ids
+            }) { .init(rows: .init(layers: ["Coat": layer, "Rate": numeric])) }
+            XCTAssertEqual(calls, needsIDs ? 1 : 0)
+            return result
+        }
+        _ = try digest(dense, program, needsIDs: false)
+        var sparse = StoredRowValues.Layer(rows: .init([]), column: .colors([]), joinedRows: .init(ids))
+        _ = try digest(sparse, growth(.instance), needsIDs: false)
+        let clear = try digest(sparse, program, needsIDs: true)
+        sparse.opaqueZeroRows = .init([16385])
+        XCTAssertNotEqual(try digest(sparse, program, needsIDs: true), clear)
+    }
+
     func testStoredVectorCheckpointIncludesTheLastPartialBatch() throws {
         var program = growth(.instance)
         program.groups[0].nodes[1] = .stored("direction", "Direction", .vec3)
