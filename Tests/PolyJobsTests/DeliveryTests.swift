@@ -37,12 +37,12 @@ final class DeliveryTests: XCTestCase {
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-vh")
+        XCTAssertEqual(identity(), previous + "/exr-vi")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-dh")
+        XCTAssertEqual(current, previous + "/exr-di")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
@@ -61,14 +61,14 @@ final class DeliveryTests: XCTestCase {
                                 current: RenderJobRequest.defaultRendererBuild)
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v7",
                                 current: RenderJobRequest.defaultRendererBuild)
-        // Traced frames also need the corrected GGX sampler.
+        // Traced frames also need the corrected camera rays.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "dg" : "vg")-\(digest)"
+            let previous = "\(base)-metal-visibility-\(denoise ? "dh" : "vh")-\(digest)"
             try checkDeliveryResume(previous: previous,
                                     current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
         }

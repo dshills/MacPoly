@@ -211,3 +211,45 @@ do {
     precondition(abs(exit.distance - 4.94736699310774) < 1e-12)
     print("Hypercar 351,1551 sample 1, entry 24 before exit 25", entry.distance, exit.distance)
 }
+
+// Hypercar 4K, (1880,1439), sample 1. The camera vector and Float dot
+// product were identical on M1 Pro and M4 Pro before normalization.
+do {
+    let raw = Vector(SIMD3<Float>(-622.5999145507812, -211.71287536621094, -758.5481567382812))
+    let squared = dot(raw, raw)
+    precondition(Float(squared) == 1007848.3125)
+    let unit = raw / sqrt(squared)
+    let old = Vector(SIMD3<Float>(-0.620171070098877, -0.21088695526123047, -0.755588948726654))
+    let corrected = Vector(SIMD3<Float>(-0.6201710104942322, -0.21088692545890808, -0.7555888891220093))
+    let reciprocal = Float(1 / sqrt(Double(Float(squared))))
+    precondition(Vector(SIMD3<Float>(raw) * reciprocal) == corrected)
+    precondition(length(corrected - unit) < length(old - unit))
+    // Test the actual reflected rays. Each intersects both triangles in
+    // Double, even though the earlier M1 traversal continued to the caliper.
+    let axes = simd_double3x3(columns: (
+        [0, -1, 0], Vector(SIMD3<Float>(0.95105654, 0, 0.309017)),
+        Vector(SIMD3<Float>(-0.309017, 0, 0.95105654))))
+    let offset = Vector(SIMD3<Float>(-2.905, -0.905, -3.43))
+    let local: [SIMD3<Float>] = [
+        [0.128807202, 0.049103603, 0.0194772203], [0.0948122293, 0.0437853374, 0.0446234532],
+        [0.103824638, 0.0437853374, 0.0141794235], [0.128807202, 0.0687911063, 0.0194772203]
+    ]
+    let v = local.map { axes * Vector($0) + offset }
+    let entry = Face(id: 2434, vertices: [v[3], v[0], v[2]])
+    let exit = Face(id: 2425, vertices: [v[0], v[1], v[2]])
+    let rays: [(Float, SIMD3<Float>)] = [
+        (-0.953973293, [-0.676735699, -0.713006377, 0.183441594]),
+        (-0.953973174, [-0.676735640, -0.713006318, 0.183441654])
+    ]
+    for (y, direction) in rays {
+        let origin = Vector(SIMD3<Float>(-2.8054204, y, -3.41700006))
+        let front = entry.intersectPlane(origin: origin, direction: Vector(direction))
+        let back = exit.intersectPlane(origin: origin, direction: Vector(direction))
+        precondition(front.facing < 0 && back.facing > 0)
+        precondition(front.distance > 0 && front.distance < back.distance)
+        precondition((1.0e-5...1.7e-5).contains(front.leastWeight))
+        precondition((1.8e-6...3.2e-6).contains(back.leastWeight))
+    }
+    print("Hypercar 1880,1439 sample 1, entry 2434 before exit 2425, camera errors",
+          length(old - unit), length(corrected - unit))
+}

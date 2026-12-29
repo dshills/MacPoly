@@ -240,6 +240,48 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testPrimaryCameraDirectionAtWheelSilhouette() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let source = PathTracerShaderSources.pathTracerMSL
+        XCTAssertEqual(source.components(separatedBy: "ptCameraDirection(pFar - pNear)").count - 1, 3)
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        let library = try device.makeLibrary(source: source + """
+
+        kernel void checkCameraDirection(device float3* rays [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+            rays[i] = ptCameraDirection(rays[i]);
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "checkCameraDirection")))
+        // Supply the captured vector at runtime to avoid constant folding.
+        let rays: [SIMD3<Float>] = [[-622.5999145507812, -211.71287536621094, -758.5481567382812],
+                                    .zero, [0, 1e-8, 0], [0, 3, 4]]
+        let buffer = try XCTUnwrap(device.makeBuffer(bytes: rays, length: rays.count * MemoryLayout<SIMD3<Float>>.stride,
+                                                      options: .storageModeShared))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let command = try XCTUnwrap(queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.dispatchThreads(.init(width: rays.count, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let result = buffer.contents().bindMemory(to: SIMD3<Float>.self, capacity: rays.count)
+        let v = SIMD3<Double>(rays[0])
+        let normSquared = v.x * v.x + v.y * v.y + v.z * v.z
+        let inverse = Float(1 / sqrt(Double(Float(normSquared))))
+        XCTAssertEqual(result[0], rays[0] * inverse)
+        XCTAssertEqual(result[1], [0, 0, -1])
+        XCTAssertEqual(result[2], [0, 0, -1])
+        XCTAssertEqual(result[3].y, 0.6, accuracy: 1e-7)
+        XCTAssertEqual(result[3].z, 0.8, accuracy: 1e-7)
+    }
+
     func testHairDirectionAndLightResponse() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires hardware Metal ray tracing.")
@@ -386,8 +428,8 @@ final class PathTraceTileTests: XCTestCase {
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
         // Seed stale Metal tiles from before the coincident shadow and embedded panel corrections.
-        let (old, new) = cpu ? ("v5", "v6") : ("v15", "v16")
-        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v23", "v24")
+        let (old, new) = cpu ? ("v5", "v6") : ("v16", "v17")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v24", "v25")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [

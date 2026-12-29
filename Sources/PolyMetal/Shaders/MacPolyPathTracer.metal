@@ -857,6 +857,17 @@ static inline float ptComputeHeightFogFactor(
 // Math, RNG, Stratification & Color Helpers
 // ============================================================================
 
+// The fast reciprocal square root can differ across GPUs even with
+// identical input. A small primary-ray error can move the next origin
+// across a silhouette in a mirror reflection. Keep all camera paths in sync.
+inline float3 ptCameraDirection(float3 v) {
+    float lenSq = dot(v, v);
+    if (lenSq > 1e-12f && isfinite(lenSq)) {
+        return v * precise::rsqrt(lenSq);
+    }
+    return float3(0.0f, 0.0f, -1.0f);
+}
+
 inline float3 ptSafeNormalize(float3 v, float3 fallback) {
     float lenSq = dot(v, v);
     if (lenSq > 1e-12f && isfinite(lenSq)) {
@@ -5042,7 +5053,7 @@ kernel void pathtrace_rows_kernel(
         }
     }
 
-    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+    float3 rayDir = ptCameraDirection(pFar - pNear);
     float3 rayOrigin = (isOrtho ? pNear : float3(0.0f)) + params.rayOriginOffset.xyz;
 
     if (kHasEnvEffects) {
@@ -6902,7 +6913,7 @@ fragment PTDepthOut pathtrace_depth_fragment(
     float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
     float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
     bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
-    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+    float3 rayDir = ptCameraDirection(pFar - pNear);
     float3 rayOrigin = isOrtho ? pNear : float3(0.0f);
 
     float3 hitPos = rayOrigin + rayDir * linearDist;
@@ -7171,7 +7182,7 @@ kernel void wf_bounce0(
             }
         }
 
-        float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+        float3 rayDir = ptCameraDirection(pFar - pNear);
         float3 rayOrigin = (isOrtho ? pNear : float3(0.0f)) + params.rayOriginOffset.xyz;
 
         if (kHasEnvEffects) {
