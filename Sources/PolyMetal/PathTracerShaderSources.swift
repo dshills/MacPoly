@@ -3752,6 +3752,25 @@ inline uint ptOppositeCorner(float2 uv) {
     return a <= min(uv.x, uv.y) ? 0u : (uv.x <= uv.y ? 1u : 2u);
 }
 
+// Welford's sample variance after adding a value to n previous samples.
+// A short moving average forgets rare bright paths and can stop too early.
+// Store sigma in the half guide with deterministic stochastic rounding:
+// a texture store alone always rounds down. Never advance the path RNG.
+inline float ptCalibratedSigma(float sigma, float delta, uint n, uint2 pixel) {
+    if (sigma >= 65504.0f) return 65504.0f;
+    float retained = float(n - 1u) / float(n);
+    float next = sqrt(retained * sigma * sigma + delta * delta / float(n + 1u));
+    if (!isfinite(next) || next >= 65504.0f) return 65504.0f;
+    half rounded = half(next);
+    if (float(rounded) == next) return next;
+    ushort bits = as_type<ushort>(rounded);
+    if (float(rounded) > next) --bits;
+    float lower = float(as_type<half>(bits));
+    float upper = float(as_type<half>(ushort(bits + 1u)));
+    float u = float(pcgHash(pixel.x ^ (pixel.y * 0x9e3779b9u) ^ (n * 0x85ebca6bu)) >> 8u) * 0x1p-24f;
+    return next - lower > u * (upper - lower) ? upper : lower;
+}
+
 // At a crossing two triangle interiors can round to one hit distance.
 // Measure the correction from the reported point in instance-relative
 // coordinates so adding a large world translation cannot erase the gap.
@@ -5074,7 +5093,7 @@ kernel void pathtrace_rows_kernel(
                 // Early samples deep in a crack can all be black. Give rare light paths time to arrive.
                 float prevMeanLum = ptLuminance(accBeauty.rgb);
                 float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
-                if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
+                if (accAlbedo.a < 65504.0f && relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
                     if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, params.sampleIndex);
                     return;
                 }
@@ -5125,7 +5144,7 @@ kernel void pathtrace_rows_kernel(
     if (!kBeautyOnly && !verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
-        if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
+        if (accAlbedo.a < 65504.0f && relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
             if (kHasAudit && visibilityMode == 1u && pending.x == curSample) pending.x |= kPTStopped;
             break;
         }
@@ -6644,7 +6663,7 @@ kernel void pathtrace_rows_kernel(
     }
 
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
-    // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
+    // aovAlbedo.a tracks the standard deviation estimate for adaptive sampling
     if (kHasPasses && !wroteShaderPasses && params.passInfo.x > 12u) {
         ptShaderPasses(passes,shaderCode,params,gid,curSample,false,0u,groupStart,float3(0),float3(0),
                        0.f,0.f,float2(0),float3(0),float3(0));
@@ -6662,16 +6681,16 @@ kernel void pathtrace_rows_kernel(
         float4 prevBeauty = accBeauty;
         accBeauty = mix(prevBeauty, sampleBeauty, w);
 
-        float sampleLum = min(ptLuminance(radiance), 64.0f);
-        float prevLum = min(ptLuminance(prevBeauty.rgb), 64.0f);
+        float sampleLum = ptLuminance(radiance);
+        float prevLum = ptLuminance(prevBeauty.rgb);
         float absDiff = abs(sampleLum - prevLum);
-        float nextSigma = (curSample == 1u)
+        float nextSigma = units ? ptCalibratedSigma(accAlbedo.a, absDiff, curSample, gid + params.tileInfo.xy) : (curSample == 1u)
             ? (absDiff * 1.2533f)
             : mix(accAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
         // The first samples can all meet the same layer of a cloud and look finished. Such a pixel needs about 256 of them,
         // or it stands out as a dot in the plain color of one layer.
         if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(accBeauty.rgb), 0.08f));
-        accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f));
+        accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, units ? 65504.0f : 128.0f));
         accNormal = mix(accNormal, primaryNormal, w);
         accDepth = mix(accDepth, primaryDepth, w);
     }
@@ -7263,7 +7282,7 @@ kernel void wf_bounce0(
             float4 accA = aovAlbedo.read(gid);
             float prevMeanLum = ptLuminance(accB.rgb);
             float relStdErr = accA.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
-            if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accB.a > 0.0f && params.sampleIndex < 128u)) {
+            if (accA.a < 65504.0f && relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accB.a > 0.0f && params.sampleIndex < 128u)) {
                 pathRng[pathId].w = 0u;
                 break;
             }
@@ -9679,14 +9698,14 @@ kernel void wf_accumulate(
             float4 prevBeauty = accBeauty;
             accBeauty = mix(prevBeauty, sampleBeauty, w);
 
-            float sampleLum = min(ptLuminance(radiance), 64.0f);
-            float prevLum = min(ptLuminance(prevBeauty.rgb), 64.0f);
+            float sampleLum = ptLuminance(radiance);
+            float prevLum = ptLuminance(prevBeauty.rgb);
             float absDiff = abs(sampleLum - prevLum);
-            float nextSigma = (curSample == 1u)
+            float nextSigma = units ? ptCalibratedSigma(accAlbedo.a, absDiff, curSample, gid + params.tileInfo.xy) : (curSample == 1u)
                 ? (absDiff * 1.2533f)
                 : mix(accAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
             if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(accBeauty.rgb), 0.08f));
-            accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f));
+            accAlbedo = float4(mix(accAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, units ? 65504.0f : 128.0f));
             accNormal = mix(accNormal, primaryNormal, w);
             accDepth = mix(accDepth, primaryDepth, w);
         }
