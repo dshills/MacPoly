@@ -58,6 +58,17 @@ class ReflectedSamples(unittest.TestCase):
             ("1631,1552,1,1", 0), ("3187,159,1,1", 3)) for _ in range(3)])
         self.assertEqual(json.loads((self.out / "report.json").read_bytes())["channels"], 53)
 
+    def testWatchChecksEverySampleAndBothCoordinates(self):
+        with patch.object(probe.subprocess, "run", side_effect=self.render) as launch:
+            probe.run(self.cli, self.out, 1, watch=True)
+        self.assertEqual(self.calls, [(crop, sample) for crop in ("1967,1324,1,1", "2023,536,1,1")
+                                     for sample in range(4) for _ in range(2)])
+        for call in launch.call_args_list:
+            self.assertEqual(call.args[0][2].name, "CinematicWatchMacro.macpoly")
+        report = json.loads((self.out / "report.json").read_bytes())
+        self.assertEqual(report["scene"], "CinematicWatchMacro")
+        self.assertEqual(len(report["samples"]), 8)
+
     def testAnyChangedWordFailsAndIdentifiesItsPass(self):
         original = self.planes
 

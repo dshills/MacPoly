@@ -1,4 +1,4 @@
-"""Repeat five 4K Hypercar reflection samples with Blender's bundled Python."""
+"""Repeat 4K Hypercar or Watch samples with Blender's bundled Python."""
 import argparse
 import json
 import os
@@ -14,6 +14,7 @@ from verify import file_hash
 
 # Full-frame coordinates from the top left, followed by the zero-based sample index.
 SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1), (1631, 1552, 0), (3187, 159, 3))
+WATCH = tuple((x, y, sample) for x, y in ((1967, 1324), (2023, 536)) for sample in range(4))
 COMPONENTS = {
     "RGBA": "Combined CryptoObject00 CryptoMaterial00",
     "RGB": "Albedo Direct Indirect Glossy Transmission Emission Volume Shadow Diffuse",
@@ -42,8 +43,8 @@ def decode(path):
         return bits
 
 
-def capture(cli, path, x, y, sample):
-    args = [cli, "render-tiles", ROOT / "Examples/HypercarStudioReveal.macpoly",
+def capture(cli, path, x, y, sample, scene):
+    args = [cli, "render-tiles", ROOT / f"Examples/{scene}.macpoly",
             "--engine", "metal", "--frame", "0", "--width", "3840", "--height", "2160",
             "--crop", f"{x},{y},1,1", "--tile-size", "256", "--spp", "1", "--sample-start", str(sample),
             "--bounces", "4", "--passes", "--no-denoise", "--output", path, "--json"]
@@ -58,20 +59,22 @@ def capture(cli, path, x, y, sample):
     return receipt["documentHash"], decode(path)
 
 
-def run(cli, out, repeats):
+def run(cli, out, repeats, watch=False):
     require(repeats >= 1, "At least one repeat is required")
     out.mkdir(parents=True, exist_ok=False)
-    report = dict(cliSHA256=file_hash(cli), repeats=repeats, channels=len(CHANNELS), samples=[])
-    surfaces = set()
-    for x, y, sample in SAMPLES:
+    scene = "CinematicWatchMacro" if watch else "HypercarStudioReveal"
+    samples = WATCH if watch else SAMPLES
+    report = dict(scene=scene, cliSHA256=file_hash(cli), repeats=repeats, channels=len(CHANNELS), samples=[])
+    surfaces = {}
+    for x, y, sample in samples:
         changes = {}
         for index in range(repeats + 1):
             path = out / f"{x}-{y}-s{sample}-{index}.exr"
-            document, bits = capture(cli, path, x, y, sample)
+            document, bits = capture(cli, path, x, y, sample, scene)
             require(report.setdefault("documentHash", document) == document, f"{path} document changed")
             if index == 0:
                 baseline = bits
-                surfaces.add((bits["ViewLayer.ObjectID.ID"], bits["ViewLayer.Depth.Z"]))
+                surfaces.setdefault((x, y), set()).add((bits["ViewLayer.ObjectID.ID"], bits["ViewLayer.Depth.Z"]))
                 continue
             diff = {name: word for name, word in bits.items() if word != baseline[name]}
             if diff:
@@ -80,7 +83,10 @@ def run(cli, out, repeats):
         report["samples"].append(dict(x=x, y=y, sampleStart=sample, baselineBits=baseline,
                                       changedBits=changes, changedPasses=passes))
         print(f"({x},{y}) sample {sample}, {len(changes)}/{repeats} repeats changed", *passes, flush=True)
-    require(len(surfaces) == len(SAMPLES), "Expected five distinct primary hits")
+    # Subpixel samples can repeat a primary hit at one location. Detect
+    # duplicate crops across different locations even in that case.
+    require(len(set().union(*surfaces.values())) == sum(map(len, surfaces.values())),
+            "Expected distinct primary hits across coordinates")
     require(file_hash(cli) == report["cliSHA256"], "CLI changed")
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     require(not any(row["changedBits"] for row in report["samples"]),
@@ -92,5 +98,6 @@ if __name__ == "__main__":
     parser.add_argument("cli", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--repeats", type=int, default=7, help="Fresh launches after each initial sample")
+    parser.add_argument("--watch", action="store_true", help="Check all four samples of both variable Watch pixels")
     args = parser.parse_args()
-    run(args.cli.resolve(), args.out.resolve(), args.repeats)
+    run(args.cli.resolve(), args.out.resolve(), args.repeats, args.watch)

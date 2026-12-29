@@ -561,3 +561,20 @@ With the revised shader alongside a private Release CLI, six launches per sample
 On the M4 Pro, 40 fresh Release EXR launches were repeatable. The five samples matched the previous M4 shader across all 53 channels. At (1631, 1552) the M4 second reflected ray starts a few Float steps away from the M1 ray. Reconstructing this ray independently gives minimum weights of −0.000210 and −0.0000638. It misses both triangles, consistent with the recorded M4 miss. Repeating the same build on one device does not establish identical radiance between GPU generations.
 
 The four Release scenes at 1080p and 4K passed 24 full-frame repeats, eight crops and eight checkpoint resumes. Each full image matched its earlier M4 reference byte for byte after decoding. The 31 wing crops also agreed.
+
+### Watch primary hits on M1
+
+The earlier tile failures and these two individual pixels have different signatures. On M1 mini, three fresh 4K Watch frames with the embedded shader differed by one or two pixels. The checkpoint resume matched all 135 tiles, and the original suspect regions agreed on both grids. The two individual pixels varied in fresh process crops with both the old and new shared-edge rules. The M1 Pro also reproduced the variation.
+
+| Pixel | Sample | Instance / submesh | Competing primary triangles | Observed full-frame RGB |
+|---|---|---|---|---|
+| (1967, 1324) | 0 | 42 / 63 | 9, 130 | 3, 14, 64 or 3, 14, 65 |
+| (2023, 536) | 3 | 38 / 59 | 47, 263 | 37, 42, 81 or 37, 40, 79 |
+
+Both alternatives at each location report the same Float distance on M1. At (1967, 1324) the hit falls inside both triangles, away from a shared edge. The primary visibility check sees a surface in either case. On M4 Pro, five launches for each of the eight samples agreed on all 53 channels. Keep a strict comparison for each device. A stable checkpoint resume alone cannot detect this failure.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/reflected_samples.py "$cli" .build/watch-samples --watch --repeats 7
+```
