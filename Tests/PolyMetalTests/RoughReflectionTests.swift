@@ -326,7 +326,10 @@ final class RoughReflectionTests: XCTestCase {
         // First case approximates the Hypercar 4K brake reflection at (1880, 1439).
         let camera = SIMD4<Float>(0.62017102, 0.21088694, 0.75558891, 0.09)
         var cases: [(SIMD4<Float>, SIMD2<Float>)] = [(camera, [0.98260647, 0.42830348])]
-        let views: [SIMD4<Float>] = [[0, 0, 1, 0.09], camera, [-0.59997, 0.79996, 0.01, 0.25]]
+        // The clearcoat floor can lose the tilt even when the sampled reflection exits.
+        let coat = SIMD4<Float>(camera.x, camera.y, camera.z, 0.0025)
+        cases.append((coat, [0.9999847412109375, 0.7497938871383667]))
+        let views: [SIMD4<Float>] = [[0, 0, 1, 0.09], camera, coat, [-0.59997, 0.79996, 0.01, 0.25]]
         for view in views {
             for u in [0, 0.5, 0.9999, Float(1).nextDown] {
                 for i in 0..<8 { cases.append((view, [u, Float(i) / 8])) }
