@@ -22,11 +22,11 @@ SCENES = {
 TRIALS = {"cycles": (6041, 6042), "macpoly": (0, 8192)}
 
 
-def render(name, folder, engine, trial, cli, blender):
-    stem = folder / f"{engine}-256-{trial}"
+def render(name, folder, engine, trial, cli, blender, *, spp=256):
+    stem = folder / f"{engine}-{spp}-{trial}"
     image = stem.with_suffix(".exr")
     require(not any(folder.glob(stem.name + ".*")), f"Existing trial {stem}")
-    args = command(engine, 256, trial, image, cli, blender)
+    args = command(engine, spp, trial, image, cli, blender)
     if engine == "macpoly":
         args[2] = folder / (name + ".macpoly")
         args.extend(["--frame", "0"])
