@@ -4,11 +4,11 @@ A shot is ready when it survives editing, reopen, rendering and delivery for its
 
 | Challenge | Reproduced | Next acceptance test |
 | --- | --- | --- |
-| [Hypercar in motion](CHALLENGE_CAR.md) | A six-part bake preserved 39 meshes, 8 images and all 200 wheel and brake transforms. Blender checked 10,220 patterned triangle centers. | The rebuilt lights passed within 0.085% on diffuse probes. Inspect moving reflections and resizing. |
-| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The receipt passed on M4 and M1. Trace the chapter ring’s indirect lighting, then check the native UI, scripting and focus animation. |
-| [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | The mini passed the glass check. Resolve the tabletop, rug and wall print paths before comparing converged lighting. |
-| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. Blender recovered 645 and 731 trees, with stable placements and colors. | Blender switches from 645 to 731 trees at frame 10. Verify intermediate growth and editing across tint variants. |
-| [Mira character motion](CHALLENGE_CHARACTER.md) | A 20° wrist edit survived export back from Blender, native import and reopen. Errors stayed below 0.0016 mm at 153 edited and 8,625 unchanged joint positions. | Standing clips stayed below 0.004 mm of lateral slip. Check walking, rig controls, skin weights and shading. |
+| [Hypercar in motion](CHALLENGE_CAR.md) | All four 768-sample neutral frames passed 5% RMS. The six-part bake preserved 39 meshes, 8 images and 200 wheel and brake transforms. | Reduce time to target and verify moving reflections on the original materials. |
+| [Watch macro](CHALLENGE_WATCH.md) | Both 96-sample neutral trials passed 5% RMS. Two reflected-ray controls repeated on M4. | Trace chapter-ring indirect light and check the focus move in the UI and scripting. |
+| [Lounge relighting](CHALLENGE_LOUNGE.md) | The mini matched the nearer surface at the book, glass, tabletop, rug and print. The two lighting edits survived save and reopen. | Reduce replay cost and compare the edited lighting at convergence. |
+| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. The Blender visibility bake matched 81 native growth samples in both seek directions, from 645 to 731 trees. | Verify editing across tint variants and animated delivery beyond the visibility bake. |
+| [Mira character motion](CHALLENGE_CHARACTER.md) | The wrist edit survived round trip. Whole-frame contact passed, but the original Wave slipped 0.128 mm laterally and drifted 0.224 mm vertically between frames. | Keep the 0.1 mm limit. Isolate hip interpolation and foot IK before broader motion checks. |
 
 The four workstreams now share these shots. Rendering checks quality and repeatability. Modeling checks dimensions, assembly and edits. Procedural evaluation checks growth, animation and scale. Exchange checks the receiving application's result and explicit losses. Measure end-to-end authoring time, interactive response and memory in both apps before ranking them. Native UI, MCP and scripting still need equivalent edit, persistence and rejection checks.
 
@@ -88,6 +88,33 @@ Each scene has a separate reference, the mean of two Cycles 5.3 Metal frames at 
 The M4 Pro used the same `ee0c3f245` binary as the isolated comparison, before the book and glass fixes. The two engines ran serially. Background CPU work continued. An interrupted Lounge sweep was discarded and rerun. Two timings give limited precision. At 1,024 requested samples the two Hypercar trials took 39.13 and 19.74 s, with errors of 5.977% and 5.995%. At 256 the errors were 8.132% and 7.968%, so only one passed 8%. Inspect bias and sampling behavior before increasing budgets. MacPoly can stop sampling adaptively above 256 under calibrated lighting.
 
 Both engines used 64, 128 and 256 requested samples. The extra 512 and 1,024 MacPoly runs followed misses at the 5% target. No interpolation was used. Half the RMS distance between reference frames, normalized by the mean’s RMS, estimates noise in the reference mean at 1.26% for Hypercar, 0.80% for Watch and 0.68% for Lounge. No noise correction was subtracted. Cycles defines this particular target and can share systematic errors with its own reference. These are neutral controls. Original materials, postprocessing and artist preferences require separate checks.
+
+## Calibrated variance and ray replay
+
+These follow-up measurements use the same 5% target, controls and two Cycles references per scene as above. The M4 Pro Release CLI from `bb01a6928` (SHA-256 prefix `b14df6d80e00`) used the final shader from `46dd51b8f` (`64a980c9846e`) alongside the executable. Only the shader and its embedded copy changed between these pins. The GPU jobs ran serially with CPU work in the background. Wall times are sensitive to load. Each pair uses distinct sample ranges. The second sweep tests lower budgets and repeats Hypercar at 768 with fresh sample addresses.
+
+| Neutral shot | Sweep | Samples | Individual relative RMS | Median seconds | Both ≤ 5% |
+| --- | --- | ---: | ---: | ---: | --- |
+| Hypercar | Initial | 768 | 4.931%, 4.945% | 17.35 | Yes |
+| Hypercar | Initial | 1024 | 4.506%, 4.518% | 21.67 | Yes |
+| Hypercar | Follow-up | 640 | 5.301%, 5.314% | 17.89 | No |
+| Hypercar | Follow-up | 704 | 5.136%, 5.103% | 17.11 | No |
+| Hypercar | Follow-up | 768 | 4.963%, 4.938% | 19.16 | Yes |
+| Watch | Initial | 128 | 4.080%, 4.027% | 3.27 | Yes |
+| Watch | Follow-up | 96 | 4.630%, 4.635% | 2.80 | Yes |
+| Lounge | Initial | 512 | 3.580%, 3.415% | 11.86 | Yes |
+| Lounge | Follow-up | 320 | 4.239%, 4.295% | 9.29 | Yes |
+
+Hypercar's two 768-sample pairs both passed. Neither 704-sample frame did. Cycles still reached 5% in 2.89 s at 256 on this control. The [Hypercar analysis](CHALLENGE_CAR.md) separates sample noise from the persistent difference around the front bodywork. [Lounge repeatability](CHALLENGE_LOUNGE.md) measures the cost of checking ambiguous hits on the original assets. The neutral timing runs cannot establish full material parity.
+
+Use the previous quality run as the input directory and a fresh directory for each sweep. For the tracked Release build, use its embedded shader. Omit `--render "$cli"` from each invocation to recheck the saved trials against the recorded EXRs, settings and receipts. Each sweep reports its own first passing sample count.
+
+```sh
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/challenge_transport_tests.py
+"$py" -B Scripts/Parity/challenge_transport.py "$root" .build/transport --render "$cli"
+"$py" -B Scripts/Parity/challenge_transport.py "$root" .build/transport-followup --bracket --render "$cli"
+```
 
 ## First M4 Pro results
 

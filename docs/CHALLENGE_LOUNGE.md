@@ -95,3 +95,31 @@ The experimental shader (`94a1dcb641cf`) passed four captures at each known book
 | Camera fix | 18.452 | 18.226 |
 
 Both within-shader pairs matched in this run. The cross-shader difference was one green level at (850, 660). Mean wall time rose from 18.410 s to 22.424 s (+21.8%). The experiment remains unpublished. A narrower approach must consider both possible starting faces in both row and wavefront tracing, while avoiding a second traversal for unrelated rays.
+
+## Replaying both sides of a reflected crossing
+
+The captured ray and throughput agreed up to the disputed surface. The rug ray reached a shared directed edge without a transmission flag. The print and tabletop rays each reached two triangle interiors with the same rounded depth, one marked for coplanar stacks and one unmarked. The nearer triangle belongs to a different class in each shot, so prioritizing either class would be wrong.
+
+| Pixel | Sample start | Nearer primitive | Other primitive | Depth gap |
+| --- | ---: | ---: | ---: | ---: |
+| Tabletop (850, 660) | 1 | 1627 | 1633 | 0.105 µm |
+| Area rug (1114, 795) | 8 | 6 | 28 | 0.128 µm |
+| Wall print (1301, 215) | 3 | 1473 | 1451 | 0.379 µm |
+
+Run the double-precision plane checks independently of Metal. The launch checks below require exact agreement across the 17 × 17 crop in all 53 channels. They test repeatability. The mini also compared the center with forced near-hit captures.
+
+```sh
+xcrun swift Scripts/Parity/reflections.swift
+"$py" -B Scripts/Parity/challenge_lounge_seam.py "$cli" .build/lounge-rug --launches 6 --probe 1114 795 8 6
+"$py" -B Scripts/Parity/challenge_lounge_seam.py "$cli" .build/lounge-print --launches 6 --probe 1301 215 3 6
+"$py" -B Scripts/Parity/challenge_lounge_seam.py "$cli" .build/lounge-table --launches 6 --probe 850 660 1 6
+"$py" -B Scripts/Parity/challenge_lounge_seam.py "$cli" .build/lounge-glass-six --launches 6 --probe 840 615 10 6
+```
+
+The CPU retains stack membership and adds a separate bit for potential crossings on both sides. Dense parts fall back to broad replay. The shader compares only a single eligible pair in the same instance and slot at identical float depth, with both interiors away from the edge. The forced-seed test exercises the actual row and wavefront paths. Its first run caught a wavefront specialization that queued the rays but skipped the comparison.
+
+On M4 Pro at `f4740d321`, six launches at each of the five locations repeated exactly. On the M1 mini, the interleaved Release candidate with shader `7e598a386676` matched 40 of 40 near-hit controls and repeated all three raw frames and both denoised frames. The preceding glass fix varied by one green level at the tabletop. At 1600 × 900, 16 samples and six bounces, the two warm pairs averaged 18.902 s for the glass fix and 21.460 s with the crossing masks (+13.5%). This is a cost, even though the earlier broad replay experiment cost more. The timing baselines differ.
+
+The combined shader `64a980c9846e` adds calibrated variance and requires the second triangle's candidate bit as well. All 20 mini checks matched the nearer-hit controls. An experiment that moved the two query helpers out of line changed 13,793 pixels in the warm-up. It was rejected.
+
+On the mini the combined shader used a Release host based on `3c862665e` with the interleaved CPU masks (CLI `36224008`). The full three raw and two denoised PNGs matched the corresponding corrected controls byte for byte. Warm raw mean wall and tracing times were 21.527 and 21.244 s. The denoised frames took 34.486 and 28.032 s. The rejected experiment repeated the same 13,793 changed pixels and averaged 21.678 s. These checks isolate the shader and mask on M1. They do not qualify a complete application build on that machine.
