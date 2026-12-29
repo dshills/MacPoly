@@ -760,17 +760,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
             return values
         }
-        var cropped: [String: [SIMD4<Float>]] = [:]
-        for (name, plane) in passes?.readback() ?? [:] {
-            if n == plane.count { cropped[name] = plane; continue }
-            var pixels: [SIMD4<Float>] = []
-            pixels.reserveCapacity(n)
-            for row in y..<(y + work.height) {
-                let start = row * beauty.width + x
-                pixels.append(contentsOf: plane[start..<(start + work.width)])
-            }
-            cropped[name] = pixels
-        }
+        let cropped = passes?.readback(region: region) ?? [:]
         let full = tile.readback == .full
         var rgba = [UInt8]()
         if tile.readback != .linearDisplay {

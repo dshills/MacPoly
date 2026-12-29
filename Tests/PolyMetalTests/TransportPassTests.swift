@@ -13,6 +13,38 @@ final class TransportPassTests: XCTestCase {
         return try MetalPathTracer(device: device)
     }
 
+    func testTransportCropPreservesPlaneBitsAndOwnsOutput() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal is unavailable.") }
+        let packet = ShaderPassFixture.packet(try ShaderPassFixture.scene())
+        let shader = try ShaderPassProgram(packet: packet, enabled: true)
+        let names = PTTransportPasses.names + shader.outputs.map(\.name)
+        let passes = try PTTransportPasses(device: device, width: 13, height: 9, enabled: true,
+                                            calibrated: false, shader: shader)
+        let source = passes.buffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
+        let count = names.count * 13 * 9
+        func sample(_ index: Int) -> SIMD4<Float> {
+            // IDs may be NaN payloads or signed zero. Check exact bits.
+            SIMD4(Float(bitPattern: 0x7fc00000 | UInt32(index)), Float(index), -Float(index), -0.0)
+        }
+        for i in 0..<count { source[i] = sample(i) }
+        let rects = [(0,0,13,9), (0,2,13,4), (3,1,7,5), (12,8,1,1), (0,0,3,9), (5,4,8,5)]
+        let copies = rects.map { passes.readback(region: MTLRegionMake2D($0.0, $0.1, $0.2, $0.3)) }
+        for i in 0..<count { source[i] = .zero }
+        for ((x, y, w, h), copy) in zip(rects, copies) {
+            XCTAssertEqual(Set(copy.keys), Set(names))
+            for (plane, name) in names.enumerated() {
+                let pixels = try XCTUnwrap(copy[name])
+                XCTAssertEqual(pixels.count, w * h)
+                for (j, pixel) in pixels.enumerated() {
+                    let expected = sample((plane * 9 + y + j / w) * 13 + x + j % w)
+                    for k in 0..<4 { XCTAssertEqual(pixel[k].bitPattern, expected[k].bitPattern) }
+                }
+            }
+        }
+        let off = try PTTransportPasses(device: device, width: 13, height: 9, enabled: false, calibrated: false)
+        XCTAssertTrue(off.readback(region: MTLRegionMake2D(0, 0, 13, 9)).isEmpty)
+    }
+
     func testSkinSpreadsDiffuseButPreservesGlossy() throws {
         let renderer = try tracer()
         let card = MeshHandle.cube(size: [0.06, 0.06, 0.02])
