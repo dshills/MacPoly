@@ -324,16 +324,29 @@ MACPOLY_W05_SELECTION=1 xcrun xctest \
   .build/DerivedData/Build/Products/Debug/PolyMetalTests.xctest
 ```
 
-The first and last cubes are A and B. C and D straddle the middle row boundary. Starting with no selection, the test selects A, B, A, C, D, B, B and clears the selection. Each pick supplies the stable ID for the next evaluation. The test checks every copy’s transient ID and selection bit, the selected matrix, rejection of stale pick results and reuse of the prototype. A recently used selection must reuse the existing placement page while it fits in the cache.
+The first and last cubes are A and B. C and D straddle the middle row boundary. Starting with no selection, the test selects A, B, A, C, D, B, B and clears the selection. Each pick supplies the stable ID for the next evaluation. The test checks all pick IDs and CPU selection flags, the selected matrix and index, rejection of stale pick results and reuse of the prototype. It requires a single placement upload across all nine states.
 
-On `2367dad5f` with this test, all three sizes passed on the M4 Pro. Mesh evaluations, display triangulations and additional mesh uploads stayed at zero after the initial packet. The following timings are wall-clock medians from one Debug run, excluding the initial load. The offscreen pick time includes waiting for the Metal ID pass and reading back its pixels. Upload totals include the initial page and count bytes written to shared Metal buffers. MB means 1,000,000 bytes.
+Geometry Nodes now provides the selected copy’s index during packet assembly. Metal uses its pick ID for each draw so a change of selection leaves the placement buffer intact. This also works when positive and negative determinants draw in separate groups. Host selection still applies to the whole batch. Manual batches, particles and ambiguous selections keep the per-copy selection bits. Camera movement preserves the page. Changes to prototype geometry, local transforms, colors, stable IDs or the starting pick ID invalidate it.
 
-| Copies | Packet | New page | Cached page | Offscreen pick | Total uploaded | Peak cached |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100,000 | 10.23 ms | 27.56 ms | 7.5 µs | 4.52 ms | 40 MB | 40 MB |
-| 1,000,000 | 103.21 ms | 301.24 ms | 14 µs | 25.67 ms | 560 MB | 240 MB |
+Two smaller Metal tests check the visible highlight with the first upload already selected, then change the selection, select the entire host, clear it and move the camera. They also cover hidden objects, an earlier object shifting the pick range and edits to the prototype, transform and tint.
 
-Selection still changes the batch generation. A different selection can therefore rebuild a full page even when all transforms and pick IDs stay fixed. Only three 80 MB pages fit in the 256 MiB placement cache. At one million copies, returning to A and immediately repeating B each reused a page. Returning to B after D and clearing the selection each cost another 80 MB. The two large cases together took 8.437 seconds with peak process RSS of 920,289,280 bytes. These measurements exclude interactive presentation and Blender comparisons. The test imposes no timing threshold.
+| Copies | Uploaded before | Uploaded now | Peak cached before | Peak cached now |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 40 MB | 8 MB | 40 MB | 8 MB |
+| 1,000,000 | 560 MB | 80 MB | 240 MB | 80 MB |
+
+The M4 Pro ran the baseline on `2367dad5f` with the original test and the revised version on `09198f59c` with the page reuse change. Totals include the initial page and count bytes written to shared Metal buffers. MB means 1,000,000 bytes. The original cache fit three 80 MB pages under its 256 MiB limit. Returning to B after D and clearing the selection each cost another 80 MB. Neither action now uploads a page. Mesh evaluations, display triangulations and additional mesh uploads stayed at zero after the initial packet.
+
+The following wall-clock medians exclude the initial load. A pick includes waiting for the Metal ID pass and reading back its pixels. Both runs used Debug builds and include no interactive presentation or Blender comparison.
+
+| Copies | Run | Packet | New page | Cached page | Offscreen pick |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 100,000 | Before | 10.23 ms | 27.56 ms | 7.5 µs | 4.52 ms |
+| 100,000 | Now | 10.45 ms | — | 12.5 µs | 4.71 ms |
+| 1,000,000 | Before | 103.21 ms | 301.24 ms | 14 µs | 25.67 ms |
+| 1,000,000 | Now | 187.10 ms | — | 14 µs | 38.56 ms |
+
+The two large cases together took 8.437 seconds before and 7.713 seconds now. Peak process RSS was 920,289,280 and 408,010,752 bytes respectively. Packet assembly still visits each placement. In the revised million-copy run, packet time ranged from 98 to 353 ms and pick time from 11 to 186 ms. These are single-run observations. The test imposes no timing threshold.
 
 ### When only one branch stores a name
 

@@ -201,6 +201,14 @@ public struct RenderInstanceBatch: Sendable, Equatable {
     public let prototype: RenderInstance
     public let placements: [RenderPlacement]
     public let generation: UInt64
+    /// Only evaluated sets with contiguous pick IDs and at most one focused copy
+    /// can separate selection from the immutable placement records.
+    public struct SharedPlacements: Sendable, Equatable {
+        public let generation: UInt64
+        public let selectedIndex: Int?
+    }
+    public internal(set) var sharedPlacements: SharedPlacements?
+
     /// Placed by a particle emitter, so there can be very many that touch by chance.
     public let isParticles: Bool
 
