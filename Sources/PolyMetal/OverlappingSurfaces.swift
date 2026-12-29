@@ -40,6 +40,8 @@ struct OverlappingSurfaces {
     static func transportMarks(_ parts: [Part]) -> [[UInt32]] {
         let original = marks(parts)
         var budget = 8_000_000
+        // Once this optional refinement runs out, keep the broad-phase results.
+        var planeChecks = 100_000
         return parts.indices.map { index in
             let bits = original[index]
             guard !bits.isEmpty else { return [] }
@@ -51,7 +53,7 @@ struct OverlappingSurfaces {
             // Dense or oversized parts must fall back to querying every hit,
             // never to a partial mask. Keep padding bits clear.
             if count > 524_288 || budget < count ||
-                !crossings(part, bits, marked, &words, &budget) {
+                !crossings(part, bits, marked, &words, &budget, &planeChecks) {
                 for i in bits.indices { words[2*i+1] = .max }
                 words[words.count-1] >>= (32 - count % 32) % 32
             }
@@ -62,10 +64,53 @@ struct OverlappingSurfaces {
     private struct Box {
         let low, high: SIMD3<Float>
         let triangle: Int
+        let flatAxis: Int
+    }
+
+    /// Large flat walls can share a corner but cover nearly identical boxes.
+    /// Only refine pairs in exactly the same axis-aligned plane. Test their
+    /// padded interiors along the six in-plane edge normals.
+    private static func separated(_ part: Part, _ a: Box, _ b: Box) -> Bool {
+        let axis = a.flatAxis
+        func vertex(_ triangle: Int, _ corner: Int) -> SIMD4<Float> {
+            let i = part.indices.startIndex + 3 * triangle + corner
+            return part.vertices[Int(part.indices[i])].positionAndU
+        }
+        guard vertex(a.triangle, 0)[axis] == vertex(b.triangle, 0)[axis] else { return false }
+        typealias Point = SIMD2<Double>
+        typealias Face = (Point, Point, Point)
+        func face(_ triangle: Int) -> Face {
+            func point(_ corner: Int) -> Point {
+                let p = vertex(triangle, corner)
+                return Point(Double(p[(axis + 1) % 3]), Double(p[(axis + 2) % 3]))
+            }
+            return (point(0), point(1), point(2))
+        }
+        func padding(_ f: Face) -> Point {
+            let extent = simd_max(abs(f.0), simd_max(abs(f.1), abs(f.2)))
+            return extent * (16 * Double(Float.ulpOfOne)) + Point(repeating: 1e-6)
+        }
+        let p = face(a.triangle), q = face(b.triangle)
+        let pad = padding(p) + padding(q)
+        func gap(_ edge: Point) -> Bool {
+            let normal = Point(-edge.y, edge.x)
+            func interval(_ f: Face) -> (low: Double, high: Double) {
+                let values = SIMD3(simd_dot(f.0, normal), simd_dot(f.1, normal), simd_dot(f.2, normal))
+                // Same barycentric inset as the boxes. Each projected vertex
+                // gets 0.00025 of the other two and retains 0.9995 of itself.
+                let shift = values.sum() * 0.00025
+                return (values.min() * 0.99925 + shift, values.max() * 0.99925 + shift)
+            }
+            let x = interval(p), y = interval(q)
+            let margin = simd_dot(pad, abs(normal)) + 0.0005 * simd_length(normal)
+            return x.low - y.high > margin || y.low - x.high > margin
+        }
+        return gap(p.1 - p.0) || gap(p.2 - p.1) || gap(p.0 - p.2) ||
+               gap(q.1 - q.0) || gap(q.2 - q.1) || gap(q.0 - q.2)
     }
 
     private static func crossings(_ part: Part, _ bits: [UInt32], _ marked: Int,
-                                  _ words: inout [UInt32], _ budget: inout Int) -> Bool {
+                                  _ words: inout [UInt32], _ budget: inout Int, _ planeChecks: inout Int) -> Bool {
         let count = part.indices.count / 3
         budget -= count
         var on: [Box] = [], off: [Box] = []
@@ -87,7 +132,8 @@ struct OverlappingSurfaces {
             let high = hi - ((hi-a) + (hi-b) + (hi-c)) * 0.00025 + pad
             guard all(low .<= high), all(abs(low) .<= Float.greatestFiniteMagnitude),
                   all(abs(high) .<= Float.greatestFiniteMagnitude) else { return false }
-            let box = Box(low: low, high: high, triangle: t)
+            let flatAxis = lo.x == hi.x ? 0 : lo.y == hi.y ? 1 : lo.z == hi.z ? 2 : -1
+            let box = Box(low: low, high: high, triangle: t, flatAxis: flatAxis)
             if bits[t >> 5] & (1 << (t & 31)) != 0 { on.append(box) } else { off.append(box) }
             minimum = simd_min(minimum, low)
             maximum = simd_max(maximum, high)
@@ -108,6 +154,10 @@ struct OverlappingSurfaces {
                 guard budget > 0 else { return false }
                 budget -= 1
                 if all(a.low .<= b.high) && all(b.low .<= a.high) {
+                    if a.flatAxis >= 0 && a.flatAxis == b.flatAxis && planeChecks > 0 {
+                        planeChecks -= 1
+                        if separated(part, a, b) { continue }
+                    }
                     words[2 * (a.triangle >> 5) + 1] |= 1 << (a.triangle & 31)
                     words[2 * (b.triangle >> 5) + 1] |= 1 << (b.triangle & 31)
                 }
