@@ -6,6 +6,88 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class PrimaryVisibilityTests: XCTestCase {
+    func testCalibratedSigmaTracksSampleDeviationAndReplaysHalfGuides() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL + """
+
+        kernel void probeCalibratedSigma(device const float* samples [[buffer(0)]],
+                                         device float* results [[buffer(1)]],
+                                         uint2 tid [[thread_position_in_grid]]) {
+            uint2 pixel = uint2(tid.x % 64u, tid.x / 64u) + uint2(246u, 343u);
+            uint base = tid.y * 1024u;
+            uint index = (tid.y * 2048u + tid.x) * 3u;
+            float mean = samples[base], sigma = 1.0f;
+            for (uint n = 1u; n < 1024u; ++n) {
+                float x = samples[base + n];
+                float next = ptCalibratedSigma(sigma, abs(x - mean), n, pixel);
+                sigma = float(half(next));
+                if (sigma != next) {
+                    results[index] = -1.0f;
+                    return;
+                }
+                mean += (x - mean) / float(n + 1u);
+                if (n == 1u || n == 255u || n == 1023u) results[index++] = sigma;
+            }
+        }
+        """, options: options)
+        let kernel = try XCTUnwrap(library.makeFunction(name: "probeCalibratedSigma"))
+        let pipeline = try device.makeComputePipelineState(function: kernel)
+        let streams: [[Float]] = [
+            (0..<1024).map { $0.isMultiple(of: 2) ? 64 : 256 },
+            [1] + Array(repeating: 0.05, count: 1023),
+            Array(repeating: 0.25, count: 1024)
+        ]
+        let input = try streams.flatMap { $0 }.withUnsafeBytes { bytes in
+            try XCTUnwrap(device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared))
+        }
+        let pixels = 2048, checkpoints = [2, 256, 1024]
+        let count = streams.count * pixels * checkpoints.count
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        func run(groupWidth: Int) throws -> [Float] {
+            let output = try XCTUnwrap(device.makeBuffer(length: count * MemoryLayout<Float>.stride, options: .storageModeShared))
+            let values = output.contents().bindMemory(to: Float.self, capacity: count)
+            values.initialize(repeating: -1, count: count)
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(input, offset: 0, index: 0)
+            encoder.setBuffer(output, offset: 0, index: 1)
+            encoder.dispatchThreads(MTLSize(width: pixels, height: streams.count, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: groupWidth, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed, String(describing: command.error))
+            return Array(UnsafeBufferPointer(start: values, count: count))
+        }
+
+        let first = try run(groupWidth: 32)
+        let replay = try run(groupWidth: 64)
+        XCTAssertTrue(first.elementsEqual(replay) { $0.bitPattern == $1.bitPattern })
+        XCTAssertTrue(first.allSatisfy { $0.isFinite && $0 >= 0 }, "Every step must fit the half guide exactly")
+        for (stream, samples) in streams.enumerated() {
+            for (slot, n) in checkpoints.enumerated() {
+                // Two-pass Double reference, independent of the online recurrence and its rounding.
+                let prefix = samples.prefix(n).map(Double.init)
+                let mean = prefix.reduce(0, +) / Double(n)
+                let sumSquares = prefix.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) }
+                let reference = sqrt(sumSquares / Double(n - 1))
+                let estimates = (0..<pixels).map { Double(first[(stream * pixels + $0) * checkpoints.count + slot]) }
+                let label = "Stream \(stream), sample \(n)"
+                XCTAssertEqual(estimates.reduce(0, +) / Double(pixels), reference, accuracy: reference * 0.002, label)
+                XCTAssertLessThanOrEqual(estimates.map { abs($0 - reference) }.max()!, reference * 0.05, label)
+                if stream == 1 && n == 1024 {
+                    XCTAssertGreaterThan(Set(estimates).count, 1, "Sparse-path rounding must use the pixel address")
+                }
+            }
+        }
+    }
+
     func testCorruptDispatchIsReplayedOrRejectedBeforePublication() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
