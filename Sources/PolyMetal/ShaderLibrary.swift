@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import os
 
 /// Identifies which source tier loaded the Metal shader library.
 public enum ShaderLibraryOrigin: String, Sendable, Equatable {
@@ -127,8 +128,21 @@ public final class PipelineCatalog: @unchecked Sendable {
     /// For alpha-masked materials, which discard pixels.
     let pbrCutoutPipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
-    /// The same three for the stage, with its soft shadows.
-    let stagePipelines: SurfacePipelines
+    /// Shared across windows using the same catalog. A failed request can be retried.
+    private let stage = OSAllocatedUnfairLock<SurfacePipelines?>(uncheckedState: nil)
+    private let makeStage: () throws -> SurfacePipelines
+
+    var stageIsReady: Bool { stage.withLockIfAvailableUnchecked { $0 != nil } ?? false }
+
+    func stagePipelines() throws -> SurfacePipelines {
+        try stage.withLockUnchecked { stored in
+            if let stored { return stored }
+            let made = try makeStage()
+            stored = made
+            return made
+        }
+    }
+
     let pointColors: PointColorPipelines
     let glass: LiveGlass
     let mirrorShaders = ScreenMirror.Shaders()
@@ -172,7 +186,12 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let postFXAAPipeline: any MTLComputePipelineState
     public let postLinearSampler: any MTLSamplerState
 
-    public init(device: any MTLDevice, bundle: Bundle = .main) throws {
+    public convenience init(device: any MTLDevice, bundle: Bundle = .main) throws {
+        try self.init(device: device, bundle: bundle, warmStage: false)
+    }
+
+    /// A viewport opening on the stage can overlap its compilation with the ordinary shaders.
+    init(device: any MTLDevice, bundle: Bundle = .main, warmStage: Bool) throws {
         self.device = device
         let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: bundle)
         self.library = loaded.library
@@ -187,9 +206,9 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
-        var plain = false
+        var colors = false
         let meshConstants = MTLFunctionConstantValues()
-        meshConstants.setConstantValue(&plain, type: .bool, index: 2)
+        meshConstants.setConstantValue(&colors, type: .bool, index: 2)
         let meshVertex = PendingFunction(loaded.library, "mesh_vertex_instanced", meshConstants)
         pointColors = PointColorPipelines(library: loaded.library)
         glass = LiveGlass(library: loaded.library)
@@ -199,20 +218,22 @@ public final class PipelineCatalog: @unchecked Sendable {
         lightShafts = LightShafts(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) -> PendingFunction {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, simple = simple
+            var cutout = cutout, stage = stage, simple = simple, colors = false
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
-            constants.setConstantValue(&plain, type: .bool, index: 2)
+            constants.setConstantValue(&colors, type: .bool, index: 2)
             constants.setConstantValue(&simple, type: .bool, index: 4)
             return PendingFunction(loaded.library, "pbr_fragment_instanced", constants)
         }
-        // Queue all six specializations before looking up the fixed shaders.
-        let opaque = surfaceFunction(cutout: false)
-        let simple = surfaceFunction(cutout: false, simple: true)
-        let mask = surfaceFunction(cutout: true)
-        let stageBase = surfaceFunction(cutout: false, stage: true)
-        let stageSimple = surfaceFunction(cutout: false, stage: true, simple: true)
-        let stageMask = surfaceFunction(cutout: true, stage: true)
+        typealias Fragments = (base: PendingFunction, simple: PendingFunction, mask: PendingFunction)
+        func fragments(stage: Bool) -> Fragments {
+            (surfaceFunction(cutout: false, stage: stage),
+             surfaceFunction(cutout: false, stage: stage, simple: true),
+             surfaceFunction(cutout: true, stage: stage))
+        }
+        // Queue every requested specialization before looking up the fixed shaders.
+        let ordinary = fragments(stage: false)
+        let staged = warmStage ? fragments(stage: true) : nil
         let wireV = try requireFunction("wireframe_vertex_instanced")
         let wireF = try requireFunction("wireframe_fragment")
         let sculptTintV = try requireFunction("sculpt_tint_vertex")
@@ -248,18 +269,23 @@ public final class PipelineCatalog: @unchecked Sendable {
             desc.depthAttachmentPixelFormat = .depth32Float
             return PendingPipeline(device, desc)
         }
-        // PBR linear HDR pipelines: opaque, cut-out, and blended for X-ray and see-through materials. All start here and are collected
-        // at the end, because they take far longer than everything in between.
-        let pbrOpaque = try surfacePipeline("MacPoly.PBR.Opaque", opaque.value())
-        let pbrPlain = try surfacePipeline("MacPoly.PBR.Plain", simple.value())
-        let pbrF = try mask.value()
-        let pbrCutout = surfacePipeline("MacPoly.PBR.Cutout", pbrF)
-        let pbrXRay = surfacePipeline("MacPoly.PBR.XRay", pbrF, blended: true)
-        let stageOpaque = try surfacePipeline("MacPoly.Stage.Opaque", stageBase.value())
-        let stagePlain = try surfacePipeline("MacPoly.Stage.Plain", stageSimple.value())
-        let stageF = try stageMask.value()
-        let stageCutout = surfacePipeline("MacPoly.Stage.Cutout", stageF)
-        let stageBlended = surfacePipeline("MacPoly.Stage.Blended", stageF, blended: true)
+        // Start all four pipelines before waiting. X-ray and blending share the cutout fragment.
+        typealias PendingSurfaces = (opaque: PendingPipeline, plain: PendingPipeline, cutout: PendingPipeline, blended: PendingPipeline)
+        func start(_ functions: Fragments, stage: Bool) throws -> PendingSurfaces {
+            let prefix = stage ? "MacPoly.Stage" : "MacPoly.PBR"
+            let opaque = try surfacePipeline(prefix + ".Opaque", functions.base.value())
+            let plain = try surfacePipeline(prefix + ".Plain", functions.simple.value())
+            let mask = try functions.mask.value()
+            let cutout = surfacePipeline(prefix + ".Cutout", mask)
+            let blended = surfacePipeline(stage ? "MacPoly.Stage.Blended" : "MacPoly.PBR.XRay", mask, blended: true)
+            return (opaque, plain, cutout, blended)
+        }
+        func collect(_ pending: PendingSurfaces) throws -> SurfacePipelines {
+            (try pending.opaque.value(), try pending.plain.value(), try pending.cutout.value(), try pending.blended.value())
+        }
+        let pbr = try start(ordinary, stage: false)
+        let pendingStage = try staged.map { try start($0, stage: true) }
+        makeStage = { try collect(start(fragments(stage: true), stage: true)) }
 
         func buildPipeline(_ label: String, configure: (MTLRenderPipelineDescriptor) -> Void) throws -> any MTLRenderPipelineState {
             let desc = MTLRenderPipelineDescriptor()
@@ -501,9 +527,11 @@ public final class PipelineCatalog: @unchecked Sendable {
         }
         self.postLinearSampler = ps
 
-        (pbrOpaquePipeline, pbrPlainPipeline) = (try pbrOpaque.value(), try pbrPlain.value())
-        (pbrCutoutPipeline, pbrXRayPipeline) = (try pbrCutout.value(), try pbrXRay.value())
-        stagePipelines = (try stageOpaque.value(), try stagePlain.value(), try stageCutout.value(), try stageBlended.value())
+        (pbrOpaquePipeline, pbrPlainPipeline, pbrCutoutPipeline, pbrXRayPipeline) = try collect(pbr)
+        if let pendingStage {
+            let ready = try collect(pendingStage)
+            stage.withLockUnchecked { $0 = ready }
+        }
     }
 
     public func resolvePipeline(for pixelFormat: MTLPixelFormat) -> any MTLRenderPipelineState {

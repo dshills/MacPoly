@@ -1021,10 +1021,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
-        var surface = stage == nil
-            ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
-                                              cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
-            : smoke?.pipelines.stage ?? pipelines.stagePipelines
+        var surface: SurfacePipelines
+        if let smoke {
+            surface = stage == nil ? smoke.pipelines.surfaces : smoke.pipelines.stage
+        } else if stage == nil {
+            surface = (pipelines.pbrOpaquePipeline, pipelines.pbrPlainPipeline, pipelines.pbrCutoutPipeline, pipelines.pbrXRayPipeline)
+        } else {
+            do {
+                surface = try pipelines.stagePipelines()
+            } catch {
+                cache.recordFailure("Stage surfaces cannot be drawn: \(error.localizedDescription)")
+                encoder.endEncoding()
+                return metrics
+            }
+        }
         let soft = maps.hasSoftEdges && !studio
         let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
         // Lamps throw shadows only in the light of the project itself.

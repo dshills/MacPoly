@@ -1,4 +1,5 @@
 import MetalKit
+import os
 import PolyCore
 import PolyEvaluation
 import XCTest
@@ -9,6 +10,42 @@ final class StageTests: XCTestCase {
         var scene = DocumentSnapshot.makeDefault()
         change(&scene)
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
+    }
+
+    func testOrdinaryRenderDefersStageUntilFirstSharedRequest() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let catalog = try PipelineCatalog(device: device)
+        let renderer = try OffscreenRenderer(device: device, pipelines: catalog)
+        _ = try renderer.renderFrame(packet: packet(), settings: RenderSettings(width: 128, height: 128))
+        XCTAssertFalse(catalog.stageIsReady)
+
+        let observed = OSAllocatedUnfairLock(initialState: [[ObjectIdentifier]]())
+        DispatchQueue.concurrentPerform(iterations: 4) { _ in
+            do {
+                let stage = try catalog.stagePipelines()
+                let ids = [stage.opaque, stage.plain, stage.cutout, stage.blended].map(ObjectIdentifier.init)
+                observed.withLock { $0.append(ids) }
+            } catch {
+                XCTFail("Stage compilation failed: \(error)")
+            }
+        }
+        XCTAssertTrue(catalog.stageIsReady)
+        let stage = try catalog.stagePipelines()
+        let ids = [stage.opaque, stage.plain, stage.cutout, stage.blended].map(ObjectIdentifier.init)
+        XCTAssertEqual(observed.withLock { $0 }, Array(repeating: ids, count: 4))
+        XCTAssertEqual(stage.opaque.label, "MacPoly.Stage.Opaque")
+        XCTAssertEqual(stage.plain.label, "MacPoly.Stage.Plain")
+        XCTAssertEqual(stage.cutout.label, "MacPoly.Stage.Cutout")
+        XCTAssertEqual(stage.blended.label, "MacPoly.Stage.Blended")
+    }
+
+    func testWarmedCatalogIncludesStageOnReturn() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let catalog = try PipelineCatalog(device: device, warmStage: true)
+        XCTAssertTrue(catalog.stageIsReady)
+        let stage = try catalog.stagePipelines()
+        XCTAssertFalse(stage.opaque === stage.plain)
+        XCTAssertFalse(stage.cutout === stage.blended)
     }
 
     func testEveryLookGivesFiniteLight() {
