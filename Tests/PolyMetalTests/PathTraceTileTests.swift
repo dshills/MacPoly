@@ -626,6 +626,48 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertEqual(try alpha(first, cached: true, resumed: 1), 0)
     }
 
+    func testCheckpointRestoresAllPassBytesAndRejectsShortPayload() throws {
+        let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault(), frame: 0, quality: .full)
+        let plan = PathTraceTilePlan(width: 17, height: 13, tileSize: 32)
+        let settings = PathTracerSettings(samplesPerPixel: 1024, enableAOVExport: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let n = plan.width * plan.height
+        func plane(_ id: Int) -> [SIMD4<Float>] {
+            (0..<n).map { SIMD4(Float(id), Float($0), -Float($0), 1) }
+        }
+        let passes = Dictionary(uniqueKeysWithValues: (1...12).map { ("pass\($0)", plane($0)) })
+        var expected = PathTraceTile(x: 0, y: 0, width: plan.width, height: plan.height,
+            beauty: plane(13), albedo: plane(14), normal: plane(15), depth: (0..<n).map(Float.init),
+            rgba8: (0..<(4*n)).map { UInt8(truncatingIfNeeded: $0) }, passes: passes)
+        expected.filteredDisplay = plane(16)
+        func restore() throws -> Int {
+            let result = try plan.render(packet: packet, settings: settings, engine: "test",
+                checkpointDirectory: folder, consume: { tile in
+                    XCTAssertEqual(tile.beauty, expected.beauty)
+                    XCTAssertEqual(tile.albedo, expected.albedo)
+                    XCTAssertEqual(tile.normal, expected.normal)
+                    XCTAssertEqual(tile.depth, expected.depth)
+                    XCTAssertEqual(tile.rgba8, expected.rgba8)
+                    XCTAssertEqual(tile.filteredDisplay, expected.filteredDisplay)
+                    XCTAssertEqual(tile.passes, expected.passes)
+                }, trace: { _ in expected })
+            return result.resumedTiles
+        }
+        XCTAssertEqual(try restore(), 0)
+        XCTAssertEqual(try restore(), 1)
+        // The digest matches, but the final pass is short by one byte.
+        let fm = FileManager.default
+        let cache = try XCTUnwrap(fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        let file = cache.appendingPathComponent("0-0.mptile")
+        var payload = try Data(contentsOf: file)
+        payload.removeLast(33)
+        payload.append(contentsOf: SHA256.hash(data: payload))
+        try payload.write(to: file, options: .atomic)
+        XCTAssertEqual(try restore(), 0)
+        XCTAssertEqual(try restore(), 1)
+    }
+
     func testCancellationAtLastTilePreservesCheckpoint() throws {
         let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault(), frame: 0, quality: .full)
         let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16)

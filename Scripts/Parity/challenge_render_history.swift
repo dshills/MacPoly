@@ -1,11 +1,32 @@
 
 import PolyEvaluation
 
-// Only the unrelated delivery panel is absent from this manager-level check.
+// The delivery panel is unrelated to this manager-level check.
 @MainActor final class DeliveryQueue {
     var active: Bool { false }
     func clear() {}
     func cancelAll() {}
+}
+
+// Keep real movie request validation, sequence rendering and staging. Replace
+// AVFoundation with a paused worker so cancellation and publication are ordered
+// deterministically. The disposable output is a marker, never a playable movie.
+@MainActor private enum MovieEncoder {
+    static var gate: CheckedContinuation<Void, Never>?
+    static let marker = Data("published".utf8)
+
+    static func validateRequest(_ request: MovieExportRequest, frameCount: Int) throws {
+        try PolyJobs.MovieEncoder.validateRequest(request, frameCount: frameCount)
+    }
+
+    static func encodeFromDirectory(manifestURL: URL, request: MovieExportRequest) async throws -> MovieExportResult {
+        _ = try Data(contentsOf: manifestURL)
+        await withCheckedContinuation { gate = $0 }
+        try Task.checkCancellation()
+        try marker.write(to: request.outputURL)
+        return .init(outputURL: request.outputURL, format: request.format, frameCount: 2,
+                     durationSeconds: 2.0 / 24, bytes: Int64(marker.count), sha256: "")
+    }
 }
 
 extension RenderJobManager {
@@ -25,6 +46,58 @@ enum HistoryProbe {
         while !condition() {
             try require(ContinuousClock.now < deadline, message)
             try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    static func movieCancellation(_ root: URL) async throws {
+        let manager = RenderJobManager(queue: RenderJobQueue(backend: MockFrameRenderBackend()))
+        var scene = DocumentSnapshot.makeDefault()
+        scene.renderSettings = RenderSettings(width: 32, height: 32)
+        enum Operation: String { case cancelAll, cancelOne, finish }
+        for operation in [Operation.cancelOne, .cancelAll, .finish] {
+            let url = root.appendingPathComponent(operation.rawValue + ".mp4")
+            let original = Data("previous file".utf8)
+            try original.write(to: url, options: .withoutOverwriting)
+            let id = try await manager.submitMovieExport(snapshot: scene, clipID: nil, startFrame: 0, endFrame: 1,
+                fps: 24, format: .mp4H264, outputURL: url, overwrite: true)
+            try await eventually("Encoding did not start") {
+                MovieEncoder.gate != nil && manager.jobs.first?.state == .completed
+            }
+            guard let gate = MovieEncoder.gate, let staging = manager.jobs.first?.destinationURL else {
+                throw Failure(message: "Missing encoder or stage")
+            }
+            MovieEncoder.gate = nil
+            let staged = FileManager.default.fileExists(atPath: staging.path)
+            manager.clearFinishedJobs()
+            switch operation {
+            case .cancelAll: manager.cancelAll()
+            case .cancelOne: manager.cancelMovieExport(id: id)
+            case .finish: break
+            }
+            manager.clearFinishedMovieExports()
+            let active = manager.hasActiveJobs && manager.movieExports.first?.phase == .encodingMovie
+            let unfinished = await manager.hasUnfinishedJobs()
+            gate.resume()
+            try await eventually("Movie worker did not settle") {
+                !FileManager.default.fileExists(atPath: staging.path)
+            }
+            try require(staged, "Missing staging directory before encoder release")
+            let published = try Data(contentsOf: url)
+            try require(published == (operation == .finish ? MovieEncoder.marker : original),
+                        "Wrong output after \(operation.rawValue), phase \(String(describing: manager.movieExports.first?.phase))")
+            try require(active && unfinished, "Clear Finished or quit lost a live encoder on \(operation.rawValue)")
+            let result = manager.movieExports.first?.phase
+            if operation == .finish {
+                guard case .completed = result else { throw Failure(message: "Movie completion lost") }
+            } else {
+                try require(result == .cancelled, "Cancelled movie result missing")
+            }
+            manager.cancelMovieExport(id: id)
+            try require(manager.movieExports.first?.phase == result, "Late cancel rewrote a terminal result")
+            try require(!manager.hasActiveJobs, "Quit guard remained after encoding")
+            try require(await !manager.hasUnfinishedJobs(), "Unfinished flag remained after encoding")
+            manager.clearFinishedMovieExports()
+            try require(manager.movieExports.isEmpty, "Finished movie could not be cleared")
         }
     }
 
@@ -179,7 +252,8 @@ enum HistoryProbe {
         try require(!manager.hasActiveJobs, "A stale row still blocks quitting")
         manager.clearFinishedJobs()
         try require(manager.jobs.isEmpty, "Failed to clear burst")
-        print("Passed terminal replay, live rows, pending and concurrent submissions, cancellation and failure.")
+        try await movieCancellation(root)
+        print("Passed terminal replay, live rows, pending and concurrent submissions, cancellation, failure and movie handoff.")
     }
 
     static func main() async {

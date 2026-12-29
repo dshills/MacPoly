@@ -12,4 +12,4 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos15.0 -swift-version 6 -j
   -module-cache-path "$PWD/.build/HistoryModules" -I "$p" -I Sources/PolyGeometry/include -L "$p" \
   -lPolyJobs -lPolyMetal -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
   "$out/Probe.swift" Sources/MacPoly/GraphicsResetNotice.swift -o "$out/probe"
-"$out/probe" "$out"
+TMPDIR="$out/" "$out/probe" "$out"
