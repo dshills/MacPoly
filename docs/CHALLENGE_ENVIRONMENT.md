@@ -151,3 +151,22 @@ M4 Pro, checkout `0647f9cdc`, existing Debug PolyExchange library with SHA-256 b
 | Reopened MacPoly package | 633 | 2.89 × 10⁻⁶ | 3.98 × 10⁻⁸ |
 
 Errors are rounded up. Both tolerances are 0.00001. Repeated tints still share meshes. The GLB binds materials per mesh, so a single mesh edit in either returned project no longer updates the whole forest. This check covers static tree surfaces and placements. It leaves the procedural graph, growth animation, vertex indexing, normals, non-tree content, lighting and rendered appearance unverified. See `report.json` and `import.json` for measurements and importer diagnostics.
+
+## Restore one editable mesh in the static MacPoly project
+
+Run the [relink probe](../Scripts/Parity/challenge_forest_relink.py) with the growth measurements, the static return directory and a new output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest_relink.py .build/forest-growth .build/forest-return \
+  .build/DerivedData/Build/Products/Release .build/forest-relink
+```
+
+Open `Autumn-linked.macpoly` for the original Blender crown shape or `Autumn-raised.macpoly` for the second edit. In both copies, the 731 trees use one mesh. Material slots belong to the objects, so the forest keeps its 633 tint pairs. The original static return stays untouched.
+
+The [native helper](../Scripts/Parity/challenge_forest_relink.swift) checks for plain mesh objects and refuses meshes with users outside the forest. It compares complete mesh content hashes after setting the same resource ID on temporary clones. It replaces the duplicate references in a disposable snapshot and saves a new document. After reopening, a single mesh edit lifts the seven split vertices at the crown tip by 0.125 local units, from 2.60 to 2.725. The helper undoes and redoes that edit through transaction history before saving the raised copy with its own document ID.
+
+The [shared reader](../Scripts/Parity/challenge_forest_measure.swift) evaluates each saved package. The independent check uses the Blender triangle coordinates to predict both shapes and the original native frame-10 measurements for each placement and color. It also compares serialized object records apart from the tree mesh references, checks material file hashes and verifies that the source package is unchanged.
+
+On the M4 Pro at `7073d3478` with existing Debug libraries, both copies reproduced all 38,012 oriented tree triangles, 731 tree IDs and 633 tint pairs. Maximum world matrix and base color errors were below 2.89 × 10⁻⁶ and 3.98 × 10⁻⁸, respectively. Package contents totaled 4,498,801 bytes per copy, down from 14,947,657 bytes. See `report.json` for the library hashes and measurements.
+
+A deliberately changed source mesh prevented relinking. In-memory controls detected a detached tree, moved root, altered tint and reversed triangle. This fixture demonstrates shared geometry and an undoable mesh edit on the static return. The relink itself runs in the helper. Automatic import consolidation, UI and automation entry points, growth animation and visual rendering remain outside this check.

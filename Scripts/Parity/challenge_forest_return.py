@@ -123,7 +123,7 @@ def run(growth, edit, products, out, blender):
                     "-I", products, "-L", products, "-I", ROOT / "Sources/PolyGeometry/include",
                     "-lPolyExchange", "-lPolyStorage", "-lPolyEvaluation", "-lPolyAutomation",
                     "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz", Path(__file__).with_suffix(".swift"),
-                    "-o", helper], check=True, timeout=180)
+                    Path(__file__).with_name("challenge_forest_measure.swift"), "-o", helper], check=True, timeout=180)
     target = out / "Autumn-10.glb"
     driver = Path(__file__).with_name("challenge_forest_return_blender.py")
     report = dict(frame=10, animated=False, seconds={}, sourceSHA256=receipt["blendSHA256"],
