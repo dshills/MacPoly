@@ -77,6 +77,15 @@ def native(name, source, folder):
             delta = [abs(x-y) for x, y in zip(pixels, ref)]
             mismatches[keys[k]] = dict(pixels=sum(any(delta[i:i+4]) for i in range(0, len(delta), 4)),
                                        maxChannel=max(delta))
+    if "burst" in record:
+        burst = record["burst"]
+        require(len(burst["commands"]) == 21 and burst["observedDrafts"], "No draft during rapid changes")
+        pixels = decode(folder / "burst.png", *SIZE)
+        require(pixels != images[1], "Burst left the previous revision on screen")
+        if pixels != images[0]:
+            delta = [abs(x-y) for x, y in zip(pixels, images[0])]
+            record["burst"]["pixelFailure"] = dict(
+                pixels=sum(any(delta[i:i+4]) for i in range(0, len(delta), 4)), maxChannel=max(delta))
     record["pixelFailures"] = mismatches
     record["rgba"] = [hashlib.sha256(p).hexdigest() for p in images]
     return record
@@ -115,9 +124,11 @@ def run(cli, panel, out):
                       checks=["Native undo/redo scene history", "MCP refusal and reopen", "Cache invalidation", "Full reuse"],
                       limitations=["Native Debug panel timings are image availability, not monitor presentation.",
                                    "Release CLI measurements include process startup."])
-        report["nativeExact"] = not native_report["pixelFailures"]
+        report["nativeExact"] = not native_report["pixelFailures"] and "pixelFailure" not in native_report.get("burst", {})
         if not report["nativeExact"]:
-            failures[name] = native_report["pixelFailures"]
+            failures[name] = dict(native_report["pixelFailures"])
+            if "pixelFailure" in native_report.get("burst", {}):
+                failures[name]["burst"] = native_report["burst"]["pixelFailure"]
         write_json(folder / "workflow.json", report)
     require(not failures, f"Native exact pixel replay failed: {failures}")
 

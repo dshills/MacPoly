@@ -17,7 +17,14 @@ struct PreviewWorkflow {
         let ready: Double
         let undoCount: Int
     }
+    struct Burst: Codable {
+        let commands: [Double]
+        let inputSpan: Double
+        let observedDrafts: [Double]
+        let lastInputToReady: Double
+    }
     struct Report: Codable {
+        let burst: Burst?
         let scene: String
         let shaderPreparation: Bool
         let untilPanel: Double
@@ -28,6 +35,43 @@ struct PreviewWorkflow {
         let reopen: Double
     }
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    // Alternate the actual project revision, ending on the original so a
+    // stale refined copy of the last saved edit cannot pass as the result.
+    static func scrub(editor: DocumentEditorState, session: QuickRenderSession,
+                      original: String, out: URL) async throws -> Burst {
+        let start = now()
+        var last = start
+        var commands = [Double]()
+        var drafts = [Double]()
+        var prior = session.image
+        for i in 0..<21 {
+            last = now()
+            if i.isMultiple(of: 2) { editor.performUndo() } else { editor.performRedo() }
+            commands.append(now() - last)
+            guard editor.history.undoCount == i % 2 else { throw PolyCoreError.invalidOperation("Lost input") }
+            try await Task.sleep(for: .milliseconds(30))
+            if let image = session.image, image !== prior, session.result == nil {
+                drafts.append(now() - start)
+                prior = image
+            }
+        }
+        while now() - last < 90 {
+            if let message = session.error { throw PolyCoreError.invalidOperation(message) }
+            if !session.rendering, let png = session.result {
+                let elapsed = now() - last
+                guard editor.snapshot.semanticHash() == original, !session.resetNotice.isShown,
+                      session.status.contains("Realistic") else {
+                    throw PolyCoreError.invalidOperation("Wrong final burst state")
+                }
+                try png.write(to: out.appendingPathComponent("burst.png"), options: .withoutOverwriting)
+                return Burst(commands: commands, inputSpan: last - start, observedDrafts: drafts,
+                             lastInputToReady: elapsed)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        throw PolyCoreError.invalidOperation("Burst did not settle")
+    }
 
     static func main() async throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1",
@@ -174,7 +218,11 @@ struct PreviewWorkflow {
         let reloaded = try PackageReader().read(at: destination).snapshot
         let reopen = now() - reopening
         guard reloaded.semanticHash() == changed else { throw PolyCoreError.invalidOperation("Saved state differs") }
-        let report = Report(scene: name, shaderPreparation: prepare, untilPanel: untilPanel, read: read, editor: setup, samples: samples, write: write, reopen: reopen)
+        var burst: Burst?
+        if ProcessInfo.processInfo.environment["MACPOLY_BENCH_BURST"] != "0" {
+            burst = try await scrub(editor: editor, session: session, original: before, out: out)
+        }
+        let report = Report(burst: burst, scene: name, shaderPreparation: prepare, untilPanel: untilPanel, read: read, editor: setup, samples: samples, write: write, reopen: reopen)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: out.appendingPathComponent("native.json"))

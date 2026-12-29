@@ -15,10 +15,12 @@ def verify(folder):
         report = native(name, ROOT / "Examples" / (name + ".macpoly"), path.parent)
         reports[name] = report
         print(name, "Pixel mismatches", report["pixelFailures"])
+        if "burst" in report:
+            print(name, "Burst mismatch", report["burst"].get("pixelFailure"))
     require(reports, "No completed panels")
     require({p.parent.name for p in folder.glob("*/open.png")} == set(reports), "Incomplete panel")
     write_json(folder / "replay.json", reports)
-    require(all(not r["pixelFailures"] for r in reports.values()), "Native replay differs from reference")
+    require(all(not r["pixelFailures"] and "pixelFailure" not in r.get("burst", {}) for r in reports.values()), "Native replay differs from reference")
 
 
 if __name__ == "__main__":
