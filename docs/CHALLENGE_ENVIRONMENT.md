@@ -106,3 +106,21 @@ The probe checks the counts against 860 attempts at density 0.75 plus 0.01 per s
 M4 Pro, checkout `37b0ace22`, Debug libraries, Blender 5.3.0. Native sampling took 3.02 s. Assembly and save took 2.39 s, and a fresh process took 1.50 s to reopen and verify. The two Blender times include launch. Every sampled viewport ID and render flag matched in both directions across 162 seeks. Maximum visible world matrix error was 2.14 × 10⁻⁶ or less against the 0.00001 limit. A deliberately delayed arrival failed the reopened check. Separate in-memory tests rejected a missing frame, an invented ID, the earlier hold and an equal-count substitution.
 
 Inspect `samples.json` for measured IDs, `births.json` for first visible ticks and `report.json` for timings, versions, hashes and key offsets. This delivery supports a fixed prototype and additions only. It verifies the sampled timeline and visibility settings without rendering. Animated GLB export, a live Blender procedural graph, non-tree motion and the original environment lighting remain outside this result.
+
+## Edit one shape across the forest in Blender
+
+Use the growth delivery above and a new output directory. The [edit probe](../Scripts/Parity/challenge_forest_edit.py) preserves the input project and writes `Autumn-crowns.blend`.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest_edit.py .build/forest-growth .build/forest-edit
+```
+
+Open the new file at frame 10, select any tree and enter Edit Mode. Editing a crown vertex now changes all 731 trees, including the 86 arrivals. The two material slots on each object keep its crown and bark colors. Objects with matching tints still share materials.
+
+The [Blender driver](../Scripts/Parity/challenge_forest_edit_blender.py) checks that all 633 source meshes have identical local vertices, triangles, material indices and smoothing flags. It moves the material assignments to the objects and links every tree to one mesh. It then enlarges the foliage by 25% about its base at local Z = 0.40. The radius grows from 0.62 to 0.775 and the top rises from 2.16 to 2.60. The bark stays fixed.
+
+On the M4 Pro with Blender 5.3.0, using the growth delivery from `37b0ace22`, the saved project shrank from 1,894,929 to 1,634,526 bytes. A fresh process reopened the original and edited projects. All IDs, topology, bark coordinates and 633 material pairs survived. The largest crown vertex, Principled base color and visible world matrix errors were below 1.55 × 10⁻⁷, 3.98 × 10⁻⁸ and 2.14 × 10⁻⁶ respectively, against a 0.00001 limit. Viewport and render visibility matched native IDs across all 162 seeks.
+
+After reopening, raising one tip by another 0.125 reached all 731 evaluated meshes at frame 10. The verifier caught a detached newcomer and a bark material assigned to foliage. These three probes remained in memory. See `report.json` for timings and hashes.
+
+This is a fixture-specific Blender postprocessing step. It leaves the raw GLB import unchanged. Procedural editing, return to MacPoly, non-tree content, final shading and rendered appearance remain unverified.
