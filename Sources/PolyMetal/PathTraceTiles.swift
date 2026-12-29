@@ -316,22 +316,25 @@ private extension PathTraceTile {
         let count = work.width * work.height
         var offset = 4 + length
         guard offset + count * header.bytesPerPixel + 32 == size else { return nil }
-        func plane<T>(_ zero: T, count n: Int) -> [T] {
-            var result = [T](repeating: zero, count: n)
-            result.withUnsafeMutableBytes { bytes in
-                _ = data.copyBytes(to: bytes, from: offset..<(offset + bytes.count))
-                offset += bytes.count
+        // The exact payload size was checked above. Fill each plane directly
+        // from the packed bytes, which need not be aligned after the JSON header.
+        func plane<T: BitwiseCopyable>(_ type: T.Type, count n: Int) -> [T] {
+            [T](unsafeUninitializedCapacity: n) { buffer, initialized in
+                let bytes = UnsafeMutableRawBufferPointer(buffer)
+                let copied = data.copyBytes(to: bytes, from: offset..<(offset + bytes.count))
+                initialized = copied / MemoryLayout<T>.stride
+                offset += copied
             }
-            return result
         }
-        let beauty = plane(SIMD4<Float>.zero, count: count)
-        let albedo = plane(SIMD4<Float>.zero, count: count)
-        let normal = plane(SIMD4<Float>.zero, count: count)
-        let depth = plane(Float.zero, count: count)
-        let rgba = plane(UInt8.zero, count: count * 4)
-        let display = header.filteredDisplay == true ? plane(SIMD4<Float>.zero, count: count) : nil
+        let beauty = plane(SIMD4<Float>.self, count: count)
+        let albedo = plane(SIMD4<Float>.self, count: count)
+        let normal = plane(SIMD4<Float>.self, count: count)
+        let depth = plane(Float.self, count: count)
+        let rgba = plane(UInt8.self, count: count * 4)
+        let display = header.filteredDisplay == true ? plane(SIMD4<Float>.self, count: count) : nil
         var passes = [String: [SIMD4<Float>]]()
-        for name in header.planes { passes[name] = plane(SIMD4<Float>.zero, count: count) }
+        for name in header.planes { passes[name] = plane(SIMD4<Float>.self, count: count) }
+        guard offset == size - 32 else { return nil }
         var tile = PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
                                  beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: rgba, passes: passes, shaderAOVs: header.outputs ?? [])
         tile.filteredDisplay = display
