@@ -163,11 +163,16 @@ final class InkRenderer {
         let p = (part.crop * packet.activeCamera.projMatrixFloat).columns
         // Small pictures get slightly stronger lines, so that a thumbnail still shows them.
         let unit = max(InkUniforms.width / 2 * Float(part.fullHeight) / 1080, 0.55)
-        let reach = min(Int((unit * heaviest * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        func radius(_ weight: Float) -> Int {
+            min(Int((unit * weight * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        }
+        // A material's outline can widen the edge search, never the contact shading on other surfaces.
+        let reach = radius(heaviest)
+        let contactRadius = radius(1) & ~1
         let air = SceneRenderEncoder.air(packet), view = packet.activeCamera.cameraRelativeViewMatrix
         var uniforms = InkUniforms(view: SIMD4(p.0.x, p.1.y, p.2.x, p.2.y), more: SIMD4(p.3.x, p.3.y, abs(p.2.w) > 0.5 ? 1 : 0, unit * Float(scale)),
                                    size: SIMD4(UInt32(guide.width), UInt32(guide.height), UInt32(scale), UInt32(reach)),
-                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), 0),
+                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), Float(contactRadius)),
                                    up: SIMD4(view.columns.1.x, view.columns.1.y, view.columns.1.z, 0), fog: air.color, fogHeight: air.height,
                                    // A view of its own replaces the film curve, so nothing has to be undone there.
                                    film: SIMD4(Float(exp2(packet.environment.exposureStops)),

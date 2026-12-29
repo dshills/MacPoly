@@ -1919,7 +1919,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             for part in mesh.gpu.submeshes where part.indexCount > 0 {
                 let surface = binder.surface(instance, slot: part.materialSlot, hash: mesh.hash)
                 binder.bind(surface)
-                encoder.setCullMode(surface.doubleSided ? .none : .back)
+                encoder.setCullMode(showsBacks(surface, mesh.gpu, part.materialSlot) ? .none : .back)
                 encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: indices,
                                               indexBufferOffset: part.indexOffset * MemoryLayout<UInt32>.stride)
                 if let edges = maps.markedEdges, let range = maps.marks[SurfaceKey(hash: mesh.hash, material: surface.material)] {

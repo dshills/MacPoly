@@ -6095,7 +6095,7 @@ struct InkUniforms {
     float4 view;     // the parts of the projection that turn a pixel back into a place: P00, P11, P20, P21
     float4 more;     // P30, P31, 1 for perspective, pixels of the guide per unit of line weight
     uint4 size;      // guide width and height, guide pixels per picture pixel, reach
-    float4 paper;    // where this part of the picture starts, and grains of paper per picture pixel
+    float4 paper;    // tile origin, paper grains per picture pixel, contact radius in guide pixels
     float4 up;       // the way up in the world, as the camera sees it
     float4 fog;      // color and density of the air
     float4 fogHeight;
@@ -6351,7 +6351,7 @@ inline float inkContact(texture2d<uint, access::read> guide, int2 at, InkPlace h
         if (p.empty) continue;
         float3 way = p.at - here.at;
         float size = length(way);
-        closed += saturate(dot(here.normal, way) / max(size, 1e-6f) * 1.25f - 0.15f) * smoothstep(a.contactSize * 1.6f, a.contactSize * 0.4f, size);
+        closed += saturate(dot(here.normal, way) / max(size, 1e-6f) * 1.25f - 0.15f) * smoothstep(-a.contactSize * 1.6f, -a.contactSize * 0.4f, -size);
     }
     return saturate(closed / 8.0f * 4.5f) * min(a.contact, 1.0f);
 }
@@ -6525,7 +6525,8 @@ kernel void ink_lines_kernel(
     const int reach = max(int(ink.size.w), 2);
     // The soft shade comes in a pattern of 4 by 4 pixels. This many to each side, with half the weight at the ends, hold each of its places
     // equally often, so that none of it shows.
-    const int even = reach & ~1;
+    const int even = max(2, int(ink.paper.w));
+    const int extent = max(even, reach);
     uint folded = 0u;
     float shade = inkFoldShade(guide, clamp(near, int2(0), size - 1), ink, tiles, folded);
     if (shade > 0.0f) { AnimeLook f = animeLook(folded, tiles); color.rgb *= mix(float3(1.0f), animeTint(f.shadow, color.rgb, f.ownHue), shade); }
@@ -6534,8 +6535,8 @@ kernel void ink_lines_kernel(
     float cover = 0.0f, outer = 1.0f, air = 0.0f, closed = 0.0f, looked = 0.0f, company = 0.0f;
     uint look = 0u;
     int2 best = near;
-    for (int y = -reach; y <= reach; ++y) {
-        for (int x = -reach; x <= reach; ++x) {
+    for (int y = -extent; y <= extent; ++y) {
+        for (int x = -extent; x <= extent; ++x) {
             int2 at = near + int2(x, y);
             if (any(at < 0) || any(at >= size)) continue;
             uint2 edge = edges.read(uint2(at)).xy;
@@ -6544,7 +6545,7 @@ kernel void ink_lines_kernel(
                 closed += share * float(edge.x >> 24);
                 looked += share;
             }
-            if (edge.y == 0u) continue;
+            if (edge.y == 0u || abs(x) > reach || abs(y) > reach) continue;
             company += min(1.0f, float(as_type<half>(ushort(edge.x & 0xffffu))));
             float over = (float(as_type<half>(ushort(edge.x & 0xffffu))) - length(float2(at) - middle)) / scale + 0.5f - 0.5f / scale;
             if (over > cover) { cover = over; best = at; look = inkLook(edge.y); outer = float(edge.y >> 24) / 255.0f; air = float((edge.x >> 16) & 0xffu) / 255.0f; }
