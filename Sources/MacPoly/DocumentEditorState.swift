@@ -799,7 +799,7 @@ public final class DocumentEditorState {
     }
 
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false,
-                              checkRealization: Bool = false) {
+                              checkPlacement: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
@@ -919,13 +919,10 @@ public final class DocumentEditorState {
         )
         showedPaint = painted != nil || drafted != nil
         showedShapeStage = staged != nil
-        // A selected copy that became mesh now belongs to the host. Require
-        // positive evidence from this host so a hidden or filtered copy keeps
-        // its selection. Rebuild the selection overlays before publishing.
-        if checkRealization, !hasActivePreview, !isPlaying, scriptDraft == nil, !packet.hasBlockingErrors,
+        // Rebuild overlays before publishing if a committed edit removed the selected copy.
+        if checkPlacement, !hasActivePreview, !isPlaying, scriptDraft == nil, !packet.hasBlockingErrors,
            let id = selection.activePlacementID, let host = selection.activeObjectID,
-           packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true,
-           !packet.instanceBatches.contains(where: { $0.prototype.objectID == host && $0.placements.contains { $0.stableID == id } }) {
+           placementWasRemoved(id, on: host, in: packet) {
             var selected = selection
             selected.activePlacementID = nil
             history.updateSelection(selected)
@@ -934,6 +931,34 @@ public final class DocumentEditorState {
         }
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
+    }
+
+    private func placementWasRemoved(_ id: UInt64, on host: ObjectID, in packet: RenderPacket) -> Bool {
+        let batches = packet.instanceBatches.filter { $0.prototype.objectID == host }
+        if batches.contains(where: { $0.placements.contains { $0.stableID == id } }) { return false }
+        if packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true { return true }
+
+        guard let changes = history.lastChanges, changes.toRevision == committedSnapshot.revision,
+              changes.properties.contains(where: { $0.kind == .object && $0.entityID == host.rawValue && $0.property == .modifiers }),
+              let mesh = committedSnapshot.objects[host]?.kind.meshData else { return false }
+        guard let graph = mesh.geometryGraph else {
+            return packet.instances.contains { $0.objectID == host && $0.viewportVisible }
+        }
+
+        // Missing from a draw list alone is ambiguous. For an unfiltered, single
+        // emitter wired straight to Output, require the entire authored count.
+        // Branches and nested emitters can still have selectable spreadsheet rows.
+        let emitters = graph.nodes.filter { [.instanceOnPoints, .objectInfo, .collectionInfo, .group].contains($0.kind) }
+        guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
+              !emitter.muted, emitter.fields == nil,
+              let output = graph.nodes.first(where: { $0.kind == .groupOutput }),
+              graph.links.contains(where: { $0.fromNodeID == emitter.id && $0.toNodeID == output.id }),
+              let source = graph.links.first(where: { $0.toNodeID == emitter.id && $0.toSocket == "Points" }),
+              let points = graph.nodes.first(where: { $0.id == source.fromNodeID }), points.kind == .curveToPoints,
+              !points.muted, points.parameters["mode"] == .string("count"),
+              case .int(let count) = points.parameters["count"], count > 0,
+              batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible else { return false }
+        return batch.placements.count == count
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem], onlyTurned: Bool = false) {
@@ -1374,7 +1399,7 @@ public final class DocumentEditorState {
     }
 
     func showCommittedScene() {
-        refreshScene(deferred: false, checkRealization: history.lastChanges?.domains.contains(.modifiers) == true)
+        refreshScene(deferred: false, checkPlacement: history.lastChanges?.domains.contains(.modifiers) == true)
         onCommittedRevisionChanged?(history.committedSnapshot)
         onDirtyStateChanged?(history.isDirty)
     }
@@ -1542,7 +1567,7 @@ public final class DocumentEditorState {
         }
         // A live agent can restore the user's selection from before a graph edit.
         history.updateSelection(newSelection)
-        refreshScene(deferred: false, checkRealization: true)
+        refreshScene(deferred: false, checkPlacement: true)
     }
 
     private func isGeometryEditingCommand(_ command: DocumentCommand) -> Bool {

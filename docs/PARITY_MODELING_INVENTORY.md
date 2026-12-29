@@ -205,3 +205,18 @@ The [viewport probe](../Scripts/Parity/visibility.swift) uses the same camera wi
 The probe repeats the picks after a cancelled move, a completed move of (1, 1.5, 0), two undos and two redos. It also checks a graph preview across a frame change, cancellation, the command used by automation and restoration of a prior selection. These checks use synthetic events in a hidden Debug viewport.
 
 On the M4 Pro, all eight combinations passed at 1× and 2×, including 408 clicks. Before the repair, all eight kept a stale placement ID after the selected box became mesh. A separate local check sent the same partial realization through the MCP registry with an editor-backed test host and through the Python client with the app’s script runner. Both allowed immediate use of the host in the console. A negative MCP start index left the scene, history and selection unchanged.
+
+### Removing a selected copy or clearing its graph
+
+Start with the three boxes above, before realization. Name the **Curve to Points** node Places. Select the last box and reduce **Count** from 3 to 2. Undo, then choose **Clear Graph** in the Geometry Nodes editor. Each committed edit should select Boxes and enable **Move to Collection**. Undo should restore the three boxes and the original selected copy.
+
+| Action | MCP name and arguments | Python with `tools.run` |
+| --- | --- | --- |
+| Reduce count | `geo_nodes_edit_graph` with `{"object":"Boxes","steps":[{"do":"set","node":"Places","settings":{"count":2}}]}` | `scene.tools.geo_nodes_edit_graph(object="Boxes", steps=[{"do":"set","node":"Places","settings":{"count":2}}])` |
+| Clear graph | `geo_nodes_clear` with `{"object":"Boxes"}` | `scene.tools.geo_nodes_clear(object="Boxes")` |
+
+The endpoints stay fixed when count drops to two. The middle copy keeps its identity and moves to the last endpoint. A field selecting only indices below two produces the same two remaining IDs but keeps the underlying third row. Its selection must survive. The [probe](../Scripts/Parity/visibility.swift) also checks hidden hosts, slider preview, automation restoring the previous selection, undo and redo.
+
+The count check covers one unfiltered **Instance on Points** wired directly to the output, with a complete visible batch matching the authored count. Missing picks in nested, joined or filtered graphs remain ambiguous.
+
+On the M4 Pro, the hidden Debug viewport passed all eight combinations of display scale, depth order and reflection. A separate local check repeated both edits on ordinary and reflected hosts through the editor-backed MCP registry and Python script runner. All eight edits restored host access in the console. Undo restored the original selected copy and redo selected the host again. Rejected MCP calls left the document, history and selection unchanged.

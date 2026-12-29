@@ -203,6 +203,73 @@ struct Visibility {
         let query = "print(bpy.context.active_object.name)"
         try require(!editor.canMoveSelection && (try? PythonConsole.prepare(query, snapshot: editor.snapshot,
                      selection: selected)) == nil, "\(label) expected copy restrictions")
+
+        // Reducing the count keeps row 1 but moves it from the middle to
+        // the last position. Selection follows the row, never the position.
+        var shorter = graph
+        shorter.nodes[1].parameters["count"] = .int(2)
+        let reduce = DocumentCommand.setGeometryGraph(objectID: host.id, graph: shorter)
+        editor.setGeometryGraph(shorter, for: host.id)
+        let two = try placements()
+        try require(two.map(\.stableID) == Array(ids.prefix(2)) && editor.selection == selected &&
+                    two.map(\.isSelected) == [false, true], "\(label) dropped a surviving row")
+        for (placement, center) in zip(two, [-end, end]) {
+            let p = placement.localMatrix.columns.3
+            try require(simd_distance(SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)), center) < 1e-6,
+                        "\(label) wrong position after reducing count")
+        }
+        editor.performUndo()
+        try pointer.click(NSPoint(x: 400 + sign * 150, y: 300), host.id, placement: ids[2])
+        let last = editor.selection
+
+        // The same visible rows can result from a filter. Preserve the
+        // selection when row 2 is filtered, or the entire host is hidden.
+        var filtered = graph
+        filtered.nodes[3].fields = .init(nodes: [
+            .init("row", .index), .init("limit", .constant, value: .int(2)),
+            .init("keep", .lessThan, inputs: ["a": "row", "b": "limit"])
+        ], outputs: ["selection": "keep"])
+        editor.setGeometryGraph(filtered, for: host.id)
+        try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
+                    "\(label) filter lost a selected copy")
+        editor.performUndo()
+        _ = try editor.executeCommand(.batch(commands: [
+            .setVisibility(objectIDs: [host.id], viewportVisible: false), reduce
+        ], label: "Hide and shorten"))
+        try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                    "\(label) hidden host lost selection")
+        editor.performUndo()
+
+        for clear in [false, true] {
+            let command: DocumentCommand = clear ? .setGeometryGraph(objectID: host.id, graph: nil) : reduce
+            if frontFirst {
+                let result = try editor.executeCommand(command, author: "Probe")
+                try require(result.selection == meshSelection, "\(label) stale command response, clear=\(clear)")
+                editor.setSelectionDirectly(last)
+            } else if clear {
+                editor.setGeometryGraph(nil, for: host.id)
+            } else {
+                editor.changeGeometryGraph(shorter, for: host.id, moving: true)
+                try require(try placements().count == 2 && editor.hasActivePreview && editor.selection == last,
+                            "\(label) preview lost a selected copy")
+                editor.changeGeometryGraph(shorter, for: host.id, moving: false)
+            }
+            for redo in [false, true] {
+                if redo { editor.performRedo() }
+                let remaining = try placements()
+                try require(remaining.map(\.stableID) == (clear ? [] : Array(ids.prefix(2))) &&
+                            remaining.allSatisfy(\.isSelected) && editor.selection == meshSelection &&
+                            editor.history.currentSelection == meshSelection && editor.canMoveSelection &&
+                            editor.history.undoCount == 1, "\(label) stale removed copy, clear=\(clear) redo=\(redo)")
+                let console = try PythonConsole.prepare(query, snapshot: editor.snapshot, selection: editor.selection)
+                try require(console.output == "Boxes\n" && console.edits.isEmpty, "\(label) stale console selection")
+                editor.performUndo()
+                try require(try placements().map(\.stableID) == ids && editor.selection == last &&
+                            editor.snapshot.semanticHash() == original && editor.isDirty == wasDirty &&
+                            editor.history.undoCount == 0, "\(label) failed copy undo, clear=\(clear)")
+            }
+        }
+        try pointer.click(NSPoint(x: 400, y: 300), host.id, placement: ids[1])
         try graph.insertRealization(start: 1, count: 1)
         let edit = DocumentCommand.setGeometryGraph(objectID: host.id, graph: graph)
         // During a preview, leaving the frame or cancelling must not discard
