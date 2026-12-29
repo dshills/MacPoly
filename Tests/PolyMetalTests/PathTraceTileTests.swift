@@ -302,6 +302,44 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testMaterialChangesInvalidateTilesEvenWithSharedSourceIdentity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.materials.keys.first)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, sourceIdentity: scene.semanticHash())
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        func probe(_ edit: (inout MaterialResource) -> Void, _ marker: Float, _ reused: Int) throws {
+            var changed = scene
+            var material = try XCTUnwrap(scene.materials[id])
+            edit(&material)
+            changed.materials[id] = material
+            let packet = SceneEvaluator().evaluate(snapshot: changed, frame: 0, quality: .full, aspectRatio: 1)
+            let tile = checkpointTile(plan, color: [marker, 0, 0, 1])
+            var calls = 0
+            let metrics = try plan.render(packet: packet, settings: settings, engine: "material-test",
+                checkpointDirectory: folder, consume: { XCTAssertTrue($0.beauty == tile.beauty) },
+                trace: { _ in calls += 1; return tile })
+            XCTAssertEqual(metrics.resumedTiles, reused)
+            XCTAssertEqual(calls, 1 - reused)
+        }
+        try probe({ _ in }, 1, 0)
+        try probe({ $0.transmissionFactor = 1 }, 2, 0)
+        try probe({ $0.transmissionFactor = 1 }, 2, 1)
+        try probe({ $0.clearcoatFactor = 1 }, 3, 0)
+        try probe({ $0.clearcoatRoughness = 0.8 }, 4, 0)
+        try probe({ $0.sheenColor = [0.1, 0.2, 0.3] }, 5, 0)
+        try probe({ $0.sheenRoughness = 0.7 }, 6, 0)
+        try probe({ $0.ior = 1.333 }, 7, 0)
+        try probe({ $0.dispersion = 0.5 }, 8, 0)
+        try probe({ $0.iridescenceFactor = 0.25 }, 9, 0)
+        try probe({ $0.iridescenceThicknessNM = 510 }, 10, 0)
+        try probe({ $0.surfacePattern = .checker }, 11, 0)
+        try probe({ $0.patternScale = 5 }, 12, 0)
+        try probe({ $0.subsurfaceFactor = 0.4 }, 13, 0)
+        try probe({ _ in }, 1, 1)
+    }
+
     func testCPULightingCheckpointRevisions() throws {
         let cpu = CPUPathTracer()
         try checkLightingCheckpoints(backend: "cpu", temporal: false) { _, packet, settings, plan, folder, consume in

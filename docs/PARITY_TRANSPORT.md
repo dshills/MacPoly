@@ -716,3 +716,9 @@ At 3840 × 2160, frame 0, sample 1, the M1 Pro returned either triangle 24 or 25
 The Metal regression forces both initial primitive IDs, swaps the true winner by moving the ray across two planes and checks a one-step depth separation. [The repeat probe](../Scripts/Parity/reflected_samples.py) checks all 53 channels and the entry normal. Repeatability alone would let a consistently wrong exit pass.
 
 The M1 Pro matched the entry state in 16 independent 256 × 256 crops and four full 4K EXRs agreed pixel for pixel. The mini repeated 16 single pixels, six larger crops and five Watch controls. These were isolated Release worker tests with the candidate shader supplied separately. Previously saved Metal tiles, shutter results and traced deliveries have distinct identities so the exit shading cannot be reused.
+
+### Resuming after a surface edit
+
+An opaque cube and its transmissive variant had the same document fingerprint. In the 256 × 256 CPU check, all 16 cached opaque tiles were accepted after the edit. The uncached glass image differed. The shared tile key now includes the evaluated material records in stable ID order, even when all settings have their default values. This also protects the reverse edit. The change is confined to checkpoint identity and leaves document and library fingerprints intact.
+
+The [tile tests](../Tests/PolyMetalTests/PathTraceTileTests.swift) hold the source identity fixed, vary one material property at a time and verify the returned pixel payload and trace count. Returning to either a previous glass or opaque state can reuse its own tiles. Existing checkpoints from before the camera and surface corrections need one fresh render.

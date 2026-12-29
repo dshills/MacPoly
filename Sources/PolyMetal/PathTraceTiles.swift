@@ -153,7 +153,12 @@ public extension PathTraceTilePlan {
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
             for id in packet.materials.keys.sorted() {
-                guard let material = packet.materials[id], let program = material.shaderGraph?.program else { continue }
+                guard let material = packet.materials[id] else { continue }
+                // The document fingerprint omits some surface properties, including
+                // transmission. Include even default materials so that reverting a
+                // glass edit can never pick up an old, unversioned glass tile.
+                hash.update(data: try encoder.encode(material))
+                guard let program = material.shaderGraph?.program else { continue }
                 if program.containsPortal {
                     hash.update(data: try encoder.encode(["ray-portal.v1",id.uuidString]))
                 } else if try MaterialIR.compile(material: material).previewsUV {
@@ -162,7 +167,6 @@ public extension PathTraceTilePlan {
                     hash.update(data: try encoder.encode(["live-uv.v2",id.uuidString]))
                     hash.update(data: try encoder.encode(program.textures.map { packet.images[$0.imageID]?.sha256 }))
                 } else { continue }
-                hash.update(data: try encoder.encode(program))
             }
             if !shader.outputs.isEmpty {
                 hash.update(data: try encoder.encode(shader.outputs))
