@@ -407,6 +407,52 @@ final class PolyExchangeTests: XCTestCase {
 
     // MARK: - T11: GLB Static Geometry, Material Factors, Mesh Sharing & Cameras
 
+    func testGLBRequiresApprovalForLiveSurfacePatternsOnlyInScope() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let materialID = try XCTUnwrap(doc.materials.keys.first)
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.name == "Cube" })
+        let plain = GLBExporter.preflightGLBExport(snapshot: doc)
+        XCTAssertFalse(plain.requiredLossCodes.contains(.materials))
+
+        // Two users of one material, and one unrelated patterned material in the library.
+        let copy = SceneObject(name: "Copy", collectionID: doc.rootCollectionID, kind: cube.kind)
+        doc.objects[copy.id] = copy
+        doc.objectOrder.append(copy.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(copy.id)
+        var unused = MaterialResource(name: "Unused")
+        unused.surfacePattern = .hexMosaic
+        doc.materials[unused.id] = unused
+        XCTAssertEqual(GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, plain.requiredLossCodes)
+
+        doc.materials[materialID]?.surfacePattern = .carbonWeave
+        let report = GLBExporter.preflightGLBExport(snapshot: doc)
+        XCTAssertEqual(report.requiredLossCodes, plain.requiredLossCodes.union([.materials]))
+        let materials = report.losses.filter { $0.code == .materials }
+        XCTAssertEqual(materials.count, 1)
+        XCTAssertEqual(materials.first?.affectedEntities, [try XCTUnwrap(doc.materials[materialID]?.name)])
+        let camera = try XCTUnwrap(doc.objects.values.first { $0.kind.cameraData != nil })
+        let scoped = GLBExporter.preflightGLBExport(snapshot: doc, options: .init(selectedObjectIDs: [camera.id]))
+        XCTAssertFalse(scoped.isBlocked)
+        XCTAssertFalse(scoped.requiredLossCodes.contains(.materials))
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".glb")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let original = Data("previous delivery".utf8)
+        try original.write(to: file)
+        do {
+            _ = try GLBExporter.exportGLB(snapshot: doc, to: file, options: .init(approvedLosses: plain.requiredLossCodes))
+            XCTFail("Missing approval for surface pattern loss")
+        } catch let ExchangeError.unapprovedLosses(missing, _) {
+            XCTAssertEqual(missing, [.materials])
+        }
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        _ = try GLBExporter.exportGLB(snapshot: doc, to: file, options: .init(approvedLosses: report.requiredLossCodes))
+        let glb = try parseAndValidateGLBIndependently(Data(contentsOf: file))
+        XCTAssertNil(glb.json["textures"])
+        doc.materials[materialID]?.surfacePattern = .none
+        XCTAssertEqual(GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes, plain.requiredLossCodes)
+    }
+
     func testT11_GLBStaticSharedMeshesMaterialsAndCameras() throws {
         var doc = DocumentSnapshot.makeEmpty(name: "StaticProp")
         doc.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0.0)
