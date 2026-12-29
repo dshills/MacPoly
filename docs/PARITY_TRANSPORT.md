@@ -776,3 +776,126 @@ py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
 At `0163cc0dc`, both M1 Macs produced the same Hypercar PNG. Against M4 Pro, 8,912 of 8,294,400 pixels differed, 1,397 by more than one step and 653 by more than four. RGB RMSE was 0.214232 steps. Alpha matched. An independent ImageIO read confirmed the peak, counts and total squared error of 1,142,019. The three largest peaks were (1880,1439), (609,1905) and (236,1353), at 218, 136 and 127 steps. Four individual samples per pixel repeated exactly across two launches on each of M1 Pro and M4 Pro in all 53 EXR channels.
 
 At (1880,1439) sample 1, both chips hit brake steel first. The M4 reflection entered wheel triangle 2434, then hit the caliper and brake steel. M1 Pro went straight to the caliper. Solving the captured Float rays against the local vertices and instance transforms in higher precision gave a minimum barycentric weight of +0.00002007 on M4 and −0.00001748 on M1 Pro for that wheel face. Swapping the ray directions changed which surface won. Swapping the origins did not. The M4 indirect red contribution jumped to 6.398 at four bounces, while M1 Pro stayed at zero. This case does not justify a wider depth tie tolerance.
+
+## Camera projection and reflected detail
+
+At `75e9aa40a` the row, depth and wavefront paths use a precise reciprocal square root for the projected camera direction. Stereo, lens and panorama adjustments keep their existing code. The initial projection retains its fallback for invalid or near-zero vectors. The Metal tile, temporal, sequence and source EXR revisions changed. Quick delivery and sequence resumes also check the visibility revision when an active graph needs rendered masks.
+
+Frame 0 uses 3,840 × 2,160, four samples, four bounces, 256-pixel tiles and no denoising. These cross-device runs used an isolated Release CLI from `0163cc0dc` and a verified shader override. The revised source SHA-256 is `4506f6b7ee6170f4700beb11df2c7a3fb54225f9ba583a50d0a541743db3bd16`. All 8,294,400 Hypercar pixels were decoded with FFmpeg and checked independently with ImageIO. Alpha matched. A difference is the largest absolute RGB byte change at a pixel. RMS includes every RGB channel.
+
+| M1 Pro versus M4 Pro | Different | Above 1 | Above 4 | Above 64 | Peak | RGB RMS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous GGX shader | 8,304 | 1,282 | 593 | 25 | 218 | 0.204947 |
+| Precise camera | 7,733 | 1,156 | 532 | 23 | 127 | 0.189783 |
+
+At (1880,1439), sample 1, the unnormalized vector and squared length matched bit for bit before normalization. On the revised GGX baseline, substituting only the M4 reflection origin reproduced the wheel contact on M1 Pro. The first surface hit was brake steel on both. The two reflected origins differed by two Float steps in Y. Unlike the older rays above, **both** rays intersect face 2434 before 2425 when solved in Double. Run `xcrun swift Scripts/Parity/reflections.swift` for the independent solve. The camera change reduced the direction error from 6.22 × 10⁻⁸ to 2.83 × 10⁻⁸ on M1 Pro. `PathTraceTileTests/testPrimaryCameraDirectionAtWheelSilhouette` exercises the actual embedded Metal helper.
+
+At four samples the wheel pixel now reads (219,205,158) on M4 Pro, M1 Pro and M1 mini. The two Pro machines also matched at requested limits 16, 64 and 256. The new largest gap at (236,1353) was already present. It falls from 127 to 13 levels at a limit of 256. The sum of squared RGB differences across the frame fell from 1,045,174 to 896,237. Excluding (1880,1439) it fell from 931,385 to 896,237.
+
+| Warm wall time | Before | Precise camera |
+| --- | ---: | ---: |
+| Hypercar · M1 Pro | 6.995 s | 7.083 s |
+| Hypercar · M4 Pro | 1.634 s | 1.565 s |
+| Watch · M1 mini | 12.237 s | 12.285 s |
+| Watch · M4 Pro | 1.389 s | 1.449 s |
+
+Each row uses the median of four launches per shader after discarding the first pair in ABABBABAAB. Timings include process startup and PNG writing. The measurements do not establish a speedup.
+
+### Open Watch discrepancy
+
+At (1266,591) the old four-sample Watch frame was black on M1 mini and M4 Pro. The new one reads (225,217,197) on the mini and black on M4 Pro. Sample 3 alone supplies the bright glossy indirect contribution. The candidate M1 Pro and M4 Pro directions match, but primary Metal distances are 5.59258461 and 5.59258413. Both hit the same plate. A small interpolated position difference affects the brushed finish. The paths diverge through two more reflections and hit objects 18 and 2 at bounce 3. With a requested limit of 256 the red values are 53 and 1. A separate material-coordinate experiment cleared this pixel but changed 50,644 Watch pixels on the mini, including 218 changes above 64 levels. It remains outside the renderer. Across four sample starts (0, 4,096, 8,192 and 12,288), the M1 mini Watch mean changed by +0.000040 levels and matched-start RGB RMS was 0.271304. Disjoint four-sample ranges differed by about 27.94 levels on either shader. The M1 Pro Hypercar mean changed by +0.000011 levels. Neither comparison rules out isolated large changes. Full-frame Watch cross-device agreement remains unverified.
+
+## Production geometry control
+
+`bash Scripts/Parity/hypercar_control.sh .build/car-control Release` exports frame 0 to a fresh directory after building the Release libraries. The saved copy has one neutral metal at roughness 0.45, calibrated area lights, black sky and no original paint, textures or emissive effects. Reopening must preserve the evaluated geometry, camera, five light panels and material. Blender 5.3 reconstructed all 111,596 triangles in order. Maximum vertex component difference was 3.58 × 10⁻⁷ m. The largest normal-vector difference after custom-normal encoding was 0.000953.
+
+Use the same 800 × 560 horizontal 41 mm camera, 8 bounces, indirect clamp 10, 256 samples and undenoised linear EXR. For each pair use a fresh folder and the same exported files.
+
+```sh
+run="$PWD/.build/car-control"
+for seed in 6041 6042; do
+  /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec \
+    --python-exit-code 1 --python Scripts/Parity/studio_reference.py -- "$run" cycles 256 "$seed" "$run/Hypercar.json"
+done
+for start in 0 8192; do
+  .build/DerivedData/Build/Products/Release/macpoly render-tiles "$run/Hypercar.macpoly" \
+    --engine metal --frame 0 --width 800 --height 560 --tile-size 128 --bounces 8 \
+    --spp 256 --sample-start "$start" --clamp-indirect 10 --no-denoise \
+    --output "$run/m-$start.exr" --json > "$run/m-$start.json"
+done
+```
+
+On the M4 Pro at `75e9aa40a`, MacPoly reported 9.86 and 9.25 seconds elapsed. Cycles reported 3.07 and 3.06 seconds for render and EXR writing. The two Cycles images differed by 5.39% relative linear RGB RMS. The MacPoly pair differed by 10.67%. The two pair means differed by 7.37%, using the Cycles mean as denominator. Each frame was opaque and finite. The pair means were 0.012028 and 0.012322 across all RGB values. These are noisy fixed-sample controls under background CPU load. Equal quality on this scene remains open.
+
+## Paired Solstice time to quality
+
+Use Blender 5.3.0 and a Release CLI. The older W07 archive used a different reconstruction driver. Its world color was zero, while the active Background node could still emit. This run sets the node strength to zero. It uses the archived native document identity and the current saved-scene export. The 69 visible meshes have 24,836 triangles.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+run=$(mktemp -d "$PWD/.build/studio-compare.XXXXXX")
+bash Scripts/Parity/solstice.sh "$run/original" Release saved
+"$py" -B Scripts/Parity/studio_batches.py "$run/original" --pairs 32
+```
+
+An ordinary converged reference can go straight to `production_cycles.py`. Preserve a failed run. In this run the original two 32,768-sample halves differed by 0.9655%, above 0.5%. The first two anomalies prompted a replay rule before scoring MacPoly. A third batch triggered the same rule later. The rule compares each whole frame to the mean of the first ten original batches. Above 3% relative RMS, capture two independent reruns of the identical seed in new processes. Both must differ from the original by more than 3% and agree with each other within 0.001%. A normal seed must reproduce within the same tolerance. Use the first replay in full only when all checks pass. Never pick the closest render or replace individual pixels. The cause of the inconsistent original renders remains unknown.
+
+For this capture the flagged seeds were 1454, 1455 and 1481, with 1453 as a normal control. Reproduce the audit with the original folder and fresh replay folders. An audit of a different run must match its own flagged seeds.
+
+```sh
+PYTHONPATH=Scripts/Parity "$py" -B - "$run" <<'PY'
+import json, shutil, sys
+from pathlib import Path
+import studio_batches as batches
+from studio_replays import BLENDER, DRIVER
+root = Path(sys.argv[1])
+source = root / "original"
+inputs = json.loads((source / "reference-inputs.json").read_bytes())
+for name, seeds in [("a", [1454, 1455, 1453, 1481]), ("b", [1454, 1455, 1481])]:
+    dest = root / name
+    dest.mkdir()
+    shutil.copyfile(source / "Solstice.json", dest / "Solstice.json")
+    for seed in seeds:
+        batches.batch(dest, inputs, BLENDER, DRIVER, seed)
+PY
+"$py" -B Scripts/Parity/studio_replays.py "$run/original" "$run/a" "$run/b" "$run/verified"
+"$py" -B Scripts/Parity/production_cycles.py "$run/verified" "$run/measurements" \
+  --cli .build/DerivedData/Build/Products/Release/macpoly
+```
+
+All three replay pairs agreed within 0.000022%. The normal seed repeated within 0.000015%. Corrected halves differed by 0.4047%. Recomputing both halves and their 65,536-sample mean from the recorded inputs reproduced all stored values. The mean EXR SHA-256 is `1116aeeb94f1fb16434deccb4fb55ddfc61bf445b823c3edb18e571ccaf0a75b`. The corrected image estimates this particular Cycles configuration. It cannot establish absolute physical correctness.
+
+Both engines use 800 × 560, 8 bounces, indirect clamp 10 and no denoising. MacPoly uses tiles of 128 and sample offsets 0 and 8,192. Its sample settings are upper limits because calibrated tracing can stop adaptively after 256 samples. Cycles uses fixed samples and independent seeds 9041 and 9042. Starting at 256 and doubling through 4,096, stop each engine at its first setting where **both** trials pass. The limits are 3% relative linear RGB RMS over the full frame, 5% in each fixed cap, glass and shadow rectangle, AgX display SSIM at least 0.98 and exact opaque alpha.
+
+On the M1 mini the two 256-sample controls took 64.655 and 63.193 seconds elapsed. On M1 Pro they took 35.389 and 33.097 seconds. Each used the same shader override on `0163cc0dc`. Both machines reported the same linear channel means to eight decimals and a 4.49% relative RMS between sample ranges. These aggregate checks leave pixel equality between machines open.
+
+### Separating the brass reflection from sampling noise
+
+The largest repeated 20 × 20 error in the cap lies at x = 406–425, y = 167–186, inclusive from the top left. It was located after examining the renders. It is a diagnostic region only. In the first two independent 512-sample ranges, four columns (410, 417, 418 and 425) carried 92.8% of the patch's shared error power, estimated as the sum of products of the two signed linear RGB residuals. All 400 ideal center rays hit the fluted brass. Of these, 72 ideal mirror rays hit another face of the brass, all in those four columns. An adjacent control to the left had zero such returns. This geometric check does not model the spread of a rough reflection.
+
+Check a 40 × 20 crop. The left half is the control. Preserve the clamp of 10 for qualification and change it separately for diagnosis.
+
+```sh
+for start in 0 8192; do
+  for clamp in 10 0; do
+    .build/DerivedData/Build/Products/Release/macpoly render-tiles docs/milestones/P10-Solstice.macpoly \
+      --engine metal --frame 0 --width 800 --height 560 --tile-size 128 --bounces 8 \
+      --crop 386,167,40,20 --spp 4096 --sample-start "$start" --passes \
+      --clamp-indirect "$clamp" --no-denoise --output "$run/brass-$start-$clamp.exr" --json
+  done
+done
+```
+
+Mean linear red over the four columns, 80 pixels. MacPoly uses the same isolated shader as the M1 controls. The independent Cycles CPU check used seed 9021 at 16,384 samples, with a one-pixel margin around the crop. Sum each Direct or Indirect pass multiplied by its corresponding Color for diffuse, glossy and transmission.
+
+| Device and start | Clamp | Direct | Indirect | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| M1 Pro and mini · 0 | 10 | 0.56973 | 0.55531 | 1.12504 |
+| M1 Pro and mini · 0 | Off | 0.56973 | 1.35210 | 1.92183 |
+| M1 Pro · 0 | 100 | 0.56973 | 1.20214 | 1.77186 |
+| M1 mini · 8,192 | 10 | 0.56964 | 0.55756 | 1.12720 |
+| M1 mini · 8,192 | Off | 0.56964 | 1.38154 | 1.95119 |
+| Cycles CPU · 9021 | 10 | 0.56819 | 1.29435 | 1.86254 |
+| Cycles CPU · 9021 | Off | 0.56819 | 1.29435 | 1.86254 |
+
+The CPU crop at clamp 10 differs from the verified Metal reference by 1.47% relative RGB RMS on the right half. Maximum decoded normal error on the 8,640 brass corners was 0.000325 in vector length. On M1 Pro, indirect red fell by more than 0.01 in all 80 pixels at clamp 10 compared with the same range unclamped. Direct lighting stayed stable. The production clamp removes a substantial share of real reflected light in these columns. The unclamped estimate overshoots the reference. This test alone cannot settle absolute brightness or explain the separate glass result.
