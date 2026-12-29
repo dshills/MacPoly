@@ -250,13 +250,21 @@ public extension ActionStrip {
         let duration = Int128(end) - Int128(start), length = Int128(sourceEnd) - Int128(sourceStart)
         guard duration > 0 else { return sourceStart }
         let local = min(max(Int128(tick) - Int128(start), 0), duration)
-        if repeatFrameRate != nil, repeats > 1, local > 0, local < duration {
-            let cycle = roundedQuotient(local * Int128(repeats), duration)
-            if repeatBoundary(after: Int(cycle)) == tick { return reversed ? sourceEnd : sourceStart }
+        if repeatFrameRate != nil, local > 0, local < duration, isRepeatBoundary(at: tick) {
+            return reversed ? sourceEnd : sourceStart
         }
         let phase = local == duration ? duration : (local * Int128(repeats)) % duration
         let delta = roundedQuotient(phase * length, duration)
         return reversed ? sourceEnd - delta : sourceStart + delta
+    }
+
+    internal func isRepeatBoundary(at tick: Int64) -> Bool {
+        guard repeatFrameRate != nil, (2...4096).contains(repeats), start < end,
+              tick >= start, tick <= end else { return false }
+        if tick == start || tick == end { return true }
+        let local = Int128(tick) - Int128(start)
+        let cycle = roundedQuotient(local * Int128(repeats), Int128(end) - Int128(start))
+        return repeatBoundary(after: Int(cycle)) == tick
     }
 
     /// Rounding the two bounds before dividing a repeat can put its
@@ -320,7 +328,14 @@ public extension ActionStrip {
         var wanted = max(Int128(min(Int64(clamping: duration), least)), edge == .end ? Int128(tick) - Int128(start) : Int128(end) - Int128(tick))
         if repeats > 1 {
             let count = min(4096, max(1, Int128(roundedQuotient(wanted * Int128(repeats), duration))))
-            wanted = Int128(roundedQuotient(duration * count, Int128(repeats)))
+            let cut = edge == .end ? Int(count) : repeats - Int(count)
+            // An exact imported boundary already includes the rounding of
+            // the absolute frame. Re-dividing the length can shift it a tick.
+            if repeatBoundary(after: cut) == tick {
+                wanted = edge == .end ? Int128(tick) - Int128(start) : Int128(end) - Int128(tick)
+            } else {
+                wanted = Int128(roundedQuotient(duration * count, Int128(repeats)))
+            }
             repeats = Int(count)
         } else if length > 0 {
             // Which end of the source this edge reveals.

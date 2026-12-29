@@ -422,6 +422,51 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testRepeatClockAccountsForFractionalTicksWithinIntegerFrames() {
+        for fps in [32,64,96] {
+            XCTAssertTrue(BlendArchive.needsRepeatClock(fps:fps,start:1,end:10.75,count:3))
+            XCTAssertTrue(BlendArchive.needsRepeatClock(fps:fps,start:1.75,end:13.75,count:3))
+            XCTAssertFalse(BlendArchive.needsRepeatClock(fps:fps,start:1,end:13,count:3))
+        }
+        XCTAssertFalse(BlendArchive.needsRepeatClock(fps:24,start:1.75,end:11.5,count:3))
+        XCTAssertFalse(BlendArchive.needsRepeatClock(fps:32,start:1.5,end:12,count:3))
+        XCTAssertTrue(BlendArchive.needsRepeatClock(fps:64,start:1.5,end:12,count:3))
+    }
+
+    func testCompactRepeatAndNeighbourKeepTheSameHalfTickBoundary() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Half tick")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let motion = AnimationClip(name:"Move",fps:96,startFrame:1,endFrame:5,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:288_750,value:.vec3([1,0,0])),.init(tick:1_443_750,value:.vec3([5,0,0]))])])
+        // 1.75 × 288750 = 505312.5. Both strips must use 505312.
+        let prior = ActionStrip(clip:motion,start:0,end:505_312)
+        var repeating = ActionStrip(clip:motion,start:505_312,end:2_382_188,repeats:2)
+        repeating.repeatFrameRate = 96
+        var track = ActionLayer(name:"Travel",strips:[prior,repeating])
+        track.preferEndingStrip = true
+        let take = AnimationClip(name:"Take",fps:96,endFrame:12,action:.init(layers:[track]))
+        doc.clips = [motion.id:motion,take.id:take]
+        doc.renderSettings.activeClipID = take.id
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let bytes = try BlendWriter(plan:plan).encode()
+        let archive = try BlendArchive(bytes)
+        let strips = try archive.blocks.filter { archive.layouts[$0.schema].name == "NlaStrip" }.map { try archive.record($0) }
+        XCTAssertEqual(try strips.map { try $0.float("start") },[0,1.75])
+        XCTAssertEqual(try strips.map { try $0.float("end") },[1.75,8.25])
+        let copy = try convert(bytes)
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        let reopened = try XCTUnwrap(copy.clips[active])
+        XCTAssertEqual(reopened.actionSamples(at:505_312).map(\.tick),[motion.endTick])
+        XCTAssertEqual(reopened.actionSamples(at:1_443_750).map(\.tick),[motion.startTick])
+        XCTAssertEqual(reopened.actionSamples(at:2_382_188).map(\.tick),[motion.endTick])
+        XCTAssertTrue(reopened.actionSamples(at:2_382_189).isEmpty)
+    }
+
     func testCompactRepeatClockSurvivesEditableRoundTripOnlyWhenAuthored() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Repeat")
         let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
