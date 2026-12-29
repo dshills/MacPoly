@@ -159,10 +159,10 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
-    /// Both sequence frames and EXR sources must exclude frames from before the material crossing fix.
+    /// Both sequence frames and EXR sources must exclude frames from before the mixed-edge crossing fix.
     /// Keep the tag two characters wide for existing 128-character manifest budgets.
     static func visibilityRevision(_ settings: PathTracerSettings) -> String {
-        settings.enableDenoiser ? "df" : "vf"
+        settings.enableDenoiser ? "dg" : "vg"
     }
 
     /// Sequence manifests already compare rendererBuild. Include the calibrated

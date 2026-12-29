@@ -191,3 +191,23 @@ do {
     precondition(abs((a.distance - b.distance) - 1.43288427e-7) < 1e-12)
     precondition(Float(a.distance).bitPattern == 0x40a1a6d1 && Float(b.distance).bitPattern == 0x40a1a6d1)
 }
+
+// Hypercar 4K, (351,1551), sample 1. Both triangles contain the ray.
+// The M1 Pro reports an identical depth even though the nearer triangle
+// lies outside the edge band and the farther triangle lies inside it.
+do {
+    let direction = Vector(SIMD3<Float>(-0.835859299, -0.221935153, -0.502079666))
+    let translation = Vector(SIMD3<Float>(-3.75, -1.25999999, -4.75))
+    let coordinates: [SIMD3<Float>] = [
+        [-0.367844433, 0.161748126, 2.27208948], [-0.329529345, 0.161747634, 2.27781868],
+        [-0.724221587, 0.166978821, 2.14866209], [-0.775790632, 0.169193327, 2.10775065]
+    ]
+    let v = coordinates.map { Vector($0) + translation }
+    let entry = Face(id: 24, vertices: [v[0], v[1], v[2]]).intersectPlane(origin: .zero, direction: direction)
+    let exit = Face(id: 25, vertices: [v[0], v[2], v[3]]).intersectPlane(origin: .zero, direction: direction)
+    precondition(entry.facing < 0 && exit.facing > 0)
+    precondition(entry.leastWeight > 0.001 && (0.00066...0.00067).contains(exit.leastWeight))
+    precondition(abs(entry.distance - 4.947366300247607) < 1e-12)
+    precondition(abs(exit.distance - 4.94736699310774) < 1e-12)
+    print("Hypercar 351,1551 sample 1, entry 24 before exit 25", entry.distance, exit.distance)
+}
