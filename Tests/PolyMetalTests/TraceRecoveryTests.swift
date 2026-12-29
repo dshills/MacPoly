@@ -64,6 +64,56 @@ final class TraceRecoveryTests: XCTestCase {
                       name, line: line)
     }
 
+    func testMeshUploadDenialDoesNotPoisonPackedGeometryOnRetry() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
+        }
+        let scene = packet()
+        XCTAssertEqual(scene.instances.filter { $0.renderVisible }.count, 1)
+        XCTAssertTrue(scene.instanceBatches.isEmpty)
+        let broker = ResourceBroker()
+        let cache = try GPUResourceCache(device: device, resourceBroker: broker)
+        let renderer = try MetalPathTracer(device: device, resourceCache: cache)
+
+        // Warm the scene maps, then leave room for both instance buffers but
+        // no mesh. Foreground admission uses the full local broker limit.
+        _ = try XCTUnwrap(cache.maps(scene))
+        _ = cache.hdriTexture(for: scene.environment, images: scene.images)
+        let metadata = MemoryLayout<PTInstanceMeta>.stride
+        let descriptor = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
+        func residency(_ bytes: Int) -> Int {
+            max(bytes, device.heapBufferSizeAndAlign(length: bytes, options: .storageModeShared).size)
+        }
+        let free = broker.limits.gpuResidencyBytes - broker.snapshot.usage.gpuResidencyBytes
+        let pressure = try broker.acquire(.init(gpuResidencyBytes: free - residency(metadata) - residency(descriptor)))
+        XCTAssertThrowsError(try renderer.prepareScene(packet: scene, forRender: true, priority: .foreground))
+        pressure.release()
+        let denied = cache.stats()
+        XCTAssertEqual(denied.instanceUploadBytes, UInt64(metadata + descriptor))
+        XCTAssertEqual(denied.meshCacheMisses, 1)
+        XCTAssertEqual(denied.meshUploadBytes, 0)
+        XCTAssertGreaterThan(broker.snapshot.refusals, 0)
+        XCTAssertTrue(denied.lastUploadError?.contains("gpuResidencyBytes") == true)
+
+        // A real BLAS can coexist with stale empty-scene buffers on retry.
+        // Compare shared storage directly without sending rays through it.
+        let retry = try renderer.prepareScene(packet: scene, forRender: true, priority: .foreground)
+        let freshCache = try GPUResourceCache(device: device, resourceBroker: ResourceBroker())
+        let fresh = try MetalPathTracer(device: device, resourceCache: freshCache)
+        let expected = try fresh.prepareScene(packet: scene, forRender: true, priority: .foreground)
+        XCTAssertTrue(retry.hasGeometry && expected.hasGeometry)
+        XCTAssertGreaterThan(cache.stats().meshUploadBytes, 0)
+        XCTAssertGreaterThan(expected.vertexBuffer.length, MemoryLayout<PTVertex>.stride)
+        XCTAssertGreaterThan(expected.indexBuffer.length, 16)
+        for (actual, reference) in [(retry.vertexBuffer, expected.vertexBuffer), (retry.indexBuffer, expected.indexBuffer)] {
+            XCTAssertEqual(actual.length, reference.length, reference.label ?? "Packed geometry")
+            if actual.length == reference.length {
+                XCTAssertEqual(Data(bytes: actual.contents(), count: actual.length),
+                               Data(bytes: reference.contents(), count: reference.length), reference.label ?? "Packed geometry")
+            }
+        }
+    }
+
     func testDisplayReplaySharesLastSubmissionAndRestartsAfterReset() throws {
         let scene = packet()
         func renderPNG(_ faults: Faults, quick: Bool, earlyStop: Bool = false, retries: Int = 0) throws -> Data {
