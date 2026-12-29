@@ -139,7 +139,12 @@ public struct DocumentChangeSet: Sendable {
             if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
-            if a?.viewportVisible == false && b?.viewportVisible == true { revealedObjects.insert(id) }
+            // Moving out of a hidden collection can reveal an object
+            // without changing its own viewport flag.
+            if let a, let b, b.viewportVisible, !a.viewportVisible || a.collectionID != b.collectionID,
+               !old.effectiveViewportVisible(objectID: id), new.effectiveViewportVisible(objectID: id) {
+                revealedObjects.insert(id)
+            }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
             }
@@ -225,7 +230,10 @@ public struct DocumentChangeSet: Sendable {
             objects.formUnion(new.objects.keys)
         }
         for id in changes(old.collections, new.collections) {
-            if old.collections[id]?.viewportVisible == false && new.collections[id]?.viewportVisible == true {
+            // Record a moved branch once, without enumerating its descendants.
+            if let a = old.collections[id], let b = new.collections[id], b.viewportVisible,
+               !a.viewportVisible || a.parentID != b.parentID,
+               !old.collectionChainViewportVisible(id), new.collectionChainViewportVisible(id) {
                 revealedCollections.insert(id)
             }
             record(.collection, id.rawValue, .hierarchy, .hierarchy)

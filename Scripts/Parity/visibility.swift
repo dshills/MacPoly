@@ -149,14 +149,17 @@ struct Visibility {
         ], formatVersion: 2)
         let sign = reflected ? -1.0 : 1.0
         let cube = MeshHandle.cube(size: .one)
-        let group = CollectionNode(name: "Display", parentID: root)
+        let folder = CollectionNode(name: "Folder", parentID: root)
+        let group = CollectionNode(name: "Display", parentID: folder.id)
         let sibling = CollectionNode(name: "Other", parentID: root, viewportVisible: false)
         let host = SceneObject(name: "Boxes", collectionID: group.id, transform: Transform(scale: [sign * 1.5, 0.5, 1]),
                                kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
         scene.meshes[cube.meshID] = cube
         scene.objects[host.id] = host
         scene.objectOrder = [host.id]
-        scene.collections[root]?.childCollectionIDs = [group.id, sibling.id]
+        scene.collections[root]?.childCollectionIDs = [folder.id, sibling.id]
+        scene.collections[folder.id] = folder
+        scene.collections[folder.id]?.childCollectionIDs = [group.id]
         scene.collections[group.id] = group
         scene.collections[group.id]?.objectIDs = [host.id]
         scene.collections[sibling.id] = sibling
@@ -530,12 +533,15 @@ struct Visibility {
         }
 
         // A client may restore a spreadsheet selection after a command.
-        // A rename, a render toggle and a sibling reveal cannot remove it.
+        // Renames, render toggles, sibling reveals and moves between
+        // visible collections cannot remove it.
         editor.setGeometryGraph(shorter, for: host.id)
         for command in [DocumentCommand.renameCollection(collectionID: group.id, name: "Renamed"),
                         .setCollectionFlags(collectionID: collection, renderVisible: false),
                         .setCollectionFlags(collectionID: sibling.id, viewportVisible: true),
-                        .setRenderIncluded(objectIDs: [host.id], renderVisible: false)] {
+                        .setRenderIncluded(objectIDs: [host.id], renderVisible: false),
+                        .moveObjectToCollection(objectIDs: [host.id], targetCollectionID: root),
+                        .reparentCollection(collectionID: group.id, parentID: root)] {
             _ = try editor.executeCommand(command)
             editor.setSelectionDirectly(last)
             try require(editor.selection == last, "\(label) unrelated edit cleared a restored selection: \(command.undoLabel)")
@@ -597,6 +603,41 @@ struct Visibility {
                     try require(shown.selection == meshSelection, "\(label) stale show response, collection=\(viaCollection)")
                     try checkRemoval("reveal, collection=\(viaCollection)", previous: hiddenBefore, cleared: clear)
                     editor.performUndo()
+                }
+            }
+
+            // Moving the host, its collection or an ancestor out of a hidden
+            // branch can reveal it without changing a single eye button.
+            let branch = frontFirst ? group.id : folder.id
+            for moveBranch in [false, true] {
+                for edited in [reduced, nil, filtered] {
+                    _ = try editor.executeCommand(.batch(commands: [
+                        .reparentCollection(collectionID: branch, parentID: sibling.id),
+                        .setGeometryGraph(objectID: host.id, graph: edited)
+                    ], label: "Move under hidden collection and edit"))
+                    try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                                "\(label) hidden move lost selection")
+                    let hidden = editor.committedSnapshot.semanticHash()
+                    if moveBranch {
+                        _ = try editor.executeCommand(.reparentCollection(collectionID: branch, parentID: root))
+                    } else {
+                        editor.beginCollectionMove()
+                        guard let move = editor.collectionMove else { throw PolyCoreError.invalidOperation("Missing move") }
+                        try require(try editor.applyCollectionMove(move, destination: root, newName: nil), "\(label) move failed")
+                        editor.collectionMove = nil
+                    }
+                    let event = moveBranch ? "collection move" : "object move"
+                    try require(editor.snapshot.effectiveViewportVisible(objectID: host.id), "\(label) \(event) failed to reveal")
+                    if edited == filtered {
+                        try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
+                                    "\(label) \(event) lost a filtered row")
+                        editor.performUndo()
+                    } else {
+                        try checkRemoval(event, previous: hidden, cleared: edited == nil)
+                    }
+                    editor.performUndo()
+                    try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]] &&
+                                editor.committedSnapshot.semanticHash() == original, "\(label) \(event) lost the original pick")
                 }
             }
 

@@ -292,3 +292,16 @@ In **Geometry Nodes** on Boxes, realize C alone with **First Copy** 2 and **Copi
 Object Info places the mesh from C before the shared copies A and B. Reader still realizes the second row, which now holds A. The editor selects Reader as a whole. Undo restores the selection of A and redo selects Reader again. The [viewport probe](../Scripts/Parity/visibility.swift) verifies A's stable ID in the realized rows even though Reader's own graph is unchanged.
 
 Before the correction all eight viewport cases retained the stale selection. All eight passed afterward, including reflection, both depth orders and both display scales. Separate editor-backed MCP and Python checks on ordinary and reflected hosts rejected an out-of-range index without changing selection or history, then realized C and verified undo and redo.
+
+### Moving a hidden object or collection into view
+
+Put Boxes in Display, inside Folder. Create a hidden collection called Other. In a document without an explicit scene layout, select the third copy on Boxes, then move Display or Folder into Other. Reduce Count to 2 or clear the graph as above. Use the row's context menu in the scene tree to bring Boxes back into view.
+
+| Scene tree action | MCP command inside `automation_run` | Python with `document.edit` |
+| --- | --- | --- |
+| On Boxes choose **Move to Collection…** and pick Scene | `{"op":"object.collection","ids":["<Boxes UUID>"],"collectionID":"<Scene UUID>"}` | `scene.object_collection(ids=[boxes_id], collection_id=root_id)` |
+| On Display or Folder choose **Move Collection Into → Scene** | `{"op":"collection.set","collectionID":"<moved collection UUID>","parentCollectionID":"<Scene UUID>"}` | `scene.collection_set(collection_id=branch_id, parent_collection_id=root_id)` |
+
+For MCP, send the command in the `commands` array of a version 1 JSON request string. Scene is the root collection. After the move, Boxes is selected as a whole. Undo restores the hidden state and the original copy selection. Redo selects Boxes again. If the third row was only filtered, moving it back into view preserves its selection.
+
+Before the fix, the [viewport probe](../Scripts/Parity/visibility.swift) found a stale copy in all 32 object moves and 32 collection moves after deletion, including redo. All 64 passed after the fix. Another 32 moves preserved a filtered row. The checks also covered moves between visible collections. Local editor-backed MCP and Python checks each passed 24 moves and 24 refusals for unknown destinations or collection cycles.
