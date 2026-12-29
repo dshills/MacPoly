@@ -272,3 +272,13 @@ Alternatively, hide Boxes with its eye button, reduce Count or clear the graph, 
 Use the reduction and clear commands above. To show Boxes through MCP, use `scene_batch_set_visibility` with `{"objects":["Boxes"],"visible":true}`. In Python with `tools.run`, use `scene.tools.scene_batch_set_visibility(objects=["Boxes"], visible=True)`. Both automation calls also enable rendering for Boxes. The eye button affects only the viewport.
 
 Before the fix, the [viewport probe](../Scripts/Parity/visibility.swift) retained a deleted row in all 16 filtered reductions and all 16 reveals after a hidden reduction. The same cases passed at 1× and 2× after the fix, along with 16 reveals after clearing the graph. The probe covers both depth orders, reflections, direct and transformed copies, rejected edits, undo and redo. Separate local editor-backed MCP and Python checks each passed four filtered reductions and eight reveals, with a missing target refused before every edit.
+
+### Showing a collection after deleting a copy
+
+Place Boxes in a collection named Display. Select the third box, hide Display with its eye button and reduce **Places → Count** to 2 or clear the graph. In a document without an explicit scene layout the selected row remains recorded while hidden. Choose **Show while working** on Display. The editor selects Boxes and enables **Move to Collection**. Undo restores the hidden state and the earlier selection. Redo selects Boxes again. The same rule applies when an ancestor collection hides Display.
+
+For MCP, call `automation_run` with `request` set to the JSON string `{"version":1,"commands":[{"op":"collection.set","collectionID":"<Display UUID>","visible":true}]}`. In Python with `document.edit`, use `scene.collection_set(collection_id=display_id, visible=True)`. Use the same Count and Clear commands as above. The collection eye changes viewport visibility only.
+
+Renaming Display, changing render inclusion or showing a sibling collection leaves selection alone. A row hidden by a keyed Count keeps its selection when the collection returns. In documents with an explicit scene layout, hiding the collection already drops the selection. Showing it again keeps that selection empty.
+
+The [probe](../Scripts/Parity/visibility.swift) found a stale selected row after all 32 collection reveals and redos before the fix. It also found eight cases where excluding the host from rendering cleared a client-restored row. All passed after the fix at 1× and 2×. Local editor-backed MCP and Python checks each repeated eight reveals with undo and redo and confirmed that a missing collection ID left the document, selection and history unchanged.

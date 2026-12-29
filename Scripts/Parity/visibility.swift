@@ -149,12 +149,17 @@ struct Visibility {
         ], formatVersion: 2)
         let sign = reflected ? -1.0 : 1.0
         let cube = MeshHandle.cube(size: .one)
-        let host = SceneObject(name: "Boxes", collectionID: root, transform: Transform(scale: [sign * 1.5, 0.5, 1]),
+        let group = CollectionNode(name: "Display", parentID: root)
+        let sibling = CollectionNode(name: "Other", parentID: root, viewportVisible: false)
+        let host = SceneObject(name: "Boxes", collectionID: group.id, transform: Transform(scale: [sign * 1.5, 0.5, 1]),
                                kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
         scene.meshes[cube.meshID] = cube
         scene.objects[host.id] = host
         scene.objectOrder = [host.id]
-        scene.collections[root]?.objectIDs = [host.id]
+        scene.collections[root]?.childCollectionIDs = [group.id, sibling.id]
+        scene.collections[group.id] = group
+        scene.collections[group.id]?.objectIDs = [host.id]
+        scene.collections[sibling.id] = sibling
         let camera = EditorCameraState(yaw: 0, pitch: 0, distance: 8, isOrthographic: true, orthoWidth: 8)
         let pointer = try await Pointer(scene: scene, camera: camera, scale: scale, label: label)
         let editor = pointer.editor
@@ -472,6 +477,37 @@ struct Visibility {
                             "\(label) undo lost selection after \(event)")
             }
         }
+        let collection = frontFirst ? group.id : root
+        func visibility(_ visible: Bool, viaCollection: Bool) -> DocumentCommand {
+            viaCollection ? .setCollectionFlags(collectionID: collection, viewportVisible: visible)
+                          : .setVisibility(objectIDs: [host.id], viewportVisible: visible)
+        }
+
+        // A client may restore a spreadsheet selection after a command.
+        // A rename, a render toggle and a sibling reveal cannot remove it.
+        editor.setGeometryGraph(shorter, for: host.id)
+        for command in [DocumentCommand.renameCollection(collectionID: group.id, name: "Renamed"),
+                        .setCollectionFlags(collectionID: collection, renderVisible: false),
+                        .setCollectionFlags(collectionID: sibling.id, viewportVisible: true),
+                        .setRenderIncluded(objectIDs: [host.id], renderVisible: false)] {
+            _ = try editor.executeCommand(command)
+            editor.setSelectionDirectly(last)
+            try require(editor.selection == last, "\(label) unrelated edit cleared a restored selection: \(command.undoLabel)")
+            editor.performUndo()
+        }
+        editor.performUndo()
+
+        // Explicit layouts intentionally prune hidden selections on a
+        // collection change. A reveal must not reconstruct that selection.
+        _ = try editor.executeCommand(.setSceneLayout(scene.editableSceneLayout()))
+        _ = try editor.executeCommand(visibility(false, viaCollection: true))
+        try require(editor.selection.activeObjectID == nil, "\(label) layout kept a hidden selection")
+        _ = try editor.executeCommand(visibility(true, viaCollection: true))
+        try require(editor.selection.activeObjectID == nil, "\(label) layout restored a pruned selection")
+        for _ in 0..<3 { editor.performUndo() }
+        try require(editor.selection == last && editor.committedSnapshot.semanticHash() == original,
+                    "\(label) layout undo did not restore the original row")
+
         for reduced in [shorter, transformed] {
             // The same visible rows can result from a filter. Preserve the
             // selection when row 2 is filtered, or the entire host is hidden.
@@ -502,18 +538,20 @@ struct Visibility {
             try checkRemoval("filtered reduction", previous: filteredBefore)
             editor.performUndo()
 
-            for clear in [false, true] {
-                _ = try editor.executeCommand(.batch(commands: [
-                    .setVisibility(objectIDs: [host.id], viewportVisible: false),
-                    .setGeometryGraph(objectID: host.id, graph: clear ? nil : reduced)
-                ], label: "Hide and edit"))
-                try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
-                            "\(label) hidden host lost selection")
-                let hiddenBefore = editor.committedSnapshot.semanticHash()
-                let shown = try editor.executeCommand(.setVisibility(objectIDs: [host.id], viewportVisible: true))
-                try require(shown.selection == meshSelection, "\(label) stale selection in show response")
-                try checkRemoval("reveal", previous: hiddenBefore, cleared: clear)
-                editor.performUndo()
+            for viaCollection in [false, true] {
+                for clear in [false, true] {
+                    _ = try editor.executeCommand(.batch(commands: [
+                        visibility(false, viaCollection: viaCollection),
+                        .setGeometryGraph(objectID: host.id, graph: clear ? nil : reduced)
+                    ], label: "Hide and edit"))
+                    try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                                "\(label) hidden host lost selection")
+                    let hiddenBefore = editor.committedSnapshot.semanticHash()
+                    let shown = try editor.executeCommand(visibility(true, viaCollection: viaCollection))
+                    try require(shown.selection == meshSelection, "\(label) stale show response, collection=\(viaCollection)")
+                    try checkRemoval("reveal, collection=\(viaCollection)", previous: hiddenBefore, cleared: clear)
+                    editor.performUndo()
+                }
             }
 
             // An exposed count may match the stored node setting on just one
@@ -535,6 +573,11 @@ struct Visibility {
             editor.setGeometryGraph(keyed, for: host.id)
             try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last &&
                         editor.history.undoCount == 2, "\(label) lost a temporarily absent keyed row")
+            _ = try editor.executeCommand(visibility(false, viaCollection: true))
+            _ = try editor.executeCommand(visibility(true, viaCollection: true))
+            try require(editor.selection == last, "\(label) revealing a collection lost a keyed row")
+            editor.performUndo()
+            editor.performUndo()
             editor.currentFrame = 0
             try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]], "\(label) keyed row did not return")
             editor.performUndo()

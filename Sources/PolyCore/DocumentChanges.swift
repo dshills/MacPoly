@@ -106,6 +106,10 @@ public struct DocumentChangeSet: Sendable {
     public private(set) var domains = Set<ChangeDomain>()
     public private(set) var properties = Set<PropertyReference>()
     public private(set) var objects = Set<ObjectID>()
+    // The visibility domain also includes render settings and collection
+    // metadata. Keep actual viewport reveals separate from those edits.
+    public private(set) var revealedObjects = Set<ObjectID>()
+    public private(set) var revealedCollections = Set<CollectionID>()
     public private(set) var meshes: [MeshID: MeshChange] = [:]
 
     init(from old: DocumentSnapshot, to new: DocumentSnapshot, bytes: Int) {
@@ -135,6 +139,7 @@ public struct DocumentChangeSet: Sendable {
             if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.viewportVisible == false && b?.viewportVisible == true { revealedObjects.insert(id) }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
             }
@@ -220,6 +225,9 @@ public struct DocumentChangeSet: Sendable {
             objects.formUnion(new.objects.keys)
         }
         for id in changes(old.collections, new.collections) {
+            if old.collections[id]?.viewportVisible == false && new.collections[id]?.viewportVisible == true {
+                revealedCollections.insert(id)
+            }
             record(.collection, id.rawValue, .hierarchy, .hierarchy)
             record(.collection, id.rawValue, .visibility, .visibility)
         }
