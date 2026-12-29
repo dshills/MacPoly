@@ -2,7 +2,7 @@
   "schema": 1,
   "base": "0163cc0dc79ff068b03a8e3e649bac965b6f2c05",
   "next": {
-    "Rendering": "Repeat the full quality sweep under stable load with the integrated Release CLI. Investigate residual glass error and the open Hypercar and Watch paths.",
+    "Rendering": "Reduce time at the passing threshold. Repeat under stable load on more scenes and resolve the Hypercar and Watch outliers.",
     "Modeling": "Check the visible Grid Fill dialog and undo on the asymmetric tubes.",
     "Geometry Nodes": "Measure packet assembly and presented frame latency after shared-page reuse.",
     "Blender exchange": "Compare visible layered motion import and cover editable shared actions that mix positions and factors."
@@ -891,6 +891,18 @@
       "evidence": "Hypercar on M1 Pro · Watch on M1 mini",
       "status": "passed",
       "detail": "The targeted sampler left every RGB and alpha byte unchanged from the precise-camera baseline on the respective device. The outstanding cross-device differences remain."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · standalone Release replay",
+      "revision": "b3b5735e889ef75059cfd125840d28033d5ae0e5",
+      "machine": "Apple M4 Pro",
+      "status": "passed",
+      "evidence": "Paired Cycles and rebuilt Metal CLI · PARITY_TRANSPORT.md",
+      "detail": "Median render and EXR time at passing settings was 59.318 s for MacPoly at 2,048 requested samples and 10.730 s for Cycles at 1,024 fixed samples. MacPoly took 5.53 times as long in this replay. All four frames passed against the audited reference. Background CPU work was active.",
+      "reportSHA256": "11d5f67c1f33ed200e45817b5c0e35262c2201f4548e8f209014885f1bb4d965",
+      "cliSHA256": "712bd61eed6729ff830a54d2acdef6807bd4ab69921c607744bdc65f89f1da57"
     }
   ]
 }

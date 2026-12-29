@@ -943,3 +943,16 @@ To isolate the shader in `b1effbc4e`, use the same frozen Release CLI from `75e9
 | 2,048 | 8,192 | 2.31% | 2.56% | 4.96% | 2.04% | 0.99201 | 60.170 s | Yes |
 
 The original 20 × 20 brass patch fell from 31.81% and 31.40% to 5.65% and 6.01% relative RMS at 1,024 samples. The fixed cap passed in both trials. Glass still missed the target at that setting. Under varying background load, elapsed times varied too widely to infer a reliable speed ratio. The two checks at 1,024 samples also leave lower sample settings unmeasured for the new shader.
+
+### Standalone Release replay
+
+Rebuilt the Release CLI at `b3b5735e8`. Its application sources and project match `b1effbc4e`. The only subsequent change to that revision corrects test setup. The executable ran in a fresh directory without a shader override. The four processes ran serially on the M4 Pro with the original inputs, reference, regions and limits. Each trial passed every check. The table uses render and EXR time, without process startup. Peak is the largest absolute linear RGB component difference from the same seed or start in the earlier sweep or shader check.
+
+| Engine | Samples | Seed or start | Seconds | Frame | Cap | Glass | SSIM | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycles | 1,024 | 9041 | 10.727 | 1.67% | 3.43% | 4.25% | 0.99204 | 4.77e-06 |
+| MacPoly | 2,048 | 0 | 62.164 | 2.30% | 2.57% | 4.86% | 0.99204 | 0 |
+| MacPoly | 2,048 | 8192 | 56.473 | 2.31% | 2.56% | 4.96% | 0.99201 | 0 |
+| Cycles | 1,024 | 9042 | 10.734 | 1.65% | 3.39% | 4.17% | 0.99207 | 4.77e-06 |
+
+Median render and EXR time at passing settings was 59.318 s for MacPoly at 2,048 requested samples and 10.730 s for Cycles at 1,024 fixed samples. MacPoly took 5.53 times as long in this replay. These are two trials per engine on one scene with background CPU work. The settings meet a common threshold but the errors differ. Neither the fastest possible setting nor a general speed ratio has been established.
