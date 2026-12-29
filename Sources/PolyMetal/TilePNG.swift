@@ -65,7 +65,14 @@ public final class TilePNG {
             // Overlap compression with rendering the next band. Allow just
             // one pending band of at most 4 MiB. Full-width strips and the
             // last band keep their synchronous error and memory behavior.
-            if !last, tileWidth < width, writer.input.count <= 4 * 1024 * 1024 {
+            let pendingRows = (4 * 1024 * 1024) / stride
+            if !last, tileWidth < width, pendingRows > 0 {
+                if rows > pendingRows {
+                    // Compress the overflow now. Copy only the bounded tail so
+                    // the next band's allocation can't retain this full one.
+                    writer.encodePrefix(rows: rows - pendingRows, stride: stride)
+                    try drain()
+                }
                 DispatchQueue.global(qos: .userInitiated).async(group: pending) { [writer] in
                     writer.encode(stride: stride, last: false)
                 }
@@ -126,34 +133,53 @@ private final class PNGStream: @unchecked Sendable {
         try writeChunk(handle, bytes)
     }
 
+    // A prefix and its tail share one IDAT buffer. Splitting a band must
+    // change neither the deflate stream nor the PNG chunk boundaries.
+    private var output = [UInt8](repeating: 0, count: 65_536)
+    private var filled = 0
+
+    func encodePrefix(rows: Int, stride: Int) {
+        let count = rows * stride
+        do {
+            try compress(count: count, stride: stride, last: false)
+            input = input.withUnsafeBufferPointer { Array($0.dropFirst(count)) }
+        } catch {
+            input = []
+            failure = error
+        }
+    }
+
     func encode(stride: Int, last: Bool) {
-        do { try compress(stride: stride, last: last) }
+        defer { input = [] }
+        do { try compress(count: input.count, stride: stride, last: last) }
         catch { failure = error }
     }
 
-    private func compress(stride: Int, last: Bool) throws {
-        defer { input = [] }
+    private func compress(count: Int, stride: Int, last: Bool) throws {
+        let endOfBand = count == input.count
         try input.withUnsafeMutableBytes { bytes in
             let first = bytes.bindMemory(to: UInt8.self).baseAddress!
-            for row in 0..<bytes.count / stride {
+            for row in 0..<count / stride {
                 first[row * stride] = 1
                 ParallelPNG.subtractLeft(first + row * stride + 1, count: stride - 1, channels: 4)
             }
             stream.next_in = bytes.bindMemory(to: UInt8.self).baseAddress
-            stream.avail_in = UInt32(bytes.count)
+            stream.avail_in = UInt32(count)
             defer { stream.next_in = nil; stream.next_out = nil }
-            var output = [UInt8](repeating: 0, count: 65_536)
             repeat {
                 let status = output.withUnsafeMutableBytes { raw -> Int32 in
-                    stream.next_out = raw.bindMemory(to: UInt8.self).baseAddress
-                    stream.avail_out = UInt32(raw.count)
+                    stream.next_out = raw.bindMemory(to: UInt8.self).baseAddress! + filled
+                    stream.avail_out = UInt32(raw.count - filled)
                     return deflate(&stream, last ? Z_FINISH : Z_NO_FLUSH)
                 }
                 guard status == Z_OK || status == Z_STREAM_END else {
                     throw PolyCoreError.invalidOperation("PNG compression failed.")
                 }
-                let count = output.count - Int(stream.avail_out)
-                if count > 0 { try chunk("IDAT", Data(output.prefix(count))) }
+                filled = output.count - Int(stream.avail_out)
+                if filled > 0, endOfBand || filled == output.count {
+                    try chunk("IDAT", Data(output.prefix(filled)))
+                    filled = 0
+                }
                 if status == Z_STREAM_END { break }
             } while stream.avail_in > 0 || last
         }

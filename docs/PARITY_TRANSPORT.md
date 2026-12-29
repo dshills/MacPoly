@@ -658,3 +658,22 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 ```
 
 The probe accepts either observed hardware depth only for this captured sample and checks every channel bit for repeatability within a run. Tile and shutter checkpoint identities advance together. Sequence and delivery manifests also reject material results produced before the correction. Existing completed images are left in place.
+
+### Full-frame tiled PNG output
+
+When a horizontal band exceeds 4 MiB, the writer compresses the excess rows immediately. It retains at most 4 MiB of remaining rows for background compression during the next band. Both parts use one deflate stream and share a partially filled IDAT buffer. Full-width strips and the final band still finish synchronously. The tests compare encoded bytes across the 273/274-row boundary at 3840 pixels and simulate failing writes on both sides of the handoff.
+
+For Metal PNG output without a shutter or checkpoint, `render-tiles` reads just the resolved display bytes, or the filtered linear color if a film profile needs it. Visibility verification and denoising still run before readback. A checkpoint retains every plane for future use. The full tile callback and EXR path retain beauty, guides, depth and passes. A PNG request with extra passes is rejected.
+
+On the M4 Pro, 48 alternating Release launches compared the PNG change against `71c987469` with the same renderer and scenes. Each pair rendered frame 0 at 3840 × 2160, four samples, four bounces and no denoising. The table gives median wall seconds over four launches per binary and tile size. Each fixed grid produced identical PNG files and all three grids decoded to identical RGBA within each scene. The comparison required zero retries, resumes and warnings.
+
+| Scene | Tile | Before | After |
+| --- | ---: | ---: | ---: |
+| Hypercar | 256 | 2.183 | 2.106 |
+| Watch | 256 | 1.927 | 1.956 |
+| Hypercar | 320 | 2.694 | 2.073 |
+| Watch | 320 | 2.406 | 1.981 |
+| Hypercar | 384 | 2.718 | 2.158 |
+| Watch | 384 | 2.306 | 1.865 |
+
+The main change is at grids above the old cutoff. At tile 320, median time blocked on output fell from 626 to 162 ms on Hypercar and from 624 to 154 ms on Watch. Default-grid results varied. Separate runs stopped on a GPU reset in a candidate Hypercar frame and a retried baseline Watch tile. Both recovered files matched their references, and neither interrupted run contributes to this table.

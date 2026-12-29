@@ -109,6 +109,23 @@ public extension PathTraceTilePlan {
                 isCancelled: @Sendable () -> Bool = { false }, progress: (PathTraceTileMetrics) -> Void = { _ in },
                 consume: (PathTraceTile) throws -> Void,
                 trace: (PathTraceTileWork) throws -> PathTraceTile) throws -> PathTraceTileMetrics {
+        try render(packet: packet, settings: settings, engine: engine, initialMetrics: initialMetrics,
+                   checkpointDirectory: checkpointDirectory, readback: .full, isCancelled: isCancelled,
+                   progress: progress, consume: consume, trace: trace)
+    }
+
+    /// Only the PNG sink may request a partial tile. Checkpoints and public
+    /// consumers always receive all planes.
+    internal enum Readback { case full, display, linearDisplay }
+
+    internal func render(packet: RenderPacket, settings: PathTracerSettings, engine: String,
+                initialMetrics: PathTraceTileMetrics = .init(), checkpointDirectory: URL? = nil,
+                readback: Readback, isCancelled: @Sendable () -> Bool = { false }, progress: (PathTraceTileMetrics) -> Void = { _ in },
+                consume: (PathTraceTile) throws -> Void,
+                trace: (PathTraceTileWork) throws -> PathTraceTile) throws -> PathTraceTileMetrics {
+        guard readback == .full || (checkpointDirectory == nil && !settings.enableAOVExport) else {
+            throw PolyCoreError.invalidOperation("Checkpoints and pass exports require complete tiles.")
+        }
         guard !isCancelled() else { throw CancellationError() }
         try validate(settings: settings)
         guard indirectClamp == nil || calibrated || packet.calibratedLighting else {
@@ -182,7 +199,7 @@ public extension PathTraceTilePlan {
                         tile = cached
                     } else {
                         tile = try trace(work)
-                        try tile.validate(work)
+                        try tile.validate(work, readback: readback)
                         let t1 = ProcessInfo.processInfo.systemUptime
                         metrics.tracingMilliseconds += (t1 - t0) * 1000
                         guard !isCancelled() else { throw CancellationError() }
@@ -235,11 +252,14 @@ private extension PathTraceTile {
         var bytesPerPixel: Int { 56 + 16 * planes.count + (filteredDisplay == true ? 16 : 0) }
     }
 
-    func validate(_ work: PathTraceTileWork) throws {
+    func validate(_ work: PathTraceTileWork, readback: PathTraceTilePlan.Readback = .full) throws {
         let n = work.width * work.height
+        let guides = readback == .full ? n : 0
         guard x == work.x, y == work.y, width == work.width, height == work.height,
-              beauty.count == n, albedo.count == n, normal.count == n, depth.count == n,
-              (filteredDisplay?.count ?? n) == n, rgba8.count == n * 4, passes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1,
+              beauty.count == (readback == .display ? 0 : n),
+              albedo.count == guides, normal.count == guides, depth.count == guides,
+              readback == .full || (passes.isEmpty && shaderAOVs.isEmpty && filteredDisplay == nil),
+              (filteredDisplay?.count ?? n) == n, rgba8.count == (readback == .linearDisplay ? 0 : n * 4), passes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1,
               shaderAOVs.allSatisfy({ passes[$0.name] != nil }), passes.values.allSatisfy({ $0.count == n }) else {
             throw PolyCoreError.invalidOperation("Invalid plane dimensions in tile (\(work.x), \(work.y)).")
         }

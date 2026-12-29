@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Metal
 import os
@@ -6,7 +7,82 @@ import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
 
+func rampFilmProfile() throws -> FilmColorConfiguration {
+    // A ramp in each LUT axis retains variation and exercises HDR shaping.
+    var values = [Float]()
+    for b in 0...16 {
+        for g in 0...16 {
+            for r in 0...16 { values += [Float(r)/16, Float(g)/16, Float(b)/16] }
+        }
+    }
+    let cube = values.withUnsafeBytes { Data($0) }
+    let digest = SHA256.hash(data:cube).map { String(format:"%02x",$0) }.joined()
+    let profile = try JSONDecoder().decode(FilmColorConfiguration.self, from:JSONSerialization.data(withJSONObject:[
+        "version":1, "workingSpace":"Linear Rec.709", "display":"sRGB", "view":"Ramp", "look":"",
+        "configDigest":digest, "dependencyDigests":["cube":digest], "dimension":17, "exposure":1,
+        "roles":["scene_linear":"Linear Rec.709", "data":"Non-Color"],
+        "cubeDigest":digest, "cube":cube.base64EncodedString()] as [String:Any]))
+    try profile.validate()
+    return profile
+}
+
 final class PathTraceTileTests: XCTestCase {
+    func testPNGReadbackMatchesCompleteTilesAndRestoresAllPlanes() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plan = PathTraceTilePlan(width: 83, height: 59, tileSize: 31, cropX: 5, cropY: 7,
+                                     cropWidth: 71, cropHeight: 45, sampleStart: 3, transparentBackground: true)
+        var scene = DocumentSnapshot.makeDefault()
+        for profile in [nil, try rampFilmProfile()] {
+            scene.filmColor = profile
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 83.0 / 59)
+            for clean in [false, true] {
+                let settings = PathTracerSettings(samplesPerPixel: 3, maxBounces: 2, enableDenoiser: clean, enableAOVExport: false)
+                func write(_ body: (TilePNG) throws -> Void) throws -> Data {
+                    let file = folder.appendingPathComponent(UUID().uuidString)
+                    let png = try TilePNG(url: file, width: plan.cropWidth, height: plan.cropHeight)
+                    try body(png)
+                    try png.finish()
+                    return try Data(contentsOf: file)
+                }
+                let passes = PathTracerSettings(samplesPerPixel: 3, maxBounces: 2, enableDenoiser: clean, enableAOVExport: true)
+                let invalid = try TilePNG(url: folder.appendingPathComponent(UUID().uuidString),
+                                          width: plan.cropWidth, height: plan.cropHeight)
+                XCTAssertThrowsError(try tracer.renderPNGTiles(packet: packet, settings: passes, plan: plan, to: invalid)) {
+                    guard case PolyCoreError.invalidOperation = $0 else { return XCTFail("Expected PNG pass refusal") }
+                }
+                let expected = try write { png in
+                    _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                        try png.append(tile, rgba: tile.displayRGBA8(using: profile))
+                    }
+                }
+                for checkpoint in [nil, folder.appendingPathComponent(UUID().uuidString)] {
+                    let actual = try write { png in
+                        let result = try tracer.renderPNGTiles(packet: packet, settings: settings, plan: plan, to: png,
+                                                               checkpointDirectory: checkpoint)
+                        XCTAssertEqual(result.completedTiles, 6)
+                        XCTAssertEqual(result.resumedTiles, 0)
+                    }
+                    XCTAssertTrue(actual == expected)
+                    if let checkpoint {
+                        let result = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                            checkpointDirectory: checkpoint) { tile in
+                            let n = tile.width * tile.height
+                            XCTAssertEqual([tile.beauty.count, tile.albedo.count, tile.normal.count, tile.depth.count,
+                                            tile.rgba8.count], [n, n, n, n, n * 4])
+                        }
+                        XCTAssertEqual(result.resumedTiles, 6)
+                    }
+                }
+            }
+        }
+    }
+
     func testParallelPassOrderAndEmptyInput() {
         let empty: [Data] = ParallelWork.map(count: 0) { _ in
             XCTFail("An empty map must not invoke the encoder.")

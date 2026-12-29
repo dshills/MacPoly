@@ -561,6 +561,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     private struct ResidentTile {
         let work: PathTraceTileWork
+        let readback: PathTraceTilePlan.Readback
         let plan: PathTraceTilePlan
         let prepared: PreparedScene
         let shader: ShaderPassProgram
@@ -589,6 +590,36 @@ public final class MetalPathTracer: @unchecked Sendable {
         packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
         nextCameraViewProjMatrix: simd_float4x4? = nil, linesInColor: Bool = true, sampleStride: Int = 1,
         checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        progress: (PathTraceTileMetrics) -> Void = { _ in },
+        consume: (PathTraceTile) throws -> Void
+    ) throws -> PathTraceTileMetrics {
+        try renderTiles(packet: packet, settings: settings, plan: plan, nextCameraViewProjMatrix: nextCameraViewProjMatrix,
+                        linesInColor: linesInColor, sampleStride: sampleStride, checkpointDirectory: checkpointDirectory,
+                        readback: .full, isCancelled: isCancelled, progress: progress, consume: consume)
+    }
+
+    /// Keep the full GPU result through filtering and verification. Transfer
+    /// only the plane used by the PNG writer unless a restart needs all planes.
+    public func renderPNGTiles(
+        packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan, to png: TilePNG,
+        checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        progress: (PathTraceTileMetrics) -> Void = { _ in }
+    ) throws -> PathTraceTileMetrics {
+        guard !settings.enableAOVExport else {
+            throw PolyCoreError.invalidOperation("Use EXR for render passes.")
+        }
+        let readback: PathTraceTilePlan.Readback = checkpointDirectory != nil
+            ? .full : packet.filmColor == nil ? .display : .linearDisplay
+        return try renderTiles(packet: packet, settings: settings, plan: plan, checkpointDirectory: checkpointDirectory,
+                               readback: readback, isCancelled: isCancelled, progress: progress) { tile in
+            try png.append(tile, rgba: tile.displayRGBA8(using: packet.filmColor))
+        }
+    }
+
+    private func renderTiles(
+        packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
+        nextCameraViewProjMatrix: simd_float4x4? = nil, linesInColor: Bool = true, sampleStride: Int = 1,
+        checkpointDirectory: URL? = nil, readback: PathTraceTilePlan.Readback, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in },
         consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
@@ -650,7 +681,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
             engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v21" : (packet.realisticSurfaces ? "v21-surfaces" : "v13"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
-            checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
+            checkpointDirectory: checkpointDirectory, readback: readback, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
             let top = max(-plan.overscan, work.filmY - halo)
@@ -668,7 +699,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner,
+            let tile = ResidentTile(work: work, readback: readback, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner,
                                     linesInColor: linesInColor, sampleStride: sampleStride, halfBatchSize: halfBatchSize)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
@@ -734,12 +765,19 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
             cropped[name] = pixels
         }
-        let color = read(display, zero: SIMD4<UInt8>.zero)
+        let full = tile.readback == .full
+        var rgba = [UInt8]()
+        if tile.readback != .linearDisplay {
+            rgba = [UInt8](unsafeUninitializedCapacity: n * 4) { bytes, count in
+                display.getBytes(bytes.baseAddress!, bytesPerRow: work.width * 4, from: region, mipmapLevel: 0)
+                count = bytes.count
+            }
+        }
         return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
-            beauty: read(beauty, zero: SIMD4<Float>.zero),
-            albedo: read(albedo, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
-            normal: read(normal, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
-            depth: read(depth, zero: Float.zero), rgba8: color.withUnsafeBytes { Array($0) }, passes: cropped,
+            beauty: tile.readback == .display ? [] : read(beauty, zero: SIMD4<Float>.zero),
+            albedo: !full ? [] : read(albedo, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
+            normal: !full ? [] : read(normal, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
+            depth: !full ? [] : read(depth, zero: Float.zero), rgba8: rgba, passes: cropped,
             shaderAOVs: passes?.outputs ?? [])
     }
 

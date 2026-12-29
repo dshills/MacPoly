@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Metal
 import simd
@@ -269,21 +268,7 @@ final class CPUPathTracerTests: XCTestCase {
     }
 
     func testFilmProfileUsesDenoisedDisplayAndKeepsLinearBeauty() throws {
-        // A ramp in each LUT axis retains variation and exercises HDR shaping.
-        var values = [Float]()
-        for b in 0...16 {
-            for g in 0...16 {
-                for r in 0...16 { values += [Float(r)/16, Float(g)/16, Float(b)/16] }
-            }
-        }
-        let cube = values.withUnsafeBytes { Data($0) }
-        let digest = SHA256.hash(data:cube).map { String(format:"%02x",$0) }.joined()
-        let profile = try JSONDecoder().decode(FilmColorConfiguration.self, from:JSONSerialization.data(withJSONObject:[
-            "version":1, "workingSpace":"Linear Rec.709", "display":"sRGB", "view":"Ramp", "look":"",
-            "configDigest":digest, "dependencyDigests":["cube":digest], "dimension":17, "exposure":1,
-            "roles":["scene_linear":"Linear Rec.709", "data":"Non-Color"],
-            "cubeDigest":digest, "cube":cube.base64EncodedString()] as [String:Any]))
-        try profile.validate()
+        let profile = try rampFilmProfile()
         var scene = DocumentSnapshot.makeDefault()
         scene.filmColor = profile
         let packet = SceneEvaluator().evaluate(snapshot:scene,quality:.full)

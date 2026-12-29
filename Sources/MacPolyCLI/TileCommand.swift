@@ -221,6 +221,9 @@ enum TileCommand {
             } else if options.engine == "cpu" {
                 metrics = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan,
                     checkpointDirectory: checkpoint, isCancelled: cancelled, progress: progress, consume: consume)
+            } else if let png {
+                metrics = try MetalPathTracer().renderPNGTiles(packet: packet, settings: settings, plan: plan, to: png,
+                    checkpointDirectory: checkpoint, isCancelled: cancelled, progress: progress)
             } else {
                 metrics = try MetalPathTracer().renderTiles(packet: packet, settings: settings, plan: plan,
                     checkpointDirectory: checkpoint, isCancelled: cancelled, progress: progress, consume: consume)
