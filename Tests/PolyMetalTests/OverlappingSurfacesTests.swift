@@ -119,8 +119,13 @@ final class OverlappingSurfacesTests: XCTestCase {
             \(call)
         }
         """
-        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
-            .replacingOccurrences(of: call, with: forced)
+        // The visibility kernel shares the fast-path marker but has no
+        // within flag. Only override the ray in the row kernel.
+        var source = PathTracerShaderSources.pathTracerMSL
+        let row = try XCTUnwrap(source.range(of: "kernel void pathtrace_rows_kernel("))
+        let path = try XCTUnwrap(source.range(of: marker, range: row.upperBound..<source.endIndex))
+        source.replaceSubrange(path, with: setup)
+        source = source.replacingOccurrences(of: call, with: forced)
         XCTAssertTrue(source.contains(forced))
         let options = MTLCompileOptions()
         options.languageVersion = .version3_1

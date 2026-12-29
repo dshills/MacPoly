@@ -56,7 +56,7 @@ On the mini, the Release CLI built at `3c862665e` loaded a separate shader match
 | (850, 660) | 1 | 4 | Four bright and four dark captures at four bounces. Glossy and Indirect varied. The first three bounce limits were stable. |
 | (840, 615) | 10 | 3 | WineGlass_R, LeadCrystal. Three bright and three dark captures at three bounces, four of each at six. Only Transmission, Indirect and Combined RGB varied. |
 
-At (850, 660), Metal reported the same distance for primitives 1627 and 1633. Independent double-precision plane intersections in `reflections.swift` put 1627 nearer by 1.04926 × 10⁻⁷ m. Both hits were interior. Only 1627 carried a coplanar overlap mark. At (840, 615), samples 0–9 and 11–15 each repeated eight times. The two-bounce result for sample 10 was stable. At higher limits the first surface, depth, normal and direct light stayed fixed. The precise transmission event remains unknown.
+At (850, 660), Metal reported the same distance for primitives 1627 and 1633. Independent double-precision plane intersections in `reflections.swift` put 1627 nearer by 1.04926 × 10⁻⁷ m. Both hits were interior. Only 1627 carried a coplanar overlap mark. At (840, 615), samples 0–9 and 11–15 each repeated eight times. The two-bounce result for sample 10 was stable. At higher limits the first surface, depth, normal and direct light stayed fixed. The transmission event is traced below.
 
 The optional probe checks repeatability only. It compares decoded words within a run and records changed channel counts and full-frame coordinates in `report.json` before failing on a mismatch. The default book probe also checks the geometric answer. Use fresh directories for each limit.
 
@@ -68,6 +68,20 @@ The optional probe checks repeatability only. It compares decoded words within a
 ## M4 comparison
 
 With the tracked Debug CLI at `e1e86bde2` (binary SHA-256 prefix `2d47039a63e0`), the book check passed six launches. The reflection repeated 12 times at four bounces and 12 times at six. At the wine glass, sample 10 repeated six times at two bounces and eight times each at three and six. All 53 channels at all 289 pixels matched within each group. The center IDs were 57 and 24. At both higher limits, the M4 returned linear RGB (0.138989, 0.187826, 0.211684), distinct from either mini cluster. Identical sample indices and first-surface IDs do not establish identical secondary rays across devices. Capture those rays before assigning a correct color.
+
+## Following the ray through the wine glass
+
+At (840, 615), sample 10, both M1 mini paths hit WineGlass_R primitives 787 and 1359 first. The next ray had the same origin, direction, RNG state and throughput. The differing hit was on a separate object (ID 36, material 16). Primitives 6 and 28 shared a directed edge. Both had interior weights in (0.000001, 0.001] and the hardware reported depth bits `0x403ba2a5` for both. The independent plane calculation places 6 nearer by 2.93915 × 10⁻⁷ m. Its rounded depth is `0x403ba2a3`.
+
+The ray still had its within flag set. Both the row and wavefront paths now compare equal-depth, same-direction edge layers for that case. The search skips portal crossings, subsequent mask steps, alpha materials, marked overlaps, exact seams and rays outside the narrow edge band. Reversed edges retain their existing behavior. The Metal checkpoint revision changes for regular and temporal tiles.
+
+The mini loaded shader `3b97c93cf494` alongside its existing Release CLI at `3c862665e`. The three- and six-bounce probes each matched primitive 6 across 12 launches, all 53 channels. Center RGB was (0.179279, 0.220805, 0.238066). A separate instrumented copy retained all seven starts on 6 and redirected all three starts on 28 to 6. Four book controls also passed. This independently settles the nearer surface for the captured M1 ray. Other devices may have different incoming rays.
+
+Two warm 1600 × 900 raw sequences used 16 samples, six bounces and 256-pixel tiles. A is the camera fix, B adds the directed transmission check. ABBA wall times were 18.481, 18.856, 18.853 and 18.417 s. BAAB took 18.726, 18.400, 18.455 and 18.767 s. The means were 18.438 s for A and 18.800 s for B (+1.96% wall and +2.15% tracing). The higher-cost mixed-interior experiment below remains excluded.
+
+The first B pair differed by one green level at (850, 660). The second B pair was byte-identical. The B denoised pair differed at eight pixels by at most one level. Raw 17 × 17 EXRs around those denoised differences found two more paths. AreaRug / Wool at (1114, 795) varied at sample 8 and WallPrint / Paper at (1301, 215) at sample 3. Only Combined, Diffuse and Indirect RGB differed. In each crop the varying sample divided by 16 explained the 16-sample change within 3.06 × 10⁻⁷. Full-frame repeatability remains open.
+
+On the M4 Pro the rebuilt Debug CLI repeated the wine crop at six bounces eight times with identical decoded channels and unchanged RGB (0.138989, 0.187826, 0.211684). The independent depth calculation verifies the M1 path only. Cross-device appearance remains open.
 
 ## Cost of comparing every eligible interior hit
 
