@@ -48,7 +48,7 @@ On a fixed binary, Watch first progress took 71 ms after a 25-second gap and 71 
 
 ### M1 mini and repeatability
 
-The mini tested the same signed arm64 Release executable as the M4 baseline (`acb3c1e8b997`). This validates the previous shader and geometry changes on the mini. The concurrent device lookup and package read changes were tested on M4 Pro only.
+The mini tested the same signed arm64 Release executable as the M4 baseline (`acb3c1e8b997`). This validates the previous shader and geometry changes on the mini. The next section records the follow-up with concurrent device lookup and the revised package reader.
 
 All five document hashes matched the M4. Three raster and two tiled Metal processes per scene completed without warnings. All 60 Metal tiles finished without retry or resume. Forced Metal unavailability returned exit 6 and wrote no image. The first Watch raster process took 1813 ms including 1676 ms before first progress. Mira's first raster process took 6793 ms including 230 ms before first progress and 6558 ms in the job. After 56 seconds idle, Mira took 341, 342 and 344 ms. These two first-use delays occurred in different phases.
 
@@ -59,6 +59,66 @@ The initial 25 renders repeated on the mini. Extra frame-40 tests exposed interm
 A separate 72-run interleaved control gave 0/24 mismatches on the original, 2/24 with fixed Swift hashing and 5/24 on a validated shadow-disabled copy, compared with that copy's own reference. The largest fixed-hashing change covered 59 pixels with a peak channel delta of 27. Four shadow-disabled outliers repeated an identical 20-pixel difference. Disabling the three directional shadows changed 10,076 pixels in the reference. Neither control eliminated the instability. Raster depth and object coverage are candidates for a frozen-packet comparison. The cause is open.
 
 On M4 Pro the previous and updated CLIs each matched in 20 ordinary and 12 fixed-hashing Mira launches. A further 12 alternating pairs on the updated CLI also matched. A deliberately wrong reference failed after both diagnostic images were retained. A repeatability failure is never counted as a pass on the strength of a small average difference.
+
+### Startup validation on the M1 mini
+
+The mini verified the signed Release CLI `e7aca6ba8309` against `acb3c1e8b997` using six alternating pairs of fresh processes per project. These are median milliseconds to first progress and through process exit. The first ever launch of the new build on Mira took 1900 ms and matched its reference. It is separate from the paired measurements.
+
+| Project | First progress, prior | First progress, updated | Total, prior | Total, updated |
+| --- | ---: | ---: | ---: | ---: |
+| Watch | 120.8 | 104.8 | 258.8 | 238.9 |
+| Lounge | 115.9 | 100.2 | 234.5 | 221.6 |
+| Hypercar | 114.9 | 99.9 | 246.6 | 229.0 |
+| Autumn Island | 111.7 | 96.7 | 193.3 | 179.3 |
+| Mira | 230.1 | 183.4 | 340.2 | 292.4 |
+
+All ten tiled Metal images matched the mini's references. All 60 tiles completed without retries or resumes. Forced Metal unavailability exited 6 without writing an image. Across the 60 paired raster images, 59 matched. One updated Mira image differed at 116 pixels with a peak channel difference of 15. A subsequent 24 ordinary launches matched.
+
+### Mira raster controls on the mini
+
+All controls used `e7aca6ba8309`, frame 40 and validated disposable copies. Each series interleaved fresh processes and compared decoded pixels to the same variant's first render. The two series used separate references.
+
+| Variant | Outliers / repeats | Pixels per outlier | Peak channel difference |
+| --- | ---: | --- | ---: |
+| Original, series A | 2 / 24 | 5, 31 | 14 |
+| Folds off | 1 / 24 | 4 | 1 |
+| Anime settings removed | 0 / 24 | — | 0 |
+| Original, series B | 1 / 36 | 1 | 1 |
+| Contact off | 2 / 36 | 2, 4 | 4 |
+| Line off | 4 / 36 | 6, 2, 26, 26 | 11 |
+| Contact and line off | 0 / 36 | — | 0 |
+
+Disabling folds changed 275 reference pixels. None overlapped the original outlier pixels examined in series A. Eleven saved outliers across the paired and control runs contained 223 changed pixel observations with unchanged alpha. Of 87 eight-connected components, 59 had at most two pixels. A six-pixel contour at (505,155)–(507,159) recurred in three frames, one with line weight zero. The controls implicate the ink path but cannot distinguish guide generation, contact shading, edge processing or later compositing. Disabling both effects changes 55,931 reference pixels and is diagnostic only.
+
+### Ink ownership and reflection compilation on M4 Pro
+
+The local renderer at `5f1ca6c9e` addresses two independent correctness issues. A synthetic 2× Metal guide proved that swapping only packed material order could change a red fold to blue even when blue contributed zero. The strongest sample now supplies the color, ties use spatial order and coverage still averages both contributions. A second GPU test evicts the scene cache between preparing and drawing the guide. Both passes now use the same packed material buffer. Raster and traced resume identifiers changed because both paths composite ink. Neither fix has been verified on the mini.
+
+For the framed Mira shot, the prior renderer requested both plain and painted mirror variants. The revised renderer requested only painted. An isolated eight-trial experiment alternated both variants and painted alone in balanced order, renaming the vertex and fragment entry points each trial. Median time for function specialization and pipeline construction fell from 3128 to 1575 ms. The timing excludes Metal library creation and scene rendering. Fresh names exercise compilation without clearing system caches. A production launch may already have those pipelines cached.
+
+The revised Release libraries passed 16 cycles of frozen packet reuse, fresh renderer creation and fresh scene evaluation on M4 Pro. The final RGBA bytes, object IDs, unlit color, world normals and lit linear diagnostic were bit-identical across all 48 iterations and to the previous build. All floating-point samples were finite. A deliberately wrong same-device RGBA hash failed the check.
+
+The signed M4 Release CLI `6a604f8e2511` and its predecessor `e7aca6ba8309` ran in four blocks of five launches per scene, updated, previous, previous, updated. All 100 raster exports matched their verified device references. The five updated four-sample path-traced outputs matched their predecessors. A further 18 pairs of ordinary and fixed-hashing Mira launches matched the verified raster image.
+
+| Project | Median exit, prior (ms) | Median exit, updated (ms) |
+| --- | ---: | ---: |
+| Watch | 131.5 | 128.8 |
+| Lounge | 123.0 | 134.5 |
+| Hypercar | 128.8 | 136.7 |
+| Autumn Island | 107.3 | 101.2 |
+| Mira | 187.9 | 183.7 |
+
+Watch's first updated launch took 1782 ms. The process spawned in 3 ms and reached first progress at 1180 ms. Rendering took 596 ms. The first Watch launch in the second updated block completed in 126 ms. The long pre-progress interval remains unresolved.
+
+Because Lounge and Hypercar were slower in those blocks, a second test paired each launch immediately with the other build, alternating which ran first and rotating the three projects. All 120 images matched. The table reports the median **within-pair** difference over 20 pairs, updated minus prior. A negative difference means less waiting.
+
+| Project | Render job (ms) | Through exit (ms) | Faster render jobs |
+| --- | ---: | ---: | ---: |
+| Lounge | +1.0 | +1.0 | 6 / 20 |
+| Hypercar | +1.0 | +2.9 | 7 / 20 |
+| Mira | −3.1 | −1.9 | 17 / 20 |
+
+The large saving in forced compilation did not translate into a similar change in routine launches. Recheck the small slowdowns on the other projects before claiming a general performance improvement.
 
 ## First preview and scene preparation
 
@@ -359,6 +419,17 @@ The native capture also records `frameSelection` and `verificationHash` in secon
 ```sh
 python3 -B Scripts/Parity/workflow_mira_repeat.py "$cli" "$out/framed/Source.macpoly" \
   "$reference/Mira" "$out/mira-repeat" --pairs 12
+```
+
+To separate scene evaluation from renderer reuse, run the [Mira plane comparison](../Scripts/Parity/workflow_mira_planes.swift) with the same Release libraries. Use the same-device RGBA hash from a verified launch. Each cycle renders three times. The tool retains the baseline planes and every differing plane, and exits unsuccessfully on a wrong reference, nonfinite sample or byte mismatch.
+
+```sh
+xcrun swiftc -parse-as-library -swift-version 6 -O -target arm64-apple-macos15.0 \
+  -module-cache-path "$out/modules" -I "$p" -I Sources/PolyGeometry/include -L "$p" \
+  -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
+  Scripts/Parity/workflow_mira_planes.swift -o "$out/planes"
+rgba=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["anchors"]["Mira"]["rgba"])' "$out/launch/launch.json")
+"$out/planes" "$out/framed/Source.macpoly" "$out/planes-run" "$rgba" 16
 ```
 
 For the Blender numeric controls, create only disposable conversion files and record the explicit lighting and material losses.
