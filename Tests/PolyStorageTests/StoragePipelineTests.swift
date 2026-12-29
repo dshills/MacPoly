@@ -33,6 +33,60 @@ final class StoragePipelineTests: XCTestCase {
         XCTAssertEqual(outstanding.withLock { $0 }, 0)
     }
 
+    func testReadAheadOnlyExtendsSmallPrechargedBatches() throws {
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        guard cores > 1 else { throw XCTSkip("Needs parallel workers") }
+        let inputs = Array(0..<(4 * cores + 1))
+        func firstBatch(parallel: Bool = true, budget: UInt64 = .max,
+                        eligible: ((Int) -> Bool)? = nil) throws -> Int {
+            let done = OSAllocatedUnfairLock(initialState: 0)
+            var first = 0
+            try StoragePipeline.process(inputs, parallel: parallel, memoryBudget: budget, bytes: { _ in 1 },
+                                        canReadAhead: eligible, work: { value in
+                done.withLock { $0 += 1 }
+                return value
+            }) { index, value in
+                XCTAssertEqual(value, index)
+                if index == 0 { first = done.withLock { $0 } }
+            }
+            return first
+        }
+        let window = try firstBatch()
+        XCTAssertEqual(try firstBatch(eligible: { _ in true }), 2 * window)
+        XCTAssertEqual(try firstBatch(eligible: { $0 != window + 1 }), window + 1)
+        XCTAssertEqual(try firstBatch(budget: 8 * UInt64(window + 1), eligible: { _ in true }), window + 1)
+        XCTAssertEqual(try firstBatch(parallel: false, eligible: { _ in true }), 1)
+
+        // A large prefetched member sorts ahead of the first window. Its
+        // failure must never displace a failure earlier in manifest order.
+        var published: [Int] = []
+        XCTAssertThrowsError(try StoragePipeline.process(inputs, bytes: { $0 == window ? 1024 : 1 },
+            canReadAhead: { _ in true }, work: { i in
+                if i == window || i == 1 { throw StorageError.missingRequiredMember(member: String(i)) }
+                return i
+            }, consume: { _, value in published.append(value) })) { error in
+            XCTAssertEqual(error as? StorageError, .missingRequiredMember(member: "1"))
+        }
+        XCTAssertEqual(published, [0])
+    }
+
+    func testReadAheadCancellationStopsAtPublicationBoundary() async throws {
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let window = min(2 * cores, max(16, cores))
+        let task = Task.detached {
+            var published = 0
+            do {
+                try StoragePipeline.process(Array(0...window), canReadAhead: { _ in true }, work: { $0 }) { _, _ in
+                    published += 1
+                    if published == window { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            } catch is CancellationError { return published }
+            return -1
+        }
+        let published = try await task.value
+        XCTAssertEqual(published, window)
+    }
+
     func testQ10ParallelFailuresFollowInputOrder() throws {
         var published: [Int] = []
         XCTAssertThrowsError(try StoragePipeline.process(Array(0..<20), work: { index -> Int in
