@@ -653,12 +653,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         metrics.blasReuses = previous.intersection(hashes).count
         metrics.blasBuilds = hashes.count - metrics.blasReuses
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime - start) * 1000
-        // All tiles are cleaned by one brightness and distance, so that they fit together.
-        let cleaner = try settings.enableDenoiser && settings.samplesPerPixel > 1 ? withoutActuallyEscaping(isCancelled) { isCancelled in
-            try (filter: FilmDenoiser(device: device, queue: commandQueue, recovery: recovery, simulatedFailure: simulatedFailure),
-                 scale: filmScale(packet: packet, prepared: prepared, settings: settings, plan: plan,
-                                  nextCameraViewProjMatrix: nextCameraViewProjMatrix, recovery: recovery, isCancelled: isCancelled))
-        } : nil
+        let needsCleaner = settings.enableDenoiser && settings.samplesPerPixel > 1
+        var cleaner: (filter: FilmDenoiser, scale: FilmScale)?
         // Both filters read this many pixels either side. A single sample gets five à-trous passes: 2*(1+2+4+8+16).
         // Lens FX read the filtered image, so add rather than overlap that support.
         let fx = packet.environment.postProcess
@@ -668,7 +664,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let shift = extent * (maxX * maxX + maxY * maxY) * min(1, max(0, fx.chromaticAberration)) * 0.024
         let hasInk = prepared.maps.hasInk, inkScale = InkPart(left: 0, top: 0, width: 1, height: 1, fullWidth: plan.width, fullHeight: plan.height).scale(forRender: true)
         // A line reaches across the border of a tile.
-        let halo = max(cleaner != nil ? FilmDenoiserSettings().reach : settings.enableDenoiser ? 62 : 0, hasInk ? InkUniforms.reach + 2 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
+        let halo = max(needsCleaner ? FilmDenoiserSettings().reach : settings.enableDenoiser ? 62 : 0, hasInk ? InkUniforms.reach + 2 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
         let dense = packet.instanceBatches.contains {
             (packet.meshes[$0.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
         }
@@ -681,10 +677,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         let edgeKey = packet.materials.values.contains { $0.shaderGraph?.edgeFinish != nil } ? "-edge-tint-v1" : ""
         // A composite traces each denoiser half separately. Match HalfTracer's FP32 accumulation
         // before storing its half-float albedo and normal guides, including when exporting passes.
-        let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
+        let halfBatchSize = sampleStride == 2 && !needsCleaner && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v28" : (packet.realisticSurfaces ? "v28-surfaces" : "v20"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : FilmDenoiserSource.checkpointSuffix)\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v28" : (packet.realisticSurfaces ? "v28-surfaces" : "v20"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(!needsCleaner ? "" : FilmDenoiserSource.checkpointSuffix)\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, readback: readback, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -695,11 +691,20 @@ public final class MetalPathTracer: @unchecked Sendable {
             let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
             let auditBytes = prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes + (hasInk ? InkRenderer.bytesPerPixel(scale: inkScale) * (settings.enableAOVExport && settings.enableDenoiser ? 2 : 1) : 0)) + auditBytes + 512 * 1024
-            let cpu = pixels * (128 + 2 * passBytes + (cleaner == nil ? 0 : 480)) // The filter keeps both halves and its own steps.
+            let cpu = pixels * (128 + 2 * passBytes + (!needsCleaner ? 0 : 480)) // The filter keeps both halves and its own steps.
             guard width <= 16_384, height <= 16_384, gpu + cpu <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Filtered tile exceeds memory budget. Reduce tile or lens effect size.")
             }
             peak = max(peak, gpu + cpu)
+            // Only missing tiles need calibration rays. Measure the entire film
+            // once, before acquiring a tile lease, even on a partial restart.
+            if needsCleaner && cleaner == nil {
+                cleaner = try withoutActuallyEscaping(isCancelled) { cancelled in
+                    try (filter: FilmDenoiser(device: device, queue: commandQueue, recovery: recovery, simulatedFailure: simulatedFailure),
+                         scale: filmScale(packet: packet, prepared: prepared, settings: settings, plan: plan,
+                                          nextCameraViewProjMatrix: nextCameraViewProjMatrix, recovery: recovery, isCancelled: cancelled))
+                }
+            }
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }

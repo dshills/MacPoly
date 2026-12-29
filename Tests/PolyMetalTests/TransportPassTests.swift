@@ -1,5 +1,6 @@
 import XCTest
 import Metal
+import os
 import simd
 import PolyCore
 import PolyEvaluation
@@ -11,6 +12,42 @@ final class TransportPassTests: XCTestCase {
             throw XCTSkip("Hardware path tracing is unavailable.")
         }
         return try MetalPathTracer(device: device)
+    }
+
+    func testDenoisedCheckpointMeasuresFilmOnlyForMissingTiles() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 2)
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: true, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: 64, height: 32, tileSize: 32)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let measurements = OSAllocatedUnfairLock(initialState: 0)
+        tracer.simulatedFailure = { buffer in
+            if buffer.label == "MacPoly.PT.Large" { measurements.withLock { $0 += 1 } }
+            return nil
+        }
+        func render(reused: Int) throws -> ([UInt8], Int) {
+            measurements.withLock { $0 = 0 }
+            var image = [UInt8]()
+            let result = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                checkpointDirectory: folder) { image += $0.rgba8 }
+            XCTAssertEqual(result.resumedTiles, reused)
+            XCTAssertEqual(image.count, 64 * 32 * 4)
+            return (image, measurements.withLock { $0 })
+        }
+        let fresh = try render(reused: 0)
+        XCTAssertGreaterThan(fresh.1, 0)
+        let cached = try render(reused: 2)
+        XCTAssertEqual(cached.0, fresh.0)
+        XCTAssertEqual(cached.1, 0, "A complete cache needs no denoiser calibration rays")
+        let dir = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("0-32.mptile"))
+        let partial = try render(reused: 1)
+        XCTAssertEqual(partial.0, fresh.0)
+        XCTAssertEqual(partial.1, fresh.1)
     }
 
     func testTransportCropPreservesPlaneBitsAndOwnsOutput() throws {
