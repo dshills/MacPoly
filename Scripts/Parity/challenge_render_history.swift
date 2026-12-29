@@ -119,6 +119,7 @@ enum HistoryProbe {
             try await eventually("Preflight never started") { entered.wait(timeout: .now()) == .success }
             pending.clearFinishedJobs()
             try require(await pending.hasUnfinishedJobs() && pending.jobs.isEmpty, "Pending work must have no render row")
+            try require(pending.hasActiveJobs, "Quit confirmation missed a pending submission")
             if cancel { await pendingQueue.cancelAll() }
             release.signal()
             if cancel {
@@ -134,6 +135,36 @@ enum HistoryProbe {
                 try await eventually("Accepted job failed to settle") { pending.jobs == [result] }
                 try require(result.state == .completed, "Accepted submission failed")
             }
+            try require(!pending.hasActiveJobs, "Preflight kept the quit guard after settling")
+            try require(await !pending.hasUnfinishedJobs(), "Unfinished flag remained after settling")
+        }
+
+        // Failure while another request is awaiting its backend must not
+        // release the quit guard early. Each preflight is independently gated.
+        let firstReady = DispatchSemaphore(value: 0), secondReady = DispatchSemaphore(value: 0)
+        let firstExit = DispatchSemaphore(value: 0), secondExit = DispatchSemaphore(value: 0)
+        let ticket = DispatchSemaphore(value: 1)
+        defer { firstExit.signal(); secondExit.signal(); ticket.signal() }
+        let blocked = RenderJobManager(queue: RenderJobQueue(backendProvider: {
+            let first = ticket.wait(timeout: .now()) == .success
+            (first ? firstReady : secondReady).signal()
+            let end = first ? firstExit : secondExit
+            guard end.wait(timeout: .now() + 15) == .success else { throw Failure(message: "Provider timed out") }
+            throw Failure(message: "Backend unavailable")
+        }))
+        let one = Task { try await blocked.submit(request("provider-one")) }
+        try await eventually("First provider") { firstReady.wait(timeout: .now()) == .success }
+        let two = Task { try await blocked.submit(request("provider-two")) }
+        try await eventually("Second provider") { secondReady.wait(timeout: .now()) == .success }
+        try require(blocked.hasActiveJobs && blocked.jobs.isEmpty, "Missing pending jobs")
+        for (task, semaphore, remaining) in [(one, firstExit, true), (two, secondExit, false)] {
+            semaphore.signal()
+            do {
+                _ = try await task.value
+                throw Failure(message: "Unexpected backend acceptance")
+            } catch let error as Failure where error.message == "Backend unavailable" {}
+            try require(blocked.hasActiveJobs == remaining && blocked.jobs.isEmpty, "Stale quit guard on backend error")
+            try require(await blocked.hasUnfinishedJobs() == remaining, "Preflight activity mismatch")
         }
 
         // Concurrent submissions may register in either order. Exactly one row

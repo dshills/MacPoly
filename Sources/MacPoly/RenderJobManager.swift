@@ -88,6 +88,9 @@ public final class RenderJobManager {
     public private(set) var lastSubmissionError: String?
     private(set) var resetNotices: [RenderJobID: GraphicsResetNotice] = [:]
 
+    // AppDelegate checks synchronously, even while backend setup or queue
+    // preflight is suspended and there is no visible render row yet.
+    private var pendingSubmissions = 0
     private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var finishedIDs = Set<RenderJobID>()
     @ObservationIgnored private var firstUpdates: [RenderJobID: CheckedContinuation<Void, Never>] = [:]
@@ -147,7 +150,7 @@ public final class RenderJobManager {
     }
 
     public var hasActiveJobs: Bool {
-        deliveries.active || !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
+        pendingSubmissions > 0 || deliveries.active || !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
     }
 
     public var primaryActiveJob: RenderJobProgress? {
@@ -156,7 +159,7 @@ public final class RenderJobManager {
 
     public func hasUnfinishedJobs() async -> Bool {
         let queueActive = await queue.hasUnfinishedJobs()
-        return deliveries.active || queueActive || movieExports.contains(where: { !$0.isTerminal })
+        return pendingSubmissions > 0 || deliveries.active || queueActive || movieExports.contains(where: { !$0.isTerminal })
     }
 
     @discardableResult
@@ -166,6 +169,8 @@ public final class RenderJobManager {
         pathTracerSettings: PathTracerSettings = PathTracerSettings(),
         aovDirectory: URL? = nil
     ) async throws -> RenderJobID {
+        pendingSubmissions += 1
+        defer { pendingSubmissions -= 1 }
         lastSubmissionError = nil
         do {
             let effectiveRequest: RenderJobRequest
