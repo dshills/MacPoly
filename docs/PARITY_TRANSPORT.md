@@ -722,3 +722,57 @@ The M1 Pro matched the entry state in 16 independent 256 × 256 crops and four f
 An opaque cube and its transmissive variant had the same document fingerprint. In the 256 × 256 CPU check, all 16 cached opaque tiles were accepted after the edit. The uncached glass image differed. The shared tile key now includes the evaluated material records in stable ID order, even when all settings have their default values. This also protects the reverse edit. The change is confined to checkpoint identity and leaves document and library fingerprints intact.
 
 The [tile tests](../Tests/PolyMetalTests/PathTraceTileTests.swift) hold the source identity fixed, vary one material property at a time and verify the returned pixel payload and trace count. Returning to either a previous glass or opaque state can reuse its own tiles. Existing checkpoints from before the camera and surface corrections need one fresh render.
+
+## Time to matched quality on the glossy window
+
+This is a 48 × 48 linear-light test of the uniform-sky glass room above. It favors an integrator that can explicitly sample the window. It says little about a large outdoor frame. The full-frame Hypercar and Watch tests use different scenes and measure delivery and reproducibility separately.
+
+On the M4 Pro, the serial sweep used unmodified Release libraries from `492e7c063` and Blender 5.3.0 build `02f0899d78e3`. Each entry is the median wall time of four independently sampled frames at the lowest **tested** passing count. Parentheses give the range. Trial order alternated up and down within each sweep. The serial run excluded concurrent render benchmarks. Background builds and CPU tests were active, so treat elapsed times as indicative.
+
+| Renderer | 5% target · spp | Seconds | 2% target · spp | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| MacPoly Metal | 256 | 0.139 (0.112–0.146) | 2,048 | 0.893 (0.781–1.269) |
+| Cycles Metal | 8,192 | 0.312 (0.299–0.337) | 65,536 | 2.260 (2.236–2.270) |
+| MacPoly CPU | 256 | 0.173 (0.146–0.220) | 2,048 | 1.311 (1.025–2.576) |
+| Cycles CPU | 8,192 | 1.887 (1.655–1.944) | 65,536 | 16.261 (14.637–17.353) |
+
+The targets were fixed before capture. **Every** frame at a level must satisfy relative image RMSE and relative RMS departure from the room's eight square symmetries at that target, plus at most 2% absolute relative mean bias. The image comparison uses the arithmetic RGB average at each pixel, normalized by the reference RMS. The reference averages 24 independent Cycles CPU seeds, 8,192 spp each. Half the RMS difference of two disjoint 12-frame means estimates a 0.888% reference noise level. No noise was subtracted. The analytic symmetry check is independent of Blender. It cannot detect a common symmetric bias.
+
+Native trials start 8,192 samples apart at 262,144. Cycles uses seeds 40–43. Within a trial the levels reuse sample prefixes. Both start at 64 and double through 4,096. Neither Cycles device reached 5% by then, so its separate high sweep continued through 65,536. No interpolation or extrapolation. Native times include setup and accumulation in 16-sample calls after scene evaluation. Cycles times include the render operator with persistent data. Each process warms once. Output encoding, analysis and launch are excluded.
+
+**Failed reference run retained.** In the initial concurrent sweep Cycles Metal failed the 2% target. At 65,536 samples seed 40 averaged 0.022089 versus a reference 0.006642. An independent OpenEXR read localized the excess to 720 pixels in 45 aligned 4 × 4 blocks. Three fresh sessions repeated the high sweep and reproduced a mean of 0.006646 for that seed. The first two replays matched CPU within 0.0000059 per pixel. Cause unknown. The table reports the separate serial session in full. No failed frame was replaced in the original sweep.
+
+Use the Release probe build and 24-frame holdout commands above. Use a new directory per session. Keep the reports from all attempts.
+
+```sh
+set -e
+run=$(mktemp -d "$PWD/.build/quality.XXXXXX")
+for engine in METAL CPU; do
+  for sweep in cycles high; do
+    extra=""
+    if [ "$sweep" = high ]; then extra=--high; fi
+    /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec \
+      --python-exit-code 1 --python Scripts/Parity/quality_cycles.py -- \
+      "$run/$sweep-$engine" "$engine" $extra
+  done
+done
+for engine in metal cpu; do
+  .build/window-release "$engine" 48 0 262144 "$run/native-$engine.json" curve
+done
+python3 -B Scripts/Parity/quality_curve.py "$run" "$out/holdout/report.json"
+python3 -B Scripts/Parity/quality_curve_tests.py
+```
+
+## Cross-device 4K differences
+
+Check each source hash against its original receipt. Use Blender's bundled Python with NumPy and FFmpeg on PATH. The first input is the M1 image. The second is the M4 image. The JSON reports raw 8-bit RGB metrics and a separate alpha count. The PGM records the largest absolute channel difference per pixel from the top left. Its full resolution preserves isolated outliers.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$py" -B Scripts/Parity/device_difference_tests.py
+"$py" -B Scripts/Parity/device_difference.py "$m1" "$m1sha" "$m4" "$m4sha" "$run/difference"
+```
+
+At `0163cc0dc`, both M1 Macs produced the same Hypercar PNG. Against M4 Pro, 8,912 of 8,294,400 pixels differed, 1,397 by more than one step and 653 by more than four. RGB RMSE was 0.214232 steps. Alpha matched. An independent ImageIO read confirmed the peak, counts and total squared error of 1,142,019. The three largest peaks were (1880,1439), (609,1905) and (236,1353), at 218, 136 and 127 steps. Four individual samples per pixel repeated exactly across two launches on each of M1 Pro and M4 Pro in all 53 EXR channels.
+
+At (1880,1439) sample 1, both chips hit brake steel first. The M4 reflection entered wheel triangle 2434, then hit the caliper and brake steel. M1 Pro went straight to the caliper. Solving the captured Float rays against the local vertices and instance transforms in higher precision gave a minimum barycentric weight of +0.00002007 on M4 and −0.00001748 on M1 Pro for that wheel face. Swapping the ray directions changed which surface won. Swapping the origins did not. The M4 indirect red contribution jumped to 6.398 at four bounces, while M1 Pro stayed at zero. This case does not justify a wider depth tie tolerance.
