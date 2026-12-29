@@ -56,6 +56,18 @@ internal enum RenderCommand {
     }
 
     static func run(_ options: RenderOptions) -> CLIExitCode {
+        // Discover the device while the CPU loads the document. Defer both
+        // reporting the result and building a backend until input validation
+        // finishes, so malformed requests retain their original diagnostics.
+        let discovered = OSAllocatedUnfairLock(initialState: false)
+        let discovery = DispatchGroup()
+        if !isForceNoMetalEnabled() {
+            DispatchQueue.global(qos: .userInitiated).async(group: discovery) {
+                let available = MTLCreateSystemDefaultDevice() != nil
+                discovered.withLock { $0 = available }
+            }
+        }
+
         // 1. Load package (CPU-only) so documentHash is available for all subsequent diagnostics
         let loaded: PackageLoadResult
         let documentHash: String
@@ -223,7 +235,8 @@ internal enum RenderCommand {
         }
 
         // 5. Verify Metal GPU device availability BEFORE preflight creates directories or touches disk (T17 / exit 6)
-        if isForceNoMetalEnabled() || MTLCreateSystemDefaultDevice() == nil {
+        discovery.wait()
+        if !discovered.withLock({ $0 }) {
             let env = CLIEnvelope(
                 command: .render,
                 status: .error,
