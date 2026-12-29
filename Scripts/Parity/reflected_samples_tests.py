@@ -30,7 +30,10 @@ class ReflectedSamples(unittest.TestCase):
         self.assertTrue({"--passes", "--no-denoise", "--json"} <= set(args))
         self.assertNotIn("--checkpoint-dir", args)
         crossing = "--calibrated" in args
-        width, height, tile = ("1920", "1080", "96") if crossing else ("3840", "2160", "256")
+        adjacent = getattr(self, "adjacent", False)
+        if adjacent:
+            self.assertFalse(crossing)
+        width, height, tile = ("1920", "1080", "96") if crossing or adjacent else ("3840", "2160", "256")
         for key, expected in (("width", width), ("height", height), ("bounces", "4"), ("tile-size", tile),
                               ("frame", "0"), ("engine", "metal"), ("spp", "1")):
             self.assertEqual(args[args.index("--" + key) + 1], expected)
@@ -43,6 +46,10 @@ class ReflectedSamples(unittest.TestCase):
             channels["ViewLayer.ObjectID.ID"][:] = 15
             channels["ViewLayer.MaterialID.ID"][:] = self.material
             channels["ViewLayer.Depth.Z"].view(np.uint32)[:] = 0x409cd2da
+        if adjacent:
+            channels["ViewLayer.ObjectID.ID"][:] = 55
+            channels["ViewLayer.MaterialID.ID"][:] = self.material
+            channels["ViewLayer.Depth.Z"].view(np.uint32)[:] = self.depth
         OpenEXR.File({}, channels).write(str(path))
         metrics = dict(completedTiles=1, totalTiles=1, resumedTiles=0, retriedTiles=0,
                        elapsedMilliseconds=2, denoiseMilliseconds=0)
@@ -50,7 +57,7 @@ class ReflectedSamples(unittest.TestCase):
         result = dict(engine="metal", width=1, height=1, sampleStart=sample, samplesPerPixel=1, metrics=metrics)
         receipt = dict(status="ok", command="render", exitCode=0, warnings=[], errors=[], documentHash="scene",
                        outputs=[dict(frame=0, kind="exr", path=str(path), bytes=path.stat().st_size)], result=result)
-        if crossing:
+        if crossing or adjacent:
             receipt["documentHash"] = "85b09fc990b2be8ad37394d34977ccb05d839dd35b2800979d6dc46bd4b511c1"
         stdout.write(json.dumps(receipt).encode())
 
@@ -85,6 +92,17 @@ class ReflectedSamples(unittest.TestCase):
             self.material = 9
             probe.run(self.cli, self.out.parent / "near", 2, crossing=True)
         self.assertEqual(self.calls, [("393,453,1,1", 38)] * 6)
+
+    def testAdjacentCrossingChecksWinnerAndBothKnownDepths(self):
+        self.adjacent = True
+        with patch.object(probe.subprocess, "run", side_effect=self.render):
+            for self.depth in (0x40a1a6d0, 0x40a1a6d1):
+                self.material = 9
+                with self.assertRaisesRegex(ValueError, "adjacent-depth"):
+                    probe.run(self.cli, self.out.parent / str(self.depth), 1, adjacent=True)
+                self.material = 12
+                probe.run(self.cli, self.out.parent / f"near-{self.depth}", 1, adjacent=True)
+        self.assertEqual(self.calls, [("814,328,1,1", 1)] * 8)
 
     def testAnyChangedWordFailsAndIdentifiesItsPass(self):
         original = self.planes

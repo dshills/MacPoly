@@ -3747,11 +3747,23 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     rules.force_opacity(forced_opacity::non_opaque);
     intersection_query<triangle_data, instancing> q;
     q.reset(r, tlas, 0xFFu, rules);
+    // Some devices underreport the first depth by one Float step.
+    // Track only an isolated pair. Keep the exact-depth search independent
+    // of traversal order and retain its answer for more complex crossings.
+    uint originalGeometry = hit.geometry_id, originalPrimitive = hit.primitive_id;
+    bool observed = false;
+    uint alternatives = 0u;
+    uint2 alternate = uint2(0xffffffffu);
+    float2 alternateUV = float2(0.0f);
     while (q.next()) {
         uint id = q.get_candidate_primitive_id(), geometry = q.get_candidate_geometry_id();
-        if (q.get_candidate_instance_id() != hit.instance_id || geometry >= inst.submeshCount ||
-            (geometry == hit.geometry_id && id == hit.primitive_id) ||
-            as_type<uint>(q.get_candidate_triangle_distance()) != depth ||
+        if (q.get_candidate_instance_id() != hit.instance_id || geometry >= inst.submeshCount) continue;
+        uint reported = as_type<uint>(q.get_candidate_triangle_distance());
+        if (geometry == originalGeometry && id == originalPrimitive) {
+            if (reported == depth) observed = true;
+            continue;
+        }
+        if ((reported != depth && (reported != depth + 1u || geometry == originalGeometry)) ||
             ptEdgeWeight(q.get_candidate_triangle_barycentric_coord()) <= 0.001f) continue;
         // Primitive indices start again at zero in each material slot.
         // Do not displace a masked or blended layer before alpha testing.
@@ -3761,8 +3773,19 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
         if (candidate != part && kHasAlphaShadow &&
             ((materials[sm.materialIndex].materialFlags | materials[otherMesh.materialIndex].materialFlags)
                 & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) continue;
+        ++alternatives;
         float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
         float other = ptDepthCorrection(r, hit.distance, inst, otherMesh, verts, indices, id);
+        if (reported != depth) {
+            // Both geometric estimates must round to the competing depth.
+            // A genuine one-step separation is never an equal-depth hit.
+            if (other < here && as_type<uint>(hit.distance + here) == reported &&
+                as_type<uint>(hit.distance + other) == reported) {
+                alternate = uint2(geometry, id);
+                alternateUV = q.get_candidate_triangle_barycentric_coord();
+            }
+            continue;
+        }
         bool earlier = geometry < hit.geometry_id || (geometry == hit.geometry_id && id < hit.primitive_id);
         if (other < here || (other == here && earlier)) {
             part = candidate;
@@ -3771,6 +3794,12 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
             hit.primitive_id = id;
             hit.triangle_barycentric_coord = q.get_candidate_triangle_barycentric_coord();
         }
+    }
+    if (observed && alternatives == 1u && alternate.x != 0xffffffffu) {
+        part = inst.submeshBaseIndex + alternate.x;
+        hit.geometry_id = alternate.x;
+        hit.primitive_id = alternate.y;
+        hit.triangle_barycentric_coord = alternateUV;
     }
 }
 

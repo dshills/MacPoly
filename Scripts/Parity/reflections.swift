@@ -170,3 +170,24 @@ check("3187,159 sample 3", (762, 765), 1.49067831, .oneFace, 762, [
     [-1.1738739, 0.0199999996, -9.51044369],
     [-1.15237403, 0.0199999996, -9.49206543]
 ])
+
+// Watch 1920x1080, (814,328), sample 1. Raw M1 depths disagree by one
+// Float step. Solve again from the captured ray and local positions.
+do {
+    let origin = Vector.zero
+    let direction = Vector(SIMD3<Float>(-0.394261509, -0.58120048, -0.711873531))
+    let x = Vector(SIMD3<Float>(0.587785244, 0, -0.809017003))
+    let basis = simd_double3x3(columns: (x, [0, 1, 0], [-x.z, 0, x.x]))
+    let offset = Vector(SIMD3<Float>(-1.75, -2.95000005, -3.45000005))
+    let coordinates: [SIMD3<Float>] = [
+        [-0.011896885, 0.018, -0.411144346], [-0.031, 0.013, -0.215], [-0.007, 0.013, -0.409999996],
+        [0.00993813109, 0.014, -0.410686612], [-0.00993813109, 0.014, -0.410686612], [-0.0340293832, 0.014, -0.214945167]
+    ]
+    let vertices = coordinates.map { basis * Vector($0) + offset }
+    let a = Face(id: 103, vertices: Array(vertices.prefix(3))).intersectPlane(origin: origin, direction: direction)
+    let b = Face(id: 24, vertices: Array(vertices.suffix(3))).intersectPlane(origin: origin, direction: direction)
+    print("Watch 814,328", a.distance, b.distance, a.distance - b.distance)
+    precondition(min(a.leastWeight, b.leastWeight) > 0.1)
+    precondition(abs((a.distance - b.distance) - 1.43288427e-7) < 1e-12)
+    precondition(Float(a.distance).bitPattern == 0x40a1a6d1 && Float(b.distance).bitPattern == 0x40a1a6d1)
+}

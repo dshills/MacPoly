@@ -43,8 +43,8 @@ def decode(path):
         return bits
 
 
-def capture(cli, path, x, y, sample, scene, crossing=False):
-    width, height, tile = (1920, 1080, 96) if crossing else (3840, 2160, 256)
+def capture(cli, path, x, y, sample, scene, crossing=False, adjacent=False):
+    width, height, tile = (1920, 1080, 96) if crossing or adjacent else (3840, 2160, 256)
     args = [cli, "render-tiles", ROOT / f"Examples/{scene}.macpoly",
             "--engine", "metal", "--frame", "0", "--width", str(width), "--height", str(height),
             "--crop", f"{x},{y},1,1", "--tile-size", str(tile), "--spp", "1", "--sample-start", str(sample),
@@ -62,18 +62,20 @@ def capture(cli, path, x, y, sample, scene, crossing=False):
     return receipt["documentHash"], decode(path)
 
 
-def run(cli, out, repeats, watch=False, crossing=False):
+def run(cli, out, repeats, watch=False, crossing=False, adjacent=False):
     require(repeats >= 1, "At least one repeat is required")
     out.mkdir(parents=True, exist_ok=False)
-    scene = "CinematicWatchMacro" if watch or crossing else "HypercarStudioReveal"
+    scene = "CinematicWatchMacro" if watch or crossing or adjacent else "HypercarStudioReveal"
     samples = ((393, 453, 38),) if crossing else WATCH if watch else SAMPLES
+    if adjacent:
+        samples = ((814, 328, 1),)
     report = dict(scene=scene, cliSHA256=file_hash(cli), repeats=repeats, channels=len(CHANNELS), samples=[])
     surfaces = {}
     for x, y, sample in samples:
         changes = {}
         for index in range(repeats + 1):
             path = out / f"{x}-{y}-s{sample}-{index}.exr"
-            document, bits = capture(cli, path, x, y, sample, scene, crossing)
+            document, bits = capture(cli, path, x, y, sample, scene, crossing, adjacent)
             require(report.setdefault("documentHash", document) == document, f"{path} document changed")
             if index == 0:
                 baseline = bits
@@ -95,10 +97,16 @@ def run(cli, out, repeats, watch=False, crossing=False):
     require(not any(row["changedBits"] for row in report["samples"]),
             f"Nonrepeatable passes, see {out / 'report.json'}")
 
-    if crossing:
+    if crossing or adjacent:
         # A consistently wrong winner also passes a repeat-only test.
         require(report["documentHash"] == "85b09fc990b2be8ad37394d34977ccb05d839dd35b2800979d6dc46bd4b511c1",
                 "Watch fixture changed. Recheck the two planes before updating the expected hit.")
+        if adjacent:
+            # The stored hardware depth can be one step lower on M1.
+            require((baseline["ViewLayer.ObjectID.ID"], baseline["ViewLayer.MaterialID.ID"]) ==
+                    ("00000037", "0000000c") and baseline["ViewLayer.Depth.Z"] in ("40a1a6d0", "40a1a6d1"),
+                    "Expected the nearer Watch material at the adjacent-depth crossing")
+            return
         require((baseline["ViewLayer.ObjectID.ID"], baseline["ViewLayer.MaterialID.ID"], baseline["ViewLayer.Depth.Z"])
                 == ("0000000f", "00000009", "409cd2da"), "Expected the nearer Watch material at the crossing")
 
@@ -111,5 +119,6 @@ if __name__ == "__main__":
     scene = parser.add_mutually_exclusive_group()
     scene.add_argument("--watch-crossing", action="store_true", help="Check the calibrated 1080p Watch material tie")
     scene.add_argument("--watch", action="store_true", help="Check all four samples of both variable Watch pixels")
+    scene.add_argument("--watch-adjacent", action="store_true", help="Check the standard 1080p Watch material order")
     args = parser.parse_args()
-    run(args.cli.resolve(), args.out.resolve(), args.repeats, args.watch, args.watch_crossing)
+    run(args.cli.resolve(), args.out.resolve(), args.repeats, args.watch, args.watch_crossing, args.watch_adjacent)

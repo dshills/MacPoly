@@ -637,3 +637,24 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 ### Adaptive verification
 
 Transport records an explicit stop when a pixel converges. It publishes a completed batch to visibility history after writing beauty, albedo, normal and depth. A dropped batch or a gap in the sample sequence triggers a retry. A second failure rejects that tile and prevents reuse through checkpoints. Fully stopped tiles can omit later windows after successful replay. A single active pixel preserves the next window. This optimization leaves denoiser halves and strided passes on their existing paths.
+
+### Watch hits one Float step apart
+
+At 1920 × 1080 in standard lighting, sample 1 of (814, 328) reaches two different materials on object 55. On the M1 mini and M1 Pro, hardware puts material 9 one Float step in front. The [independent plane calculation](../Scripts/Parity/reflections.swift) evaluates the captured local vertices and transform in Double. Material 12 is nearer by 0.000000143288427 scene units. Both plane distances round to the same Float.
+
+For a single competing triangle in another submesh, the primary ray can use that triangle when all of these checks pass.
+
+- A separate query sees the original triangle again at the original distance.
+- The competitor reports the next larger Float. Both geometric distances round to that value, and the competing plane is strictly nearer.
+- The usual interior, instance, opacity and coplanar checks pass.
+
+The resolver keeps the original depth and uses the nearer triangle for shading. Additional candidates leave the existing exact-depth search in charge. The two M1 Macs changed just (814, 328) at 1080p and (1703, 662) at 4K in the four-sample Watch comparison. At the second pixel, sample 2, material 12 was nearer by 0.00000005794099 scene units. Both colors matched the earlier M4 Pro results.
+
+```sh
+xcrun swift Scripts/Parity/reflections.swift
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/reflected_samples.py "$cli" .build/watch-adjacent --watch-adjacent --repeats 7
+```
+
+The probe accepts either observed hardware depth only for this captured sample and checks every channel bit for repeatability within a run. Tile and shutter checkpoint identities advance together. Sequence and delivery manifests also reject material results produced before the correction. Existing completed images are left in place.
