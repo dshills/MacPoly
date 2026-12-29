@@ -30,13 +30,13 @@ struct BlendTimeStretch {
         } else if !(1...120).contains(fps) || (try? render.float("frs_sec_base")) != 1 ||
                     TimeClock.ticksPerSecond % Int64(fps) != 0 || start < 0 || end < start || end > 1_048_574 {
             issue = "Use a whole frame rate with exact native ticks and a range within frames 0–1048574."
-        } else if scene.archive.blocks.contains(where: { block in
+        } else if scene.archive.layoutDigest != BlendArchive.approvedLayout && scene.archive.blocks.contains(where: { block in
             guard scene.archive.layouts[block.schema].name == "NlaStrip",
                   scene.archive.blocks[block.scope].code == "OB" else { return false }
             return (try? scene.archive.record(block).short("extendmode")) == 2
         }) {
-            // A saved in-strip transform is not the rest pose to restore
-            // outside a Nothing strip. Rescaling its bounds alone loses motion.
+            // Compact files already use display time and an authored rest pose.
+            // Never reinterpret their strips using patched scene metadata.
             issue = "Nothing strips can change the pose outside the strip."
         } else {
             issue = nil
@@ -56,6 +56,38 @@ struct BlendTimeStretch {
             throw ExchangeError.unsupportedFeature(warning+" Bake the motion in Blender with equal Old and New values.")
         }
         return frame
+    }
+
+    /// Only the strip lives on the stretched timeline. Keep its source
+    /// action in local time, including when the user trims it after import.
+    func stripBounds(start:Double, end:Double, first:Double, last:Double, scale:Double,
+                     count:Double) throws -> (start:Double,end:Double) {
+        let from = try frame(start), to = try frame(end)
+        let period = (last-first)*scale
+        let displayScale = scale/rate
+        let cycle = try frame(period)
+        guard start >= 0, first >= 0, last > first, scale > 0,
+              count >= 1, count.rounded() == count, end-start == period*count,
+              to-from == cycle*count, (last-first)*displayScale == cycle,
+              Double((Float(last)-Float(first))*Float(scale)) == period, Double(Float(from)) == from,
+              Double(Float(to)) == to, Double(Float(displayScale)) == displayScale else {
+            throw ExchangeError.unsupportedFeature("Use exact strip timing for Time Stretching or bake the motion in Blender.")
+        }
+        return (from,to)
+    }
+
+    func checkStripCurve(_ curve:BlendCurve, first:Double, last:Double, scale:Double) throws {
+        let ticks = Double(TimeClock.ticksPerSecond / Int64(fps))
+        // Exact bounds alone do not guarantee that interior keys survive.
+        // Reverse playback reflects these same offsets in the exact period.
+        func supported(_ key:BlendCurve.Key) -> Bool {
+            key.mode == .linear && Int64(exactly:key.frame*ticks) != nil &&
+                Int64(exactly:(key.frame-first)*(scale/rate)*ticks) != nil
+        }
+        guard curve.keys.first?.frame == first, curve.keys.last?.frame == last,
+              curve.keys.allSatisfy(supported) else {
+            throw ExchangeError.unsupportedFeature("Use untrimmed linear location keys at exact native ticks for Time Stretching.")
+        }
     }
 
     func apply(to curve:inout BlendCurve) throws {
@@ -349,7 +381,16 @@ extension BlendArchive {
                         adt.nested("drivers").pointer("first") == 0 &&
                         object.nested("constraints").listCount() == (document.objects[id]?.constraints.count ?? 0),
                         "Use one animated armature or goal, without an active action, when converting editable NLA.")
-                    try readActionStack(layers,object:object,id:id,rig:hosts[id],clip:&clip,document:&document)
+                    if stretch != nil {
+                        guard layoutDigest == Self.approvedLayout, layers.count == 1, strips.count == 1,
+                              hosts[id] == nil, document.objects[id]?.constraints.isEmpty == true,
+                              let strip = strips.first?.1, try strip.plainNothingStrip(),
+                              try strip.short("blendmode") == 0, try strip.float("blendin") == 0,
+                              try strip.float("blendout") == 0 else {
+                            throw ExchangeError.unsupportedFeature("For Time Stretching use one enabled Replace strip with Nothing extrapolation, whole repeats and no fades or constraints.")
+                        }
+                    }
+                    try readActionStack(layers,object:object,id:id,rig:hosts[id],stretch:stretch,clip:&clip,document:&document)
                     continue
                 }
             }
@@ -611,7 +652,8 @@ private extension BlendArchive {
     /// Retain the action sources and timing for NLA stacks with no extrapolation.
     /// The earlier single Hold strip path still expands its keys on the scene clock.
     func readActionStack(_ tracks: [(UInt64,BlendRecord)], object: BlendRecord, id: ObjectID,
-                         rig: SkeletonID?, clip: inout AnimationClip, document: inout DocumentSnapshot) throws {
+                         rig: SkeletonID?, stretch:BlendTimeStretch?, clip: inout AnimationClip,
+                         document: inout DocumentSnapshot) throws {
         let fps = clip.fps
         var curvesLeft = BlendMotion.curveLimit, keysLeft = BlendMotion.keyLimit, budget = 1_000_000
         var layers = [ActionLayer](), stripsLeft = 4096
@@ -643,14 +685,18 @@ private extension BlendArchive {
                 let first = try s.float("actstart"), last = try s.float("actend")
                 let start = try s.float("start"), end = try s.float("end"), scale = try s.float("scale")
                 let sourceStart = try tick(first), sourceEnd = try tick(last)
+                // Stretched strips require exact ticks throughout. The
+                // original repeat clock applies only to unscaled scene time.
                 let repeatClock = upstream
-                    ? count > 1 && Self.matchesRepeatGrid(start:start,end:end,first:first,last:last,scale:scale,count:count)
+                    ? stretch == nil && count > 1 && Self.matchesRepeatGrid(start:start,end:end,first:first,last:last,scale:scale,count:count)
                         && Self.needsRepeatClock(fps:fps,start:start,end:end,count:count)
                     : flags & Self.compactRepeatClock != 0
                 // A non-repeating neighbour must round the shared boundary
                 // the same way, even when only one strip repeats.
                 let displayBound = upstream || repeatClock || layer.preferEndingStrip == true
-                let from = try tick(start,displayBound:displayBound), to = try tick(end,displayBound:displayBound)
+                let display = try stretch?.stripBounds(start:start,end:end,first:first,last:last,scale:scale,count:count)
+                let from = try tick(display?.start ?? start,displayBound:displayBound)
+                let to = try tick(display?.end ?? end,displayBound:displayBound)
                 let fadeIn = try tick(s.float("blendin")), fadeOut = try tick(s.float("blendout"))
                 try BlendLimits.check(sourceStart < sourceEnd && from < to && (layer.strips.last?.end ?? 0) <= from &&
                     fadeIn+fadeOut <= to-from && scale > 0 && abs(end-start-(last-first)*scale*count) <= max(1e-5,Double(Float(end).ulp)*2),
@@ -676,6 +722,7 @@ private extension BlendArchive {
                         let curve = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:deltaOwner)
                         try BlendLimits.check(seen.insert(curve.path+String(curve.axis)).inserted,"Duplicate NLA channel.")
                         if rig == nil && curve.path == "location" {
+                            try stretch?.checkStripCurve(curve,first:first,last:last,scale:scale)
                             locations.append(curve)
                         } else if rig != nil, let (bone,path) = BlendAxes.element(curve.path,"pose.bones"),
                                   path == "location" || path == "rotation_quaternion" {
