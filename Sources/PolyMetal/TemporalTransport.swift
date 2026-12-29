@@ -103,9 +103,9 @@ public enum TemporalTransport {
         let compared = try span.map { (open: try packet(at: $0.before), close: try packet(at: $0.after)) }
         var vectors: TemporalVectors?
         let calibrated = opening.calibratedLighting || plan.calibrated
-        // Metal resolves coincident faces using object-space edges in both
-        // lighting modes. The CPU checkpoint keys remain unchanged.
-        let revision = calibrated || opening.realisticSurfaces ? (backend == "cpu" ? "v13" : "v14") : "v6"
+        // Keep camera-edge hit selection consistent across the shutter.
+        let realistic = calibrated || opening.realisticSurfaces
+        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v15" : "v7")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         // A clear pane can enter the frame after the shutter opens.
         let cpuWindow = (calibrated || opening.realisticSurfaces) && plan.indirectClamp == nil

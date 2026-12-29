@@ -22,6 +22,57 @@ final class OverlappingSurfacesTests: XCTestCase {
 
     private func count(_ marks: [UInt32]) -> Int { marks.reduce(0) { $0 + $1.nonzeroBitCount } }
 
+    func testGrazingCameraHitPrefersEnteringFaceOnlyAtEqualDepth() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        // The bevel and the flat face share positions but have split vertices.
+        // At x = 2^-20 the depth gap is 2^-24. Both depths round to 2.
+        let a = SIMD3<Double>(0, -1, -2), b = SIMD3<Double>(0, 1, -2)
+        let vertices = [a, b, [1, 0, -2.0625], b, a, [1, 0, -2]]
+        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
+                                               faceVertexIndices: [0, 1, 2, 3, 4, 5]).get().mesh
+        var doc = DocumentSnapshot.makeEmpty(name: "Crease")
+        let material = MaterialResource(name: "Matte")
+        let object = SceneObject(name: "Wing", collectionID: doc.rootCollectionID,
+                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material),
+            .addObject(object: object, mesh: mesh)], label: "Wing"), to: doc, selection: .init()).get().snapshot
+        let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
+            cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+        // Simulate Metal reporting the exiting triangle first. The second column
+        // instead gives it a distinct depth, still in the candidate query window.
+        let marker = "if (!kSettleTies && !kHasAlphaShadow) {"
+        let setup = """
+        \(marker)
+            r.origin = float3(0x1p-20f, 0.0f, 0.0f);
+            r.direction = float3(0, 0, -1);
+        """
+        let call = "ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
+        let forceExit = """
+        {
+            hit.primitive_id = 0u;
+            hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x & 1u));
+            hit.triangle_barycentric_coord = float2(0.5f - 0x1p-21f, 0x1p-20f);
+            \(call)
+        }
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
+            .replacingOccurrences(of: call, with: forceExit)
+        XCTAssertTrue(source.contains(forceExit))
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let tracer = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var result: PathTraceTile?
+        _ = try tracer.renderTiles(packet: scene, settings: settings, plan: .init(width: 16, height: 16)) { result = $0 }
+        let tile = try XCTUnwrap(result)
+        XCTAssertEqual(tile.normal[0].z, 1, accuracy: 0.001)
+        XCTAssertEqual(tile.normal[0].x, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
+    }
+
     func testTranslatedRimKeepsBothTriangulationsInTheSamePlane() {
         // A single lip quad from HypercarStudioReveal, wound in opposite
         // directions with different diagonals. All four triangles overlap.

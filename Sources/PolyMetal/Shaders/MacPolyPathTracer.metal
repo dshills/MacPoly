@@ -3695,6 +3695,55 @@ inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshM
     return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
 }
 
+// A camera ray grazing a crease can hit both sides at exactly the same
+// float distance. Prefer the entering face over the exiting face. This is
+// separate from ordering layers that cover the same area.
+inline uint ptOppositeCorner(float2 uv) {
+    float a = 1.0f - uv.x - uv.y;
+    return a <= min(uv.x, uv.y) ? 0u : (uv.x <= uv.y ? 1u : 2u);
+}
+
+inline void ptCameraEdge(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+                         PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
+                         device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
+    float2 uv = hit.triangle_barycentric_coord;
+    if (min(1.0f - uv.x - uv.y, min(uv.x, uv.y)) > 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+    uint corner = ptOppositeCorner(uv);
+    uint base = sm.indexOffset + 3u * hit.primitive_id;
+    float3 a = verts[sm.vertexOffset + indices[base + (corner + 1u) % 3u]].positionAndU.xyz;
+    float3 b = verts[sm.vertexOffset + indices[base + (corner + 2u) % 3u]].positionAndU.xyz;
+    float3 c = verts[sm.vertexOffset + indices[base + corner]].positionAndU.xyz;
+    float3 localDir = float3(dot(inst.normalMatrixCol0.xyz, r.direction), dot(inst.normalMatrixCol1.xyz, r.direction),
+                             dot(inst.normalMatrixCol2.xyz, r.direction));
+    if (dot(cross(b - a, c - a), localDir) <= 0.0f) return;
+    uint depth = as_type<uint>(hit.distance);
+    r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
+    r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> q;
+    q.reset(r, tlas, 0xFFu, rules);
+    uint best = 0xffffffffu;
+    while (q.next()) {
+        uint id = q.get_candidate_primitive_id();
+        if (id >= best || q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
+            as_type<uint>(q.get_candidate_triangle_distance()) != depth || ptOverlaps(sm, id, submeshes)) continue;
+        float2 other = q.get_candidate_triangle_barycentric_coord();
+        if (min(1.0f - other.x - other.y, min(other.x, other.y)) > 0.001f) continue;
+        uint k = ptOppositeCorner(other);
+        uint j = sm.indexOffset + 3u * id;
+        // Split normals and UV seams can give one edge two sets of vertex IDs.
+        if (any(verts[sm.vertexOffset + indices[j + (k + 1u) % 3u]].positionAndU.xyz != b) ||
+            any(verts[sm.vertexOffset + indices[j + (k + 2u) % 3u]].positionAndU.xyz != a)) continue;
+        float3 d = verts[sm.vertexOffset + indices[j + k]].positionAndU.xyz;
+        if (dot(cross(a - b, d - b), localDir) >= 0.0f) continue;
+        best = id;
+        hit.primitive_id = id;
+        hit.triangle_barycentric_coord = other;
+    }
+}
+
 // Surfaces that lie in the same place tie for the nearest hit. Structure builds differ from launch to launch, and with
 // them the winner and the last digits of its distance. A fixed order decides instead, so pictures repeat.
 // `passed` asks for the surface after `hit`, which let the ray through, and returns false when it was the last one there.
@@ -4900,6 +4949,7 @@ kernel void pathtrace_rows_kernel(
                     device const PTInstanceMeta& instRef = instances[hitInstIdx];
                     uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
+                    if (bounce == 0u && crossings == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
                     hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -4920,6 +4970,7 @@ kernel void pathtrace_rows_kernel(
                     hitInstIdx = hit.instance_id;
                     uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                    if (bounce == 0u && crossings == 0u && maskStep == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
                         if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
@@ -7003,6 +7054,7 @@ kernel void wf_bounce0(
                         device const PTInstanceMeta& instRef = instances[hitInstIdx];
                         uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
+                        if (pIter == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                         device const PTMaterial& matRef = materials[smRef.materialIndex];
                         hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -7020,6 +7072,7 @@ kernel void wf_bounce0(
                         hitInstIdx = hit.instance_id;
                         uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
+                        if (pIter == 0u && maskStep == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                         if (kSettleTies && tie > 0.0f) {
                             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {

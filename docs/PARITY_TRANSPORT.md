@@ -459,3 +459,48 @@ for i in {1..12}; do
     --spp 1 --sample-start 2 --bounces 4 --no-denoise --passes --output "$dir/$i.exr" --json > "$dir/$i.json"
 done
 ```
+
+#### Rear-wing silhouette
+
+The [CPU check](../Scripts/Parity/wing.swift) intersects two RearWing triangles in both primitive orders. For the reconstructed Float camera direction, the ray enters triangle 1986 at 7.8143820004 m and exits triangle 1915 at 7.8143826041 m. The Float depths are adjacent. The two triangles share edge positions but use separate vertex records for their normals. They have no overlapping area, so marking them as coincident layers would be incorrect.
+
+The M1 Pro reported exactly 7.81438160 m and object 25 for both outcomes at sample 2. The lit normal agreed with the entry normal and the black normal with the reversed exit normal. In a separate two-triangle Metal test with 25 nearby rays, reversing primitive order changed the winning triangle for two rays with equal reported depths. Both candidates were available to a non-opaque intersection query.
+
+An independent Double pinhole projection just clears the wing, as does an adjacent Float direction. On the M4 Pro this sample consistently saw the studio wall, object 16, at 15.663536 m. Tests must preserve misses and must avoid imposing one device's coverage on the other. For a ray that hits both faces, the first surface of a closed, outward-wound solid is its entry face.
+
+Run the checks with a Release CLI and FFmpeg. The second command compares every RGBA byte in the tile across 31 fresh processes, including the first capture. A failure records the full-frame coordinates and values at the target pixel.
+
+```sh
+xcrun swift Scripts/Parity/wing.swift
+python3 -B Scripts/Parity/production_frames.py .build/DerivedData/Build/Products/Release/macpoly \
+  .build/hypercar-edge HypercarStudioReveal --hypercar-edge --repeats 30
+```
+
+
+The Metal row and wavefront paths resolve this case on the first camera hit. The candidate must be in the same instance and submesh, have the same Float depth bits, share the reversed edge by position, and face the incoming ray. Both hits must be close to that edge (opposite barycentric weight at most 0.001). The four-ULP query margin only finds candidates. A one-ULP depth difference disqualifies the replacement. The resolver skips marked overlaps, rays that have passed through a surface or portal, and later bounces. New Metal checkpoint revisions invalidate tiles using the old rule.
+
+#### Release checks for the camera edge change
+
+The M1 tests used isolated builds of `480fcdabd` plus the shader prototype. The final source also excludes row-kernel portal crossings and updates checkpoint revisions. The M1 runs used fresh processes without portals or checkpoint reuse. All times below are wall seconds for HypercarStudioReveal, four samples and four bounces, with denoising disabled.
+
+| GPU | Size | Original median | Prototype median | Exact repeats with prototype |
+|---|---|---:|---:|---:|
+| M1 mini | 1920 × 1080 | 3.913 | 3.882 | 3 of 3 |
+| M1 Pro | 1920 × 1080 | 2.120 | 2.134 | 3 of 3 |
+| M1 Pro | 3840 × 2160 | 7.628 | 7.559 | 0 of 3 |
+
+Both M1 GPUs kept the lit entry in 12 fresh sample-2 crops each. On the M1 Pro all 53 EXR channels repeated exactly. On the mini all RGBA bytes repeated, including (57, 59, 64, 255) at the target. Compared with the original mini frames, two other pixels changed consistently. Single-sample EXRs isolated (440, 199) to sample 1 and (374, 831) to sample 3. Each retained its depth, object and material IDs and alpha, with a different normal and lighting. The other six sample comparisons matched across every channel.
+
+On the M4 Pro the final shader repeated across 31 fresh crops and all 24 full-frame comparisons on the four scenes above (124,416,000 decoded pixels). All eight crops and eight checkpoint restarts matched the full images with no retries. An alternating comparison with the prototype used 64 full renders, discarding the first of four runs per version, scene and resolution for timing. Median changes were within 1% at 1080p. At 4K the prototype cost 3.2–4.7% more wall time. The final shader matched all eight prototype frame hashes. Across the eight before/after images, 32 pixels changed. Separate EXRs confirmed unchanged object IDs and depths with different normals for all 32.
+
+#### Open M1 Pro 4K repeat failures
+
+Each 4K repeat differed at two pixels from its first frame. In 79 single-sample EXR launches on the prototype, only Combined, Glossy and Indirect RGB changed at the three locations below. Depth, normal, albedo, position, object and material IDs stayed identical. This isolates the observed variation to reflected lighting. Its cause remains open.
+
+| Pixel from top left | Sample index | Initial RGB | Alternate RGB | Indirect RGB |
+|---|---:|---|---|---|
+| (3189, 1016) | 0 | 29, 32, 39 | 23, 26, 33 | Two nonzero states |
+| (1903, 2108) | 0 | 62, 62, 64 | 63, 63, 65 | Zero in one state |
+| (2674, 1020) | 1 | 127, 11, 18 | 127, 10, 16 | Zero in one state |
+
+All three locations varied on the original M1 Pro build. The original full-frame repeats showed the first two. For the third pixel, two fresh launches of the original CLI at sample 1 matched both prototype states bit for bit across all 53 EXR channels. Neither launch retried a tile. Keep the strict full-frame repeat check enabled.
