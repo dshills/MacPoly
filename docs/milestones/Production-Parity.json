@@ -2,10 +2,10 @@
   "schema": 1,
   "base": "0163cc0dc79ff068b03a8e3e649bac965b6f2c05",
   "next": {
-    "Rendering": "Resolve grazing reflected rays and measure time to quality on complete production scenes. Verify the Watch difference map.",
-    "Modeling": "Exercise the visible Grid Fill dialog and test larger asymmetric openings.",
-    "Geometry Nodes": "Check terrain edits, selection upload costs and picking at a million placements.",
-    "Blender exchange": "Extend editable round trips to layered motion and check visible review dialogs."
+    "Rendering": "Reduce indirect light loss on brass and glass. Verify the Hypercar path at (236,1353) and the Watch plate across devices.",
+    "Modeling": "Check the visible Grid Fill dialog and undo on the asymmetric tubes.",
+    "Geometry Nodes": "Measure packet assembly and presented frame latency after shared-page reuse.",
+    "Blender exchange": "Compare visible layered motion import and cover editable shared actions that mix positions and factors."
   },
   "checks": [
     {
@@ -705,6 +705,128 @@
       "revision": "16f2c11d8ca2dfb56e9bafccbfe04dd96f47bf9f",
       "machine": "Apple M4 Pro",
       "status": "failed"
+    },
+    {
+      "stream": "Modeling",
+      "gate": "Q11",
+      "name": "Tapered ducts and invalid selections",
+      "revision": "fdc8e8f3deee60fe14b57d23fe239273ce2c4592",
+      "machine": "Apple M4 Pro",
+      "evidence": "GridFillTests · AutomationAuthoringTests · production_model_grid.py",
+      "status": "passed",
+      "detail": "3,753 ordered quads matched Blender 5.3. Maximum vertex difference below 4.14 × 10⁻⁷. The 1,499-column case used an independent analytic check. MCP and Python preserved the budget limit and distinguished the incomplete rim. Native dialog not retested."
+    },
+    {
+      "stream": "Geometry Nodes",
+      "gate": "W05",
+      "name": "Selection without reuploading placements",
+      "revision": "10dbb0f628d12db141d2f295a87d17c311b7d333",
+      "machine": "Apple M4 Pro",
+      "evidence": "PlacementMetalTests · PARITY_GEOMETRY_SOCKETS.md",
+      "status": "passed",
+      "detail": "Nine selection states at one million placements uploaded 80 MB instead of 560 MB. Cached data peaked at 80 MB instead of 240 MB. The integrated Debug rerun took 6.17 s for both large sizes. No interactive frame-rate claim."
+    },
+    {
+      "stream": "Blender exchange",
+      "gate": "Q32",
+      "name": "Editable layered motion with signed factors",
+      "revision": "2f6ad3b964bc89c57f77d838841cdf5656dce2e2",
+      "machine": "Apple M4 Pro",
+      "evidence": "BlendMotionTests · production_motion.py · offscreen editor",
+      "status": "passed",
+      "detail": "Corrected an 84 m error. 1,225 quarter-frame position checks matched Blender and independent formulas across five routes. Shared position and multiplier actions refuse conversion without writing. A visible dialog check remains open."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar wheel · projected rays",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "M1 mini · M1 Pro · M4 Pro",
+      "evidence": "reflections.swift · device_difference.py · ImageIO",
+      "status": "passed",
+      "detail": "Exact at (1880,1439) on all three chips at four samples. The two Pro machines also matched at limits 16, 64 and 256. The Double solve tests both near-edge triangles. The CLI used the candidate shader on 0163cc0dc."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar · remaining 4K differences",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "M1 Pro · M4 Pro",
+      "evidence": "device_difference.py · ImageIO · PARITY_TRANSPORT.md",
+      "status": "failed",
+      "detail": "7,733 of 8,294,400 pixels still differ, including 532 by more than four levels. Peak fell from 218 to 127 at (236,1353) and RGB RMS from 0.204947 to 0.189783. Alpha matches.",
+      "reportSHA256": "24f08fa9dea2596ad75f790aae8ef7b301bc6e4a8a75d847974129cd51b99f01"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Watch · brushed plate path",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "M1 mini · M1 Pro · M4 Pro",
+      "evidence": "4K EXR single-sample replay · PARITY_TRANSPORT.md",
+      "status": "failed",
+      "detail": "New 225-level discrepancy at (1266,591). Sample 3 hits the same plate but first-hit distances differ by one Float step. The fourth surface differs. This is an isolated probe, with no full cross-device Watch map."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar · neutral material control",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "Apple M4 Pro",
+      "evidence": "hypercar_control.sh · studio_reference.py · 800 × 560 linear EXR",
+      "status": "unverified",
+      "detail": "111,596 triangles, five area lights, 8 bounces. At 256 samples two MacPoly trials took 9.25–9.86 s and two Cycles trials 3.06–3.07 s. Pair means differ by 7.37% relative RMS. No converged reference for this control."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · raw Cycles reference",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "Apple M4 Pro",
+      "evidence": "studio_replays.py · original 64 Cycles EXRs",
+      "status": "failed",
+      "detail": "Raw reference A/B relative RMS 0.9655% exceeded 0.5%. The original frames remain available. Repeated seeds and independent agreement tests precede any whole-frame replacement."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · audited Cycles reference",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "Apple M4 Pro",
+      "evidence": "studio_replays.py · studio_report.verify_reference",
+      "status": "passed",
+      "detail": "A/B relative RMS 0.4047% with two independent 32,768-sample halves. Matched replays replaced whole batches for seeds 1454, 1455, 1481. All original evidence retained.",
+      "reportSHA256": "7dae5fd439a3ec42e65dfc9965b02f0e787ff76f17fe9e76efb043c0507c3f77"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q23",
+      "name": "Quick compositing · stale masks",
+      "revision": "83e3fd9d4787434c433fa9d890d7cd720dc27ec7",
+      "machine": "Apple M4 Pro",
+      "evidence": "RenderContentHashTests · DeliveryTests",
+      "status": "passed",
+      "detail": "Two regressions reproduced before the fix. Quick sequence and delivery jobs now reject stale coverage when an active compositor needs rendered masks. Unused masks leave reuse intact."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "Disabled scene glow survives save and import",
+      "revision": "4ab909a75dad5381550e2a4c98ad880486dde8df",
+      "machine": "Apple M4 Pro",
+      "evidence": "CameraOpticsStorageTests · package round trip",
+      "status": "passed",
+      "detail": "Scene glow stays off after saving and publishing an import. A render override leaves stored settings intact. Older files that lost this value cannot recover it automatically."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Fluted brass · indirect clamp loss",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "M1 mini · M1 Pro · M4 Pro",
+      "evidence": "Solstice transport passes · independent CPU crop · PARITY_TRANSPORT.md",
+      "status": "failed",
+      "detail": "At 4,096 requested samples with clamp 10, mean indirect red across 80 pixels fell 58.9% and 59.6% versus unclamped on M1 mini. M1 Pro matched the first range. Cycles CPU at 16,384 samples was stable across both clamp settings."
     }
   ]
 }
