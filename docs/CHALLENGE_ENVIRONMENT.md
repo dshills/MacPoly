@@ -36,4 +36,30 @@ M4 Pro, revision `ee0c3f245`, Debug libraries with an optimized Swift driver. Th
 | 100,000 prototype / material update | 844.5 / 24.3 ms |
 | 1,000,000 nested placements | 7.54 s |
 
-The prototype edit warrants a Release profile before making an interactive performance claim. This covers part of W05. Export, Blender timings, GPU residency, displayed frame latency and the same edit through UI, MCP and scripting remain open. The simulated change is density growth. Wind, deformation and collision avoidance are outside this test.
+The prototype edit warrants a Release profile before making an interactive performance claim. This covers part of W05. Animated export, GPU residency, displayed frame latency and the same edit through UI, MCP and scripting remain open. The simulated change is density growth. Wind, deformation and collision avoidance are outside this test.
+
+## Deliver two frozen scenes to Blender
+
+Use the edited `Autumn.macpoly` from the CPU probe above. Run the [delivery check](../Scripts/Parity/challenge_forest.py) with the matching build products and a new output directory. Substitute the directory printed by the first command for `environment.XXXXXX`. Pass `--blender` to specify a different Blender executable.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest.py .build/environment.XXXXXX/Autumn.macpoly \
+  .build/DerivedData/Build/Products/Release .build/forest-delivery
+```
+
+The regular GLB export must refuse the time-varying field without writing a file. A frozen export must request permission to omit studio lighting. For this test the driver approves only the lighting loss and exports separate GLBs with `--current-pose 0` and `--current-pose 10`. It checks the output digests and verifies the source package stayed unchanged.
+
+A [native reader](../Scripts/Parity/challenge_forest.swift) samples the saved graph in reference mode before export. An [offline Blender import](../Scripts/Parity/challenge_forest_blender.py) reads the two GLBs in separate empty scenes. Each tree must keep its stable ID. Compare world matrices, including every root position, and world bounds from actual vertices after converting Blender axes. Check 24 crown and 28 bark triangles per tree. Match both Principled base colors to the saved material factors multiplied by the placement tint. All three comparisons require Euclidean errors below 0.00001. The importer uses the GLB extras only to identify each tree. The colors come from its assigned materials.
+
+### First delivery
+
+M4 Pro, checkout `558da3c45`, edited project from `013fd0c93`, Debug CLI with SHA-256 beginning `a5f433ad4`, Blender 5.3.0. These single observations include CLI startup for export. Import times exclude Blender startup. The second import took longer in the same Blender process. The run does not establish a scaling trend.
+
+| Frozen frame | Trees | Blender tree meshes | GLB bytes | Export | Import |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 645 | 558 | 2,065,032 | 0.296 s | 1.273 s |
+| 10 | 731 | 633 | 2,151,248 | 0.344 s | 8.471 s |
+
+All 645 original placements survived the growth step. The largest errors were 2.14 × 10⁻⁶ or less for matrices, 2.57 × 10⁻⁶ or less for bounds and 3.98 × 10⁻⁸ or less for colors. The comparator rejected four altered records in memory. One lost a tree and the others changed a root position, one bound or a bark color component by 0.001.
+
+The GLBs share the same vertex and index accessors across tints within each frame. Blender creates a mesh per distinct tint, so editing a single imported mesh will not update the whole forest. These snapshots transfer the evaluated trees. They do not carry the procedural graph or animated growth. The test does not compare final shading, lighting or non-tree objects. The output directory includes the two GLBs, refusal and approval receipts, both readers’ measurements and `report.json`.
