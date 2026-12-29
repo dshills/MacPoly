@@ -255,6 +255,8 @@ public final class MetalPathTracer: @unchecked Sendable {
     var checkpointInterval: TimeInterval = 2
     /// Tests turn the result of a finished command buffer into a failure here. The buffer has done its work by then, so the test
     /// also shows that nothing of a failed buffer stays in the picture.
+    typealias PostEncoderFactory = @Sendable (any MTLCommandBuffer, String) -> (any MTLComputeCommandEncoder)?
+    private let makePostEncoder: PostEncoderFactory
     var simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
     /// Whether this many more bytes fit into the memory that the graphics processor can use without slowing down.
     lazy var hasRoom: (Int) -> Bool = { [device] bytes in
@@ -493,7 +495,9 @@ public final class MetalPathTracer: @unchecked Sendable {
     // without adding fault switches to the production shader or CLI.
     internal init(device: (any MTLDevice)?, resourceCache: GPUResourceCache? = nil,
                   library supplied: (any MTLLibrary)?, recovery: TraceRecovery? = TraceRecovery(),
+                  makePostEncoder: @escaping PostEncoderFactory = { commands, _ in commands.makeComputeCommandEncoder() },
                   simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
+        self.makePostEncoder = makePostEncoder
         guard let dev = device else {
             throw PolyMetalError.noMetalDevice
         }
@@ -1290,7 +1294,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 let steps: [Int32] = [1, 2, 4, 8, 16]
                 for pass in steps.indices {
                     finalLinearBeauty = try post {
-                        encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
+                        try encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
                                              aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth, stepSizes: steps, only: pass)
                     }
                 }
@@ -1330,7 +1334,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
 
             _ = try post { commands in
-                encodeResolveSRGB(
+                try encodeResolveSRGB(
                     commandBuffer: commands,
                     linearBeauty: linear,
                     outputSRGB: outRGBA8,
@@ -1531,7 +1535,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // While orbiting, resolve the two local passes first. The wider pass
         // returns on the next stationary sample. Never change the accumulation.
         let orbiting = cameraChanged && !sceneChanged && !sizeChanged && !forRender
-        let denoised = encodeAtrousDenoiser(
+        let denoised = try encodeAtrousDenoiser(
             commandBuffer: commandBuffer,
             inputBeauty: accumBeauty,
             pingTexture: denoiseA,
@@ -2797,6 +2801,16 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
+    // A missing encoder would leave the output texture unwritten. Fail
+    // before a tile can be consumed or saved as a valid checkpoint.
+    private func postEncoder(_ commands: any MTLCommandBuffer, label: String) throws -> any MTLComputeCommandEncoder {
+        guard let encoder = makePostEncoder(commands, label) else {
+            throw PolyMetalError.commandExecutionFailed("Could not create the \(label) encoder.")
+        }
+        encoder.label = label
+        return encoder
+    }
+
     func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
@@ -2807,7 +2821,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovDepth: any MTLTexture,
         stepSizes: [Int32],
         only: Int? = nil
-    ) -> any MTLTexture {
+    ) throws -> any MTLTexture {
         let width = inputBeauty.width
         let height = inputBeauty.height
         var currentInput: any MTLTexture = inputBeauty
@@ -2826,8 +2840,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
 
             if let only, only != passIdx { continue }
-            guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
-            encoder.label = "MacPoly.PT.AtrousDenoise.Step\(step)"
+            let encoder = try postEncoder(commandBuffer, label: "MacPoly.PT.AtrousDenoise.Step\(step)")
             encoder.setComputePipelineState(denoisePipeline)
 
             // Gently tighten color edge-stopping at coarser wavelet scales to preserve lighting edges
@@ -2872,9 +2885,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         vignetteIntensity: Double = 0.0,
         colorLook: ColorGradeLook = .neutral,
         filmGrain: Double = 0.0, tileInfo: SIMD4<UInt32>? = nil
-    ) {
-        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
-        encoder.label = "MacPoly.PT.ResolveSRGB"
+    ) throws {
+        let encoder = try postEncoder(commandBuffer, label: "MacPoly.PT.ResolveSRGB")
         encoder.setComputePipelineState(resolvePipeline)
 
         var flags: UInt32 = 0

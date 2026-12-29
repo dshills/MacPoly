@@ -20,7 +20,7 @@ final class FineDitherTests: XCTestCase {
             source.replace(region: all, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16)
         }
         let commands = try XCTUnwrap(tracer.commandQueue.makeCommandBuffer())
-        tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target, exposureStops: 0,
+        try tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target, exposureStops: 0,
                                  transparentBackground: false, applyToneMap: false, encodeSRGB: encode,
                                  tileInfo: SIMD4(0, UInt32(rows.lowerBound), UInt32(width), UInt32(height)))
         commands.commit()
