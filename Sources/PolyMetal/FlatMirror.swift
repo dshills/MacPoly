@@ -49,37 +49,74 @@ public final class FlatMirror: @unchecked Sendable {
     /// The largest flat sides of one part of a mesh. Other parts of the mesh do not count.
     static func sides(_ mesh: DisplayMeshHandle, slot: UInt32) -> [Side] {
         guard mesh.indexCount / 3 <= mostTriangles else { return [] }
-        struct Group { var normal: SIMD3<Double>, offset: Double, area: Double, points: [SIMD3<Double>] }
+        struct Group {
+            let normal: SIMD3<Double>, offset: Double
+            var area: Double, starts: [Int]
+        }
+        defer { withExtendedLifetime(mesh) {} }
         let vertices = mesh.vertices, indices = mesh.indices
-        func point(_ i: Int) -> SIMD3<Double> { let p = vertices[Int(indices[i])].position; return SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
-        var triangles: [(normal: SIMD3<Double>, area: Double, points: [SIMD3<Double>])] = [], low = SIMD3(repeating: Double.infinity), high = -low
+        func point(_ i: Int) -> SIMD3<Double> {
+            let p = vertices[Int(indices[i])].position
+            return SIMD3(Double(p.x), Double(p.y), Double(p.z))
+        }
+        // Sort compact area/index pairs. Leave the normals in place and fetch
+        // corners from the mesh only for triangles that pass the normal test.
+        var triangles: [(normal: SIMD3<Double>, start: Int)] = []
+        var ranked: [(area: Double, index: Int)] = []
+        var low = SIMD3(repeating: Double.infinity), high = -low
+        var whole = 0.0
         for part in mesh.submeshes where part.materialSlot == slot {
+            let capacity = triangles.count + Int(part.indexCount) / 3
+            triangles.reserveCapacity(capacity)
+            ranked.reserveCapacity(capacity)
             for i in stride(from: Int(part.indexOffset), to: Int(part.indexOffset + part.indexCount) - 2, by: 3) {
-                let points = [point(i), point(i + 1), point(i + 2)], cross = simd_cross(points[1] - points[0], points[2] - points[0]), size = simd_length(cross)
-                for p in points { (low, high) = (simd_min(low, p), simd_max(high, p)) }
-                if size > 0 { triangles.append((cross / size, size / 2, points)) }
+                let a = point(i), b = point(i + 1), c = point(i + 2)
+                let cross = simd_cross(b - a, c - a), size = simd_length(cross)
+                low = simd_min(simd_min(simd_min(low, a), b), c)
+                high = simd_max(simd_max(simd_max(high, a), b), c)
+                if size > 0 {
+                    whole += size / 2
+                    ranked.append((size / 2, triangles.count))
+                    triangles.append((cross / size, i))
+                }
             }
         }
-        // The largest triangles found the groups, so that a few of them are enough.
+        // Sum whole in mesh order. The stable sort preserves which triangle
+        // establishes each plane when areas tie.
         let slack = simd_length(high - low) * 1e-4
+        ranked.sort { $0.area > $1.area }
         var groups: [Group] = []
-        for triangle in triangles.sorted(by: { $0.area > $1.area }) {
-            let offset = simd_dot(triangle.normal, triangle.points[0])
-            if let at = groups.firstIndex(where: { group in
-                simd_dot(group.normal, triangle.normal) > 0.9999 && triangle.points.allSatisfy { abs(simd_dot(group.normal, $0) - group.offset) <= slack }
-            }) {
-                groups[at].area += triangle.area
-                groups[at].points += triangle.points
-            } else if groups.count < 12 {
-                groups.append(Group(normal: triangle.normal, offset: offset, area: triangle.area, points: triangle.points))
+        next: for (area, index) in ranked {
+            let (normal, i) = triangles[index]
+            for g in groups.indices {
+                let n = groups[g].normal
+                guard simd_dot(n, normal) > 0.9999 else { continue }
+                let offset = groups[g].offset
+                guard abs(simd_dot(n, point(i)) - offset) <= slack,
+                      abs(simd_dot(n, point(i + 1)) - offset) <= slack,
+                      abs(simd_dot(n, point(i + 2)) - offset) <= slack else { continue }
+                groups[g].area += area
+                groups[g].starts.append(i)
+                continue next
+            }
+            if groups.count < 12 {
+                groups.append(Group(normal: normal, offset: simd_dot(normal, point(i)),
+                                    area: area, starts: [i]))
             }
         }
-        let whole = triangles.reduce(0) { $0 + $1.area }
-        // Round things have no side that holds a good part of them.
+        // Only project the corners of groups large enough to be mirrors.
         return groups.filter { $0.area > whole * 0.08 }.map { group in
             let across = simd_normalize(simd_cross(group.normal, abs(group.normal.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0))), along = simd_cross(group.normal, across)
-            let a = group.points.map { simd_dot($0, across) }, b = group.points.map { simd_dot($0, along) }
-            let from = SIMD2(a.min() ?? 0, b.min() ?? 0), to = SIMD2(a.max() ?? 0, b.max() ?? 0)
+            var from = SIMD2(repeating: Double.infinity), to = -from
+            for start in group.starts {
+                for i in start..<(start + 3) {
+                    let p = point(i), x = simd_dot(p, across), y = simd_dot(p, along)
+                    if x < from.x { from.x = x }
+                    if y < from.y { from.y = y }
+                    if x > to.x { to.x = x }
+                    if y > to.y { to.y = y }
+                }
+            }
             let corners = [from, SIMD2(to.x, from.y), to, SIMD2(from.x, to.y)].map { group.normal * group.offset + across * $0.x + along * $0.y }
             return Side(corners: corners, normal: group.normal, area: group.area)
         }
