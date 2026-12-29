@@ -29,6 +29,10 @@ import PolyStorage
     }
 
     static func main() throws {
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--return" {
+            try verifyReturn(URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+            return
+        }
         guard CommandLine.arguments.count == 2 else { throw Failure.invalid }
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let recipe = root.appendingPathComponent("Mira.mpcharacter")

@@ -1,6 +1,6 @@
 # Character challenge · animated costume handoff
 
-Can a Blender artist reopen the delivered character and switch from idle to wave with the fitted hair and pleated skirt still following the pose?
+Can a Blender artist reopen the delivered character, switch from idle to wave with the fitted hair and pleated skirt following the pose, and return an edited wave to MacPoly?
 
 Build the MacPolyCLI scheme from the tracked Xcode project and run the probe with the matching libraries. The script defaults to Debug products in this checkout. Use `PRODUCTS` for a different products directory and `BLENDER` for a different Blender executable.
 
@@ -29,6 +29,16 @@ Figure generation took 12.778 s. Native save and reopen took 1.364 s. Native eva
 
 All three skins had normalized weights within 0.00001. All 24 used base RGB factors agreed within 0.00001. A separate negative control shifted the expected hips by 10 mm at wave frame 40 in a disposable copy. The receiver reported a 10 mm discrepancy and exited with failure.
 
+## Blender wrist edit and return
+
+The Blender probe writes an unedited `Control.glb` from the reopened scene, then turns the right wrist around world Z during the Wave action. Nine quaternion keys at frames 36–44 ramp up and back down in 4° steps, peaking at 20° on frame 40. Both exports use the complete actions, with animation optimization disabled. The edit lives in `Edited.glb`. The original `Mira.blend` stays unchanged.
+
+The [return probe](../Scripts/Parity/challenge_character_return.swift) reads both exports with the standard GLB importer and saves and reopens `Edited.macpoly` with a semantic hash check. It compares the joint hierarchy and both clip ranges including terminal frames at 30 fps. The expected turn is calculated directly from the original MacPoly joint positions around the original wrist and world Y. Every edited and unchanged head position must agree within 0.1 mm. The control must miss the intended turn by more than 1 mm while matching the original pose.
+
+`Control.json` and `Edited.json` record the measurements. The probe checks normalized weights at every returned vertex. It also compares named joint influences on 64 bind points per skin, using the closest weight match among split vertices within 0.01 mm. Blender 5.3's glTF exporter discards influences at or below 0.0001. The probe reports drift against the source separately and requires agreement with the renormalized remaining weights within 0.00001. The skin reports must match across exports.
+
+The first Blender 5.3.0 return moved finger joints by up to 27.925 mm. The worst discrepancy was 0.000987 mm over 153 edited positions and 0.001512 mm over 8,625 unchanged positions. The unedited control missed the turn by 27.924 mm. Both actions kept their names and timing. All 55,262 returned vertices had normalized weights. The largest measured weight drift was 0.00001338 on the skirt in both exports, with a residual below 0.00000003 after accounting for Blender’s cutoff. The importer emitted no warnings. Blender renamed the body object to `Mira.001` while retaining the mesh name `Mira`.
+
 ## Remaining production work
 
-The delivery report flags loss of editable rig controls, skin scattering, studio environment lighting and stylized shading. Motion travels as sampled keys. This fixture uses modeled hair. Final strand appearance, facial motion, cloth collisions, bone twist about the joint axis, full surface coverage and returned Blender edits remain unverified. This CPU handoff does not test an artist session, MCP, scripting or a rendered sequence.
+The delivery report flags loss of editable rig controls, skin scattering, studio environment lighting and stylized shading. Motion travels as sampled keys. This fixture uses modeled hair. Final strand appearance, facial motion, cloth collisions, bone twist about the joint axis, full surface coverage and return edits beyond this wrist turn remain unverified. This CPU handoff does not test an artist session, MCP, scripting or a rendered sequence.

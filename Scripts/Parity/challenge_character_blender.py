@@ -6,7 +6,7 @@ import sys
 import time
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
 
@@ -17,6 +17,34 @@ def require(ok, message):
 
 def native(v):
     return (v.x, v.z, -v.y)
+
+
+def return_glb(path):
+    require(not path.exists(), "Use a fresh evidence folder")
+    require("FINISHED" in bpy.ops.export_scene.gltf(
+        filepath=str(path), export_format="GLB", export_frame_range=False,
+        export_animation_mode="ACTIONS", export_optimize_animation_size=False), "Return GLB export")
+
+
+def edit_wave(root, scene, rig, wave):
+    """Add a world-space wrist turn to nine existing pose keys in the Wave action."""
+    require(rig.animation_data.action.name == "Mira Wave", "Unexpected active action")
+    hand = rig.pose.bones["Hand.R"]
+    require(hand.rotation_mode == "QUATERNION", "Wrist rotation mode")
+    return_glb(root / "Control.glb")
+    frames = {s["frame"]: s for s in wave["samples"]}
+    for frame in range(36, 45):
+        scene.frame_set(frame)
+        turn = math.radians(20 - 4 * abs(frame - 40))
+        world = rig.matrix_world @ hand.matrix
+        pivot = world.translation
+        rotated = Matrix.Translation(pivot) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Translation(-pivot)
+        hand.matrix = rig.matrix_world.inverted() @ rotated @ world
+        require(hand.keyframe_insert(data_path="rotation_quaternion", frame=frame), "Wrist key insertion")
+    scene.frame_set(40)
+    tip = native(rig.matrix_world @ rig.pose.bones["Fingertips.R"].head)
+    require(math.dist(tip, frames[40]["heads"]["Fingertips.R"]) > 0.001, "No visible wrist edit")
+    return_glb(root / "Edited.glb")
 
 
 def main(root):
@@ -120,6 +148,8 @@ def main(root):
         require(r["movementM"] > 0.001 and r["maxHeadMM"] <= 0.1, r)
         require(all(x >= 192 for x in r["surfaceSamples"].values()), r)
         require(max(r["maxSurfaceMM"].values()) <= 0.1, r)
+
+    edit_wave(root, scene, rig, n["motions"][-1])
 
 
 main(Path(sys.argv[sys.argv.index("--") + 1]).resolve())
