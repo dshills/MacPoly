@@ -48,11 +48,20 @@ struct StoredRowValues: Sendable {
         /// did not provide it. Share that membership across sparse columns.
         var joinedRows: Rows?
 
+        /// On a color layer, these copies previously belonged to a numeric
+        /// join. Its implicit zero widens to opaque black. Explicit values win.
+        var opaqueZeroRows: Rows?
+
+        func opaqueZeros(afterJoiningAs type: GeometryFieldType) -> Rows? {
+            guard type == .color else { return nil }
+            return column.type == .color ? opaqueZeroRows : joinedRows
+        }
+
         func value(_ id: UInt64) -> NodeValue? {
             if let i = rows.index[id] { return column[i] }
             guard joinedRows?.index[id] != nil, let type = column.type else { return nil }
-            // Joining copies zero-fills all four RGBA channels, including alpha.
-            return type == .color ? .color(.zero) : .nothing(type)
+            if type == .color, opaqueZeroRows?.index[id] == nil { return .color(.zero) }
+            return .nothing(type)
         }
 
         func column(for ids: [UInt64]) throws -> FieldColumn {

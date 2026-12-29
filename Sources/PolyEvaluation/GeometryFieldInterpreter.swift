@@ -59,7 +59,7 @@ public enum GeometryFieldInterpreter {
         }
         if program.usesSimulation {
             // A bake holds its input columns fixed and computes this once for the whole timeline.
-            let stored = try storedDigest ?? storedInputDigest(program, domain: domain, curveSpots: context.curveSpots) {
+            let stored = try storedDigest ?? storedInputDigest(program, domain: domain, curveSpots: context.curveSpots, readerIDs: { ids }) {
                 try context.lookups?.stored?() ?? .init()
             }
             if !stored.isEmpty { hash.update(data: stored) }
@@ -100,7 +100,8 @@ public enum GeometryFieldInterpreter {
     /// Even a zero-step bake depends on reads inside the zone body. Identify
     /// source layers before adaptation, without evaluating unused field branches.
     static func storedInputDigest(_ program: GeometryFieldProgram, domain: GeometryFieldDomain,
-                                  curveSpots: [CurveSpot]? = nil, read: () throws -> StoredValueFlow.Held) throws -> Data {
+                                  curveSpots: [CurveSpot]? = nil, readerIDs: () throws -> [UInt64],
+                                  read: () throws -> StoredValueFlow.Held) throws -> Data {
         var names = Set<String>()
         func collect(_ nodes: [GeometryFieldNode]) {
             for node in nodes where node.op == .storedValue {
@@ -113,6 +114,7 @@ public enum GeometryFieldInterpreter {
         let held = try read()
         let mesh = domain != .point && domain != .instance
         var hash = SHA256()
+        var readers: [UInt64]?
         for name in names.sorted() {
             hash.update(data: Data("\(name.utf8.count):\(name)".utf8))
             if mesh, let layer = held.mesh?.layers[name] {
@@ -129,12 +131,43 @@ public enum GeometryFieldInterpreter {
                 hash.update(data: Data("rows:\(layer.rows.ids.count):".utf8))
                 try FieldColumn.hashRows(layer.rows.ids, into: &hash)
                 try layer.column.updateSimulationHash(&hash)
+                // Numeric defaults are always zero. A missing color can be
+                // transparent or opaque black, even with identical explicit rows.
+                if layer.column.type == .color, layer.joinedRows != nil || held.rowsMayOmitCopies {
+                    let ids = try readers ?? readerIDs()
+                    readers = ids
+                    try hashImplicitAlpha(layer, readers: ids, into: &hash)
+                }
             } else {
                 // Painted color fallback is already covered by the mesh hash.
                 hash.update(data: Data("absent:".utf8))
             }
         }
         return Data(hash.finalize())
+    }
+
+    // Reader IDs already enter the simulation signature in order. Only
+    // include defaults the field can actually see, in bounded batches.
+    private static func hashImplicitAlpha(_ layer: StoredRowValues.Layer, readers: [UInt64], into hash: inout SHA256) throws {
+        guard readers != layer.rows.ids else { return }
+        let explicit = layer.rows.index
+        var alpha = [UInt8]()
+        var started = false
+        for (i, id) in readers.enumerated() {
+            if i & 16383 == 0 { try Task.checkCancellation() }
+            guard explicit[id] == nil else { continue }
+            if !started {
+                hash.update(data: Data("implicit-alpha:v1:".utf8))
+                started = true
+            }
+            // Outside the joined component the field uses .nothing(.color).
+            alpha.append(layer.value(id)?.colorValue?.w == 0 ? 0 : 1)
+            if alpha.count == 16384 {
+                alpha.withUnsafeBytes { hash.update(bufferPointer: $0) }
+                alpha.removeAll(keepingCapacity: true)
+            }
+        }
+        if !alpha.isEmpty { alpha.withUnsafeBytes { hash.update(bufferPointer: $0) } }
     }
 }
 

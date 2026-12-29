@@ -51,7 +51,7 @@ public struct GeometryZoneSolver: SimulationSolver {
             return try GeometryFieldInterpreter.evaluate(program, context: inputs(), domain: domain, frame: frame, resume: resume)
         }
         let digest = try program.usesSimulation
-            ? GeometryFieldInterpreter.storedInputDigest(program, domain: domain, read: { stored }) : nil
+            ? GeometryFieldInterpreter.storedInputDigest(program, domain: domain, readerIDs: { try makeContext().ids(domain) }, read: { stored }) : nil
         let solver = try Self(program: program, domain: domain) { step, previous in
             try GeometryFieldInterpreter.evaluate(program, context: inputs(), domain: domain, frame: step,
                                                   resume: previous, storedDigest: digest)

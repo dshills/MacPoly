@@ -583,6 +583,96 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testWideningSparseNumericZerosKeepsThemDistinctFromMissingColors() throws {
+        let tint = SIMD4<Double>(0.25, 0.5, 0.75, 0.625)
+        for reverse in [false, true] {
+            for explicit in [false, true] {
+                var chain = Chain()
+                let cube = chain.add(.primitiveCube, ["size": .float(1)])
+                let line = chain.add(.curveLine, ["end": .vec3([3, 0, 0])], from: [])
+                let sites = chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+                let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                     from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+                func side(_ x: Double, _ value: NodeValue? = nil) -> NodeID {
+                    let moved = chain.add(.transform, ["translation": .vec3([x, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                    guard let value else { return moved }
+                    return chain.add(.storeValue, ["name": .string("Coat"), "on": .string("instance")],
+                                     .init(nodes: [.init("v", .constant, value: value)], outputs: ["value": "v"]))
+                }
+                func join(_ a: NodeID, _ b: NodeID) -> NodeID {
+                    chain.add(.joinGeometry, from: [(a, "Geometry", "GeometryA"), (b, "Geometry", "GeometryB")])
+                }
+                // Both blank pairs reuse the same IDs. One is missing a number
+                // before widening, the other is missing a color from the start.
+                let numbers = join(side(-6, explicit ? .float(0) : nil), side(-12, .float(2)))
+                let colors = join(side(9), side(3, .color(tint)))
+                _ = join(reverse ? colors : numbers, reverse ? numbers : colors)
+                func expected(_ x: Double) -> SIMD4<Double> {
+                    if x < -7 { return [2, 2, 2, 1] }
+                    if x < 0 { return [0, 0, 0, 1] }
+                    return x < 7 ? tint : .zero
+                }
+
+                let joined = try chain.run()
+                let layer = try XCTUnwrap(joined.held?.rows.layers["Coat"])
+                XCTAssertEqual(layer.rows.ids.count, explicit ? 6 : 4)
+                for item in joined.instanceSets.flatMap(\.placements) {
+                    XCTAssertEqual(layer.value(item.stableID), .color(expected(Double(item.localMatrix.columns.3.x))))
+                }
+                chain.add(.realizeInstances, ["count": .int(4)])
+                chain.add(.realizeInstances)
+                let all = try chain.run()
+                XCTAssertEqual(all.mesh.vertexCount, 64)
+                XCTAssertEqual(all.held?.mesh?.layers["Coat"]?.column, .colors(all.mesh.vertices.map { expected($0.position.x) }))
+            }
+        }
+    }
+
+    func testWidenedZerosShareSparseMembershipAcrossRepeatedBranches() throws {
+        var chain = Chain()
+        let cube = chain.add(.primitiveCube)
+        let line = chain.add(.curveLine, ["end": .vec3([4095, 0, 0])], from: [])
+        func row(_ count: Int) -> NodeID {
+            let sites = chain.add(.curveToPoints, ["count": .int(count)], from: [(line, "Curve", "Curve")])
+            return chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                             from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+        }
+        let names = (0..<8).map { "Tint\($0)" }
+        func tagged(_ value: NodeValue) -> NodeID {
+            var id = row(1)
+            for name in names {
+                id = chain.add(.storeValue, ["name": .string(name), "on": .string("instance")],
+                               .init(nodes: [.init("v", .constant, value: value)], outputs: ["value": "v"]))
+            }
+            return id
+        }
+        func join(_ a: NodeID, _ b: NodeID) -> NodeID {
+            chain.add(.joinGeometry, from: [(a, "Geometry", "GeometryA"), (b, "Geometry", "GeometryB")])
+        }
+        let sparse = join(row(4096), tagged(.vec3([2, -1, 0.5])))
+        let widened = join(sparse, tagged(.color([0.25, 0.5, 0.75, 0.625])))
+        _ = join(widened, widened)
+        let result = try chain.run()
+        let ids = result.instanceSets.flatMap { $0.placements.map(\.stableID) }
+        XCTAssertEqual(Set(ids).count, 8196)
+        let layers = try XCTUnwrap(result.held?.rows.layers)
+        let coverage = try XCTUnwrap(layers[names[0]]?.opaqueZeroRows)
+        for name in names {
+            let layer = try XCTUnwrap(layers[name])
+            XCTAssertTrue(layer.opaqueZeroRows === coverage)
+            XCTAssertEqual(layer.rows.ids.count, 4)
+            XCTAssertEqual(layer.column.count, 4)
+            for (index, id) in ids.enumerated() {
+                let expected: SIMD4<Double> = switch index % 4098 {
+                case 4096: [2, -1, 0.5, 1]
+                case 4097: [0.25, 0.5, 0.75, 0.625]
+                default: [0, 0, 0, 1]
+                }
+                XCTAssertEqual(layer.value(id), .color(expected))
+            }
+        }
+    }
+
     func testSparseOuterSelectionKeepsNestedSlotsAndOriginalPointIndices() throws {
         let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
         let sparse = GeometryFieldProgram(nodes: [
@@ -810,6 +900,7 @@ final class GeometryStoredValueTests: XCTestCase {
                     guard let tint else { return moved }
                     chain.add(.storeValue, ["name": .string("Level"), "on": .string("instance")],
                               .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+                    chain.add(.storeValue, ["name": .string("Coat"), "on": .string("instance")], constant(.vec3([2, -1, 0.5])))
                     return chain.add(.storeValue, ["name": .string("Tint"), "on": .string("instance")], constant(.color(tint)))
                 }
                 let left = side(-12, tint: leftTint), right = side(9, tint: dense ? rightTint : nil)
@@ -817,6 +908,7 @@ final class GeometryStoredValueTests: XCTestCase {
                                                          (reverse ? left : right, "Geometry", "GeometryB")])
                 chain.add(.primitiveGrid, ["segX": .int(1), "segZ": .int(1)], from: [])
                 chain.add(.storeValue, ["name": .string("Level"), "on": .string("face"), "value": .float(5.625)])
+                chain.add(.storeValue, ["name": .string("Coat"), "on": .string("face")], constant(.color(faceTint)))
                 let grid = chain.add(.storeValue, ["name": .string("Tint"), "on": .string("face")], constant(.color(faceTint)))
                 let joined = chain.add(.joinGeometry, from: [(row, "Geometry", "GeometryA"), (grid, "Geometry", "GeometryB")])
                 let group = boxGroup()
@@ -858,6 +950,11 @@ final class GeometryStoredValueTests: XCTestCase {
                     return 5.625
                 }
                 XCTAssertEqual(layers["Level"]?.column, .floats(levelsByX))
+                let coats: [SIMD4<Double>] = x.map { x in
+                    if abs(x) < 6 { return faceTint }
+                    return x < 0 || dense ? [2, -1, 0.5, 1] : [0, 0, 0, 1]
+                }
+                XCTAssertEqual(layers["Coat"]?.column, .colors(coats))
                 XCTAssertEqual(layers["Tint"]?.column, .colors(x.map { $0 < -6 ? leftTint : $0 > 6 ? (dense ? rightTint : .zero) : faceTint }))
             }
         }
@@ -1197,6 +1294,70 @@ final class GeometryStoredValueTests: XCTestCase {
         let reordered = try evaluate(plain, [2, 1], extra: 1)
         XCTAssertEqual(reordered.scale, [0.5, 0.25])
         XCTAssertEqual(stateless.checkpoint, reordered.checkpoint)
+    }
+
+    func testSimulationTracksOnlyEffectiveSparseColorDefaults() throws {
+        let step = GeometryFieldGroup(id: "tint", name: "Tint", sockets: [
+            .init(id: "state", name: "Last", value: .color(.zero))
+        ], nodes: [.init("last", .input, key: "state"), .stored("coat", "Coat", .color),
+                   .init("half", .constant, value: .float(0.5)),
+                   .init("next", .mixColor, inputs: ["a": "last", "b": "coat", "factor": "half"])], output: "next")
+        let program = GeometryFieldProgram(nodes: [.init("zero", .constant, value: .color(.zero)),
+            .init("shade", .simulationZone, inputs: ["initial": "zero"], key: "tint")],
+            groups: [step], outputs: ["color": "shade"])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func run(opaque: [UInt64], joined: [UInt64] = [1, 2, 3], other: Double = 1,
+                 disk: Bool = false, resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+            let layer = StoredRowValues.Layer(rows: .init([1]), column: .colors([[0.5, 1, 0, 0.5]]),
+                                              joinedRows: .init(joined), opaqueZeroRows: .init(opaque))
+            let stored = StoredValueFlow.Held(rows: .init(layers: [
+                "Coat": layer, "Other": .init(rows: .init([1]), column: .uniform(.float(other)))
+            ]))
+            return try GeometryZoneSolver.inspect(program, domain: .instance, frame: 2, resume: resume,
+                                                   cache: disk ? SimulationCache(directory: directory) : nil,
+                                                   scene: nil, stored: stored) {
+                GeometryFieldContext(positions: [.zero, .one, .zero], ids: [2, 1, 3])
+            }
+        }
+
+        // Blending halfway from clear twice gives 3/4 of the input at each ID.
+        let clear = SIMD4<Double>.zero, black = SIMD4<Double>(0, 0, 0, 0.75), tagged = SIMD4<Double>(0.375, 0.75, 0, 0.375)
+        let first = try run(opaque: [2])
+        XCTAssertEqual(first.color, [black, tagged, clear])
+        XCTAssertEqual(try run(opaque: [2], disk: true).checkpoint, first.checkpoint)
+        let changed = try run(opaque: [3])
+        XCTAssertEqual(changed.color, [clear, tagged, black])
+        XCTAssertThrowsError(try run(opaque: [3], resume: first.checkpoint))
+        XCTAssertEqual(try run(opaque: [3], disk: true).color, changed.color)
+        // A row outside the joined component defaults to opaque black too.
+        XCTAssertEqual(try run(opaque: [], joined: [1, 3], resume: first.checkpoint).checkpoint, first.checkpoint)
+        XCTAssertThrowsError(try run(opaque: [], resume: first.checkpoint))
+        // An explicit row, an absent ID and an unrelated name cannot affect the simulation.
+        let same = try run(opaque: [99, 1, 2], joined: [99, 3, 1, 2], other: 2, resume: first.checkpoint)
+        XCTAssertEqual(same.checkpoint, first.checkpoint)
+    }
+
+    func testSparseDefaultDigestReadsOnlyAffectedInputsAndIncludesLastBatch() throws {
+        let ids = (1...16385).map(UInt64.init)
+        let program = GeometryFieldProgram(nodes: [.stored("coat", "Coat", .color)], outputs: ["color": "coat"])
+        let dense = StoredRowValues.Layer(rows: .init(ids), column: .uniform(.color(.one)))
+        let numeric = StoredRowValues.Layer(rows: .init([]), column: .ints([]), joinedRows: .init(ids))
+        func digest(_ layer: StoredRowValues.Layer, _ program: GeometryFieldProgram, needsIDs: Bool) throws -> Data {
+            var calls = 0
+            let result = try GeometryFieldInterpreter.storedInputDigest(program, domain: .instance, readerIDs: {
+                calls += 1
+                return ids
+            }) { .init(rows: .init(layers: ["Coat": layer, "Rate": numeric])) }
+            XCTAssertEqual(calls, needsIDs ? 1 : 0)
+            return result
+        }
+        _ = try digest(dense, program, needsIDs: false)
+        var sparse = StoredRowValues.Layer(rows: .init([]), column: .colors([]), joinedRows: .init(ids))
+        _ = try digest(sparse, growth(.instance), needsIDs: false)
+        let clear = try digest(sparse, program, needsIDs: true)
+        sparse.opaqueZeroRows = .init([16385])
+        XCTAssertNotEqual(try digest(sparse, program, needsIDs: true), clear)
     }
 
     func testStoredVectorCheckpointIncludesTheLastPartialBatch() throws {

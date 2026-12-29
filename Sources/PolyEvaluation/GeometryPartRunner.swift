@@ -400,7 +400,8 @@ extension StoredRowValues {
             }
             // The new IDs are explicit. Keep sharing the original join's
             // membership so missing siblings retain their typed zero.
-            layers[name] = .init(rows: .init(all), column: column, joinedRows: before?.joinedRows)
+            layers[name] = .init(rows: .init(all), column: column, joinedRows: before?.joinedRows,
+                                 opaqueZeroRows: before?.opaqueZeros(afterJoiningAs: type))
         }
     }
 }

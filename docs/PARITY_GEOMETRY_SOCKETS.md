@@ -303,6 +303,12 @@ The [shelf probe](../Scripts/Parity/geometry_shelves.py) uses `geo_nodes_edit_gr
 
 When same-name attributes meet in **Join Geometry** or **Realize Instances**, a color takes precedence over a vector and a vector takes precedence over a scalar. A scalar fills all three components. A vector supplies red, green and blue in XYZ order. Both acquire alpha 1 when widened to a color. Authored colors keep their alpha, and values outside the range 0 to 1 survive the join.
 
+The order in which a missing value acquires its type matters. Join a numbered pair to a blank pair. The blank copies now have numeric zero. If another join or **Every Face** later widens that name to a color, those zeros become opaque black, RGBA (0, 0, 0, 1), just like explicitly stored zero. Copies that first acquire the name as a color still get transparent black, RGBA (0, 0, 0, 0).
+
+The [CPU regressions](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) compare both kinds of black in both socket orders before and after staged realization. A repeated row of 8,196 copies checks eight names, including values outside 0 to 1. Each name stores only four explicit colors. All eight share the same list of IDs for the earlier numeric defaults.
+
+Simulation checkpoints account for the alpha of each implicit color the field reads. A manual resume rejects a change from opaque to transparent black, and a disk bake recomputes it. Starting from clear and mixing halfway toward opaque black for two frames gives alpha 0.75. Starting from clear and mixing with transparent black leaves alpha 0. Changing the membership of an unused copy or editing an unrelated name leaves the checkpoint valid.
+
 In the shelf assembly, use **Store Value** on instances after each **Transform**. Keep the outer `Bank` field. Try each pair below in both socket orders, realizing everything together or first realizing one level. The [probe](../Scripts/Parity/geometry_shelves.py) creates each graph with MCP `geo_nodes_edit_graph` and sets the fields with `geo_nodes_edit_fields`. The Python equivalents are `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`.
 
 | Name | Left field | Right field | Expected result on each bank |
