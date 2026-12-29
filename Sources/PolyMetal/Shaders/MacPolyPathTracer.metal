@@ -6215,11 +6215,6 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
-        // A final opaque surface has no outgoing segment. Refractive
-        // continuations and pass lobe classification still need the draw.
-        if (!kHasPasses && bounce + 1u >= maxBounces &&
-            (!calibrated || transmission <= 1e-3f)) break;
-
         // BSDF Importance Sampling for next path vertex
         float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
 
