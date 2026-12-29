@@ -8,7 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from keyboard import ROOT, build_probe
-from blend_shared_slots import BLOCKED_GEOMETRY, GEOMETRY_IDS, check_geometry_losses, geometry_objects, geometry_warning
+from blend_shared_slots import (BLOCKED_GEOMETRY, GEOMETRY_IDS, blocked_code, check_geometry_losses,
+                                geometry_objects, geometry_refusal)
 
 
 def require(ok, message):
@@ -133,9 +134,9 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     if source.stem in BLOCKED_GEOMETRY:
         # Approval and folder access cannot localize geometry or bake transforms.
         call(probe, source, targets["Native"], code=1)
-        call(cli, "blend", "convert", source, targets["CLI"], *flags, code=4 if source.stem == "KeyedDelta" else 3)
+        call(cli, "blend", "convert", source, targets["CLI"], *flags, code=blocked_code(source.stem))
         blocked, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
-        require(blocked["isError"] and geometry_warning(source.stem) in blocked["content"][0]["text"], blocked)
+        require(blocked["isError"] and geometry_refusal(source.stem) in blocked["content"][0]["text"], blocked)
         python("blocked")
         require(not any(work.rglob("*.macpoly")), f"Published the blocked {source.stem} project")
         return dict(refused=list(targets), offlineRefused=True, previewRefused=True)

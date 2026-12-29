@@ -16,10 +16,21 @@ def check(ok, detail):
         raise RuntimeError(str(detail))
 
 
+NLA_DELTAS = {
+    "HoldDelta": ("HOLD", None), "NothingDelta": ("NOTHING", None),
+    "MutedHoldCurves": ("HOLD", "curve"), "MutedNothingCurves": ("NOTHING", "curve"),
+    "MutedNothingStrip": ("NOTHING", "strip"), "MutedNothingTrack": ("NOTHING", "track"),
+}
+DISABLED_STRIPS = {"MutedNothingStrip", "MutedNothingTrack"}
+DELTA_ACTIONS = ("KeyedDelta", *NLA_DELTAS)
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
-                "DeltaRotation": "OBRemotePanel", "KeyedDelta": "OBRemotePanel"}
-BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation", "KeyedDelta"}
+                "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in DELTA_ACTIONS}}
+BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation", *DELTA_ACTIONS}
+
+
+def blocked_code(mode):
+    return 4 if mode in DELTA_ACTIONS and mode not in DISABLED_STRIPS else 3
 
 
 def blender(mode, root):
@@ -92,7 +103,7 @@ def blender(mode, root):
         bpy.ops.mesh.primitive_cube_add(size=1)
         anchor = bpy.context.object
         anchor.name, anchor.data.name = "Anchor", "LocalShape"
-        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation", "KeyedDelta")
+        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation") or mode in DELTA_ACTIONS
         with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
             if whole:
                 imported.objects = ["RemotePanel"]
@@ -112,7 +123,7 @@ def blender(mode, root):
         if mode in ("LinkedObject", "DeltaRotation"):
             anchor.rotation_mode = "QUATERNION" if mode == "DeltaRotation" else "XYZ"
             anchor.delta_rotation_quaternion = (0, 0, 0, 1)
-        if mode == "KeyedDelta":
+        if mode in DELTA_ACTIONS:
             anchor.rotation_mode = "QUATERNION"
             for frame, value in [(1, (1, 0, 0, 0)), (9, (0, 0, 0, 1))]:
                 anchor.delta_rotation_quaternion = value
@@ -127,6 +138,19 @@ def blender(mode, root):
             animation.action_slot = animation.action.slots.new("OBJECT", "Unused")
             anchor.keyframe_insert(data_path="delta_scale", index=0, frame=1)
             animation.action_slot = assigned
+            if mode in NLA_DELTAS:
+                extension, muted = NLA_DELTAS[mode]
+                action = animation.action
+                animation.action = None
+                anchor.delta_rotation_quaternion = (1, 0, 0, 0)
+                track = animation.nla_tracks.new()
+                strip = track.strips.new("Turn", 3, action)
+                strip.action_slot = assigned
+                strip.extrapolation = extension
+                strip.mute = muted == "strip"
+                track.mute = muted == "track"
+                for curve in bag.fcurves:
+                    curve.mute = muted == "curve"
             bpy.context.scene.frame_set(1)
         save(mode)
         scene = load(mode)
@@ -144,18 +168,32 @@ def blender(mode, root):
             check(tuple(anchor.delta_rotation_quaternion) == (0, 0, 0, 1) and
                   direction == ((-1, 0, 0) if mode == "DeltaRotation" else (1, 0, 0)),
                   ("unexpected direction for local X", direction))
-        if mode == "KeyedDelta":
-            animation = anchor.animation_data
-            bags = animation.action.layers[0].strips[0].channelbags
-            check(len(bags) == 2 and bags[1].slot != animation.action_slot and
+        if mode in DELTA_ACTIONS:
+            binding = anchor.animation_data
+            extension, muted = NLA_DELTAS.get(mode, ("HOLD", None))
+            start = 1
+            if mode in NLA_DELTAS:
+                track = binding.nla_tracks[0]
+                binding = track.strips[0]
+                start = 3
+                check(binding.extrapolation == extension and binding.blend_type == "REPLACE" and
+                      (binding.frame_start, binding.frame_end) == (start, start + 8) and
+                      binding.mute == (muted == "strip") and track.mute == (muted == "track"), mode)
+            bags = binding.action.layers[0].strips[0].channelbags
+            check(len(bags) == 2 and bags[0].slot == binding.action_slot and
+                  len(bags[0].fcurves) == 4 and all(c.mute == (muted == "curve") for c in bags[0].fcurves) and
+                  bags[1].slot != binding.action_slot and
                   bags[1].fcurves[0].data_path == "delta_scale", "missing unused delta scale control")
             check(scene.frame_current == 1 and tuple(anchor.delta_rotation_quaternion) == (1, 0, 0, 0),
                   "saved frame must be neutral")
             # Normalizing the linearly interpolated (w, 0, 0, z) gives a
             # Z rotation by twice atan2(z, w). Measure its effect on +X.
-            for frame in range(1, 10):
+            for frame in range(1, 14):
                 scene.frame_set(frame)
-                angle = 2 * math.atan2(frame - 1, 9 - frame)
+                elapsed = min(8, max(0, frame - start))
+                if muted or (extension == "NOTHING" and frame > start + 8):
+                    elapsed = 0
+                angle = 2 * math.atan2(elapsed, 8 - elapsed)
                 direction = tuple(anchor.matrix_world.col[0][:3])
                 check(math.dist(direction, (math.cos(angle), math.sin(angle), 0)) < 1e-6, (frame, direction))
             scene.frame_set(1)
@@ -618,8 +656,19 @@ def check_library(reference, native, root):
                 offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized, hidden=hidden, panel=panel)
 
 
+def geometry_refusal(mode):
+    if mode == "MutedNothingStrip":
+        return "Use enabled action strips with Nothing extrapolation"
+    if mode == "MutedNothingTrack":
+        return "Use enabled, nonempty tracks for editable NLA."
+    return geometry_warning(mode)
+
+
 def geometry_warning(mode):
-    if mode == "KeyedDelta":
+    if mode in ("MutedHoldCurves", "MutedNothingCurves"):
+        return ("Object “Anchor” has muted curves for delta quaternion rotation (delta_rotation_quaternion). "
+                "Remove those curves in a Blender copy to keep them disabled.")
+    if mode in DELTA_ACTIONS:
         return ("Object “Anchor” has keyed delta quaternion rotation (delta_rotation_quaternion). "
                 "Bake delta transforms in Blender before conversion.")
     if mode == "DeltaRotation":
@@ -638,10 +687,10 @@ def geometry_warning(mode):
 
 
 def check_geometry_losses(mode, losses):
-    expected = [geometry_warning(mode)]
-    if mode in ("LinkedParent", "DeltaRotation", "KeyedDelta"):
+    expected = [] if mode in DISABLED_STRIPS else [geometry_warning(mode)]
+    if mode in ("LinkedParent", "DeltaRotation") or mode in DELTA_ACTIONS:
         expected.append(geometry_warning("LinkedObject"))
-    if mode == "KeyedDelta":
+    if mode in DELTA_ACTIONS:
         expected.append(next(line for line in losses if line.startswith("Object transform actions ")))
     check(len(losses) == len(expected) + 1 and all(line in losses for line in expected)
           and any(line.startswith("Links remain external.") for line in losses), losses)
@@ -688,7 +737,7 @@ def check_geometry(reference, native, root):
                 check(read == inventory, "inventory changed after conversion")
                 converted = geometry_objects(package, mode)
             else:
-                native("convert", source, package, "--accept-losses", *options, code=4 if mode == "KeyedDelta" else 3)
+                native("convert", source, package, "--accept-losses", *options, code=blocked_code(mode))
                 check(not package.exists(), f"published a broken {mode} project")
         check(source.read_bytes() == source_bytes and offline.read_bytes() == library_bytes and not library.exists(),
               "linked inputs changed")

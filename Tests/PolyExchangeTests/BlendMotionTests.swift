@@ -309,6 +309,68 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testDeltaReviewFollowsAnEnabledReplaceStripAndItsCurveMuteFlags() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Strip")
+        let anchor = SceneObject(name:"Anchor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[anchor.id] = anchor
+        doc.objectOrder = [anchor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let end = TimeClock.frameToTicks(frame:8,fps:24)
+        let motion = AnimationClip(name:"Move",endFrame:8,tracks:[
+            .init(target:.objectTranslation(anchor.id),keyframes:[
+                .init(tick:0,value:.vec3(.zero)),.init(tick:end,value:.vec3([1,0,0]))])])
+        let sequence = AnimationClip(name:"One strip",endFrame:8,action:.init(layers:[
+            .init(name:"Take",strips:[ActionStrip(clip:motion,start:0,end:end)])]))
+        doc.clips = [motion.id:motion,sequence.id:sequence]
+        doc.renderSettings.activeClipID = sequence.id
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let writer = BlendWriter(plan:plan)
+        let curves = (0..<4).map { axis in
+            BlendCurve(path:"delta_rotation_quaternion",axis:axis,keys:[
+                .init(0,axis == 0 ? 1 : 0,.linear),.init(8,axis == 3 ? 1 : 0,.linear)])
+        }
+        try writer.action(name:"Turn",address:9_200_001,curves:curves,spare:true)
+        var bytes = try writer.encode()
+        XCTAssertNoThrow(try convert(bytes))
+        let archive = try BlendArchive(bytes)
+        let strip = try archive.record(XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == "NlaStrip" }))
+        let action = try archive.target(9_200_001,scope:-1)
+        let channels = try archive.blocks.filter {
+            $0.scope == action.scope && archive.layouts[$0.schema].name == "FCurve"
+        }.map { try archive.record($0).field("flag") }
+        XCTAssertEqual(channels.count,4)
+        let start = try strip.field("act",size:8)
+        var address = Data()
+        address.blendInt(9_200_001,8)
+        bytes.replaceSubrange(start..<(start+8),with:address)
+
+        let active = "Object “Anchor” has keyed delta quaternion rotation (delta_rotation_quaternion). Bake delta transforms in Blender before conversion."
+        let muted = "Object “Anchor” has muted curves for delta quaternion rotation (delta_rotation_quaternion). Remove those curves in a Blender copy to keep them disabled."
+        func check(_ data:Data, _ expected:Set<String>) throws {
+            let project = try BlendProject(source:URL(fileURLWithPath:"Strip.blend"),data:data)
+            let named = project.inventory.conversionLosses.filter { $0.contains("delta_rotation_quaternion") }
+            XCTAssertEqual(Set(named),expected)
+            XCTAssertThrowsError(try project.convert(acceptLosses:true)) { error in
+                if !expected.isEmpty {
+                    guard case ExchangeError.unsupportedFeature(let reason) = error else { return XCTFail("Unexpected refusal: \(error)") }
+                    XCTAssertTrue(expected.contains(reason),reason)
+                }
+            }
+        }
+        for mode in [UInt8(2),0] {
+            var variant = bytes
+            variant[try strip.field("extendmode")] = mode
+            try check(variant,[active])
+            variant[try XCTUnwrap(channels.first)] |= 16
+            try check(variant,[active,muted])
+            for offset in channels { variant[offset] |= 16 }
+            try check(variant,[muted])
+        }
+        bytes[try strip.field("blendmode")] = 1
+        try check(bytes,[])
+    }
+
     func testDamagedActionArraysAndUnsupportedEffectsAreRefused() throws {
         let bytes = try BlendWriter(plan:.init(source().0)).encode()
         let archive = try BlendArchive(bytes)

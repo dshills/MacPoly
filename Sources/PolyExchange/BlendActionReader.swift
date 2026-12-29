@@ -148,7 +148,7 @@ extension BlendCurve {
 }
 
 private extension BlendRecord {
-    func objectAction() throws -> (address: UInt64, slot: Int, time: StripTime?) {
+    func objectAction() throws -> (address: UInt64, slot: Int, strip: BlendRecord?) {
         let direct = try pointer("action")
         let tracks = try list("nla_tracks",expected:"NlaTrack",limit:2)
         if tracks.isEmpty { return try (direct,int("slot_handle"),nil) }
@@ -158,7 +158,25 @@ private extension BlendRecord {
             int("flag") == 0 && track.int("flag") & ~(65536 | 1 | 2 | 16) == 0,
             "Use one enabled NLA track with a single action strip and no active action. Bake layered motion.")
         let strip = strips[0].1
-        return try (strip.pointer("act"),strip.int("action_slot_handle"),StripTime(strip))
+        return try (strip.pointer("act"),strip.int("action_slot_handle"),strip)
+    }
+
+    func plainNothingStrip() throws -> Bool {
+        let count = try float("repeat")
+        return try int("flag") & ~(1 | 2 | 512 | 2048) == 0 && short("type") == 0 &&
+            short("extendmode") == 2 && (1...4096).contains(count) && count.rounded() == count &&
+            nested("fcurves").pointer("first") == 0 && nested("modifiers").pointer("first") == 0 &&
+            nested("strips").pointer("first") == 0
+    }
+
+    // Inspection follows the same binding for both single-strip readers.
+    // Nothing strips still use the separate editable-stack conversion path.
+    func reviewableStrip() throws -> Bool {
+        if try short("extendmode") == 2 {
+            return try short("blendmode") == 0 && plainNothingStrip()
+        }
+        _ = try StripTime(self)
+        return true
     }
 }
 
@@ -173,9 +191,12 @@ extension BlendRecord {
     static let deltaChannels = ["delta_location":"location", "delta_scale":"scale",
                                 "delta_rotation_euler":"Euler rotation", "delta_rotation_quaternion":"quaternion rotation"]
 
-    func keyedDeltaRefusal(_ path:String) throws -> String? {
+    func keyedDeltaRefusal(_ path:String, muted:Bool = false) throws -> String? {
         guard let channel = Self.deltaChannels[path] else { return nil }
         let name = try nested("id").string("name").dropFirst(2)
+        if muted {
+            return "Object “\(name)” has muted curves for delta \(channel) (\(path)). Remove those curves in a Blender copy to keep them disabled."
+        }
         return "Object “\(name)” has keyed delta \(channel) (\(path)). Bake delta transforms in Blender before conversion."
     }
 }
@@ -186,7 +207,11 @@ extension BlendArchive {
     // Leave unsupported action layouts inspectable for the generic review.
     func keyedDeltaLosses(_ paths:[Int:[Int:String]], owners:[Int:String]) -> Set<String> {
         guard !paths.isEmpty else { return [] }
-        var channels = [UInt64:[Int:Set<String>]]()
+        struct Delta: Hashable {
+            let path:String
+            let muted:Bool
+        }
+        var channels = [UInt64:[Int:Set<Delta>]]()
         for (scope,curves) in paths where blocks.indices.contains(scope) {
             let block = blocks[scope]
             guard block.code == "AC", let action = try? record(block),
@@ -200,7 +225,10 @@ extension BlendArchive {
                       let count = try? bag.int("fcurve_array_num"), count > 0, count <= remaining else { continue }
                 remaining -= count
                 guard let items = try? bag.array("fcurve_array","FCurve",limit:count) else { continue }
-                let found = Set(items.compactMap { curves[$0.offset] })
+                let found = Set(items.compactMap { item -> Delta? in
+                    guard let path = curves[item.offset], let flags = try? item.short("flag") else { return nil }
+                    return Delta(path:path,muted:flags & 16 != 0)
+                })
                 if !found.isEmpty { channels[block.address,default:[:]][slot] = found }
             }
         }
@@ -208,8 +236,9 @@ extension BlendArchive {
         for block in blocks where block.code == "OB" && owners[block.scope] != nil {
             guard let object = try? record(block), let adt = try? record(object.target("adt")),
                   let source = try? adt.objectAction(), let paths = channels[source.address]?[source.slot] else { continue }
-            for path in paths {
-                if let warning = try? object.keyedDeltaRefusal(path) { losses.insert(warning) }
+            if let strip = source.strip, (try? strip.reviewableStrip()) != true { continue }
+            for delta in paths {
+                if let warning = try? object.keyedDeltaRefusal(delta.path,muted:delta.muted) { losses.insert(warning) }
             }
         }
         return losses
@@ -243,6 +272,7 @@ extension BlendArchive {
                 }
             }
             let source = try adt.objectAction()
+            let time = try source.strip.map(StripTime.init)
             let block = try target(source.address,scope:-1)
             let action = try record(block)
             try BlendLimits.check(block.code == "AC" && action.layout.name == "bAction" && block.count == 1 &&
@@ -262,8 +292,8 @@ extension BlendArchive {
             curvesLeft -= channels.count
             var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
-                let raw = try channel.readCurve(keysLeft:&keysLeft)
-                let curve = try source.time?.remap(raw, keysLeft:&keysLeft) ?? raw
+                let raw = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:object)
+                let curve = try time?.remap(raw, keysLeft:&keysLeft) ?? raw
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
                 switch curve.path {
                 case "location","scale":
@@ -395,7 +425,7 @@ extension BlendRecord {
         return bag
     }
 
-    fileprivate func readCurve(keysLeft: inout Int) throws -> BlendCurve {
+    fileprivate func readCurve(keysLeft: inout Int, deltaOwner:BlendRecord? = nil) throws -> BlendCurve {
         let bytes = try target("rna_path"), axis = try int("array_index")
         let path = try archive.string(bytes.start,bytes.length)
         let points = try target("bezt")
@@ -406,6 +436,9 @@ extension BlendRecord {
             "Invalid animation channel or more than 100,000 keys per curve or one million total keys.")
         guard try short("extend") == 0 && short("flag") & 16 == 0 && pointer("driver") == 0 &&
                   nested("modifiers").pointer("first") == 0 else {
+            if try short("flag") & 16 != 0, let reason = try deltaOwner?.keyedDeltaRefusal(path,muted:true) {
+                throw ExchangeError.unsupportedFeature(reason)
+            }
             throw ExchangeError.unsupportedFeature("Use enabled transform F-curves with constant extrapolation and no drivers or modifiers.")
         }
         keysLeft -= points.count
@@ -484,11 +517,7 @@ private extension BlendArchive {
             for (_,s) in entries {
                 let flags = try s.int("flag"), count = try s.float("repeat"), mode = try s.short("blendmode")
                 let mixes: [ActionMix] = [.replace,.add,.subtract,.multiply]
-                try BlendLimits.check(try flags & ~(1 | 2 | 512 | 2048) == 0 && s.short("type") == 0 &&
-                    s.short("extendmode") == 2 && mixes.indices.contains(mode) && (rig == nil || mode == 0) &&
-                    (1...4096).contains(count) && count.rounded() == count &&
-                    s.nested("fcurves").pointer("first") == 0 && s.nested("modifiers").pointer("first") == 0 &&
-                    s.nested("strips").pointer("first") == 0,
+                try BlendLimits.check(try s.plainNothingStrip() && mixes.indices.contains(mode) && (rig == nil || mode == 0),
                     "Use enabled action strips with Nothing extrapolation, whole repeats and ordinary fades. Use Replace for bones.")
                 let first = try s.float("actstart"), last = try s.float("actend")
                 let start = try s.float("start"), end = try s.float("end"), scale = try s.float("scale")
@@ -514,8 +543,9 @@ private extension BlendArchive {
                     let channels = try action.channelBag(handle:slot).array("fcurve_array","FCurve",limit:curvesLeft)
                     curvesLeft -= channels.count
                     var locations = [BlendCurve](), bones = [String:[String:[BlendCurve]]](), seen = Set<String>()
+                    let deltaOwner = tracks.count == 1 && entries.count == 1 && mode == 0 ? object : nil
                     for channel in channels {
-                        let curve = try channel.readCurve(keysLeft:&keysLeft)
+                        let curve = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:deltaOwner)
                         try BlendLimits.check(seen.insert(curve.path+String(curve.axis)).inserted,"Duplicate NLA channel.")
                         if rig == nil && curve.path == "location" {
                             locations.append(curve)
@@ -523,6 +553,9 @@ private extension BlendArchive {
                                   path == "location" || path == "rotation_quaternion" {
                             bones[bone,default:[:]][path,default:[]].append(curve)
                         } else {
+                            if let reason = try deltaOwner?.keyedDeltaRefusal(curve.path) {
+                                throw ExchangeError.unsupportedFeature(reason)
+                            }
                             throw ExchangeError.unsupportedFeature("Use armature pose or object location channels for NLA.")
                         }
                     }
