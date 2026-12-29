@@ -1,5 +1,7 @@
 # Production parity scorecard
 
+[Five production challenges](PRODUCTION_READINESS.md) tracks the shot-level evidence and outstanding acceptance tests.
+
 The [campaign](milestones/Production-Parity.json) records individual results on the revisions that produced them. The base identifies the initial rendering build. Later workstreams can have different revisions. Failed attempts stay visible even when a new revision passes.
 
 Build and open the offline scorecard from the repository root.

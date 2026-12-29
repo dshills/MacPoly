@@ -1,4 +1,4 @@
-// A frame-zero Hypercar control for studio_reference.py. Export the same
+// Frame-zero production controls for studio_reference.py. Export the same
 // evaluated triangles and vertex normals used for the native render.
 import Foundation
 import simd
@@ -11,6 +11,24 @@ private typealias V = SIMD3<Double>
 private struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
+}
+
+private struct Fixture {
+    let name, camera, sourceHash: String
+    let lens: Double
+    let lamps, meshes, triangles: Int
+
+    static let all = [
+        Fixture(name: "Hypercar", camera: "HypercarHeroCam",
+                sourceHash: "78bce18c1a7d2aca16a2c9c16b8d93dd65c44c82d1eff507a9b1b3b0c80b8567",
+                lens: 41, lamps: 5, meshes: 39, triangles: 106_988),
+        Fixture(name: "Watch", camera: "MacroBokehCam",
+                sourceHash: "85b09fc990b2be8ad37394d34977ccb05d839dd35b2800979d6dc46bd4b511c1",
+                lens: 56, lamps: 3, meshes: 72, triangles: 119_423),
+        Fixture(name: "Lounge", camera: "LoungeHeroCam",
+                sourceHash: "c405580874f0427c3e3f4bc38fcbff678fcb17672b0002692e3850591bc4981b",
+                lens: 34, lamps: 1, meshes: 68, triangles: 111_288)
+    ]
 }
 
 private struct Studio: Codable, Equatable {
@@ -33,14 +51,14 @@ private struct Studio: Codable, Equatable {
     let lights: [Panel]
     let objects: [Part]
 
-    init(_ packet: RenderPacket, finish: MaterialResource) throws {
+    init(_ packet: RenderPacket, fixture: Fixture, finish: MaterialResource) throws {
         let camera = packet.activeCamera
         guard !packet.hasBlockingErrors, packet.evaluatedTick == 0,
               packet.volumes.isEmpty, packet.instanceBatches.isEmpty,
-              camera.name == "HypercarHeroCam", camera.optics == .standard,
-              let lens = camera.focalLengthMM, lens == 41, camera.aspectRatio == 800.0/560,
+              camera.name == fixture.camera, camera.optics == .standard,
+              let lens = camera.focalLengthMM, lens == fixture.lens, camera.aspectRatio == 800.0/560,
               abs(camera.projMatrix.columns.0.x - 2*lens/36) < 1e-9 else {
-            throw Failure("Expected frame 0 with the horizontal 41 mm camera and 36 mm sensor")
+            throw Failure("Expected the frame-zero horizontal camera and 36 mm sensor")
         }
         at = camera.position
         forward = camera.forward
@@ -79,7 +97,7 @@ private struct Studio: Codable, Equatable {
                         rough: finish.roughnessFactor, glass: finish.transmissionFactor, ior: finish.ior,
                         points: points, normals: normals, indices: Array(mesh.indices))
         }
-        guard lights.count == 5, objects.count == 39, triangles == 111_596,
+        guard lights.count == fixture.lamps, objects.count == fixture.meshes, triangles == fixture.triangles,
               triangles == packet.stats.visibleTriangleCount else {
             throw Failure("Unexpected scene inventory: \(lights.count) lamps, \(objects.count) meshes, \(triangles) triangles")
         }
@@ -92,33 +110,44 @@ private struct Studio: Codable, Equatable {
     static func main() {
         do { try run() }
         catch {
-            FileHandle.standardError.write(Data("Hypercar control failed: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("Production control failed: \(error)\n".utf8))
             exit(1)
         }
     }
 
     static func run() throws {
         let args = CommandLine.arguments
-        guard args.count == 4 else { throw Failure("Run hypercar_control.sh") }
+        guard args.count == 5, let fixture = Fixture.all.first(where: { $0.name == args[4] }) else { throw Failure("Run hypercar_control.sh") }
         let source = URL(fileURLWithPath: args[1])
         let folder = URL(fileURLWithPath: args[2], isDirectory: true)
-        let package = folder.appendingPathComponent("Hypercar.macpoly")
-        let json = folder.appendingPathComponent("Hypercar.json")
+        let package = folder.appendingPathComponent(fixture.name + ".macpoly")
+        let json = folder.appendingPathComponent(fixture.name + ".json")
         let original = try PackageReader().read(at: source).snapshot
+        guard original.semanticHash() == fixture.sourceHash else { throw Failure("Source fingerprint changed") }
         // Reuse a stable material ID for repeatable scene hashes. Build the
         // resource from defaults so no original maps or optical effects survive.
         guard let slot = original.materials.keys.min(by: { $0.rawValue.uuidString < $1.rawValue.uuidString }) else {
-            throw Failure("Expected Hypercar materials")
+            throw Failure("Expected source materials")
         }
-        let finish = MaterialResource(id: slot, name: "Neutral metal", baseColorFactor: [0.45,0.45,0.45,1],
-                                      metallicFactor: 1, roughnessFactor: 0.45, doubleSided: true)
+        let interior = fixture.name == "Lounge"
+        let finish = MaterialResource(id: slot, name: interior ? "Neutral plaster" : "Neutral metal", baseColorFactor: [0.45,0.45,0.45,1],
+                                      metallicFactor: interior ? 0 : 1, roughnessFactor: interior ? 0.8 : 0.45, doubleSided: true)
         func evaluate(_ snapshot: DocumentSnapshot) -> RenderPacket {
             SceneEvaluator().evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: 800.0/560)
         }
-        let expected = try Studio(evaluate(original), finish: finish)
         var scene = original
+        // The shared reference driver supports rectangular lights. Keep only
+        // the daylight panel for the interior and disable the sun and practicals.
+        if interior {
+            for id in scene.objectOrder {
+                if case .light = scene.objects[id]?.kind, scene.objects[id]?.name != "WindowSunSoftbox" {
+                    scene.objects[id]?.renderVisible = false
+                }
+            }
+        }
+        let expected = try Studio(evaluate(scene), fixture: fixture, finish: finish)
         scene.documentID = DocumentID()
-        scene.name = "Hypercar control"
+        scene.name = fixture.name + " control"
         scene.calibratedLighting = true
         scene.realisticSurfaces = true
         scene.environment = .init(backgroundColor: .zero, exposureStops: 0, ambientIntensity: 0)
@@ -138,9 +167,9 @@ private struct Studio: Codable, Equatable {
               packet.environment == scene.environment, packet.calibratedLighting, packet.realisticSurfaces,
               packet.filmColor == scene.filmColor, packet.materials == scene.materials,
               packet.instances.allSatisfy({ !$0.materialSlots.isEmpty && $0.materialSlots.allSatisfy { $0 == finish.id } }) else {
-            throw Failure("Reopened control changed the settings or the neutral metal")
+            throw Failure("Reopened control changed the settings or the neutral material")
         }
-        let output = try Studio(packet, finish: finish)
+        let output = try Studio(packet, fixture: fixture, finish: finish)
         guard output == expected else { throw Failure("Geometry, camera or lights changed on reopen") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

@@ -11,6 +11,22 @@ from window_filter import compare
 
 
 class ProductionFrames(unittest.TestCase):
+    def testDenoiseAndStrictPixelComparisons(self):
+        from challenge_repeat import difference
+        from production_frames import validate_metrics
+        m = dict(completedTiles=1, totalTiles=1, retriedTiles=0, resumedTiles=0,
+                 elapsedMilliseconds=250, tracingMilliseconds=210, denoiseMilliseconds=20)
+        validate_metrics(m, 1, False, False, denoised=True)
+        with self.assertRaises(ValueError):
+            validate_metrics(m, 1, False, False)
+        for bad in (0, -1, float("nan"), True):
+            with self.assertRaises(ValueError):
+                validate_metrics(dict(m, denoiseMilliseconds=bad), 1, False, False, denoised=True)
+        self.assertEqual(difference(bytes(8), bytes(8)), dict(changed=0, peak=0))
+        self.assertEqual(difference(bytes(8), bytes([1,2,0,0,0,0,0,3])), dict(changed=2, peak=3))
+        with self.assertRaises(ValueError):
+            difference(bytes(4), bytes(8))
+
     def testOffsetAndAllChannels(self):
         rgba = bytes(range(80))
         region = rgba[28:36] + rgba[48:56]

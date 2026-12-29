@@ -40,6 +40,21 @@ def cycles():
 
 
 class PairedRenderTests(unittest.TestCase):
+    def testNeutralControlRequiresExplicitSceneAndTriangleCount(self):
+        receipt, settings = cycles()
+        receipt.update(fixture="Watch.json", triangles=119423)
+        with self.assertRaises(ValueError):
+            bench.cycles_timing(receipt, settings, 256, 9041)
+        for scene, count in (("Watch.json", 119422), ("Lounge.json", 119423)):
+            with self.assertRaises(ValueError):
+                bench.cycles_timing(receipt, settings, 256, 9041, fixture=scene, triangles=count)
+        for t in (float("inf"), -1, True):
+            with self.assertRaises(ValueError):
+                bench.cycles_timing(dict(receipt, seconds=t), settings, 256, 9041,
+                                    fixture="Watch.json", triangles=119423)
+        self.assertEqual(bench.cycles_timing(receipt, settings, 256, 9041,
+                                            fixture="Watch.json", triangles=119423), dict(seconds=.8))
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
