@@ -120,7 +120,24 @@ On `81e3aa67e`, the experiment sampled 238 sole vertices at 641 times through fr
 
 The check computes linear blend skinning separately from MacPoly’s full mesh evaluation. It cross-checks the entire source and candidate sole sets at all 321 quarter frames and the sampled GLB at six times. The largest disagreement was 0.00000568 mm. Whole-frame sole positions and all 55 joint heads outside the toes stayed unchanged at their checked times.
 
-This experiment assumes two continuously planted feet. It does not establish a general correction for walking, heel lifts, new rigs or uneven ground. The disposable copy has not been re-exported. The comparison uses the original pre-edit GLB, and the earlier native return check retains its original failure.
+This experiment assumes two continuously planted feet. It does not establish a general correction for walking, heel lifts, new rigs or uneven ground. This first comparison uses the original pre-edit GLB. The native return check retains its original failure.
+
+## Re-exporting the midpoint copy
+
+Pass the disposable project from the previous experiment as a second argument. The one-argument command keeps its original failure. This separate test verifies the behavior of the sampled delivery.
+
+```sh
+copy=.build/mira-plant.XXXXXX/Wave-midpoints.macpoly
+bash Scripts/Parity/challenge_mira_plant.sh "$evidence" "$copy"
+```
+
+The test verifies that stripping the half-frame keys in memory restores the source semantic hash. It exports the unchanged copy, imports the resulting GLB, saves and reopens a new `Reopened.macpoly` and checks its semantic hash. The fresh output directory also contains the GLB, `delivery.txt`, `return.json` and `times.json`. The [independent timing reader](../Scripts/Parity/challenge_mira_times.py) reads the GLB binary animation samples directly.
+
+On `0647f9cdc` the output matched the original 5,590,356 bytes exactly. Each foot retained 81 Wave rotation samples and 73 Idle samples at 30 fps, including the terminal poses. All 57 joint heads and all 238 sole points matched the original GLB across 641 evaluated Wave times. The returned soles slipped at most 0.003904 mm and drifted vertically by at most 0.024473 mm. The largest difference from the corrected native copy was 0.087445 mm at frame 0.25, below the 0.1 mm limit. The native mesh cross-check at seven times differed from the independent skin calculation by at most 0.00000568 mm.
+
+**The extra keys affect native playback only.** In two disposable exports, the probe tilts one foot by 4° on a single key. At frame 0.5 this moved the native sole by 15.036 mm and left the GLB byte-identical. At frame 1 it changed the GLB and moved the reimported sole by more than 1 mm. The timing reader also rejected a GLB timestamp changed to half a frame in memory. Byte equality here records the current whole-frame sampling behavior. Preserving a future intentional subframe edit will require revisiting this expectation.
+
+The pass applies to the standing Wave copy and its sampled GLB. It does not resolve the original subframe failure or prove that arbitrary subframe edits survive delivery.
 
 ## Remaining production work
 
