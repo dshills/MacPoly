@@ -1,6 +1,7 @@
 /// Kernels of `FilmDenoiser`. See that type for the method.
 enum FilmDenoiserSource {
-    static let checkpointSuffix = "-film-v2"
+    // Tile calibration traces a small frame with ordered wavefront shadows.
+    static let checkpointSuffix = "-film-v3"
     static let kernels = """
     #include <metal_stdlib>
     using namespace metal;
