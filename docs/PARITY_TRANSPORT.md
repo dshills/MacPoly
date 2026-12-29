@@ -358,3 +358,77 @@ The CPU comparator uses the pre-optimization PolyMetal sources at `4f4ea6a68` bu
 The corrected CPU delivered 17.8% more samples in the two-second trial by median count. The fixed-work CPU images matched the earlier implementation exactly across 814,080 pixels at both sizes combined. Both Metal hosts also matched each other exactly across 786,432 pixels. These are within-engine comparisons. The GPU shader stayed unchanged.
 
 Other tests were running. At 256 × 256 the corrected CPU ranged from 667 to 1,155 ms and lost one of four paired comparisons. Release Metal ranged from 119 to 209 ms. The measurements cover this room, sampling plan and machine only. The Cycles reference has residual noise, so small differences in error do not establish which renderer is more accurate.
+
+### What changes when the window is open
+
+On `6703d10b9` the M4 Pro rendered a second set of controls in Release. Each number below is the mean of four 48 × 48 frames at 2,048 samples per pixel, four bounces and no denoising. All use the same 204/512 sky. Each pair uses the same sample starts within one renderer. Removing the glass also removes the window sampling proposal in MacPoly, so the comparison measures expected light. It cannot isolate the cost of tracing glass.
+
+| Renderer | Open aperture | With pane | Light retained |
+|---|---:|---:|---:|
+| MacPoly CPU | 0.007175 | 0.006642 | 92.57% |
+| MacPoly Metal | 0.007175 | 0.006640 | 92.54% |
+| Cycles 5.3.0, Filter Glossy 0 | 0.007174 | 0.006646 | 92.64% |
+| Cycles 5.3.0, Filter Glossy 0.5 | 0.007174 | 0.006144 | 85.65% |
+| Cycles 5.3.0, Filter Glossy 1 | 0.007174 | 0.005226 | 72.86% |
+
+At normal incidence, an air–glass interface with refractive index 1.5 reflects ((1.5 − 1) / (1.5 + 1))² = 0.04 of incident energy. A single crossing through both surfaces retains 0.96² = 92.16%. This estimate ignores internal reflections, oblique incidence, the aperture and slight roughness. It supplies a separate sanity check with a two percentage point tolerance. The absolute 0.00030 unfiltered light check still applies independently to every native image.
+
+Changing only Filter Glossy from 0 to 1 reduced pane light by 21.36% relative to unfiltered Cycles. The open means moved by less than 0.003%. The CPU result is 27.08% brighter than the default Cycles result, using the default as denominator. These matched controls explain the earlier roughly 29% difference without adjusting the native light transport to match the filter. The experiment makes no claim that the filter is defective.
+
+Use the Release probe built above. The final optional argument requests the four fixed-work frames. The Cycles companion uses seeds 200–203 and the Blackman-Harris filter at width 1.5.
+
+```sh
+control=$(mktemp -d "$PWD/.build/pane.XXXXXX")
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -t 3 \
+  --python-exit-code 1 --python Scripts/Parity/window_filter_blender.py -- "$control/filter"
+for engine in cpu metal; do
+  for pane in glass open; do
+    .build/window-release "$engine" 48 0 262144 "$control/$engine-$pane.json" "$pane"
+  done
+done
+python3 -B Scripts/Parity/window_filter.py "$control"
+```
+
+### Repeatable production frames
+
+Build the MacPolyCLI scheme in Release. The probe needs FFmpeg for independent PNG decoding. It opens the tracked examples read-only and writes each run to a fresh directory. Use the same Xcode destination and DerivedData path as above.
+
+```sh
+python3 -B Scripts/Parity/production_frames_tests.py
+frames=$(mktemp -d "$PWD/.build/frames.XXXXXX")
+for scene in CinematicWatchMacro MidCenturyLounge HypercarStudioReveal P10-Solstice; do
+  python3 -B Scripts/Parity/production_frames.py .build/DerivedData/Build/Products/Release/macpoly \
+    "$frames/$scene" "$scene"
+done
+```
+
+Each run renders frame zero with four samples per pixel, four bounces, 256-pixel tiles and denoising disabled. It verifies the requested size, source identity, output receipt, completed tiles and a nonuniform image. A second grid of 64-pixel tiles must reproduce the exact center region at (923, 497), size 97 × 89, doubled in each dimension at 4K. A third run must reuse all checkpoints and reproduce every RGBA byte. Three further pairs alternate resolution order in fresh processes and compare full decoded images against the initial frame. Median wall time includes CLI startup, project loading, tracing, readback and PNG output. It excludes the initial full frame, crop runs and independent decoding. Four samples are a throughput and repeatability test. A final-quality image needs additional sampling.
+
+#### Defects exposed by the scenes
+
+- The P10 Solstice color transform used crop-relative coordinates for dithering. A 36 × 29 crop starting at (13, 7) on a 64 × 48 CPU render changed 1,006 of 4,176 decoded channels by one level each. After using the film position, CPU and Metal matched the full image on both fresh and resumed renders. The test also covers negative coordinates in overscan.
+- The Metal timer included the final display conversion and effects in denoising time. It now counts just filter work. The unfiltered delivery check requires zero denoising time.
+- The hypercar has 576 pairs of coincident rim quads on a mesh shared by four wheels. The two windings can triangulate along opposite diagonals. Adding camera translation before subtracting triangle vertices changed the plane classification of small faces. Three wheels missed 437 overlapping triangles in all. Across three earlier repeats per resolution, 33 pixel comparisons differed, by as much as 64 code values. Direct and reflected ray checks traced them to the rim. Transforming local edges as vectors keeps translation out of the normal calculation and detects all 9,216 overlapping rim triangles. The original project and generator are unchanged. Stale Metal tile, shutter, sequence and delivery checkpoints must be rendered again.
+
+#### Independent M1 checks
+
+Both Macs used `6703d10b9`, before the corrections above, on CinematicWatchMacro. The M1 mini CPU rendered the 480 × 270 frame in 0.673 s with 256-pixel tiles and 0.727 s with 64-pixel tiles, measured inside the renderer. Both the full frame and the 1080p crop matched decoded M4 Pro CPU output byte for byte. All four resumed crop tiles were reused. The M1 Pro Metal wall times were 6.28 s at 1080p and 6.46 s at 4K. The 1080p first tile alone took 2.392 s, compared with 0.081 s at 4K. These are single launches with different startup costs. Its 8,633-pixel crop exactly matched its own full image. Cross-device GPU byte equality is not required or claimed.
+
+#### Color-managed CPU output
+
+When a CPU tile uses both a film color profile and denoising, the filter now passes premultiplied linear pixels to the display transform. The old path applied the transform to unfiltered pixels. EXR beauty and the individual passes still retain their original linear data. The extra display plane costs 16 bytes per pixel in memory and in the checkpoint payload for those tiles. Their checkpoint key has changed. Ordinary CPU and unfiltered tile formats remain compatible.
+
+The regression calculates the display result separately from raw pixel colors, object IDs, normals, depth and coverage. It checks the profile, crop offsets, transparency, EXR planes, six resumed tiles and refusal when the extra plane would exceed the memory budget. The combined Debug CLI also reproduced a denoised Solstice crop exactly after checkpoint recovery.
+
+#### M4 Pro Release results at `63495f521`
+
+All 24 full-frame repeats matched, covering 124,416,000 decoded pixels. All eight crops and eight checkpoint restarts matched their respective original frames. Forty tiles completed at 1080p and 135 at 4K. No render reported a warning or retry. The table shows wall-time medians with the range of three launches in parentheses. A separate older regression suite was active on the same machine. These are scene-specific measurements under load.
+
+| Scene | 1920 × 1080 | 3840 × 2160 |
+|---|---:|---:|
+| Hypercar Studio Reveal | 0.74 s (0.74–0.75) | 2.52 s (2.50–2.54) |
+| Cinematic Watch Macro | 0.66 s (0.65–0.66) | 2.16 s (2.15–2.17) |
+| Mid-Century Lounge | 1.04 s (1.01–1.09) | 3.65 s (3.51–3.73) |
+| P10 Solstice | 1.17 s (0.96–1.19) | 3.66 s (3.58–3.94) |
+
+The later CPU display-plane change is covered by the focused Debug checks above. These Metal measurements were taken before that change. Exact repetition tests stability within a renderer and device. The four production frames do not have matched Cycles references.

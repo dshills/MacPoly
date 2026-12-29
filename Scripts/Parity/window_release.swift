@@ -10,7 +10,7 @@ struct WindowRun {
     enum Failure: Error { case usage, sky, device, tile, incomplete, pixels }
 
     // Same camera, materials, opening and uniform light as SkyAimTests.windowRoom.
-    static func room() throws -> RenderPacket {
+    static func room(glassPane: Bool) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty()
         scene.calibratedLighting = true
         let light: Float = 204.0 / 512
@@ -45,7 +45,7 @@ struct WindowRun {
             box([0.7, 2, 0.04], [0.65 * sign, 0, 2.02], black)
             box([0.6, 0.7, 0.04], [0, 0.65 * sign, 2.02], black)
         }
-        box([0.6, 0.6, 0.01], [0, 0, 2.02], glass)
+        if glassPane { box([0.6, 0.6, 0.01], [0, 0, 2.02], glass) }
         scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
         scene.objectOrder = objects.map(\.id)
         scene.collections[root]?.objectIDs = objects.map(\.id)
@@ -62,16 +62,22 @@ struct WindowRun {
         let engine, device: String
         let side, batch: Int
         let budget: Double
+        let glassPane: Bool
         let rows: [Measurement]
     }
 
     static func main() throws {
         let args = CommandLine.arguments
-        guard args.count == 6, ["cpu", "metal", "cpu2"].contains(args[1]),
+        // A matched pair of high-sample controls isolates the effect of the pane.
+        let control = args.count == 7
+        guard args.count == 6 || (control && ["glass", "open"].contains(args[6])), ["cpu", "metal", "cpu2"].contains(args[1]),
               let side = Int(args[2]), [48, 256].contains(side),
               let budget = Double(args[3]), budget.isFinite, (0...10).contains(budget),
               let start = Int(args[4]), (0...500_000).contains(start) else { throw Failure.usage }
-        let engine = args[1], packet = try room(), clock = ProcessInfo.processInfo
+        if control && (args[1] == "cpu2" || side != 48 || budget != 0) { throw Failure.usage }
+        let glassPane = !control || args[6] == "glass"
+        let fixedSamples = control ? 2048 : 64
+        let engine = args[1], packet = try room(glassPane: glassPane), clock = ProcessInfo.processInfo
         let cpu = CPUPathTracer(), gpu: MetalPathTracer?
         let name: String
         if engine == "metal" {
@@ -84,7 +90,7 @@ struct WindowRun {
         }
         let batch = engine == "cpu2" ? 64 : 16
         let settings = PathTracerSettings(samplesPerPixel: batch, maxBounces: 4, enableDenoiser: false)
-        func measure(_ first: Int, seconds: Double) throws -> Measurement {
+        func measure(_ first: Int, seconds: Double, count: Int = 64) throws -> Measurement {
             var sum = [SIMD3<Double>](repeating: .zero, count: side * side)
             var latest = sum, samples = 0, elapsed = 0.0, preparation = 0.0, next = 0.0
             let begin = clock.systemUptime
@@ -120,7 +126,7 @@ struct WindowRun {
                 samples += batch
                 preparation += prep
                 elapsed = next
-            } while seconds > 0 || samples < 64
+            } while seconds > 0 || samples < count
             guard samples > 0 else { throw Failure.incomplete }
             let scale = Double(batch) / Double(samples)
             let rgb = sum.flatMap { v in [Float(v.x * scale), Float(v.y * scale), Float(v.z * scale)] }
@@ -128,8 +134,10 @@ struct WindowRun {
                                preparation: preparation, next: next, rgb: rgb)
         }
         _ = try measure(start, seconds: 0)
-        let rows = try (0..<(budget == 0 ? 3 : 1)).map { try measure(start + $0 * 64, seconds: budget) }
-        let report = Report(engine: engine, device: name, side: side, batch: batch, budget: budget, rows: rows)
+        let rows = try (0..<(control ? 4 : budget == 0 ? 3 : 1)).map {
+            try measure(start + $0 * fixedSamples, seconds: budget, count: fixedSamples)
+        }
+        let report = Report(engine: engine, device: name, side: side, batch: batch, budget: budget, glassPane: glassPane, rows: rows)
         try JSONEncoder().encode(report).write(to: URL(fileURLWithPath: args[5]), options: .withoutOverwriting)
         for row in rows {
             print(name, side, row.start, row.samples, row.elapsed, row.rgb.reduce(0.0) { $0 + Double($1) } / Double(row.rgb.count))
