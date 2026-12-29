@@ -35,17 +35,25 @@ struct QuickPreviewProbe {
             scene.renderSettings.width = 800
             scene.renderSettings.height = 640
         }
-        let editor = DocumentEditorState(initialSnapshot: scene)
-        let original = editor.snapshot.semanticHash()
-        let defaults = QuickRenderRequest(editor: editor, useCamera: true, supportsTracing: true)
+        let initial = DocumentEditorState(initialSnapshot: scene)
+        let defaults = QuickRenderRequest(editor: initial, useCamera: true, supportsTracing: true)
         precondition(defaults.key.engine == .pathTracer && defaults.key.camera == scene.renderSettings.activeCameraID)
-        precondition(defaults.key.tracing.samplesPerPixel == 32 && editor.renderEngine == .raster)
-        let free = QuickRenderRequest(editor: editor, useCamera: false, supportsTracing: false)
+        precondition(defaults.key.tracing.samplesPerPixel == 32 && initial.renderEngine == .raster)
+        let free = QuickRenderRequest(editor: initial, useCamera: false, supportsTracing: false)
         precondition(free.key.engine == .raster && free.key.view != nil)
         let empty = DocumentEditorState(initialSnapshot: .makeEmpty(name: "No camera"))
         let fallback = QuickRenderRequest(editor: empty, useCamera: true, supportsTracing: true)
         precondition(!fallback.hasCamera && fallback.key.view != nil)
-        if !fullSize { editor.pathTracerSettings.samplesPerPixel = 8 }
+        // Editing render settings in the editor is itself an undoable change.
+        // Configure the disposable fixture before establishing its history.
+        if !fullSize {
+            var tracing = initial.pathTracerSettings
+            tracing.samplesPerPixel = 8
+            scene.renderSettings.realistic = tracing
+        }
+        let editor = fullSize ? initial : DocumentEditorState(initialSnapshot: scene)
+        let original = editor.snapshot.semanticHash()
+        precondition(editor.pathTracerSettings.samplesPerPixel == (fullSize ? 32 : 8))
         let session = QuickRenderSession(editor: editor)
         let root = NSHostingView(rootView: QuickRenderPreview(editor: editor, session: session))
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 734),
@@ -60,7 +68,7 @@ struct QuickPreviewProbe {
             if session.image != nil { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        precondition(session.image != nil, "Preview must display a draft even on a cold launch")
+        precondition(session.image != nil && session.result == nil, "Preview must display a draft even on a cold launch")
         print("First image after", Int(Date().timeIntervalSince(start)*1000), "ms")
         let rendered = try await wait(session, width: scene.renderSettings.width, height: scene.renderSettings.height)
         print("Full image after", Int(Date().timeIntervalSince(start)*1000), "ms")
@@ -105,14 +113,29 @@ struct QuickPreviewProbe {
             try await Task.sleep(for: .milliseconds(50))
         }
         _ = try await wait(session, width:720, height:400)
-        precondition(session.status.contains("Raster") && editor.history.undoCount == 3)
+        precondition(session.status == "720 × 400, Quick" && editor.history.undoCount == 3)
         editor.performUndo()
         _ = try await wait(session, width:512, height:400)
+        // Observe the actual transition instead of racing a fixed debounce.
         editor.renderEngine = .pathTracer
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<2000 {
+            if session.rendering && session.status == "Drawing the sharp picture…" { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        precondition(session.rendering && session.status == "Drawing the sharp picture…")
         session.stop()
+        let frozen = session.image
         try await Task.sleep(for: .milliseconds(550))
-        precondition(!session.rendering && session.result == nil)
+        precondition(!session.rendering && session.result == nil && session.image === frozen)
+        let request = QuickRenderRequest(editor: editor, useCamera: true, supportsTracing: false)
+        session.update(request)
+        session.update(request)
+        session.stop()
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(!session.rendering && session.result == nil && session.image === frozen)
+        session.update(request)
+        _ = try await wait(session, width: 512, height: 400)
+        precondition(session.status == "512 × 400, Quick")
         print("Verified live changes, latest dimensions, undo, cancellation and camera-free fallback.")
     }
 }

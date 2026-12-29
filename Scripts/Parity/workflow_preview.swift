@@ -5,6 +5,7 @@ import SwiftUI
 @testable import MacPoly
 import PolyCore
 import PolyStorage
+import PolyMetal
 
 @main @MainActor
 struct PreviewWorkflow {
@@ -12,11 +13,14 @@ struct PreviewWorkflow {
         let action: String
         let command: Double
         let draft: Double?
+        let refinementStart: Double?
         let ready: Double
         let undoCount: Int
     }
     struct Report: Codable {
         let scene: String
+        let shaderPreparation: Bool
+        let untilPanel: Double
         let read: Double
         let editor: Double
         let samples: [Sample]
@@ -35,6 +39,11 @@ struct PreviewWorkflow {
         guard allowed.contains(name),
               !FileManager.default.fileExists(atPath: out.path) else { exit(2) }
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        // Opt in to the same asynchronous preparation as MacPolyBootstrapApp.
+        // Keep the original, on-demand mode for comparisons against older runs.
+        let launch = now()
+        let prepare = ProcessInfo.processInfo.environment["MACPOLY_BENCH_PREPARE"] == "1"
+        if prepare { SharedShaders.prepare() }
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApp.finishLaunching()
         let path = paired ? CommandLine.arguments[3] : "Examples/\(name).macpoly"
@@ -50,46 +59,49 @@ struct PreviewWorkflow {
         let frame = name == "Mira" ? 40 : name == "Autumn" ? 10 : 0
         editor.currentFrame = frame
         var reference: String?
-        var changes = [DocumentCommand]()
-        if paired {
-            // Reapply the independent authoring run's parameters through the editor.
-            var target = try PackageReader().read(at: URL(fileURLWithPath: CommandLine.arguments[4])).snapshot
-            guard target.documentID == scene.documentID else { throw PolyCoreError.invalidOperation("Wrong project") }
-            target.renderSettings = scene.renderSettings
-            reference = target.semanticHash()
-            switch name {
-            case "Hypercar":
-                var transforms: [ObjectID: Transform] = [:]
-                for obj in scene.objects.values where obj.name.hasPrefix("Wheel_") || obj.name.hasPrefix("Brake_") {
-                    if let transform = target.objects[obj.id]?.transform { transforms[obj.id] = transform }
+        func makeCommand() throws -> DocumentCommand {
+            var changes = [DocumentCommand]()
+            if paired {
+                // Reapply the independent authoring run's parameters through the editor.
+                var target = try PackageReader().read(at: URL(fileURLWithPath: CommandLine.arguments[4])).snapshot
+                guard target.documentID == scene.documentID else { throw PolyCoreError.invalidOperation("Wrong project") }
+                target.renderSettings = scene.renderSettings
+                reference = target.semanticHash()
+                switch name {
+                case "Hypercar":
+                    var transforms: [ObjectID: Transform] = [:]
+                    for obj in scene.objects.values where obj.name.hasPrefix("Wheel_") || obj.name.hasPrefix("Brake_") {
+                        if let transform = target.objects[obj.id]?.transform { transforms[obj.id] = transform }
+                    }
+                    guard transforms.count == 8 else { throw PolyCoreError.invalidOperation("Missing hubs") }
+                    changes.append(.transformObjects(transforms: transforms, label: "Widen track"))
+                case "Autumn":
+                    guard let host = target.objects.values.first(where: { $0.name == "Autumn Island" }),
+                          let graph = host.kind.meshData?.geometryGraph else { throw PolyCoreError.invalidOperation("Missing forest") }
+                    changes.append(.setGeometryGraph(objectID: host.id, graph: graph))
+                default:
+                    guard let wave = target.clips.values.first(where: { $0.name == "Mira Wave" }),
+                          let rig = target.skeletons.values.first, let hand = rig.joints.first(where: { $0.name == "Hand.R" }),
+                          let track = wave.tracks.first(where: { $0.target == .jointRotation(rig.id, hand.id) })
+                    else { throw PolyCoreError.invalidOperation("Missing wave") }
+                    changes.append(.setMotionKeys(clipID: wave.id, tracks: [track]))
                 }
-                guard transforms.count == 8 else { throw PolyCoreError.invalidOperation("Missing hubs") }
-                changes.append(.transformObjects(transforms: transforms, label: "Widen track"))
-            case "Autumn":
-                guard let host = target.objects.values.first(where: { $0.name == "Autumn Island" }),
-                      let graph = host.kind.meshData?.geometryGraph else { throw PolyCoreError.invalidOperation("Missing forest") }
-                changes.append(.setGeometryGraph(objectID: host.id, graph: graph))
-            default:
-                guard let wave = target.clips.values.first(where: { $0.name == "Mira Wave" }),
-                      let rig = target.skeletons.values.first, let hand = rig.joints.first(where: { $0.name == "Hand.R" }),
-                      let track = wave.tracks.first(where: { $0.target == .jointRotation(rig.id, hand.id) })
-                else { throw PolyCoreError.invalidOperation("Missing wave") }
-                changes.append(.setMotionKeys(clipID: wave.id, tracks: [track]))
             }
-        }
 
-        for item in scene.objects.values where !paired {
-            if item.name == "MacroBokehCam", case .camera(var camera) = item.kind {
-                precondition(camera.projection == .perspective(focalLengthMM: 56))
-                camera.projection = .perspective(focalLengthMM: 70)
-                changes.append(.updateCamera(objectID: item.id, camera: camera))
-            } else if ["WindowSun", "WindowSunSoftbox"].contains(item.name), case .light(var light) = item.kind {
-                light.intensity /= 8
-                changes.append(.updateLight(objectID: item.id, light: light))
+            for item in scene.objects.values where !paired {
+                if item.name == "MacroBokehCam", case .camera(var camera) = item.kind {
+                    precondition(camera.projection == .perspective(focalLengthMM: 56))
+                    camera.projection = .perspective(focalLengthMM: 70)
+                    changes.append(.updateCamera(objectID: item.id, camera: camera))
+                } else if ["WindowSun", "WindowSunSoftbox"].contains(item.name), case .light(var light) = item.kind {
+                    light.intensity /= 8
+                    changes.append(.updateLight(objectID: item.id, light: light))
+                }
             }
+            precondition(changes.count == (name == "MidCenturyLounge" ? 2 : 1))
+            return changes.count == 1 ? changes[0] : .batch(commands: changes, label: "Dim daylight")
         }
-        precondition(changes.count == (name == "MidCenturyLounge" ? 2 : 1))
-        let command = changes.count == 1 ? changes[0] : .batch(commands: changes, label: "Dim daylight")
+        var command: DocumentCommand?
         let session = QuickRenderSession(editor: editor)
         let view = QuickRenderPreview(editor: editor, session: session)
         let request = QuickRenderRequest(editor: editor, useCamera: true, supportsTracing: view.supportsTracing)
@@ -103,14 +115,17 @@ struct PreviewWorkflow {
         var samples = [Sample]()
         var changed: String?
         let before = editor.snapshot.semanticHash()
+        let untilPanel = now() - launch
         for action in ["open", "edit", "undo", "redo", "undo2", "redo2", "undo3", "redo3"] {
+            // Keep the independent target read out of both startup and edit timing.
+            if action == "edit" { command = try makeCommand() }
             let prior = session.image
             let t = now()
             if action == "open" {
                 window.contentView = root
                 window.orderBack(nil)
             } else if action == "edit" {
-                guard editor.commit(command) else { throw PolyCoreError.invalidOperation("Rejected edit") }
+                guard let command, editor.commit(command) else { throw PolyCoreError.invalidOperation("Rejected edit") }
             } else if action.hasPrefix("undo") {
                 editor.performUndo()
             } else {
@@ -118,8 +133,12 @@ struct PreviewWorkflow {
             }
             let spent = now() - t
             var draft: Double?
+            var refinementStart: Double?
             while now() - t < 90 {
                 if let message = session.error { throw PolyCoreError.invalidOperation(message) }
+                if refinementStart == nil && session.rendering && session.status == "Drawing the sharp picture…" {
+                    refinementStart = now() - t
+                }
                 if let image = session.image, image !== prior {
                     if session.result != nil && !session.rendering { break }
                     if draft == nil && session.result == nil { draft = now() - t }
@@ -144,7 +163,7 @@ struct PreviewWorkflow {
                 throw PolyCoreError.invalidOperation("Incorrect history after \(action)")
             }
             try png.write(to: out.appendingPathComponent(action + ".png"), options: .withoutOverwriting)
-            samples.append(.init(action: action, command: spent, draft: draft, ready: elapsed, undoCount: editor.history.undoCount))
+            samples.append(.init(action: action, command: spent, draft: draft, refinementStart: refinementStart, ready: elapsed, undoCount: editor.history.undoCount))
             print(name, action, draft ?? -1, elapsed)
         }
         let destination = out.appendingPathComponent("Edited.macpoly")
@@ -155,7 +174,7 @@ struct PreviewWorkflow {
         let reloaded = try PackageReader().read(at: destination).snapshot
         let reopen = now() - reopening
         guard reloaded.semanticHash() == changed else { throw PolyCoreError.invalidOperation("Saved state differs") }
-        let report = Report(scene: name, read: read, editor: setup, samples: samples, write: write, reopen: reopen)
+        let report = Report(scene: name, shaderPreparation: prepare, untilPanel: untilPanel, read: read, editor: setup, samples: samples, write: write, reopen: reopen)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: out.appendingPathComponent("native.json"))
