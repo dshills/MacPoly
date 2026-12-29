@@ -105,7 +105,8 @@ final class InkRenderer {
     private var depth: (any MTLTexture)?
     private var edges: (any MTLTexture)?
     private var target: (any MTLTexture)?
-    private var isDrawn = false
+    // Guide offsets address this exact buffer. Another scene can evict its maps before draw.
+    private var guideTiles: (any MTLBuffer)?
 
     static func bytesPerPixel(scale: Int) -> Int { scale * scale * 28 + 16 }
 
@@ -129,8 +130,8 @@ final class InkRenderer {
     /// Contact shading reads it too, to leave drawn surfaces alone.
     func prepare(_ part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
                  forRender: Bool, table: ViewportDrawTable? = nil) throws -> (any MTLTexture)? {
-        isDrawn = false
-        guard let maps = encoder.cache.maps(packet), maps.hasInk, maps.tileTable != nil else {
+        guideTiles = nil
+        guard let maps = encoder.cache.maps(packet), maps.hasInk, let tiles = maps.tileTable else {
             (guide, depth, edges, target) = (nil, nil, nil, nil)
             return nil
         }
@@ -138,16 +139,18 @@ final class InkRenderer {
         let guide = try texture(guide, device, .rgba32Uint, part.width * scale, part.height * scale, [.renderTarget, .shaderRead], "Guide")
         let depth = try texture(depth, device, .depth32Float, part.width * scale, part.height * scale, .renderTarget, "Depth")
         (self.guide, self.depth) = (guide, depth)
-        isDrawn = encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, pipeline: try encoder.pipelines.ink.pipelines().guide,
-                                         marks: try encoder.pipelines.ink.pipelines().marks,
-                                         guide: guide, depth: depth, crop: part.crop, forRender: forRender, viewportTable: table)
-        return isDrawn ? guide : nil
+        let pipelines = try encoder.pipelines.ink.pipelines()
+        guard encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, maps: maps,
+                                     pipeline: pipelines.guide, marks: pipelines.marks, guide: guide, depth: depth,
+                                     crop: part.crop, forRender: forRender, viewportTable: table) else { return nil }
+        guideTiles = tiles
+        return guide
     }
 
     /// The picture with lines, or the same one when `prepare` found nothing to draw.
     func draw(over source: any MTLTexture, part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder,
               commandBuffer: any MTLCommandBuffer, forRender: Bool) throws -> any MTLTexture {
-        guard isDrawn, let guide, let tiles = encoder.cache.maps(packet)?.tileTable else { return source }
+        guard let guide, let tiles = guideTiles else { return source }
         let device = encoder.cache.device, scale = part.scale(forRender: forRender)
         let edges = try texture(edges, device, .rg32Uint, guide.width, guide.height, [.shaderRead, .shaderWrite], "Edges")
         // The tracer reads its linear picture back for color management.

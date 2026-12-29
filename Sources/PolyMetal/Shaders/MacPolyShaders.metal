@@ -6570,11 +6570,13 @@ kernel void ink_lines_kernel(
         color.rgb *= mix(float3(1.0f), animeTint(a.shadow, color.rgb, a.ownHue), deep * (1.0f - 0.7f * min(dark * 1.4f, 1.0f) * (1.0f - narrow)));
         color.rgb *= mix(float3(1.0f), animeTint(a.accent, color.rgb, a.ownHue), dark * smoothstep(0.30f, 0.75f, deep) * narrow);
     }
-    float valley = 0.0f;
+    float valley = 0.0f, strongest = 0.0f;
     uint own = 0u, other = 0u;
     for (uint k = 0u; k < ink.size.z; ++k) {
-        valley += inkValley(guide, int2(gid * ink.size.z) + int2(int(k)), ink, tiles, other) / scale;
-        own = max(own, other);
+        float strength = inkValley(guide, int2(gid * ink.size.z) + int2(int(k)), ink, tiles, other);
+        valley += strength / scale;
+        // Use the strongest fold's ink. Ties keep the first spatial sample, independent of table offsets.
+        if (strength > strongest) { strongest = strength; own = other; }
     }
     if (valley > cover) { cover = valley; look = own; outer = 0.5f; air = inkAir(inkPlace(guide, clamp(near, int2(0), size - 1), ink), ink); }
     if (look != 0u) {

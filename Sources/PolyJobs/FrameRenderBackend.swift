@@ -159,10 +159,10 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
-    /// Keep frames with unordered shadow sums out of sequence and EXR resumes.
+    /// Fold ink is composited onto traced frames too. Exclude earlier frames from resumes.
     /// Keep the tag two characters wide for existing 128-character manifest budgets.
     static func visibilityRevision(_ settings: PathTracerSettings) -> String {
-        settings.enableDenoiser ? "dl" : "vk"
+        settings.enableDenoiser ? "dm" : "vl"
     }
 
     /// Sequence manifests already compare rendererBuild. Include the calibrated

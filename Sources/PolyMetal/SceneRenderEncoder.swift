@@ -1869,9 +1869,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     // MARK: - Guide for ink lines
 
     /// Distance, normal, object and look of every pixel. Everything is drawn, because plain objects can hide drawn ones.
-    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState, marks: any MTLRenderPipelineState,
+    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, maps: SurfaceMaps,
+                        pipeline: any MTLRenderPipelineState, marks: any MTLRenderPipelineState,
                         guide: any MTLTexture, depth: any MTLTexture, crop: simd_float4x4, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
-        guard let maps = cache.maps(packet) else { return false }
         let table = !forRender && viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = guide

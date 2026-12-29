@@ -9,6 +9,118 @@ import XCTest
 
 /// Clean tones and ink lines. MACPOLY_ANIME_PICTURES keeps pictures of a small scene in that folder, and MACPOLY_ANIME_TRACE=1 also traces it.
 final class AnimeLookTests: XCTestCase {
+    func testFoldInkFollowsContributionInsteadOfPackedMaterialOrder() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let library = try ShaderLibraryLoader.loadLibrary(device: device).library
+        let function = try XCTUnwrap(library.makeFunction(name: "ink_lines_kernel"))
+        let pipeline = try device.makeComputePipelineState(function: function)
+        for swapped in [false, true] {
+            for (red, blue) in [(1.0, 0.0), (1.0, 0.5), (1.0, 1.0), (0.5, 1.0)] {
+                let pixel = try foldPixel(device, pipeline, swapped: swapped, firstStrength: red, secondStrength: blue)
+                let coverage = Float((red + blue) / 2)
+                let expected: SIMD4<Float> = red >= blue ? [coverage, 0, 0, coverage] : [0, 0, coverage, coverage]
+                XCTAssertEqual(pixel, expected, "red \(red), blue \(blue), swapped \(swapped)")
+            }
+        }
+    }
+
+    // At 2× one output pixel samples two different materials. Keep the guide
+    // spatially identical while reversing their one-based offsets in the table.
+    private func foldPixel(_ device: any MTLDevice, _ pipeline: any MTLComputePipelineState,
+                           swapped: Bool, firstStrength: Double, secondStrength: Double) throws -> SIMD4<Float> {
+        func texture(_ format: MTLPixelFormat, _ side: Int) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
+            d.storageMode = .shared
+            d.usage = [.shaderRead, .shaderWrite]
+            return try XCTUnwrap(device.makeTexture(descriptor: d))
+        }
+        var red = AnimeLook()
+        red.ink = [1, 0, 0]
+        red.innerTint = 0
+        red.innerLine = firstStrength
+        red.folds = 1
+        red.contact = 0
+        red.paper = 0
+        red.illustrated = false
+        var blue = red
+        blue.ink = [0, 0, 1]
+        blue.innerLine = secondStrength
+        let a = red.record(center: .zero, half: .one)
+        let b = blue.record(center: .zero, half: .one)
+        let tiles = swapped ? b + a : a + b
+        let first = UInt32(swapped ? b.count + 1 : 1)
+        let second = UInt32(swapped ? 1 : a.count + 1)
+        var pixels = [SIMD4<UInt32>](repeating: .zero, count: 64)
+        // The left and right normals turn toward the center of each crease.
+        for (x, y, look) in [(2, 2, first), (3, 3, second)] {
+            for dx in -1...1 {
+                let nx = UInt32(truncatingIfNeeded: -5000 * dx) & 0x3fff
+                pixels[8 * y + x + dx] = [Float(1).bitPattern, nx, 1, look | 0xff000000]
+            }
+        }
+        let guide = try texture(.rgba32Uint, 8), edges = try texture(.rg32Uint, 8)
+        let source = try texture(.rgba32Float, 4), target = try texture(.rgba32Float, 4)
+        guide.replace(region: MTLRegionMake2D(0, 0, 8, 8), mipmapLevel: 0, withBytes: pixels, bytesPerRow: 128)
+        let zeros = [UInt32](repeating: 0, count: 128)
+        edges.replace(region: MTLRegionMake2D(0, 0, 8, 8), mipmapLevel: 0, withBytes: zeros, bytesPerRow: 64)
+        source.replace(region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: zeros, bytesPerRow: 64)
+        var ink = InkUniforms(view: [1,1,0,0], more: [0,0,0,0.625], size: [8,8,2,2],
+                              paper: .zero, up: .zero, fog: .zero, fogHeight: .zero, film: [1,-1,0,0])
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(buffer.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(&ink, length: MemoryLayout<InkUniforms>.stride, index: 0)
+        tiles.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 1) }
+        for (index, image) in [guide, edges, source, target].enumerated() { encoder.setTexture(image, index: index) }
+        let size = MTLSize(width: 4, height: 4, depth: 1)
+        encoder.dispatchThreads(size, threadsPerThreadgroup: size)
+        encoder.endEncoding()
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        XCTAssertEqual(buffer.status, .completed)
+        var pixel = SIMD4<Float>.zero
+        target.getBytes(&pixel, bytesPerRow: 16, from: MTLRegionMake2D(1, 1, 1, 1), mipmapLevel: 0)
+        return pixel
+    }
+
+    func testInkGuideKeepsItsMaterialTableAcrossSceneEviction() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let cache = try GPUResourceCache(device: device)
+        let encoder = try SceneRenderEncoder(device: device, pipelines: PipelineCatalog(device: device), cache: cache)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let shot = packet(scene([
+            (.cube(size: .one), Transform(translation: [-0.6, 0, 0]), drawn("Left", .one, .cloth) { $0.ink = [1, 0, 0] }),
+            (.cube(size: .one), Transform(translation: [0.6, 0, 0]), drawn("Right", .one, .cloth) { $0.ink = [0, 0, 1] })
+        ], sun: [6, 1, 2]), from: [0, 0, 6], to: .zero, lens: 60, aspect: 1)
+        let other = packet(scene([], sun: [1, 1, 1]), from: [0, 0, 6], to: .zero, lens: 60, aspect: 1)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: 64, height: 64, mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = .shaderRead
+        let source = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        let region = MTLRegionMake2D(0, 0, 64, 64)
+        let blank = [SIMD4<Float>](repeating: .one, count: 64 * 64)
+        source.replace(region: region, mipmapLevel: 0, withBytes: blank, bytesPerRow: 64 * 16)
+        let ink = InkRenderer(), part = InkPart(source)
+        func render(evict: Bool) throws -> [SIMD4<Float>] {
+            let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+            XCTAssertNotNil(try ink.prepare(part, packet: shot, encoder: encoder, commandBuffer: buffer, forRender: true))
+            let cached = try XCTUnwrap(cache.maps(evict ? other : shot))
+            let image = try ink.draw(over: source, part: part, packet: shot, encoder: encoder, commandBuffer: buffer, forRender: true)
+            XCTAssertTrue(cache.maps(evict ? other : shot) === cached, "Drawing must use the guide's table without repopulating the scene cache")
+            buffer.commit()
+            buffer.waitUntilCompleted()
+            XCTAssertEqual(buffer.status, .completed)
+            var pixels = blank
+            image.getBytes(&pixels, bytesPerRow: 64 * 16, from: region, mipmapLevel: 0)
+            return pixels
+        }
+        let uninterrupted = try render(evict: false)
+        XCTAssertTrue(uninterrupted.contains { $0.x > $0.z })
+        XCTAssertTrue(uninterrupted.contains { $0.z > $0.x })
+        XCTAssertTrue(try render(evict: true) == uninterrupted)
+    }
+
     private func scene(_ parts: [(MeshHandle, Transform, MaterialResource)], sun: SIMD3<Double>) -> DocumentSnapshot {
         var doc = DocumentSnapshot.makeEmpty(name: "Anime")
         func add(_ object: SceneObject) {
