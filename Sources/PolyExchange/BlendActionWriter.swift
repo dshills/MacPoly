@@ -93,6 +93,10 @@ struct BlendActionStack {
                     strip.start >= (previous ?? 0) && strip.blendIn + strip.blendOut <= strip.end - strip.start &&
                     clip.frame(atTick:strip.end) <= 1_048_574 && clip.frame(atTick:strip.sourceEnd) <= 1_048_574,
                     "Use non-overlapping, full-strength NLA strips with fades. Use Replace for bone location and rotation, or animate an object's location.")
+                if let rate = strip.repeatFrameRate {
+                    try BlendLimits.check(rate == clip.fps,
+                        "Restore the imported repeat frame rate or bake the motion before exporting editable strips.")
+                }
                 previous = strip.end
                 host = owner
                 if assignments[strip.clipID] == nil { assignments[strip.clipID] = 20_000_000 + assignments.count*64 }
@@ -126,6 +130,7 @@ struct BlendActionStack {
                 let mix: Int = switch strip.mix { case .replace:0; case .add:1; case .subtract:2; case .multiply:3 }
                 let scale = Double(strip.end-strip.start)/Double(strip.sourceEnd-strip.sourceStart)/Double(strip.repeats)
                 let title = writer.plan.doc.clips[strip.clipID]?.name ?? layer.name
+                let clockFlag = strip.repeatFrameRate == nil ? 0 : BlendArchive.compactRepeatClock
                 let fields: [String:BlendWriter.Value] = [
                     "act":.i(address),"action_slot_handle":.i(1),"action_slot_name":.str("OB"+slot),
                     "name":.str(BlendAxes.unique(title,&names)),"influence":.f(1),
@@ -133,7 +138,7 @@ struct BlendActionStack {
                     "actstart":.f(frame(strip.sourceStart)),"actend":.f(frame(strip.sourceEnd)),
                     "repeat":.f(Double(strip.repeats)),"scale":.f(scale),
                     "blendin":.f(frame(strip.blendIn)),"blendout":.f(frame(strip.blendOut)),
-                    "blendmode":.i(mix),"extendmode":.i(2),"flag":.i(strip.reversed ? 2048 : 0)]
+                    "blendmode":.i(mix),"extendmode":.i(2),"flag":.i((strip.reversed ? 2048 : 0) | clockFlag)]
                 try writer.block("DATA","NlaStrip",next+i*16,
                     writer.links(i,strips.count,first:next,stride:16).merging(fields) { $1 })
             }

@@ -250,9 +250,29 @@ public extension ActionStrip {
         let duration = Int128(end) - Int128(start), length = Int128(sourceEnd) - Int128(sourceStart)
         guard duration > 0 else { return sourceStart }
         let local = min(max(Int128(tick) - Int128(start), 0), duration)
+        if repeatFrameRate != nil, repeats > 1, local > 0, local < duration {
+            let cycle = roundedQuotient(local * Int128(repeats), duration)
+            if repeatBoundary(after: Int(cycle)) == tick { return reversed ? sourceEnd : sourceStart }
+        }
         let phase = local == duration ? duration : (local * Int128(repeats)) % duration
         let delta = roundedQuotient(phase * length, duration)
         return reversed ? sourceEnd - delta : sourceStart + delta
+    }
+
+    /// Rounding the two bounds before dividing a repeat can put its
+    /// restart a tick late. Round the absolute frame once. If an edit moved
+    /// either bound or a cycle off the imported frame grid, use native ticks.
+    private func repeatBoundary(after cycle: Int) -> Int64? {
+        guard let fps = repeatFrameRate, (1...120).contains(fps),
+              cycle > 0, cycle < repeats, start < end else { return nil }
+        let clock = Int128(TimeClock.ticksPerSecond), rate = Int128(fps)
+        let first = Int128(roundedQuotient(Int128(start) * rate, clock))
+        let last = Int128(roundedQuotient(Int128(end) * rate, clock))
+        guard roundedQuotient(first * clock, rate) == start,
+              roundedQuotient(last * clock, rate) == end,
+              (last - first).isMultiple(of: Int128(repeats)) else { return nil }
+        let frame = first + (last - first) / Int128(repeats) * Int128(cycle)
+        return roundedQuotient(frame * clock, rate)
     }
 
     /// The first time that a source time plays, inside the strip.
@@ -266,6 +286,7 @@ public extension ActionStrip {
     fileprivate func copy(id: UUID) -> ActionStrip {
         var next = ActionStrip(id: id, clip: AnimationClip(id: clipID, name: ""), start: start, end: end, repeats: repeats, reversed: reversed, mix: mix,
                                influence: influence, influenceKeys: influenceKeys, blendIn: blendIn, blendOut: blendOut, muted: muted, slot: slot)
+        next.repeatFrameRate = repeatFrameRate
         next.sourceStart = sourceStart
         next.sourceEnd = sourceEnd
         return next
@@ -324,7 +345,8 @@ public extension ActionStrip {
         if repeats > 1 {
             let duration = Int128(end) - Int128(start)
             let done = min(repeats - 1, max(1, Int(roundedQuotient((Int128(tick) - Int128(start)) * Int128(repeats), duration))))
-            cut = Int64(clamping: Int128(start) + Int128(roundedQuotient(duration * Int128(done), Int128(repeats))))
+            cut = repeatBoundary(after: done) ??
+                Int64(clamping: Int128(start) + Int128(roundedQuotient(duration * Int128(done), Int128(repeats))))
             left.repeats = done
             right.repeats = repeats - done
         } else {

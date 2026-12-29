@@ -153,6 +153,67 @@ final class StripEditingTests: XCTestCase {
         }
     }
 
+    func testImportedRepeatRestartsOnlyAtTheRoundedAbsoluteFrame() throws {
+        for (fps, first) in [(29,1), (23,2), (57,8), (119,3)] {
+            func at(_ f: Int) -> Int64 { TimeClock.frameToTicks(frame: f, fps: fps) }
+            let motion = AnimationClip(name: "Walk", fps: fps, startFrame: 1, endFrame: 5)
+            let seam = at(first+4)
+            for reversed in [true, false] {
+                let plain = ActionStrip(clip: motion, start: at(first), end: at(first+8), repeats: 2, reversed: reversed)
+                XCTAssertFalse(String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("repeatFrameRate"))
+                var strip = plain
+                strip.repeatFrameRate = fps
+                let saved = try JSONDecoder().decode(ActionStrip.self, from: JSONEncoder().encode(strip))
+                XCTAssertEqual(saved, strip)
+                // A new scene rate must not reinterpret the strip's original ticks.
+                var take = AnimationClip(name: "Take", fps: 24, action: .init(layers: [.init(name: "Track", strips: [saved])]))
+                let restart = reversed ? strip.sourceEnd : strip.sourceStart
+                XCTAssertNotEqual(plain.sourceTick(at: seam), restart)
+                XCTAssertEqual(strip.sourceTick(at: seam), restart)
+                XCTAssertEqual(strip.sourceTick(at: strip.end), reversed ? strip.sourceStart : strip.sourceEnd)
+                for t in [strip.start, seam-1, seam, seam+1, strip.end] {
+                    if t != seam { XCTAssertEqual(strip.sourceTick(at: t), plain.sourceTick(at: t)) }
+                    XCTAssertEqual(take.actionSamples(at: t).map(\.tick), [strip.sourceTick(at: t)])
+                }
+                take.action?.tweakStripID = strip.id
+                XCTAssertEqual(take.actionSamples(at: seam).map(\.tick), [restart])
+                // Moving an edge off-grid falls back to the native map.
+                strip.end += 1
+                var native = strip
+                native.repeatFrameRate = nil
+                for t in seam-1...seam+1 { XCTAssertEqual(strip.sourceTick(at: t), native.sourceTick(at: t)) }
+                for invalid in [0, 24, 121] {
+                    take.action?.layers[0].strips[0].repeatFrameRate = invalid
+                    XCTAssertThrowsError(try take.validateAction())
+                }
+            }
+        }
+    }
+
+    func testImportedRepeatSplitAndCopyUseTheOriginalFrameClock() throws {
+        var scene = try Scene()
+        func at(_ f: Int) -> Int64 { TimeClock.frameToTicks(frame: f, fps: 29) }
+        var strip = try scene.strip(scene.walkID)
+        strip.start = at(1)
+        strip.end = at(9)
+        strip.repeats = 2
+        strip.repeatFrameRate = 29
+        _ = try scene.apply(.update(strip))
+        let copies = try scene.apply(.duplicate([strip.id], ticks: at(29)))
+        let copy = try scene.strip(XCTUnwrap(copies.first))
+        XCTAssertEqual(copy.repeatFrameRate, 29)
+        XCTAssertEqual(copy.sourceTick(at: at(34)), copy.sourceStart)
+        scene.doc.clips[scene.mix]?.action?.layers[0].preferEndingStrip = true
+        let before = scene.doc
+        XCTAssertThrowsError(try scene.apply(.split([strip.id], at: at(5))))
+        XCTAssertEqual(scene.doc, before)
+        scene.doc.clips[scene.mix]?.action?.layers[0].preferEndingStrip = nil
+        let ids = try scene.apply(.split([strip.id], at: at(5)))
+        let right = try scene.strip(XCTUnwrap(ids.first))
+        XCTAssertEqual(right.start, at(5))
+        XCTAssertEqual(right.sourceTick(at: at(5)), strip.sourceStart)
+    }
+
     func testBlenderRepeatSplitRefusesTheWholeSelectionAtTheSnappedSeam() throws {
         for reversed in [false, true] {
             var scene = try Scene()
