@@ -124,3 +124,30 @@ On the M4 Pro with Blender 5.3.0, using the growth delivery from `37b0ace22`, th
 After reopening, raising one tip by another 0.125 reached all 731 evaluated meshes at frame 10. The verifier caught a detached newcomer and a bark material assigned to foliage. These three probes remained in memory. See `report.json` for timings and hashes.
 
 This is a fixture-specific Blender postprocessing step. It leaves the raw GLB import unchanged. Procedural editing, return to MacPoly, non-tree content, final shading and rendered appearance remain unverified.
+
+## Return the edited forest as a static frame
+
+The [return probe](../Scripts/Parity/challenge_forest_return.py) uses the growth measurements and edited Blender project above. Choose a fresh output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest_return.py .build/forest-growth .build/forest-edit \
+  .build/DerivedData/Build/Products/Release .build/forest-return
+```
+
+The [Blender driver](../Scripts/Parity/challenge_forest_return_blender.py) seeks to frame 10 and writes `Autumn-10.glb` with animation export disabled. Open the GLB in Blender or open `Autumn-10.macpoly` in MacPoly. Both show the final forest as a static scene. For growth playback and editing one shared shape, keep `Autumn-crowns.blend`.
+
+The verifier refuses animation tracks and checks the GLB placement names, stable ID extras and shared geometry accessors. A fresh Blender process imports the GLB into an empty scene. Independently, the [native reader](../Scripts/Parity/challenge_forest_return.swift) imports the GLB, saves a new package, reopens it and evaluates it at frame zero. Native placements are matched by their `Placement_<id>` names. The package allocates its own object IDs.
+
+For each tree, compare world matrices and both assigned base colors against the original native frame-10 measurements. Compare local triangle coordinates, winding, multiplicity and material slot exactly against the edited prototype, allowing face reordering and cyclic corner rotation. The verifier also checks the crown base, height and radius and rejects a moved root, a changed tint and a flipped triangle in copies of the native measurements.
+
+### First return run
+
+M4 Pro, checkout `0647f9cdc`, existing Debug PolyExchange library with SHA-256 beginning `c23cdec0`, Blender 5.3.0. The 1,623,204-byte GLB preserved 731 trees and 633 tint pairs. Both readers reproduced all 38,012 oriented tree triangles. The native importer reported no warnings or errors.
+
+| Stage | Tree meshes | Largest world matrix error | Largest base color error |
+| --- | ---: | ---: | ---: |
+| Blender before export | 1 | 2.14 × 10⁻⁶ | 3.98 × 10⁻⁸ |
+| Blender reimport | 633 | 3.90 × 10⁻⁶ | 3.98 × 10⁻⁸ |
+| Reopened MacPoly package | 633 | 2.89 × 10⁻⁶ | 3.98 × 10⁻⁸ |
+
+Errors are rounded up. Both tolerances are 0.00001. Repeated tints still share meshes. The GLB binds materials per mesh, so a single mesh edit in either returned project no longer updates the whole forest. This check covers static tree surfaces and placements. It leaves the procedural graph, growth animation, vertex indexing, normals, non-tree content, lighting and rendered appearance unverified. See `report.json` and `import.json` for measurements and importer diagnostics.
