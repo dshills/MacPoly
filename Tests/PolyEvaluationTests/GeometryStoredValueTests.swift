@@ -23,12 +23,13 @@ final class GeometryStoredValueTests: XCTestCase {
             return node.id
         }
 
-        func run(groups: [GeometryNodeGroup] = []) throws -> GeometryGraphEvaluationResult {
+        func run(groups: [GeometryNodeGroup] = [], maxTriangles: Int = MeshBudget.triangles) throws -> GeometryGraphEvaluationResult {
             var copy = self
             copy.add(.groupOutput)
             let graph = GeometryNodeGraph(name: "Test", nodes: copy.nodes, links: copy.links, formatVersion: 2, groups: groups)
             try graph.validateForEvaluation()
-            return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0))).get()
+            return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0)),
+                                                      maxTriangles: maxTriangles).get()
         }
     }
 
@@ -492,6 +493,139 @@ final class GeometryStoredValueTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testProductionSolarFieldPreservesNestedCopiesAndAttributes() throws {
+        try checkSolarField(slotsPerWing: 32, rackCount: 64)
+    }
+
+    func testW05HundredThousandSharedPanelsWithBoundedRealization() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_W05_100K"] == "1" else {
+            throw XCTSkip("Set MACPOLY_W05_100K=1 to check 100,000 nested placements.")
+        }
+        // The final seven reflected panels and the first nine ordinary panels.
+        try checkSolarField(slotsPerWing: 250, rackCount: 200, subsetOnly: 49_993..<50_009)
+    }
+
+    private func checkSolarField(slotsPerWing: Int, rackCount: Int, subsetOnly: Range<Int>? = nil) throws {
+        var graph = Chain()
+        let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
+        func points(_ count: Int, end: SIMD3<Double>) -> NodeID {
+            let line = graph.add(.curveLine, ["end": .vec3(end)], from: [])
+            // Avoid the automatic yaw of upright curve points on the Z run.
+            return graph.add(.curveToPoints, ["count": .int(count), "upright": .bool(false)], from: [(line, "Curve", "Curve")])
+        }
+        func place(_ source: NodeID, on points: NodeID) {
+            graph.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                      from: [(source, "Geometry", "Instance"), (points, "Points", "Points")])
+        }
+        let panel = graph.add(.primitiveCube, ["size": .float(1)])
+        place(panel, on: points(slotsPerWing, end: [Double(2 * (slotsPerWing - 1)), 0, 0]))
+        let slots = graph.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")], index)
+        func wing(_ sign: Double) -> NodeID {
+            graph.add(.transform, ["scale": .vec3([2 * sign, 0.125, 1]), "translation": .vec3([2 * sign, 1, 0]),
+                                   "rotationDegrees": .vec3([30, 0, 0])], from: [(slots, "Geometry", "Geometry")])
+            return graph.add(.storeValue, ["name": .string("Side"), "on": .string("instance"), "value": .float(sign)])
+        }
+        let west = wing(-1)
+        _ = wing(1)
+        let east = graph.add(.storeValue, ["name": .string("Gain"), "on": .string("instance"), "value": .float(0.875)])
+        let pair = graph.add(.joinGeometry, from: [(west, "Geometry", "GeometryA"), (east, "Geometry", "GeometryB")])
+        let rows = points(rackCount, end: [0, 0, Double(3 * (rackCount - 1))])
+        let racks = graph.add(.storeOnPoints, ["name": .string("Rack")], index, from: [(rows, "Points", "Points")])
+        place(pair, on: racks)
+
+        let limit = subsetOnly.map { $0.count * 12 } ?? MeshBudget.triangles
+        let shared = try graph.run(maxTriangles: limit)
+        let copies = shared.instanceSets.flatMap(\.placements)
+        let perWing = slotsPerWing * rackCount
+        guard copies.count == 2 * perWing else { return XCTFail("Expected \(2 * perWing) panels, got \(copies.count)") }
+        XCTAssertEqual(shared.mesh.vertexCount, 0)
+        XCTAssertTrue(shared.realizedSources.isEmpty)
+        XCTAssertEqual(Set(copies.map(\.stableID)).count, copies.count)
+        let c = sqrt(3.0) / 2
+        func address(_ i: Int) -> (side: Double, rack: Int, slot: Int) {
+            (i < perWing ? -1 : 1, (i / slotsPerWing) % rackCount, i % slotsPerWing)
+        }
+        func checkShared(_ result: GeometryGraphEvaluationResult, _ indices: [Int]) throws {
+            XCTAssertTrue(result.instanceSets.allSatisfy { $0.depth == 2 })
+            XCTAssertEqual(Set(result.instanceSets.map { ObjectIdentifier($0.prototype) }).count, 1)
+            let layers = try XCTUnwrap(result.held?.rows.layers)
+            let remaining = result.instanceSets.flatMap(\.placements)
+            guard remaining.count == indices.count else { return XCTFail("Unexpected shared panel count \(remaining.count)") }
+            for (p, i) in zip(remaining, indices) {
+                let (side, rack, slot) = address(i)
+                let m = p.localMatrix.columns
+                guard p == copies[i], m.0 == [Float(2 * side), 0, 0, 0],
+                      m.1 == [0, Float(c / 8), 0.0625, 0], m.2 == [0, -0.5, Float(c), 0],
+                      m.3 == [Float(side * Double(2 + 4 * slot)), 1, Float(3 * rack), 1],
+                      layers["Rack"]?.value(p.stableID) == .int(rack), layers["Slot"]?.value(p.stableID) == .int(slot),
+                      layers["Side"]?.value(p.stableID) == .float(side), layers["Gain"]?.value(p.stableID) == .float(side > 0 ? 0.875 : 0)
+                else { return XCTFail("Changed shared panel \(i) at \(m.3)") }
+            }
+        }
+        let all = Array(copies.indices)
+        try checkShared(shared, all)
+        // Optional Blender comparison. Normal unit tests perform the same checks without writing files.
+        let export = subsetOnly == nil ? ProcessInfo.processInfo.environment["MACPOLY_PRODUCTION_INSTANCES"] : nil
+        var captures: [String: [[Double]]] = [:]
+        func checkMesh(_ result: GeometryGraphEvaluationResult, _ order: [Int], _ phase: String) throws {
+            let mesh = result.mesh, sources = result.realizedSources
+            guard mesh.vertexCount == order.count * 8, mesh.edgeCount == order.count * 12,
+                  mesh.faceCount == order.count * 6, sources.count == order.count else { return XCTFail("Wrong \(phase) counts") }
+            let layers = try XCTUnwrap(result.held?.mesh?.layers)
+            let attributes = try ["Side", "Rack", "Slot", "Gain"].map { try XCTUnwrap(layers[$0]?.column) }
+            var maximum = 0.0
+            for (j, i) in order.enumerated() {
+                let (side, rack, slot) = address(i)
+                let tags: [NodeValue] = [.float(side), .int(rack), .int(slot), .float(side > 0 ? 0.875 : 0)]
+                guard sources[j].stableID == copies[i].stableID, sources[j].faces == (6*j)..<(6*j + 6) else {
+                    return XCTFail("Lost source of panel \(i) in \(phase)")
+                }
+                var mask = 0
+                for v in (8*j)..<(8*j + 8) {
+                    let p = mesh.vertices[v].position
+                    // Undo the tilt analytically. The eight local offsets must occur exactly once each.
+                    let dy = p.y - 1, dz = p.z - Double(3 * rack)
+                    let d = SIMD3(p.x - side * Double(2 + 4 * slot), c * dy + dz / 2, c * dz - dy / 2)
+                    let error = simd_reduce_max(abs(abs(d) - SIMD3(1, 0.0625, 0.5)))
+                    guard error.isFinite, attributes.indices.allSatisfy({ attributes[$0][v] == tags[$0] }) else {
+                        return XCTFail("Bad position or tag on \(phase) panel \(i), vertex \(v)")
+                    }
+                    maximum = max(maximum, error)
+                    mask |= 1 << ((d.x > 0 ? 1 : 0) + (d.y > 0 ? 2 : 0) + (d.z > 0 ? 4 : 0))
+                    if export != nil { captures[phase, default: []].append([p.x, p.y, p.z] + attributes.map { $0[v].floatValue! }) }
+                }
+                guard mask == 255 else { return XCTFail("Missing corner on \(phase) panel \(i)") }
+            }
+            XCTAssertLessThan(maximum, 1e-6, phase)
+            print("Solar field \(phase) panels \(order.count), max local coordinate error \(maximum)")
+        }
+        if let slice = subsetOnly {
+            graph.add(.realizeInstances, ["start": .int(slice.lowerBound), "count": .int(slice.count)])
+            let subset = try graph.run(maxTriangles: limit)
+            let kept = all.filter { !slice.contains($0) }
+            try checkShared(subset, kept)
+            try checkMesh(subset, Array(slice), "W05")
+            let payload = shared.instanceSets.reduce(0) { $0 + $1.placementBytes }
+            print("W05 shared \(copies.count), placement bytes \(payload), retained \(kept.count), triangle limit \(limit)")
+            return
+        }
+        let selected = all.filter { address($0).rack >= 25 }, kept = all.filter { address($0).rack < 25 }
+        var direct = graph
+        direct.add(.realizeInstances)
+        let full = try direct.run()
+        XCTAssertTrue(full.instanceSets.isEmpty)
+        try checkMesh(full, all, "direct")
+        graph.add(.realizeInstances, [:], GraphSketch.selecting(.greaterThan, axis: .z, 72))
+        let subset = try graph.run()
+        try checkShared(subset, kept)
+        try checkMesh(subset, selected, "subset")
+        graph.add(.realizeInstances)
+        let final = try graph.run()
+        XCTAssertTrue(final.instanceSets.isEmpty)
+        try checkMesh(final, selected + kept, "staged")
+        if let export { try JSONEncoder().encode(captures).write(to: URL(fileURLWithPath: export), options: .withoutOverwriting) }
     }
 
     func testJoiningIndexAndFractionKeepsBothAcrossRealization() throws {

@@ -266,6 +266,39 @@ The editor controller applies each serialized MCP graph to a fresh document and 
 
 For each socket order and realization mode, the [Blender graph](../Scripts/Parity/geometry_shelves_blender.py) and MacPoly must satisfy the same independent calculation. Each box center is at `24 × Bank + translation + 3 × Slot` on X. All eight corners are half a unit from the center on each axis. The expected output has 64 distinct corners, 96 edges and 48 faces. Each corner carries its box’s tags. The CPU test also realizes just copies 1 and 2, verifies the other six remain shared and checks the final result after a second pass.
 
+### A 4,096-panel solar field
+
+The [production instance test](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) places 32 panels on each of two wings and repeats the pair across 64 racks. One wing reflects X. Both tilt 30° about X. The two **Curve to Points** nodes have **Keep Upright** off and the two **Instance on Points** nodes have **Follow Point Direction** off, so the second line supplies positions without turning the whole rack.
+
+Panel centers are `(Side × (2 + 4 × Slot), 1, 3 × Rack)`. Undoing the tilt must put the eight corners at every combination of ±1, ±1/16 and ±1/2 relative to the center. Only the positive wing stores `Gain` = 0.875. The reflected wing must read zero. The CPU test checks one shared prototype, the signed placement matrices, unique stable IDs and four values per copy. It checks each source ID, six-face range and all vertex values after realization. Selecting Z > 72 realizes 2,496 panels while preserving 1,600 shared copies. A second pass and a separate single-pass graph each produce 32,768 vertices, 49,152 edges and 24,576 faces.
+
+Run the following from the repository root for a fresh [Blender comparison](../Scripts/Parity/production_instances_blender.py). The ordinary test runs independently without Blender or output files.
+
+```sh
+set -e
+mkdir -p .build
+run=$(mktemp -d "$PWD/.build/solar.XXXXXX")
+MACPOLY_PRODUCTION_INSTANCES="$run/field.json" Scripts/focused_cpu.sh --narrow --jobs 2 \
+  PolyEvaluationTests.GeometryStoredValueTests/testProductionSolarFieldPreservesNestedCopiesAndAttributes
+mkdir "$run/config" "$run/scripts"
+BLENDER_USER_CONFIG="$run/config" BLENDER_USER_SCRIPTS="$run/scripts" \
+  "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" --background --factory-startup --disable-autoexec \
+  --threads 2 --python-exit-code 1 --python Scripts/Parity/production_instances_blender.py -- "$run/field.json"
+```
+
+On MacPoly `0163cc0dc` with the new test and Blender 5.3.0 `02f0899d78e3`, the direct, subset and staged outputs matched on 85,504 vertices and all 342,016 stored values. Against the analytic coordinates, maximum absolute error per axis was 7.772 × 10⁻⁹ model units for MacPoly and 1.214 × 10⁻⁶ for Blender. The maximum difference between the two was 1.222 × 10⁻⁶, within the 10⁻⁵ tolerance. The comparison ignores vertex order. Stable IDs and remaining shared placements are MacPoly-only checks. Rendered appearance remains untested.
+
+### W05 with 100,000 shared panels
+
+The opt-in CPU check scales the same field to 200 racks with 250 panels per wing. It checks all 100,000 unique placement IDs, one shared prototype, nesting depth two, four stored values and every transform, including 50,000 reflections. The first evaluation must produce no mesh vertices. The second uses a 192-triangle budget and realizes only the 16 zero-based placements from 49,993 through 50,008. This crosses the join from the last seven west panels to the first nine east panels.
+
+```sh
+MACPOLY_W05_100K=1 Scripts/focused_cpu.sh --narrow --jobs 2 \
+  PolyEvaluationTests.GeometryStoredValueTests/testW05HundredThousandSharedPanelsWithBoundedRealization
+```
+
+On `81cc3eb85` with the additional test, the 99,984 remaining placements kept their IDs, transforms, shared prototype and values. The 16 realized panels had 128 vertices, 192 edges and 96 faces. The largest local coordinate error was 7.22 × 10⁻⁹ model units. The placement arrays held 11,200,000 bytes of records. A standalone Debug XCTest repeat took 2.197 seconds with a maximum resident set size of 122,716,160 bytes reported by `/usr/bin/time -l`. Timing and memory are observations only. This check covers shared geometry and a bounded subset. Full realization, a Blender comparison at this size, rendering and one million placements remain untested.
+
 ### When only one branch stores a name
 
 A named number stored on either instance input of **Join Geometry** belongs to every joined copy. A copy without an authored number gets zero. This also applies when only the untagged branch is realized. If neither branch has the name, an outer point can still supply it.
