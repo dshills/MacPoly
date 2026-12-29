@@ -273,3 +273,28 @@ do {
     precondition(abs(hits[0].distance - 7.05315226891) < 1e-10 && (7.50e-7...7.52e-7).contains(gap))
     print("Lounge 706,493 sample 5, spine 1 before cover 17 by", gap, "m")
 }
+
+// MidCenturyLounge (850,660), sample 1. The third secondary ray reaches
+// the interiors of two triangles in the same geometry. The hardware gives
+// both hits the same depth, but only 1627 carries an overlap mark.
+do {
+    let origin = Vector(SIMD3<Float>(-0.234798401594162, 0.5864425301551819, -4.135716915130615))
+    let ray = Vector(SIMD3<Float>(-0.16104643046855927, -0.940590500831604, -0.29892075061798096))
+    let translation = Vector(SIMD3<Float>(-0.46000000834465027, -0.7310000061988831, -4.519999980926514))
+    let points: [SIMD3<Float>] = [
+        [0.0629633218050003, 0.36184000968933105, 0.08237339556217194],
+        [0.052588507533073425, 0.3751387298107147, 0.06879634410142899],
+        [0.04982500523328781, 0.3751387298107147, 0.07094414532184601],
+        [0.06307386606931686, 0.36184000968933105, 0.08228748291730881],
+        [0.05296103656291962, 0.37406134605407715, 0.06976035982370377],
+        [0.0507807619869709, 0.37406134605407715, 0.07249832153320312]
+    ]
+    let far = Face(id: 1633, vertices: points.prefix(3).map { Vector($0) })
+    let near = Face(id: 1627, vertices: points.suffix(3).map { Vector($0) })
+    let first = near.intersectPlane(origin: origin - translation, direction: ray)
+    let second = far.intersectPlane(origin: origin - translation, direction: ray)
+    precondition(min(first.leastWeight, second.leastWeight) > 0.025)
+    precondition(Float(first.distance).bitPattern == 0x3f81db26 && Float(second.distance).bitPattern == 0x3f81db27)
+    precondition((1.048e-7...1.051e-7).contains(second.distance - first.distance))
+    print("Lounge 850,660 sample 1, primitive 1627 before 1633 by", second.distance - first.distance, "m")
+}

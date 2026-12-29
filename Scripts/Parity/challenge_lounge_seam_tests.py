@@ -27,7 +27,17 @@ class BookLayers(unittest.TestCase):
         altered = {name: values.copy() for name, values in self.frame.items()}
         altered["ViewLayer.Normal.Y"][0, 1] = -0.0
         altered["ViewLayer.Depth.Z"][16, 16] += 1e-5
+        self.assertEqual(seam.changed_pixels(self.frame, altered, 850, 660), [[843, 652], [858, 668]])
         self.assertEqual(seam.changes(self.frame, altered), {"ViewLayer.Normal.Y": 1, "ViewLayer.Depth.Z": 1})
+
+    def testSinglePathWithMultipleChangedChannels(self):
+        altered = {name: values.copy() for name, values in self.frame.items()}
+        for name in ("Combined.R", "Indirect.B", "Glossy.G"):
+            self.frame["ViewLayer." + name] = np.zeros((17, 17), np.float32)
+            altered["ViewLayer." + name] = self.frame["ViewLayer." + name].copy()
+            altered["ViewLayer." + name][8, 8] = 1
+        self.assertEqual(len(seam.changes(self.frame, altered)), 3)
+        self.assertEqual(seam.changed_pixels(self.frame, altered, 850, 660), [[850, 660]])
 
 
 if __name__ == "__main__":
