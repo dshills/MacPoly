@@ -6414,6 +6414,8 @@ type RenderFrameTool struct {
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
 	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
+	// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
+	PortraitFinish *string `json:"portraitFinish,omitempty"`
 	// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
 	PortraitLighting *string `json:"portraitLighting,omitempty"`
 	// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
@@ -12470,7 +12472,7 @@ type CharacterStudioEditTool struct {
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`
-	// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+	// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
 	Weights map[string]any `json:"weights,omitempty"`
 }
 

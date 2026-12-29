@@ -30,11 +30,11 @@ public enum TemporalTransport {
 
     static func fiberKey(_ packet: RenderPacket) -> String {
         for material in packet.materials.values {
-            if material.hairRoughness > 0 { return "-fiber-v1" }
+            if material.hairRoughness > 0 { return "-fiber-v4" }
             guard let program = material.shaderGraph?.program else { continue }
             if program.nodes.contains(where: { $0.op == .hair }) ||
                 program.groups.contains(where: { $0.nodes.contains(where: { $0.op == .hair }) }) {
-                return "-fiber-v1"
+                return "-fiber-v4"
             }
         }
         return ""

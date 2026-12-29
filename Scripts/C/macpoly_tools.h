@@ -5315,6 +5315,7 @@ typedef struct {
     mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* File path for the PNG. */
     const char *portrait_character; /* Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
+    const char *portrait_finish; /* Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx. */
     const char *portrait_lighting; /* With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side. */
     const char *portrait_mode; /* With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay. */
     mp_number portrait_pitch; /* Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
@@ -5350,6 +5351,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_text(&w, "portraitCharacter", settings.portrait_character);
+    mp_set_text(&w, "portraitFinish", settings.portrait_finish);
     mp_set_text(&w, "portraitLighting", settings.portrait_lighting);
     mp_set_text(&w, "portraitMode", settings.portrait_mode);
     mp_set_number(&w, "portraitPitch", settings.portrait_pitch);
@@ -10957,7 +10959,7 @@ typedef struct {
     mp_number lip_tint; /* Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
-    const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+    const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
 /* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {

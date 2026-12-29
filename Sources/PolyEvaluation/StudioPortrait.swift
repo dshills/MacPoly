@@ -1815,6 +1815,64 @@ final class PortraitCreases: Sendable {
 // noise to skin. Use the existing catch lamp and both evaluated optical axes
 // instead. Only the transparent cornea receives this small texture.
 enum PortraitReflection {
+    // The paired high-resolution map is a transparent carrier. A painted
+    // texture must survive evaluation even if it has the same dimensions.
+    private static let blank = [UInt8](repeating: 0, count: 1024 * 512 * 4)
+
+    private static func isClearPanel(_ map: ImageResource) -> Bool {
+        guard map.width == 1024, map.height == 512, !map.isMissingOrCorrupt,
+              let decoded = ColorService.decodeRGBA8(data: map.encodedBytes, isSRGB: false)
+        else { return false }
+        return decoded.width == 1024 && decoded.height == 512 && decoded.bytes == blank
+    }
+
+    // Project the existing softbox onto the central corneal tangent frame.
+    // Leave the pupil dark outside the aperture. Keep the reflection in the
+    // lens material so lid coverage, gaze and view angle still govern it.
+    private static func panel(_ points: [SIMD3<Double>], _ camera: EvaluatedCamera,
+                              _ light: EvaluatedLight, _ strength: Double,
+                              _ eye: Int, _ pixels: inout [UInt8]) {
+        let p = points[0]
+        guard let right = (points[1] - points[3]).normalized(),
+              let axis = simd_cross(right, points[2] - points[4]).normalized(),
+              let view = (camera.position - p).normalized(),
+              let toward = (light.worldPosition - p).normalized(),
+              let half = (view + toward).normalized() else { return }
+        let up = simd_cross(axis, right)
+        let incidence = simd_dot(axis, half)
+        let facing = simd_dot(axis, view)
+        guard incidence > 0.55, facing > 0 else { return }
+        let distance = max(0.01, simd_distance(light.worldPosition, p))
+        let gain = min(1, strength) * min(1, light.intensity / 0.55) * pow(min(1, facing / 0.84), 3)
+        // Each eye occupies 512 square texels with a two-texel inset.
+        let radial = 1 - 0.11 * pow(incidence, 8)
+        let cx = 256 + 254 * simd_dot(half, right) * radial
+        let cy = 256 - 254 * simd_dot(half, up) * radial
+        // Half the angular width of the source, halved again by reflection.
+        let w = min(76, max(2, 254 * 0.238 * light.areaWidth / distance))
+        let h = min(76, max(2, 254 * 0.238 * light.areaHeight / distance))
+        let x0 = max(0, Int(cx - 2*w)), x1 = min(512, Int(cx + 2*w) + 1)
+        let y0 = max(0, Int(cy - 2*h)), y1 = min(512, Int(cy + 2*h) + 1)
+        guard x1 > x0, y1 > y0 else { return }
+        for j in y0..<y1 {
+            for i in x0..<x1 {
+                let x = (Double(i) + 0.5 - cx) / w, y = (Double(j) + 0.5 - cy) / h
+                let r2 = x*x + y*y
+                let d = 0.65*r2*r2 + 0.35*(x*x*x*x + y*y*y*y)
+                let aperture = exp(-1.5*d*d)
+                let rim = exp(-26*(r2 - 0.68)*(r2 - 0.68))
+                let center = exp(-4*(x*x + (y - 0.18)*(y - 0.18)))
+                let pane = aperture * (0.57 + 0.14*y) * (1 - 0.948*center)
+                let value = gain * (pane + rim*0.38 + 0.006*exp(-2*r2))
+                let k = 4 * (j*1024 + eye*512 + i)
+                for c in 0..<3 {
+                    let linear = max(0, min(1, light.linearColor[c] * value))
+                    pixels[k+c] = ColorService.linearToSRGB8(Float(linear), shift: 0)
+                }
+            }
+        }
+    }
+
     static func project(_ images: [ImageID: ImageResource], scene: DocumentSnapshot,
                         pose: EvaluatedPose, instances: [RenderInstance], meshes: [String: EvaluatedRenderMesh],
                         camera: EvaluatedCamera, lights: [EvaluatedLight], full: Bool) -> [ImageID: ImageResource] {
@@ -1831,7 +1889,7 @@ enum PortraitReflection {
             guard strength > 0, let body = scene.objects[id]?.kind.meshData,
                   body.materialSlots.count == 21, let lens = body.materialSlots[19],
                   let key = scene.materials[lens]?.emissiveTexture?.imageID,
-                  let base = images[key], base.width == 512, base.height == 256,
+                  let base = images[key],
                   scene.objectsUsingMaterial(lens) == [id], scene.materialsUsingImage(key) == [lens],
                   let actor = instances.first(where: { $0.objectID == id }),
                   let original = scene.meshes[body.meshID], [59_096, 59_808].contains(original.vertexCount),
@@ -1839,7 +1897,11 @@ enum PortraitReflection {
             // The clothing Hide modifier removes covered torso vertices and
             // compacts the evaluated buffer. Match the optical samples by ID.
             let rest = original.vertices
-            let samples = [0,361,379,397,415]
+            let detailed = isClearPanel(base)
+            guard detailed || (base.width == 512 && base.height == 256) else { continue }
+            // The upper lid can change the slope of the outer cap. Use
+            // the central ring for the small, high-contrast reflection.
+            let samples = detailed ? [0, 73, 91, 109, 127] : [0,361,379,397,415]
             let eyeStride = (original.vertexCount - 56_450) / 2
             let ids = (0..<2).map { eye in samples.map { rest[56_450 + eye * eyeStride + $0].id } }
             let needed = Set(ids.joined())
@@ -1847,11 +1909,15 @@ enum PortraitReflection {
             for v in mesh.vertices where needed.contains(v.id) {
                 positions[v.id] = actor.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
             }
-            var pixels = [UInt8](repeating: 0, count: 512*256*4)
+            var pixels = [UInt8](repeating: 0, count: base.width * base.height * 4)
             for i in stride(from: 3, to: pixels.count, by: 4) { pixels[i] = 255 }
             for eye in 0..<2 {
                 let points = ids[eye].compactMap { positions[$0] }
                 guard points.count == 5 else { continue }
+                if detailed {
+                    panel(points, camera, light, strength, eye, &pixels)
+                    continue
+                }
                 let p = points[0]
                 // Opposite points on the half-radius ring define the cap frame.
                 guard let right = (points[1] - points[3]).normalized(),
@@ -1883,8 +1949,9 @@ enum PortraitReflection {
                     }
                 }
             }
-            if let png = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels),width:512,height:256).get() {
-                result[key] = ImageResource(id:key,name:base.name,format:.png,width:512,height:256,encodedBytes:png)
+            if let png = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: base.width, height: base.height).get() {
+                result[key] = ImageResource(id: key, name: base.name, format: .png,
+                                            width: base.width, height: base.height, encodedBytes: png)
             }
         }
         return result
@@ -2013,5 +2080,90 @@ public struct StudioPortraitOrbit: Sendable, Equatable {
         copy.objects[camera]?.transform = CameraMath.cameraWorldTransform(
             eye: center + direction * (radius / zoom), target: center, up: up)
         return copy
+    }
+}
+
+/// The editable Iona portrait family. Order is part of the pin and comparison UI.
+/// Only advertise complete passes, so partial older projects never gain a
+/// control for geometry they lack. Photo and expression keys stay independent.
+public enum StudioPortraitFoundation {
+    public static let required = ["Jaw contour", "Nose projection", "Lip projection"]
+    public static let passes = [
+        ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"],
+        ["Canthal tilt", "Orbital support"],
+        ["Nasal contour", "Cheek contour"],
+        ["Nostril roll", "Upper cheek blend"],
+        ["Eye alignment", "Brow relief", "Forehead arc"],
+        ["Upper lid drape"],
+        ["Lower lid contour", "Inner corner taper"],
+        ["Tip projection", "Nostril rims", "Nose to cheek"],
+        ["Upper lid fold"],
+        ["Outer corner softness"],
+        ["Upper lid cushion", "Lower lid to cheek"]
+    ]
+    public static let names = required + passes.flatMap { $0 }
+
+    // A study head has no body rig. Require the complete independent controls
+    // so ordinary meshes with a Smile or a Nose projection are never adopted.
+    private static let signedStudyControls = [
+        "Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
+        "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
+        "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
+        "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"
+    ]
+    private static let studyRefinements = [
+        "Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
+        "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
+        "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
+        "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
+        "Cheek compression lines", "Helix span"
+    ]
+
+    public static func studyControls(in keys: [ShapeKey]) -> [ShapeKey] {
+        let groups = Dictionary(grouping: keys, by: \.name)
+        var result: [ShapeKey] = []
+        for (i, name) in (signedStudyControls + studyRefinements).enumerated() {
+            let range: ClosedRange<Double> = i < signedStudyControls.count ? -1...1 : 0...1
+            guard let matches = groups[name], matches.count == 1,
+                  matches[0].range == range, range.contains(matches[0].weight) else { return [] }
+            result.append(matches[0])
+        }
+        return result
+    }
+
+    public enum Region: String, CaseIterable, Sendable {
+        case all = "All", eyes = "Eyes", nose = "Nose", cheeks = "Cheeks", mouth = "Mouth", profile = "Profile"
+
+        public static func of(_ name: String) -> Self {
+            switch name {
+            case "Mouth width", "Lip fullness", "Lip contour", "Mouth surround", "Lip anatomy", "Dental character": .mouth
+            case "Cheek plane", "Malar volume", "Cheeks and folds", "Cheekbone arc", "Midface volume",
+                 "Cheek compression lines", "Skin relief", "Skin transitions": .cheeks
+            case "Nasal length", "Alar width", "Bridge arch", "Alar structure", "Nose planes": .nose
+            case "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth", "Brow ridge",
+                 "Brow contour", "Orbital shape", "Lid softness", "Lower lid roll": .eyes
+            case "Lid contour", "Orbital fold", "Iris scale", "Lash curl", "Canthal tilt", "Orbital support",
+                 "Eye alignment", "Brow relief", "Upper lid drape", "Lower lid contour", "Inner corner taper",
+                 "Upper lid fold", "Outer corner softness", "Upper lid cushion": .eyes
+            case "Nose projection", "Nasal contour", "Nostril roll", "Tip projection", "Nostril rims": .nose
+            case "Cheek contour", "Upper cheek blend", "Nose to cheek", "Lower lid to cheek": .cheeks
+            default: .profile
+            }
+        }
+    }
+
+    public static func controls(in keys: [ShapeKey]) -> [ShapeKey] {
+        let groups = Dictionary(grouping: keys, by: \.name)
+        func unique(_ name: String) -> ShapeKey? {
+            guard let matches = groups[name], matches.count == 1 else { return nil }
+            return matches[0]
+        }
+        var result = required.compactMap(unique)
+        guard result.count == required.count else { return [] }
+        for pass in passes {
+            let members = pass.compactMap(unique)
+            if members.count == pass.count { result += members }
+        }
+        return result
     }
 }

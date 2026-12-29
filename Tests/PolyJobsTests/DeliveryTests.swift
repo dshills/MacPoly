@@ -37,12 +37,12 @@ final class DeliveryTests: XCTestCase {
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-vd")
+        XCTAssertEqual(identity(), previous + "/exr-vg")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-dd")
+        XCTAssertEqual(current, previous + "/exr-dg")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
@@ -63,14 +63,14 @@ final class DeliveryTests: XCTestCase {
                                 current: RenderJobRequest.defaultRendererBuild)
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v8",
                                 current: RenderJobRequest.defaultRendererBuild)
-        // Traced frames also need the corrected panel dimensions.
+        // Traced frames also need the strand scattering model.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "dc" : "vc")-\(digest)"
+            let previous = "\(base)-metal-visibility-\(denoise ? "df" : "vf")-\(digest)"
             try checkDeliveryResume(previous: previous,
                                     current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
         }

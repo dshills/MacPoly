@@ -4355,6 +4355,8 @@ export interface RenderFrameTool {
   readonly outputPath?: string;
   /** Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
   readonly portraitCharacter?: string;
+  /** Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. */
+  readonly portraitFinish?: "oidn" | "agx" | "oidnAgx";
   /** With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. */
   readonly portraitLighting?: "studio" | "sun" | "side";
   /** With portraitCharacter, hide fitted hair, show clay skin and lips, or both. */
@@ -8762,7 +8764,7 @@ export interface CharacterStudioEditTool {
   readonly profilePhoto?: string;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
   readonly skinTone?: number;
-  /** Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+  /** Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
   readonly weights?: Json;
 }
 

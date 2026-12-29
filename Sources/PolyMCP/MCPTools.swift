@@ -132,9 +132,9 @@ internal struct MCPToolRegistry: Sendable {
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
-            description: "Start a new scene (template: 'default' with cube/camera/light or 'empty').",
+            description: "Start a new scene (template: 'default' with cube/camera/light, 'empty' or 'iona' for a fresh editable Character Studio portrait with the local foundation).",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty"]),
+                "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty", "iona"]),
                 "name": MCPSchemaBuilder.string("Optional scene name.")
             ])
         ),
@@ -679,6 +679,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "render_frame",
             description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
+                "portraitFinish": MCPSchemaBuilder.string("Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.", enumValues: PortraitFinish.allCases.map(\.rawValue)),
                 "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only."),
                 "portraitYaw": MCPSchemaBuilder.number("Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only."),
                 "portraitPitch": MCPSchemaBuilder.number("Orbit elevation in degrees from –50 to 50. Positive looks down from above."),
@@ -5252,11 +5253,13 @@ internal struct MCPToolRegistry: Sendable {
             snapshot = DocumentSnapshot.makeDefault(name: name).asNewScene()
         case "empty":
             snapshot = DocumentSnapshot.makeEmpty(name: name).asNewScene()
+        case "iona":
+            snapshot = try PackageReader().newIona(name: args["name"]?.stringValue)
         default:
             throw MCPToolError(
                 code: "INVALID_TEMPLATE",
                 message: "Unknown scene template '\(template)'.",
-                suggestedAction: "Use template 'default' or 'empty'."
+                suggestedAction: "Use template 'default', 'empty' or 'iona'."
             )
         }
         try await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
@@ -7060,12 +7063,22 @@ internal struct MCPToolRegistry: Sendable {
         try refuseMotionBlur(args, on: resolvedEngine)
         let region = try renderRegion(args, width: width, height: height)
 
+        var finish: PortraitFinish?
+        if let raw = args["portraitFinish"] {
+            guard let name = raw.stringValue, let option = PortraitFinish(rawValue: name),
+                  resolvedEngine == .pathTracer, region == nil, !transparent, !estimateOnly,
+                  snapshot.compositeGraph?.isActive != true else {
+                throw MCPToolError(code: "INVALID_PORTRAIT_FINISH", message: "Use oidn, agx or oidnAgx on a full opaque pathtracer frame without a compositor.")
+            }
+            finish = option
+        }
         if resolvedEngine == .pathTracer {
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
 
             let ptSettings = try tracingSettings(args, in: snapshot.renderSettings, passes: aovDirPath != nil)
 
+            if finish != nil { try PortraitFinish.validate(width: width, height: height, settings: ptSettings) }
             if max(width, height) > RenderSettings.maxDimension {
                 return try largePicture(snapshot: snapshot, clipID: clipID, cameraID: cameraID, frame: frame, width: width, height: height,
                                         tracing: ptSettings, transparent: transparent, region: region, outputPath: args["outputPath"]?.stringValue, estimateOnly: estimateOnly)
@@ -7083,6 +7096,7 @@ internal struct MCPToolRegistry: Sendable {
                 height: height,
                 pathTracerSettings: ptSettings,
                 transparent: transparent,
+                portraitFinish: finish,
                 region: region
             )
 
@@ -7126,6 +7140,7 @@ internal struct MCPToolRegistry: Sendable {
                 "sceneBounds": .from(output.sceneBounds),
                 "aovPaths": .object(aovPathsJSON)
             ]
+            if let finish { meta["portraitFinish"] = .string(finish.rawValue) }
             if let savedPath {
                 meta["outputPath"] = .string(savedPath)
             }

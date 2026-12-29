@@ -185,6 +185,7 @@ internal final class MCPRenderEngine: Sendable {
         height: Int,
         pathTracerSettings: PathTracerSettings,
         transparent: Bool,
+        portraitFinish: PortraitFinish? = nil,
         region: FilmRegion? = nil,
         capture: (RenderPacket) -> Void = { _ in }
     ) throws -> PathTracedFrameOutput {
@@ -220,7 +221,12 @@ internal final class MCPRenderEngine: Sendable {
         }
         // Raw passes come from the engine's own render.
         let output = try withPathTracer { tracer in
-            try tracer.renderFrame(
+            if let portraitFinish {
+                return try tracer.renderPortrait(packet: packet, width: width, height: height,
+                                                 settings: pathTracerSettings, finish: portraitFinish,
+                                                 isCancelled: { Task.isCancelled })
+            }
+            return try tracer.renderFrame(
                 packet: packet,
                 width: width,
                 height: height,

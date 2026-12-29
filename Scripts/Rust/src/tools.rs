@@ -7373,6 +7373,8 @@ pub struct RenderFrameTool<'a> {
     pub output_path: Option<&'a str>,
     /// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
     pub portrait_character: Option<&'a str>,
+    /// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
+    pub portrait_finish: Option<&'a str>,
     /// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
     pub portrait_lighting: Option<&'a str>,
     /// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
@@ -7424,6 +7426,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
         out.optional("portraitCharacter", &self.portrait_character);
+        out.optional("portraitFinish", &self.portrait_finish);
         out.optional("portraitLighting", &self.portrait_lighting);
         out.optional("portraitMode", &self.portrait_mode);
         out.optional("portraitPitch", &self.portrait_pitch);
@@ -15053,7 +15056,7 @@ pub struct CharacterStudioEditTool<'a> {
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,
-    /// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+    /// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
     pub weights: Option<&'a Json>,
 }
 impl Fields for CharacterStudioEditTool<'_> {

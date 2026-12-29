@@ -88,8 +88,8 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
                 let settings = PathTracerSettings(enableDenoiser: denoise, motionBlurShutter: shutter)
                 let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
                 let suffix = shutter > 0 ? "-shutter-v2" : ""
-                let oldRevision = denoise ? "dc" : "vc"
-                let revision = denoise ? "dd" : "vd"
+                let oldRevision = denoise ? "df" : "vf"
+                let revision = denoise ? "dg" : "vg"
                 let custom = String(repeating: "x", count: 32)
                 for (name, oldBase, base) in [("Default", priorBase, PathTracedFrameRenderBackend.defaultRendererBuild),
                                              ("Custom", custom, custom)] {

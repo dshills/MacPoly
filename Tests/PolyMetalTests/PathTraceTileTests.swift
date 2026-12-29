@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import simd
 import os
 import XCTest
 import PolyCore
@@ -128,6 +129,103 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testRoundStrandGeometryAndFallback() throws {
+        // Two spans with unequal lengths, different material slots and taper.
+        let path: [SIMD3<Double>] = [[-1,0,0], [0,0,1], [2,0,0]]
+        var positions = [SIMD3<Double>](), indices = [UInt32](), uv = [SIMD2<Float>]()
+        for (i,p) in path.enumerated() {
+            let r = 0.1 - Double(i)*0.04
+            for j in 0..<3 {
+                let theta = Double(j)*2*Double.pi/3
+                positions.append(p + SIMD3(0,r*cos(theta),r*sin(theta)))
+                if i == 0 { continue }
+                let a = UInt32(3*(i-1)+j), b = UInt32(3*(i-1)+(j+1)%3)
+                indices += [a,b,b+3,a,b+3,a+3]
+                let u = Float(j)/3, v = Float(j+1)/3, y = Float(i-1)/2, z = Float(i)/2
+                uv += [[u,y],[v,y],[v,z],[u,y],[v,z],[u,z]]
+            }
+        }
+        var slots = [UInt32](repeating: 1, count: 6) + [UInt32](repeating: 0, count: 6)
+        func mesh() throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: Array(repeating: 3, count: 12),
+                                        faceVertexIndices: indices, cornerUVs: uv, faceMaterialSlots: slots).get().mesh
+        }
+        let source = try mesh()
+        let c = try XCTUnwrap(PTStrandCurves.build(source, slots: 2, hasAnchors: false))
+        XCTAssertEqual(c.strandCount, 1)
+        XCTAssertEqual(c.controls.count, 7)
+        XCTAssertEqual(c.starts, [1:[0], 0:[3]])
+        XCTAssertEqual(c.indices, [2,3,3,0,1,1])
+        for (i,p) in path.enumerated() {
+            let q = c.controls[i*3]
+            XCTAssertLessThan(simd_distance(SIMD3(q.x,q.y,q.z), SIMD3<Float>(p)), 1e-6)
+        }
+        XCTAssertEqual(c.controls[6].w / c.controls[0].w, 0.2, accuracy: 1e-6)
+        XCTAssertEqual(c.vertices.map { $0.positionAndU.w }, [0,3,3,6].map { c.controls[$0].w })
+        let left = c.controls[3] - c.controls[2], right = c.controls[4] - c.controls[3]
+        XCTAssertLessThan(simd_length(SIMD3(left.x-right.x,left.y-right.y,left.z-right.z)), 1e-6)
+        XCTAssertEqual(c.vertices.map { $0.normalAndV.w }, [0,0.5,0.5,1])
+        XCTAssertNil(PTStrandCurves.build(source, slots: 1, hasAnchors: false))
+        XCTAssertNil(PTStrandCurves.build(source, slots: 2, hasAnchors: true))
+        slots[4] = 0
+        XCTAssertNil(try PTStrandCurves.build(mesh(), slots: 2, hasAnchors: false))
+        slots[4] = 1
+        uv[7].y = 0.4
+        XCTAssertNil(try PTStrandCurves.build(mesh(), slots: 2, hasAnchors: false))
+
+        // At t = 0.5 the arc clears the straight chord by more than one
+        // strand radius. A triangle proxy would miss this perpendicular ray.
+        let mid = (c.controls[0] + 3*c.controls[1] + 3*c.controls[2] + c.controls[3]) / 8
+        XCTAssertGreaterThan(abs(mid.z-mid.x-1)/sqrt(Float(2)), mid.w)
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let desc = try c.descriptor(device)
+        let sizes = device.accelerationStructureSizes(descriptor: desc)
+        let blas = try XCTUnwrap(device.makeAccelerationStructure(size: sizes.accelerationStructureSize))
+        let scratch = try XCTUnwrap(device.makeBuffer(length: max(256,sizes.buildScratchBufferSize)))
+        let kernel = """
+        #include <metal_stdlib>
+        #include <metal_raytracing>
+        using namespace metal;
+        using namespace metal::raytracing;
+        kernel void curveCheck(primitive_acceleration_structure scene [[buffer(0)]],
+                               device float4* values [[buffer(1)]]) {
+            ray r(float3(values[0].x,1,values[0].z),float3(0,-1,0),0.f,2.f);
+            intersector<triangle_data,curve_data> tracer;
+            auto h = tracer.intersect(r,scene);
+            *values = h.type == intersection_type::curve
+                ? float4(h.curve_parameter,h.distance,h.geometry_id,h.primitive_id) : float4(-1);
+        }
+        """
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        let lib = try device.makeLibrary(source: kernel, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(lib.makeFunction(name: "curveCheck")))
+        let result = try XCTUnwrap(device.makeBuffer(length: 16, options: .storageModeShared))
+        result.contents().storeBytes(of: mid, as: SIMD4<Float>.self)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let command = try XCTUnwrap(queue.makeCommandBuffer())
+        let build = try XCTUnwrap(command.makeAccelerationStructureCommandEncoder())
+        build.build(accelerationStructure: blas, descriptor: desc, scratchBuffer: scratch, scratchBufferOffset: 0)
+        build.endEncoding()
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setAccelerationStructure(blas, bufferIndex: 0)
+        encoder.setBuffer(result, offset: 0, index: 1)
+        let one = MTLSize(width: 1, height: 1, depth: 1)
+        encoder.dispatchThreads(one, threadsPerThreadgroup: one)
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertNil(command.error)
+        let hit = result.contents().load(as: SIMD4<Float>.self)
+        XCTAssertEqual(hit.x, 0.5, accuracy: 0.004)
+        XCTAssertEqual(hit.y, 1-mid.w, accuracy: 0.001)
+        XCTAssertEqual(hit.z, 1)
+        XCTAssertEqual(hit.w, 0)
+    }
+
     func testHairDirectionAndLightResponse() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires hardware Metal ray tracing.")
@@ -154,6 +252,52 @@ final class PathTraceTileTests: XCTestCase {
                 samples[i] = float4(ptFiberAxis(a,b,c,Y+X,X,N,Y),0);
                 return;
             }
+            if (i == 6) {
+                float3 t = ptFiberThrough(float3(0, 0.25f, 1), 0.15f);
+                samples[i] = float4(t, ptFiberThrough(float3(1), 0.85f).z);
+                return;
+            }
+            if (i == 88) {
+                float3 tint = float3(0.49f);
+                samples[i] = float4(ptFiberThrough(tint, 0.25f, 0.000035f).x,
+                                    ptFiberThrough(tint, 0.25f, 0.000070f).x,
+                                    ptFiberThrough(tint, 0.25f, 0.000140f).x,
+                                    ptFiberThrough(tint, 0.25f).x);
+                return;
+            }
+            if (i == 89) {
+                float3 d = 0.0f, tint = float3(0.4f);
+                float3 light = normalize(float3(0,-0.075f,1));
+                float fine = ptFiberDirect(tint,N,V,-N,Y,0.2f,0,d,0.000035f).x;
+                float thick = ptFiberDirect(tint,N,V,-N,Y,0.2f,0,d,0.000140f).x;
+                float gloss = ptFiberDirect(tint,N,V,light,Y,0.08f,0,d,0.000070f).x;
+                float soft = ptFiberDirect(tint,N,V,light,Y,0.65f,0,d,0.000070f).x;
+                samples[i] = float4(fine,thick,gloss,soft);
+                return;
+            }
+            if (i >= 7) {
+                // White environment. dOmega = d(sin inclination) d(azimuth).
+                // Integrate the actual shader at both poles, grazing and broadside.
+                float sv = float(int((i - 7) % 9) - 4) * 0.25f;
+                float3 view = float3(0, sv, sqrt(1 - sv * sv));
+                uint index = (i - 7) % 27;
+                float rough = index < 9 ? 0.02f : (index < 18 ? 0.24f : 1.0f);
+                float radius = i < 34 ? 0.0f : (i < 61 ? 0.00003f : 0.000125f);
+                float4 flux = 0.0f;
+                for (int j = 0; j < 128; ++j) {
+                    float sl = -1.0f + (float(j) + 0.5f) / 64.0f;
+                    float cl = sqrt(1 - sl * sl);
+                    for (int k = 0; k < 32; ++k) {
+                        float phi = (float(k) + 0.5f) * (M_PI_F / 16);
+                        float3 l = float3(cl * sin(phi), sl, cl * cos(phi));
+                        float3 d = 0.0f;
+                        float3 response = ptFiberDirect(float3(0.05f, 0.4f, 1.0f), N, view, l, axis, rough, float3(0), d, radius);
+                        flux += float4(response, d.z);
+                    }
+                }
+                samples[i] = flux * (M_PI_F / 1024.0f);
+                return;
+            }
             float3 light = i == 2 ? float3(0.8f,0,0.6f) : float3(0,0.8f,0.6f);
             if (i == 5) light = -N;
             float3 diffuse = 0.0f;
@@ -166,29 +310,115 @@ final class PathTraceTileTests: XCTestCase {
         options.languageVersion = .version3_1
         let library = try device.makeLibrary(source: source + probe, options: options)
         let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "checkHair")))
-        let output = try XCTUnwrap(device.makeBuffer(length: 6 * 16, options: .storageModeShared))
+        let output = try XCTUnwrap(device.makeBuffer(length: 90 * 16, options: .storageModeShared))
         let queue = try XCTUnwrap(device.makeCommandQueue())
         let command = try XCTUnwrap(queue.makeCommandBuffer())
         let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
         encoder.setComputePipelineState(pipeline)
         encoder.setBuffer(output, offset: 0, index: 0)
-        encoder.dispatchThreads(.init(width: 6, height: 1, depth: 1), threadsPerThreadgroup: .init(width: 1, height: 1, depth: 1))
+        encoder.dispatchThreads(.init(width: 90, height: 1, depth: 1), threadsPerThreadgroup: .init(width: 1, height: 1, depth: 1))
         encoder.endEncoding()
         command.commit()
         command.waitUntilCompleted()
         XCTAssertEqual(command.status, .completed)
-        let samples = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 6)
+        let samples = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 90)
         XCTAssertEqual(samples[0], [0,1,0,0])
         XCTAssertEqual(samples[1], [1,0,0,0])
         XCTAssertGreaterThan(samples[2].x, samples[3].x)
         XCTAssertGreaterThan(samples[4].x, samples[3].x)
-        XCTAssertEqual(samples[5], .zero)
-        for i in 2...4 {
+        XCTAssertGreaterThan(samples[5].x, 0, "A strand transmits backlight")
+        XCTAssertEqual(samples[6].x, 0)
+        XCTAssertEqual(samples[6].y * 2, samples[6].z, accuracy: 1e-5)
+        XCTAssertLessThan(samples[6].z, 1)
+        XCTAssertLessThan(samples[6].w, samples[6].z)
+        for i in 2...5 {
             XCTAssertGreaterThan(samples[i].w, 0)
             XCTAssertLessThanOrEqual(samples[i].w, samples[i].x)
-            XCTAssertLessThanOrEqual(samples[i].x, 0.68 * 0.6 / Float.pi)
+        }
+        // The peak of a narrow highlight can exceed Lambert. Its integral
+        // must still be bounded by the incident energy in every channel.
+        for i in 7..<88 {
+            let e = samples[i]
+            XCTAssertTrue(e.x.isFinite && e.y.isFinite && e.z.isFinite && e.w.isFinite)
+            XCTAssertGreaterThanOrEqual(e.x, 0)
+            XCTAssertLessThanOrEqual(e.x, e.y)
+            XCTAssertLessThanOrEqual(e.y, e.z)
+            XCTAssertLessThanOrEqual(e.w, e.z)
+            XCTAssertLessThanOrEqual(e.z, 1.0001)
+        }
+        // A doubled thickness squares the straight-through light fraction.
+        XCTAssertEqual(samples[88].x * samples[88].x, samples[88].y, accuracy: 1e-5)
+        XCTAssertEqual(samples[88].y, samples[88].w, accuracy: 1e-5)
+        XCTAssertEqual(samples[88].z, samples[88].y * samples[88].y, accuracy: 1e-5)
+        XCTAssertGreaterThan(samples[89].x, samples[89].y)
+        XCTAssertGreaterThan(samples[89].z, samples[89].w)
+        for i in [11, 20, 29, 38, 47, 56, 65, 74, 83] {
+            XCTAssertGreaterThan(samples[i].z, 0.6, "White broadside pigment stays luminous")
         }
     }
+
+    func testStrandShadowTransmissionAndOpaqueStop() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let quad = try MeshHandle.buildFromRaw(positions: [[-2,-2,0], [2,-2,0], [2,2,0], [-2,2,0]],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3], cornerUVs: [[0,0], [1,0], [1,1], [0,1]]).get().mesh
+        // The camera is below the shadow blockers. Only their transmission
+        // can affect the receiver. The lamp has no angular extent.
+        func light(_ blockers: [MaterialResource], step: Double = 0.25) throws -> SIMD3<Float> {
+            var doc = DocumentSnapshot.makeEmpty()
+            doc.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+            doc.meshes[quad.meshID] = quad
+            func add(_ object: SceneObject) {
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[object.collectionID]?.objectIDs.append(object.id)
+            }
+            for (index, m) in ([MaterialResource(name: "Receiver")] + blockers).enumerated() {
+                doc.materials[m.id] = m
+                let z = index == 0 ? 0 : 2 + Double(index - 1) * step
+                add(SceneObject(name: m.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0,0,z]),
+                                kind: .mesh(.init(meshID: quad.meshID, materialSlots: [m.id]))))
+            }
+            add(SceneObject(name: "Key", collectionID: doc.rootCollectionID, transform: Transform(translation: [0,0,4]),
+                            kind: .light(LightData(kind: .directional, intensity: 4, castsShadows: true))))
+            let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                .lookAt(eye: [0,0,1.5], target: .zero, projection: .orthographic(width: 1), aspectRatio: 1))
+            let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+            var sum = SIMD3<Float>.zero
+            var count = 0
+            try tracer.renderTiles(packet: packet, settings: settings, plan: .init(width: 12, height: 12)) { tile in
+                for p in tile.beauty {
+                    sum += SIMD3(p.x, p.y, p.z)
+                    count += 1
+                }
+            }
+            XCTAssertEqual(count, 144)
+            return sum / Float(count)
+        }
+        var strand = MaterialResource(name: "Hair", baseColorFactor: [1,0.49,0.16,1], doubleSided: true)
+        strand.hairRoughness = 0.25
+        let wall = MaterialResource(name: "Opaque")
+        let hole = MaterialResource(name: "Cutout", baseColorFactor: [1,1,1,0], alphaMode: .mask(cutoff: 0.5))
+        let open = try light([])
+        XCTAssertGreaterThan(open.min(), 0.1)
+        let one = try light([strand]) / open
+        let two = try light([strand, strand]) / open
+        let expected = SIMD3<Float>(1,0.7,0.4) * (0.86 - 0.26 * 0.25)
+        XCTAssertLessThan(simd_abs(one - expected).max(), 0.002)
+        XCTAssertLessThan(simd_abs(two - expected * expected).max(), 0.002)
+        for order in [[strand, hole], [hole, strand]] {
+            let filtered = try light(order) / open
+            XCTAssertLessThan(simd_abs(filtered - expected).max(), 0.002)
+        }
+        for order in [[strand, wall], [wall, strand], [hole, strand, wall]] {
+            for spacing in [0.0, 0.00002, 0.25] {
+                XCTAssertEqual(try light(order, step: spacing), .zero)
+            }
+        }
+    }
+
 
     func testCPULightingCheckpointRevisions() throws {
         let cpu = CPUPathTracer()
@@ -250,7 +480,7 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
         if !cpu {
-            cases.append((false, false, false, new, new + "-fiber-v1"))
+            cases.append((false, false, false, new + "-fiber-v3", new + "-fiber-v4"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
             let realistic = (temporal ? new : newLit) + "-surfaces"
             cases.append((false, false, false, new, new + "-panel-v1"))
@@ -267,7 +497,7 @@ final class PathTraceTileTests: XCTestCase {
                 scene.images[sky.id] = sky
                 scene.environment.hdriImageID = sky.id
             }
-            if current.hasSuffix("-fiber-v1") {
+            if current.hasSuffix("-fiber-v4") {
                 let id = try XCTUnwrap(scene.materials.keys.first)
                 scene.materials[id]?.hairRoughness = 0.33
             }
@@ -296,7 +526,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-fiber-v2", "-fiber-v3", "-fiber-v4", "-height-fog-v1", "-sheen-v1", "-panel-v1"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 

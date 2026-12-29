@@ -642,7 +642,7 @@ extension MCPToolRegistry {
                     "heightMeters": S.number("Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin."),
                     "face": S.object(properties: face),
                     "weights": .object(["type": .string("object"), "additionalProperties": S.number("Base weight within this shape key's range."),
-                                        "description": .string("Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.")])
+                                        "description": .string("Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {\"jawOpen\":0.25}.")])
                 ], required: ["character"])),
             MCPToolSchema(name: "character_studio_apply",
                 description: "Apply the last reviewed Character Studio edit as one undo step, only with approval and on the same unchanged project. No replacement settings are accepted.",
@@ -745,6 +745,12 @@ extension MCPToolRegistry {
             var face = MCPToolRegistry.faceState(on: body.id, in: scene)
             if let depth = StudioCranialDepth(in: scene, person: body.id) {
                 let appearance = StudioPortraitAppearance(in: scene, person: body.id)
+                let sculpt = StudioPortraitFoundation.controls(in: keys)
+                face["sculpt"] = .array(sculpt.map { key in
+                    .object(["name": .string(key.name), "region": .string(StudioPortraitFoundation.Region.of(key.name).rawValue),
+                             "min": .double(key.range.lowerBound), "max": .double(key.range.upperBound),
+                             "weight": .double(key.weight)])
+                })
                 face["age"] = .double(appearance.age)
                 face["skinTone"] = .double(appearance.skinTone)
                 if let style = appearance.strands {

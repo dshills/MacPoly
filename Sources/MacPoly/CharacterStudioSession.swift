@@ -3,9 +3,7 @@ import Observation
 import PolyCore
 import PolyEvaluation
 import PolyExchange
-#if DEBUG
 import PolyStorage
-#endif
 import PolyMetal
 import Metal
 import SwiftUI
@@ -38,7 +36,7 @@ extension MacPolyDocumentController {
     let session = CharacterStudioSession()
     weak var host: StudioWindowController?
 
-    init(owner: StudioWindowController) {
+    init(owner: StudioWindowController, portrait: StudioScenePortrait? = nil) {
         host = owner
         let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
@@ -48,7 +46,7 @@ extension MacPolyDocumentController {
         panel.tabbingMode = .disallowed
         panel.isReleasedWhenClosed = false
         panel.appearance = NSAppearance(named: .darkAqua)
-        panel.contentViewController = NSHostingController(rootView: CharacterStudioView(session: session))
+        panel.contentViewController = NSHostingController(rootView: CharacterStudioView(session: session, initialPortrait: portrait))
         panel.contentMinSize = NSSize(width: 940, height: 630)
         let available = owner.window?.screen?.visibleFrame.size ?? NSSize(width: 1400, height: 900)
         panel.setContentSize(NSSize(width: min(1300, available.width - 52), height: min(840, available.height - 76)))
@@ -3534,6 +3532,30 @@ private actor CharacterStudioPreview {
 }
 
 @MainActor @Observable final class CharacterStudioSession {
+    var loadingIona = false
+
+    func newIona() async {
+        guard !loadingIona, !busy, let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+        loadingIona = true
+        defer { loadingIona = false }
+        do {
+            // Reading a fully groomed portrait is expensive. Never block the
+            // current draft or replace it with the new portrait.
+            let scene = try await Task.detached(priority: .userInitiated) {
+                try PackageReader().newIona()
+            }.value
+            guard !Task.isCancelled, owner?.characterStudio?.session === self else { return }
+            let doc = MacPolyDocument(imported: scene)
+            let portrait = try StudioScenePortrait(doc.editorState)
+            controller.addDocument(doc)
+            controller.presentDocument(doc, forceNewWindow: true)
+            guard let owner = doc.windowControllers.first as? StudioWindowController else { return }
+            let studio = CharacterStudioWindow(owner: owner, portrait: portrait)
+            owner.characterStudio = studio
+            studio.showWindow(nil)
+        } catch { self.error = error.localizedDescription }
+    }
+
     enum Section: String, CaseIterable, Identifiable {
         case body = "Body", hands = "Hands", face = "Face", expression = "Expression", surface = "Surface"
         case hair = "Hair", outfit = "Wardrobe", pose = "Motion"
@@ -5426,7 +5448,11 @@ private actor CharacterStudioPreview {
         var frame: Int
         var weights: [Double]
         var appearance: StudioPortraitAppearance
+        var skin: MaterialResource?
+        var eyes: EyeFinish?
         var refined = false
+        var finish: PortraitFinish?
+        var fullSize = false
         var fitRevision = 0
         var angles: [ObjectID] = []
         var hideHair = false
@@ -5439,7 +5465,7 @@ private actor CharacterStudioPreview {
         // must not create new key IDs or regenerate the same material maps.
         func sameEdit(as other: Self) -> Bool {
             weights == other.weights && fitRevision == other.fitRevision &&
-            appearance == other.appearance && poses == other.poses
+            appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
         }
 
         func focusing(_ id: ObjectID) -> View {
@@ -5449,7 +5475,7 @@ private actor CharacterStudioPreview {
         }
     }
 
-    private static let labels = ["Jaw contour", "Nose projection", "Lip projection"]
+    private static let labels = StudioPortraitFoundation.required
     let id = UUID()
     let original: DocumentSnapshot
     let person: ObjectID
@@ -5502,7 +5528,8 @@ private actor CharacterStudioPreview {
     // A complete, unambiguous set of authored cameras. Never guess a profile from the scene order.
     static func portraitAngles(in scene: DocumentSnapshot, shots: [ObjectID]) -> [ObjectID] {
         let rigs = [["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"],
-                    ["01   Face", "02   Three quarter", "03   Profile"]]
+                    ["01   Face", "02   Three quarter", "03   Profile"],
+                    ["Front", "Three-quarter", "Profile"]]
         for names in rigs {
             let ids = names.compactMap { name -> ObjectID? in
                 let matches = shots.filter { scene.objects[$0]?.name == name }
@@ -5523,6 +5550,8 @@ private actor CharacterStudioPreview {
     }
     var comparing = false { didSet { if comparing { numberIndex = nil } } }
     var refined = false
+    var finish: PortraitFinish?
+    var fullSize = false
     private(set) var values: [Double]
     struct SurfacePin: Identifiable, Sendable, Equatable {
         let name: String
@@ -5587,19 +5616,7 @@ private actor CharacterStudioPreview {
 
     var problem: String?
 
-    enum Region: String, CaseIterable {
-        case all = "All", eyes = "Eyes", nose = "Nose", cheeks = "Cheeks", profile = "Profile"
-
-        static func of(_ name: String) -> Self {
-            switch name {
-            case "Lid contour", "Orbital fold", "Iris scale", "Lash curl", "Canthal tilt", "Orbital support":
-                .eyes
-            case "Nose projection", "Nasal contour", "Nostril roll": .nose
-            case "Cheek contour", "Upper cheek blend": .cheeks
-            default: .profile
-            }
-        }
-    }
+    typealias Region = StudioPortraitFoundation.Region
     var region: Region = .all { didSet { if region != oldValue { numberIndex = nil } } }
     var regions: [Region] {
         Region.allCases.filter { area in
@@ -5613,7 +5630,7 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance, hair, expression, gaze }
+    enum Page { case sculpt, photos, appearance, hair, expression, gaze, skin, eyes }
 
     var expressions: [FaceControl] {
         guard let clip = original.shownClip, original.keyEditRefusal(clipID: clip.id) == nil, clip.action?.layers.isEmpty != false,
@@ -5713,6 +5730,154 @@ private actor CharacterStudioPreview {
         get { page == .photos }
         set { page = newValue ? .photos : .sculpt }
     }
+    // Studies use the scene material itself. Keep map bindings, artist colors
+    // and scattering distances intact when changing individual multipliers.
+    /// A single optical surface spans two paint slots. Keep the highlight
+    /// continuous across the pupil, including in a staged comparison.
+    struct EyeFinish: Equatable, Sendable {
+        // Keep the large material records out of each preview value.
+        var materials: [MaterialResource]
+        var iris: MaterialResource {
+            get { materials[0] }
+            set { materials[0] = newValue }
+        }
+        var pupil: MaterialResource {
+            get { materials[1] }
+            set { materials[1] = newValue }
+        }
+        var sclera: MaterialResource {
+            get { materials[2] }
+            set { materials[2] = newValue }
+        }
+
+        // Phase XX uses a shared normal field across two opaque materials.
+        // XXI separates the transmitting cap from both pigment slots.
+        var hasCornea: Bool { materials.count == 4 }
+        var optics: MaterialResource { materials[hasCornea ? 3 : 0] }
+
+        init?(in scene: DocumentSnapshot, person: ObjectID) {
+            // Earlier heads used the enamel slot for both teeth and sclera.
+            guard let body = scene.objects[person]?.kind.meshData, body.skinBinding == nil,
+                  body.materialSlots.count >= 12 else { return nil }
+            var slots = [2, 3, 11].compactMap { body.materialSlots[$0] }
+            guard slots.count == 3 else { return nil }
+            if scene.materials[slots[0]]?.normalTexture == nil {
+                guard body.materialSlots.indices.contains(12), let cap = body.materialSlots[12],
+                      let surface = scene.materials[cap], surface.transmissionFactor == 1,
+                      surface.normalTexture == nil, surface.baseColorTexture == nil else { return nil }
+                slots.append(cap)
+            }
+            let ids = Set(slots)
+            guard ids.count == slots.count else { return nil }
+            let selected = slots.compactMap { scene.materials[$0] }
+            guard selected.count == slots.count, selected.allSatisfy({ $0.shaderGraph == nil }) else { return nil }
+            guard Self.mapped(selected) else { return nil }
+            for object in scene.objects.values {
+                guard let data = object.kind.meshData else { continue }
+                let uses = data.materialSlots.compactMap { $0 }.filter(ids.contains)
+                if uses.count != (object.id == person ? slots.count : 0) { return nil }
+            }
+            if let animation = scene.propertyAnimation {
+                let owners = Set(ids.map(\.rawValue))
+                if animation.curves.contains(where: { owners.contains($0.target.owner) }) { return nil }
+            }
+            materials = selected
+        }
+
+        private static func mapped(_ group: [MaterialResource]) -> Bool {
+            guard group[0].normalTexture == group[1].normalTexture,
+                  group[0].baseColorTexture != nil, group[1].baseColorTexture == nil else { return false }
+            let white = group[2]
+            let multiplier = white.baseColorFactor
+            return white.baseColorTexture != nil && white.metallicRoughnessTexture != nil &&
+                white.normalTexture != nil && multiplier.x == multiplier.y && multiplier.x == multiplier.z
+        }
+    }
+
+    let initialEyes: EyeFinish?
+    private(set) var eyes: EyeFinish?
+
+    enum EyeControl: String, CaseIterable {
+        case index = "Corneal IOR"
+        case roughness = "Corneal roughness"
+        case whites = "Sclera brightness"
+
+        var range: ClosedRange<Double> { self == .index ? 1...5 : 0...1 }
+
+        func read(_ finish: EyeFinish) -> Double {
+            switch self {
+            case .index: finish.optics.ior
+            case .roughness: finish.optics.roughnessFactor
+            case .whites: finish.sclera.baseColorFactor.x
+            }
+        }
+    }
+
+    func setEye(_ field: EyeControl, _ value: Double) {
+        guard !stale, !comparing, !loading, var finish = eyes, field.range.contains(value) else { return }
+        switch field {
+        case .index where finish.hasCornea:
+            finish.materials[3].ior = value
+        case .roughness where finish.hasCornea:
+            finish.materials[3].roughnessFactor = value
+        case .index:
+            finish.iris.ior = value
+            finish.pupil.ior = value
+        case .roughness:
+            finish.iris.roughnessFactor = value
+            finish.pupil.roughnessFactor = value
+        case .whites:
+            finish.sclera.baseColorFactor = SIMD4(value, value, value, finish.sclera.baseColorFactor.w)
+        }
+        eyes = finish
+        problem = nil
+    }
+
+    func resetEyes() {
+        guard !stale, !comparing, !loading else { return }
+        eyes = initialEyes
+        problem = nil
+    }
+
+    let initialSkin: MaterialResource?
+    private(set) var skin: MaterialResource?
+
+    enum SkinControl: String, CaseIterable {
+        case subsurface = "Subsurface"
+        case roughness = "Roughness"
+        case skinDetail = "Pore detail"
+
+        var range: ClosedRange<Double> { 0...(self == .skinDetail ? 2 : 1) }
+
+        func read(_ material: MaterialResource) -> Double {
+            switch self {
+            case .subsurface: material.subsurfaceFactor
+            case .roughness: material.roughnessFactor
+            case .skinDetail: material.skinProfile?.detail ?? 1
+            }
+        }
+    }
+
+    func setSkin(_ field: SkinControl, _ value: Double) {
+        guard !stale, !comparing, !loading, var material = skin,
+              field.range.contains(value), field.read(material) != value else { return }
+        switch field {
+        case .subsurface: material.subsurfaceFactor = value
+        case .roughness: material.roughnessFactor = value
+        case .skinDetail:
+            do { try material.setSkin(radiusMM: nil, mask: nil, detail: value) }
+            catch { problem = error.localizedDescription; return }
+        }
+        skin = material
+        problem = nil
+    }
+
+    func resetSkin() {
+        guard !stale, !comparing, !loading else { return }
+        skin = initialSkin
+        problem = nil
+    }
+
     let initialAppearance: StudioPortraitAppearance
     private(set) var appearance: StudioPortraitAppearance
     enum Attribute: String, CaseIterable {
@@ -5836,8 +6001,11 @@ private actor CharacterStudioPreview {
     static func target(in editor: DocumentEditorState) -> ObjectID? {
         let scene = editor.committedSnapshot
         let people = scene.objectOrder.filter { id in
-            guard let data = scene.objects[id]?.kind.meshData, let binding = data.skinBinding,
-                  scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
+            guard let data = scene.objects[id]?.kind.meshData else { return false }
+            guard let binding = data.skinBinding else {
+                return !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty
+            }
+            guard scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
             return labels.allSatisfy { label in data.shapeKeys.filter { $0.name == label }.count == 1 }
         }
         if let selected = editor.selection.activeObjectID, people.contains(selected) { return selected }
@@ -5851,23 +6019,10 @@ private actor CharacterStudioPreview {
               !editor.hasActivePreview, editor.personMayEdit() else {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
-        var shapes = Self.labels.compactMap { label in body.shapeKeys.first { $0.name == label } }
-        // Keep the original indices stable. Optional passes are independent
-        // pairs, and cranial depth remains the last non-photo control.
-        let passes = [
-            ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"],
-            ["Canthal tilt", "Orbital support"],
-            ["Nasal contour", "Cheek contour"],
-            ["Nostril roll", "Upper cheek blend"]
-        ]
-        for pass in passes {
-            let members = pass.compactMap { name -> ShapeKey? in
-                let matches = body.shapeKeys.filter { $0.name == name }
-                return matches.count == 1 ? matches.first : nil
-            }
-            if members.count == pass.count { shapes += members }
-        }
-        let photoKeys = StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
+        let study = body.skinBinding == nil
+        let shapes = study ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
+                           : StudioPortraitFoundation.controls(in: body.shapeKeys)
+        let photoKeys: [ShapeKey] = study ? [] : StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
         let ids = Set((shapes + photoKeys).map(\.id))
         let animated = scene.clips.values.contains { clip in
             clip.tracks.contains { track in
@@ -5876,14 +6031,14 @@ private actor CharacterStudioPreview {
             }
         }
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
-              (shapes + photoKeys).allSatisfy({ !$0.isMuted && $0.range == 0...1 }),
+              (shapes + photoKeys).allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
               !(scene.propertyAnimation?.curves.contains { curve in
                   let path = curve.target
                   return path.owner == id.rawValue && path.channel == .shapeWeight
                       && ids.contains { $0.rawValue == path.element }
               } ?? false) else {
-            throw PolyCoreError.invalidOperation("Use independent, unmuted portrait shapes with a 0–1 range. Check solo mode and animation.")
+            throw PolyCoreError.invalidOperation("Use independent, unmuted portrait shapes with their original ranges. Check solo mode and animation.")
         }
         let shots = scene.objectOrder.filter { scene.objects[$0]?.kind.cameraData != nil }
         guard let first = shots.first else { throw PolyCoreError.invalidOperation("Add a portrait camera to the scene first.") }
@@ -5907,6 +6062,24 @@ private actor CharacterStudioPreview {
         person = id
         initialAppearance = StudioPortraitAppearance(in: scene, person: id)
         appearance = initialAppearance
+        // Only a private mapped complexion is safe to edit as part of this
+        // portrait. Shared materials and keyed roughness stay in their editors.
+        if study, let slot = body.materialSlots.first, let materialID = slot,
+           let material = scene.materials[materialID], material.skinProfile != nil,
+           material.shaderGraph == nil, material.baseColorTexture != nil,
+           material.normalTexture != nil, material.metallicRoughnessTexture != nil,
+           !scene.objects.values.contains(where: {
+               $0.id != id && $0.kind.meshData?.materialSlots.contains(materialID) == true
+           }), !(scene.propertyAnimation?.curves.contains(where: {
+               $0.target.owner == materialID.rawValue && $0.target.channel == .roughness
+           }) ?? false) {
+            initialSkin = material
+        } else {
+            initialSkin = nil
+        }
+        skin = initialSkin
+        initialEyes = study ? EyeFinish(in: scene, person: id) : nil
+        eyes = initialEyes
         name = actor.name
         var controls = shapes.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
         depth = StudioCranialDepth(in: scene, person: id)
@@ -5925,10 +6098,13 @@ private actor CharacterStudioPreview {
 
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
-             appearance: comparing ? initialAppearance : appearance, refined: refined, fitRevision: comparing ? 0 : fitRevision,
+             appearance: comparing ? initialAppearance : appearance, skin: comparing ? initialSkin : skin,
+             eyes: comparing ? initialEyes : eyes,
+             refined: refined, finish: refined ? finish : nil,
+             fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
-    var changed: Bool { !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
+    var changed: Bool { eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { numberIndex == nil && !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -5951,7 +6127,8 @@ private actor CharacterStudioPreview {
         let raw = numberText.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw == initialNumberText { return values[i] }
         let normalized = raw.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
-        guard !normalized.isEmpty, normalized.allSatisfy({ $0.isNumber || $0 == "." }),
+        let unsigned = keys[i].range.lowerBound < 0 && normalized.hasPrefix("-") ? normalized.dropFirst() : normalized[...]
+        guard !unsigned.isEmpty, unsigned.allSatisfy({ $0.isNumber || $0 == "." }),
               let shown = Double(normalized), shown.isFinite else { return nil }
         let value = keys[i].id == nil ? shown : shown / 100
         guard keys[i].range.contains(value) else { return nil }
@@ -5982,6 +6159,14 @@ private actor CharacterStudioPreview {
     private func command(_ sample: View) -> DocumentCommand {
         let weights = sample.weights
         var changes: [DocumentCommand] = [.requireRevision(documentID: original.documentID, revision: original.revision)]
+        if let material = sample.skin, material != initialSkin {
+            changes.append(.updateMaterial(material: material))
+        }
+        if let eyes = sample.eyes, let initialEyes {
+            for (new, old) in zip(eyes.materials, initialEyes.materials) where new != old {
+                changes.append(.updateMaterial(material: new))
+            }
+        }
         let importing = sample.fitRevision != 0
         if importing, var fit = staged, let body = original.objects[person]?.kind.meshData {
             for i in fit.indices { fit[i].weight = weights[baseCount + i] }
@@ -6195,8 +6380,15 @@ private actor StudioPortraitPainter {
             guard let device = MTLCreateSystemDefaultDevice() else { throw PolyMetalError.noMetalDevice }
             let artist = try tracer ?? MetalPathTracer(device: device)
             tracer = artist
-            bytes = try artist.renderFrame(packet: packet, width: 640, height: 800,
-                settings: .init(samplesPerPixel: 32, maxBounces: 3, enableDenoiser: true)).pngData
+            let width = sample.fullSize ? 1024 : 640, height = sample.fullSize ? 1280 : 800
+            let settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 3, enableDenoiser: true)
+            if let finish = sample.finish {
+                bytes = try artist.renderPortrait(packet: packet, width: width, height: height, settings: settings,
+                                                  finish: finish, isCancelled: { Task.isCancelled }).pngData
+            } else {
+                bytes = try artist.renderFrame(packet: packet, width: width, height: height, settings: settings,
+                                               isCancelled: { Task.isCancelled }).pngData
+            }
         } else {
             let artist = try raster ?? OffscreenRenderer()
             raster = artist

@@ -138,6 +138,11 @@ final class StudioFingerCanvas: NSView {
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var scenePortrait: StudioScenePortrait?
+
+    init(session: CharacterStudioSession, initialPortrait: StudioScenePortrait? = nil) {
+        self.session = session
+        _scenePortrait = State(initialValue: initialPortrait)
+    }
     @State private var dragStart: Int?
     @State private var group = "Face"
     @State private var facePage = "Front"
@@ -198,6 +203,12 @@ struct CharacterStudioView: View {
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
                 .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.save")
+            Button(session.loadingIona ? "Loading Iona…" : "New Iona") {
+                Task { await session.newIona() }
+            }
+            .disabled(session.loadingIona || session.reviewingFit || session.editingKey)
+            .accessibilityIdentifier("studio.newIona")
+            .help("Open the local Iona foundation in a separate editable portrait project.")
             if let editor = session.owner?.state, StudioScenePortrait.target(in: editor) != nil {
                 Button("Scene portrait…", systemImage: "person.crop.rectangle") {
                     do {
@@ -4252,6 +4263,45 @@ struct StudioScenePortraitView: View {
         }
     }
 
+    private var filmControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text("Finish").foregroundStyle(.secondary)
+                Spacer()
+                Button("Native") { portrait.finish = nil }
+                    .disabled(portrait.finish == nil)
+                    .accessibilityIdentifier("studio.profile.finish.native")
+                ForEach(PortraitFinish.allCases, id: \.self) { option in
+                    Button(option == .oidnAgx ? "Both" : option.label) { portrait.finish = option }
+                        .disabled(portrait.finish == option)
+                        .help(option.label)
+                        .accessibilityIdentifier("studio.profile.finish." + option.rawValue)
+                }
+            }
+            HStack {
+                Toggle("1024 × 1280", isOn: $portrait.fullSize)
+                    .accessibilityIdentifier("studio.profile.fullSize")
+                Spacer()
+                Button("Save PNG…") {
+                    guard let image = portrait.image, portrait.displayed == portrait.view else { return }
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.png]
+                    panel.nameFieldStringValue = "Portrait.png"
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do {
+                        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                            throw PolyCoreError.invalidOperation("Could not encode the portrait.")
+                        }
+                        try data.write(to: url, options: .atomic)
+                    } catch { NSApp.presentError(error) }
+                }
+                .disabled(portrait.displayed != portrait.view || portrait.image == nil || portrait.problem != nil)
+                .accessibilityIdentifier("studio.profile.savePicture")
+            }
+        }
+        .help("Preview and PNG only. OIDN removes noise. AgX replaces the display transform. Both use local Blender 5.3 libraries.")
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -4308,6 +4358,7 @@ struct StudioScenePortraitView: View {
                     }
                 }.help("Return to a reviewed frame with this edit, camera and light.")
             }
+            if portrait.refined { filmControls }
             if portrait.supportsPhotos && portrait.hasStudyLights {
                 HStack(spacing: 5) {
                     Text("Light").foregroundStyle(.secondary)
@@ -4338,8 +4389,22 @@ struct StudioScenePortraitView: View {
                         }
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
+            } else if portrait.initialSkin != nil || portrait.initialEyes != nil {
+                Picker("Portrait controls", selection: $portrait.page) {
+                    Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
+                    if portrait.initialSkin != nil {
+                        Text("Skin").tag(StudioScenePortrait.Page.skin)
+                    }
+                    if portrait.initialEyes != nil {
+                        Text("Eyes").tag(StudioScenePortrait.Page.eyes)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .gaze, let eyes = portrait.gazeControl {
+            if portrait.page == .eyes, let eyes = portrait.view.eyes {
+                eyeControls(eyes)
+            } else if portrait.page == .skin, let material = portrait.view.skin {
+                skinControls(material)
+            } else if portrait.page == .gaze, let eyes = portrait.gazeControl {
                 gazeControls(eyes)
             } else if portrait.page == .expression {
                 expressionControls
@@ -4389,6 +4454,68 @@ struct StudioScenePortraitView: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private func eyeControls(_ material: StudioScenePortrait.EyeFinish) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Eye finish").font(.headline)
+                    Spacer()
+                    Button("Reset eyes") { portrait.resetEyes() }
+                        .disabled(material == portrait.initialEyes)
+                        .accessibilityIdentifier("studio.profile.eyes.reset")
+                }
+                ForEach(StudioScenePortrait.EyeControl.allCases, id: \.self) { field in
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(field.rawValue)
+                            Spacer()
+                            Text(field.read(material), format: .number.precision(.fractionLength(3)))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Slider(value: Binding(get: { field.read(portrait.view.eyes ?? material) },
+                                              set: { portrait.setEye(field, $0) }),
+                               in: field.range, step: 0.001)
+                            .accessibilityLabel(field.rawValue)
+                            .accessibilityIdentifier("studio.profile.eyes." + String(describing: field))
+                    }
+                }
+                Text(material.hasCornea ? "Path trace shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Path trace shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private func skinControls(_ material: MaterialResource) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(material.name).font(.headline)
+                    Spacer()
+                    Button("Reset skin") { portrait.resetSkin() }
+                        .disabled(material == portrait.initialSkin)
+                        .accessibilityIdentifier("studio.profile.skin.reset")
+                }
+                ForEach(StudioScenePortrait.SkinControl.allCases, id: \.self) { field in
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(field.rawValue)
+                            Spacer()
+                            Text(field.read(material), format: .number.precision(.fractionLength(2)))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Slider(value: Binding(get: { field.read(portrait.view.skin ?? material) },
+                                              set: { portrait.setSkin(field, $0) }),
+                               in: field.range, step: 0.01)
+                            .accessibilityLabel(field.rawValue)
+                            .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
+                    }
+                }
+                Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
     }
 
     private func gazeControls(_ eyes: FaceControl) -> some View {
@@ -4777,7 +4904,7 @@ struct StudioScenePortraitView: View {
                         .onSubmit { portrait.acceptNumber(index) }
                         .onExitCommand { portrait.numberIndex = nil }
                         .accessibilityIdentifier("studio.profile.numberField")
-                    Text(key.id == nil ? "184–210 mm" : "0–100%").font(.caption)
+                    Text(key.id == nil ? "184–210 mm" : (key.range.lowerBound < 0 ? "−100–100%" : "0–100%")).font(.caption)
                         .foregroundStyle(portrait.parsedNumber == nil ? Color.orange : .secondary)
                     Button("Set") { portrait.acceptNumber(index) }
                         .disabled(portrait.parsedNumber == nil)

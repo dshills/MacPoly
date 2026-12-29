@@ -16883,6 +16883,15 @@
             "description" : "Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.",
             "type" : "string"
           },
+          "portraitFinish" : {
+            "description" : "Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.",
+            "enum" : [
+              "oidn",
+              "agx",
+              "oidnAgx"
+            ],
+            "type" : "string"
+          },
           "portraitLighting" : {
             "description" : "With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.",
             "enum" : [
@@ -30015,7 +30024,7 @@
               "description" : "Base weight within this shape key's range.",
               "type" : "number"
             },
-            "description" : "Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.",
+            "description" : "Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {\"jawOpen\":0.25}.",
             "type" : "object"
           }
         },
