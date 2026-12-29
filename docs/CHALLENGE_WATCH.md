@@ -1,0 +1,31 @@
+# Product challenge · Watch focus pull
+
+The [probe](../Scripts/Parity/challenge_watch.py) renders the tracked Watch Close-Up through MacroBokehCam. Use a built MacPoly CLI, ffmpeg on PATH and a fresh output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_watch.py .build/DerivedData/Build/Products/Debug/macpoly .build/watch-focus
+```
+
+Append `--check-only` to repeat the checks on saved PNGs and MCP records without using the GPU. Each render opens a fresh process and calls `render_frame` at frame 0. Fixed settings are 800 × 450, 32 samples, six bounces, no denoising and zero shutter. The pinhole render keeps all depths sharp. Three f/2.8 exposures shift the focus plane from the near side of the dial through its center to the far side.
+
+## Independent check
+
+Read the 56 mm perspective camera and the HourMarkers transform directly from the package. Project pixel centers onto the horizontal marker plane using the inverse camera projection. Keep the annulus between radii 0.73 and 0.88 around the dial center, within 0.25 m of each target depth along the camera axis. These regions come from geometry alone. The hands, raised lettering and reflections can fall outside the nominal plane.
+
+For each region compute signed horizontal and vertical RGB differences between neighboring decoded pixels. Score each exposure by the dot product of its differences with the pinhole differences, divided by the pinhole differences’ squared norm. A pinhole compared with itself scores 1. This estimates agreement in edge direction and strength. Noise in the reference depresses the scores. Compare exposures **within each row**.
+
+Each region must have at least 3,000 pixels, peak at its intended focus and score above 0.20 there. Near and far must beat the opposite setting by at least 10%. Central focus must beat both by at least 5% in the center. These are fixture-specific regression checks based on the first run.
+
+## First run
+
+M4 Pro, Debug CLI built at `ee0c3f245`, challenge checkout `8196e738a`. All four renders used hardware ray tracing and took 1.89–2.24 s each according to MCP. A single run gives no Release timing guarantee.
+
+| Dial region | Pixels | Near 4.15 m | Center 4.90 m | Far 5.65 m |
+| --- | ---: | ---: | ---: | ---: |
+| Near | 9,386 | **0.603** | 0.539 | 0.475 |
+| Center | 7,943 | 0.296 | **0.330** | 0.301 |
+| Far | 3,989 | 0.268 | 0.330 | **0.342** |
+
+Swapping the near and far images in disposable copies while matching the byte counts failed the focus check. Replacing the near image with the center image failed the duplicate check.
+
+**Delivery gap.** The [scene recipe](../Scripts/examples/scenes/CinematicWatchMacro.py) sets f/2.8 with a target about 4.907 m away. Its [camera helper](../Scripts/examples/scenes/parts_product.py) keeps those settings for generation. The tracked project has neither value saved in the camera or render settings. This check supplies explicit overrides and rounds the center distance to 4.90 m. Reopening with defaults, keyframed transitions, final resolution, denoised highlights and comparison with Cycles remain open.
