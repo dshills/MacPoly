@@ -16,20 +16,20 @@ HERE = Path(__file__).resolve().parent
 def expected(name):
     return dict(color=[0.125, 0.25, 0.5], metal=0.875 if name == "Brass" else 0.125, rough=0.25,
                 transmission=0.875 if name in ("Direct", "Glass") else 0,
-                ior=1.75 if name in ("Direct", "Glass", "IOR") else 1.5,
+                ior=1.75 if name in ("Direct", "Glass", "IOR", "InactiveGroup") else 1.5,
                 glow=[0.25, 0.5, 1] if name == "Glow" else [0, 0, 0])
 
 
 def verify(package, oracle):
     materials = [json.loads(path.read_text()) for path in (package / "materials").glob("*.json")]
     by_name = {m["name"]: m for m in materials}
-    require(len(materials) == len(by_name) == 9, by_name.keys())
+    require(len(materials) == len(by_name) == 16, by_name.keys())
     for name, target in oracle.items():
         mat = by_name[name]
         actual = dict(color=mat["baseColorFactor"][:3], metal=mat["metallicFactor"], rough=mat["roughnessFactor"],
                       transmission=mat.get("transmissionFactor", 0), ior=mat.get("ior", 1.5), glow=mat["emissiveFactor"])
         require(actual == target, (name, actual, target))
-        if name == "Brass":
+        if name in ("Brass", "ActiveGroup", "Cycles"):
             graph = mat["shaderGraph"]["program"]
             nodes = {n["id"]: n for n in graph["nodes"]}
             group, = graph["groups"]
@@ -38,6 +38,11 @@ def verify(package, oracle):
             require(nodes["color"]["value"]["color"]["_0"] == target["color"] + [1], "Duplicated coverage")
         else:
             require("shaderGraph" not in mat, f"{name} graph would override material constants")
+    for name in ("Mixed", "MixedDisconnected", "Disconnected", "MutedSurface"):
+        mat = by_name[name]
+        require("shaderGraph" not in mat and mat["baseColorFactor"] == [0.75, 0.5, 0.25, 1] and
+                mat["roughnessFactor"] == 0.375 and mat["metallicFactor"] == 0.5 and mat.get("ior", 1.5) == 1.5,
+                f"{name} took shader values despite an unavailable or ambiguous output")
     linked = by_name["Linked"]
     require("shaderGraph" in linked and linked.get("ior", 1.5) == 1.5, "Baked linked IOR")
     for name in ("Muted", "Animated", "OtherSocket"):
@@ -65,12 +70,15 @@ def main():
             "--python-exit-code", "1", "--python", HERE / "production_material_blender.py", "--", root)
         source = root / "Brass.blend"
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        oracle = {n: expected(n) for n in ("Direct", "Glass", "Brass", "IOR", "Glow")}
+        oracle = {n: expected(n) for n in ("Direct", "Glass", "Brass", "IOR", "Glow",
+                                            "ActiveGroup", "InactiveGroup", "Cycles")}
         require(json.loads((root / "reopened.json").read_text()) == oracle, "Blender socket values changed")
         warnings = json.loads(run(cli, "blend", "inspect", source))["conversionLosses"]
         for name, note in (("Glass", "Scalar groups"), ("Glow", "Scalar groups"), ("IOR", "Scalar groups"),
                            ("Muted", "muted"), ("Animated", "roughness"), ("OtherSocket", "roughness"),
-                           ("Linked", "IOR is driven")):
+                           ("Linked", "IOR is driven"), ("Mixed", "different render engines"),
+                           ("MixedDisconnected", "different render engines"), ("Disconnected", "Viewport factors"),
+                           ("MutedSurface", "Viewport factors")):
             require(any(w.startswith(f"Material {name}:") and note in w for w in warnings), warnings)
         local, tool, script = [root / f"{route}.macpoly" for route in ("CLI", "MCP", "Python")]
         run(cli, "blend", "convert", source, local, code=4)

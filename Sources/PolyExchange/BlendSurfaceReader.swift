@@ -67,11 +67,15 @@ struct BlendSurfaceRecord {
         let blended = try record.layout.fields["surface_render_method"] != nil &&
             record.archive.value(record.field("surface_render_method",size:1),UInt8.self) == 1
         let graph = try Graph(tree)
+        if graph.competingTargets {
+            lose("Material Output nodes target different render engines. Viewport factors transfer.")
+            return
+        }
         guard let root = try graph.principled() else {
             losses.append("Material \(material.name): its output is not a single Principled BSDF. Viewport factors transfer.")
             return
         }
-        let grouped = try root.usesGroups() ? record.surface() : nil
+        let grouped = try root.usesGroups() ? record.surface(root:root.record,address:root.address) : nil
         graph.scalarGroups = grouped?.scalars ?? [:]
         try read(root,graph,blended:blended)
         if let grouped { retainGroupIfEquivalent(grouped.graph) }
@@ -299,19 +303,27 @@ extension BlendSurfaceRecord {
     private final class Graph {
         private let archive: BlendArchive
         private var links = [UInt64:BlendRecord]()
-        private var outputs = [BlendRecord]()
+        private var surfaceLinks = [BlendRecord]()
+        let competingTargets: Bool
         var notes = [String:String]()
         var scalarGroups = [UInt64:Double]()
 
         init(_ tree: BlendRecord) throws {
             archive = tree.archive
+            // A disconnected output can be active. Different engine targets
+            // can also resolve to different outputs even with one active bit.
+            let outputs = try tree.list("nodes",expected:"bNode",limit:100_000).filter {
+                try $0.1.string("idname") == "ShaderNodeOutputMaterial"
+            }
+            competingTargets = try Set(outputs.map { try $0.1.short("custom1") }).count > 1
+            let active = try outputs.filter { try $0.1.int("flag") & 64 != 0 }
+            let selected = try active.count == 1 && active[0].1.int("flag") & 512 == 0 ? active[0].0 : nil
             for (_,link) in try tree.list("links",expected:"bNodeLink",limit:100_000) {
                 // A muted link behaves like an unconnected socket.
                 guard try link.int("flag") & 16 == 0 else { continue }
                 links[try link.pointer("tosock")] = link
-                let to = try archive.record(link.target("tonode"))
-                if try to.string("idname") == "ShaderNodeOutputMaterial",
-                   try archive.record(link.target("tosock")).string("name") == "Surface" { outputs.append(link) }
+                if try link.pointer("tonode") == selected,
+                   try archive.record(link.target("tosock")).string("name") == "Surface" { surfaceLinks.append(link) }
             }
         }
 
@@ -336,11 +348,7 @@ extension BlendSurfaceRecord {
         }
 
         func principled() throws -> Node? {
-            // Several outputs can exist. Blender renders the one marked active.
-            let active = try outputs.count == 1 ? outputs : outputs.filter {
-                try archive.record($0.target("tonode")).int("flag") & 64 != 0
-            }
-            guard active.count == 1, let from = try source(of:active[0].pointer("tosock"))?.node,
+            guard surfaceLinks.count == 1, let from = try source(of:surfaceLinks[0].pointer("tosock"))?.node,
                   from.idname == "ShaderNodeBsdfPrincipled", try from.record.int("flag") & 512 == 0 else { return nil }
             return from
         }

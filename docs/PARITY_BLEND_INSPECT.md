@@ -35,7 +35,9 @@ Use **File → Inspect Blender Project… → Convert to MacPoly…**, MCP `conv
 
 A four-input material graph would reset a nondefault IOR, transmission, emission, anisotropy or subsurface weight. In those cases the warning names the material and conversion copies the group's scalar into the editable material instead. Muted or animated groups and mismatched group outputs stay in Blender. Unsupported linked inputs such as a driven IOR are reported separately.
 
-The following CPU check creates and reopens nine materials in Blender, compares five sets of constant inputs against exact values, and checks the warnings, approval gate and saved packages through the CLI, MCP and Python. It does not render the materials.
+Conversion follows the active Material Output even when other outputs have connected surfaces. If its Surface is disconnected or its link is muted, conversion reports the loss and uses the viewport factors. Different render targets, such as All and Cycles, can select different outputs. Conversion reports that ambiguity and keeps the viewport factors. A single Cycles target still transfers its supported surface.
+
+The following CPU check creates and reopens sixteen materials in Blender, compares eight sets of constant inputs against exact values, and checks the warnings, approval gate and saved packages through the CLI, MCP and Python. It does not render the materials.
 
 ```sh
 python3 -B Scripts/Parity/production_material.py \
