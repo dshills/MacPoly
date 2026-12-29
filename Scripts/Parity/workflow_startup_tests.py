@@ -68,6 +68,17 @@ class Startup(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Mixed setup timing"):
             self.compare()
 
+    def test_frame_and_verification_must_fit_setup(self):
+        path = self.runs[0] / self.scenes[0] / "startup.json"
+        record = json.loads(path.read_bytes())
+        for changes in (dict(frameSelection=0), dict(frameSelection=0.3, verificationHash=0.2)):
+            path.write_text(json.dumps(dict(record, **changes)))
+            with self.assertRaisesRegex(ValueError, "Invalid frame or hash"):
+                self.compare()
+        path.write_text(json.dumps(dict(record, frameSelection=0.1, verificationHash=0.1)))
+        with self.assertRaisesRegex(ValueError, "Mixed frame timing"):
+            self.compare()
+
     def test_draft_is_independent_of_refinement(self):
         draft = self.runs[1] / self.scenes[0] / "draft.png"
         draft.write_bytes(self.image[::-1])

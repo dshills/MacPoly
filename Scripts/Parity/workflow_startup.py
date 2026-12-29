@@ -40,7 +40,12 @@ def phases(raw, folder):
     read, editor = raw.get("packageRead"), raw.get("editorInit")
     if "packageRead" in raw or "editorInit" in raw:
         require(duration(read) and duration(editor) and read + editor <= setup, f"Invalid setup times in {folder}")
-    return dict(packageRead=read, editorInit=editor, entryToPanel=setup, panelToDraft=draft, entryToDraft=setup + draft,
+    frame, verification = raw.get("frameSelection"), raw.get("verificationHash")
+    if "frameSelection" in raw or "verificationHash" in raw:
+        require(all(map(duration, (read, editor, frame, verification))) and read + editor + frame + verification <= setup,
+                f"Invalid frame or hash timing in {folder}")
+    return dict(packageRead=read, editorInit=editor, frameSelection=frame, verificationHash=verification,
+                entryToPanel=setup, panelToDraft=draft, entryToDraft=setup + draft,
                 panelToRasterObservation=observed, observationToDraft=None if observed is None else draft - observed,
                 largestDraftPollGap=gap, draftToRefined=ready - draft, entryToRefined=setup + ready)
 
@@ -115,6 +120,7 @@ def analyze(reference, runs, scenes=SCENES):
     require(len({s["raw"]["shaderPreparation"] for s in samples}) == 1, "Mixed shader preparation modes")
     require(len({p["draftsChecked"] for p in projects.values()}) == 1, "Mixed draft coverage across projects")
     require(len({"editorInit" in s["raw"] for s in samples}) == 1, "Mixed setup timing coverage")
+    require(len({"frameSelection" in s["raw"] for s in samples}) == 1, "Mixed frame timing coverage")
     slowest = {}
     for k in ("entryToDraft", "panelToDraft", "entryToRefined", "largestDraftPollGap"):
         sample = max(samples, key=lambda s: s["phasesMS"][k])

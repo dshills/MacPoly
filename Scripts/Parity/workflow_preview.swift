@@ -26,6 +26,8 @@ struct PreviewWorkflow {
         let untilPanel: Double
         let packageRead: Double
         let editorInit: Double
+        let frameSelection: Double
+        let verificationHash: Double
         let rasterReadyAtPanel: Bool
         let firstRasterObservation: Double?
         let largestDraftPollGap: Double
@@ -116,7 +118,9 @@ struct PreviewWorkflow {
         let editor = DocumentEditorState(initialSnapshot: scene)
         let setup = now() - opening
         let frame = name == "Mira" ? 40 : name == "Autumn" ? 10 : 0
+        let selectStart = now()
         editor.currentFrame = frame
+        let frameSelection = now() - selectStart
         var reference: String?
         func makeCommand() throws -> DocumentCommand {
             var changes = [DocumentCommand]()
@@ -173,7 +177,9 @@ struct PreviewWorkflow {
         defer { session.stop(); window.orderOut(nil) }
         var samples = [Sample]()
         var changed: String?
+        let hashStart = now()
         let before = editor.snapshot.semanticHash()
+        let verificationHash = now() - hashStart
         let startupOnly = ProcessInfo.processInfo.environment["MACPOLY_BENCH_STARTUP"] == "1"
         let device = startupOnly ? MTLCreateSystemDefaultDevice() : nil
         let rasterReady = startupOnly && MetalViewportRenderer.canDrawNow(device: device)
@@ -250,6 +256,7 @@ struct PreviewWorkflow {
                 try data.write(to: out.appendingPathComponent("draft.png"), options: .withoutOverwriting)
                 let record = Startup(scene: name, shaderPreparation: prepare, untilPanel: untilPanel,
                                      packageRead: read, editorInit: setup,
+                                     frameSelection: frameSelection, verificationHash: verificationHash,
                                      rasterReadyAtPanel: rasterReady, firstRasterObservation: rasterTime,
                                      largestDraftPollGap: largestGap, draft: draft, ready: elapsed)
                 try JSONEncoder().encode(record).write(to: out.appendingPathComponent("startup.json"),
