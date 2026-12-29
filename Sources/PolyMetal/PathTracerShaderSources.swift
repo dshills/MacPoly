@@ -3878,17 +3878,19 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     }
 }
 
-// A secondary ray may still carry the within flag when it reaches a
-// different object. Only compare interiors sharing the same directed edge.
-// Reversed edges describe a seam and must keep the original exit choice.
-inline void ptDirectedLayers(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+// Secondary rays replay either directed edges or isolated mixed interiors.
+// Within rays only compare directed edges. Share the bounded query and
+// avoid duplicating traversal state for mutually exclusive cases.
+inline void ptSecondaryLayers(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
                                 PTSubmeshMeta sm, device const PTMaterial* materials, device const PTVertex* verts,
                                 device const uint* indices, device const PTSubmeshMeta* submeshes,
-                                thread intersector<triangle_data, instancing>::result_type& hit) {
+                                bool allowMixed, thread intersector<triangle_data, instancing>::result_type& hit) {
     float2 uv = hit.triangle_barycentric_coord;
     float weight = ptEdgeWeight(uv);
-    if (weight <= 1e-6f || weight > 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes) ||
-        (materials[sm.materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) return;
+    bool mixed = weight > 0.001f;
+    if (mixed ? (!allowMixed || !ptMixedCandidate(sm, hit.primitive_id, submeshes))
+              : (weight <= 1e-6f || ptOverlaps(sm, hit.primitive_id, submeshes))) return;
+    if ((materials[sm.materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) return;
     uint depth = as_type<uint>(hit.distance);
     r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
     r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
@@ -3897,6 +3899,30 @@ inline void ptDirectedLayers(ray r, instance_acceleration_structure tlas, device
     rules.force_opacity(forced_opacity::non_opaque);
     intersection_query<triangle_data, instancing> q;
     q.reset(r, tlas, 0xFFu, rules);
+    if (mixed) {
+        uint other = 0xffffffffu;
+        float2 alternateUV = 0;
+        bool observed = false;
+        while (q.next()) {
+            if (q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
+                as_type<uint>(q.get_candidate_triangle_distance()) != depth) continue;
+            uint id = q.get_candidate_primitive_id();
+            if (id == hit.primitive_id) { observed = true; continue; }
+            if (other != 0xffffffffu) return;
+            other = id;
+            alternateUV = q.get_candidate_triangle_barycentric_coord();
+        }
+        if (!observed || other == 0xffffffffu || ptEdgeWeight(alternateUV) <= 0.001f ||
+            !ptMixedCandidate(sm, other, submeshes) ||
+            ptOverlaps(sm, other, submeshes) == ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+        float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
+        float there = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, other);
+        if (there < here || (there == here && isfinite(there) && other < hit.primitive_id)) {
+            hit.primitive_id = other;
+            hit.triangle_barycentric_coord = alternateUV;
+        }
+        return;
+    }
     uint seed = hit.primitive_id, corner = ptOppositeCorner(uv);
     uint i = sm.indexOffset + 3u * seed;
     while (q.next()) {
@@ -3917,45 +3943,6 @@ inline void ptDirectedLayers(ray r, instance_acceleration_structure tlas, device
             hit.primitive_id = id;
             hit.triangle_barycentric_coord = other;
         }
-    }
-}
-
-// A primitive marked for coplanar stacks can intersect an unmarked face
-// elsewhere. On a reflected ray the traversal can return either at the same
-// Float depth. Resolve only an isolated interior pair before processing the
-// stack. The normal stack rules still own same-plane hits and transparency.
-inline void ptMixedInterior(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
-                            PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
-                            device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
-    if (!ptMixedCandidate(sm, hit.primitive_id, submeshes)) return;
-    uint depth = as_type<uint>(hit.distance);
-    r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
-    r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
-    intersection_params rules;
-    rules.assume_geometry_type(geometry_type::triangle);
-    rules.force_opacity(forced_opacity::non_opaque);
-    intersection_query<triangle_data, instancing> q;
-    q.reset(r, tlas, 0xFFu, rules);
-    uint other = 0xffffffffu;
-    float2 uv = 0;
-    bool observed = false;
-    while (q.next()) {
-        if (q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
-            as_type<uint>(q.get_candidate_triangle_distance()) != depth) continue;
-        uint id = q.get_candidate_primitive_id();
-        if (id == hit.primitive_id) { observed = true; continue; }
-        if (other != 0xffffffffu) return;
-        other = id;
-        uv = q.get_candidate_triangle_barycentric_coord();
-    }
-    if (!observed || other == 0xffffffffu || ptEdgeWeight(uv) <= 0.001f ||
-        !ptMixedCandidate(sm, other, submeshes) ||
-        ptOverlaps(sm, other, submeshes) == ptOverlaps(sm, hit.primitive_id, submeshes)) return;
-    float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
-    float there = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, other);
-    if (there < here || (there == here && isfinite(there) && other < hit.primitive_id)) {
-        hit.primitive_id = other;
-        hit.triangle_barycentric_coord = uv;
     }
 }
 
@@ -5290,11 +5277,9 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
-                        if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f)
-                            ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
-                    } else if (within && crossings == 0u) {
-                        ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
+                    if (crossings == 0u && (within || bounce > 0u))
+                        ptSecondaryLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, false, hit);
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
                     hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -5319,15 +5304,9 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
-                        if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) > 0.001f) {
-                            if (kSettleTies && (materials[submeshes[hitSubmeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
-                                ptMixedInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
-                        } else if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) > 1e-6f) {
-                            ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
-                        }
-                    } else if (within && crossings == 0u && maskStep == 0u) {
-                        ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
+                    if (maskStep == 0u && crossings == 0u && (within || bounce > 0u))
+                        ptSecondaryLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, kSettleTies && !within, hit);
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
                         if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
@@ -8389,17 +8368,11 @@ kernel void wf_settle_ties(
         uint submeshIdx = instances[instIdx].submeshBaseIndex + geomIdx;
         // Match the row kernel. Portal crossings occupy bits 13 through 16.
         // Within rays use the narrower directed-layer rule.
-        if (maskStep == 0u && (pathRng[pathId].w & (kWFFlagWithin | (15u << 13u))) == 0u) {
-            ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
-            if (ptEdgeWeight(hit.triangle_barycentric_coord) > 0.001f) {
-                // This replay kernel is specialized only on alpha. The candidate mask controls the search.
-                if ((materials[submeshes[submeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
-                    ptMixedInterior(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
-            } else if (ptEdgeWeight(hit.triangle_barycentric_coord) > 1e-6f) {
-                ptDirectedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
-            }
-        } else if (maskStep == 0u && (pathRng[pathId].w & (15u << 13u)) == 0u) {
-            ptDirectedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
+        if (maskStep == 0u && (pathRng[pathId].w & (15u << 13u)) == 0u) {
+            bool within = (pathRng[pathId].w & kWFFlagWithin) != 0u;
+            if (!within)
+                ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
+            ptSecondaryLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, !within, hit);
         }
         if (!passed && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
         if (tie > 0.0f) {

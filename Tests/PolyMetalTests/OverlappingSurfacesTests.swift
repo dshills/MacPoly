@@ -108,7 +108,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             r.direction = float3(0, 0, -1);
         """
         let call = transmitted
-            ? "ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);"
+            ? "ptSecondaryLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, false, hit);"
             : "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
         let forced = """
         {
@@ -247,7 +247,7 @@ final class OverlappingSurfacesTests: XCTestCase {
         // In a single slot both faces enter the ray. Supply the actual
         // barycentrics for either initial primitive. The query still tests
         // the other face against the acceleration structure.
-        let secondary = "ptMixedInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
+        let secondary = "ptSecondaryLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, true, hit);"
         let forceEither = """
         {
             hit.primitive_id = gid.y & 1u;
