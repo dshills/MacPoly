@@ -1095,11 +1095,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.looksForShine = smoke == nil && (look != nil || clearMirrors)
-            if solidMirror != nil, let mirrors = look?.pipelines(stage: stage != nil, painted: false, soft: soft,
-                                                                 varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
-                let colored = painted == nil ? nil : look?.pipelines(stage: stage != nil, painted: true, soft: soft,
-                                                                      varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil)
-                binder.mirrors = ((mirrors.opaque, mirrors.plain, mirrors.cutout), colored.map { ($0.opaque, $0.plain, $0.cutout) })
+            if solidMirror != nil, let look {
+                let onStage = stage != nil, variedCopies = maps.hasVariedCopies, lamps = castLamps != nil
+                binder.mirrors = .init(canPaint: painted != nil) { hasColors in
+                    guard let variant = look.pipelines(stage: onStage, painted: hasColors, soft: soft, varied: variedCopies,
+                                                       rippled: rippled, wet: wet, softSun: softSun, lamps: lamps) else { return nil }
+                    return (variant.opaque, variant.plain, variant.cutout)
+                }
             }
         } else if let painted {
             binder.pipelines = (surface.blended, surface.blended, surface.blended)

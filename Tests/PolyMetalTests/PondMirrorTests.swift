@@ -13,6 +13,44 @@ import XCTest
 /// A pond with ripples, a hut and trees beside it. Set MACPOLY_POND_PICTURES to a folder to keep pictures without and with mirrors.
 /// MACPOLY_POND_SIZE sets their width, 1280 if left out. Traces no rays.
 final class PondMirrorTests: XCTestCase {
+    func testMirrorVariantsFollowOnlyShinyBindings() {
+        var requests = [Bool]()
+        let variants = SolidMirrorVariants<String>(canPaint: true) { painted in
+            requests.append(painted)
+            return painted ? "painted" : "plain"
+        }
+        XCTAssertNil(variants.resolve(isShiny: nil, hasColors: true))
+        XCTAssertNil(variants.resolve(isShiny: false, hasColors: false))
+        XCTAssertTrue(requests.isEmpty)
+        for _ in 0..<2 {
+            XCTAssertEqual(variants.resolve(isShiny: true, hasColors: true), "painted")
+        }
+        XCTAssertEqual(requests, [true])
+        for _ in 0..<2 {
+            XCTAssertEqual(variants.resolve(isShiny: true, hasColors: false), "plain")
+        }
+        XCTAssertEqual(requests, [true, false])
+    }
+
+    func testMirrorVariantFallbackAndRetryNextPass() {
+        var requests = [Bool]()
+        func pass(canPaint: Bool) -> SolidMirrorVariants<String> {
+            SolidMirrorVariants(canPaint: canPaint) { painted in
+                requests.append(painted)
+                return requests.count == 1 ? nil : "ready"
+            }
+        }
+        let first = pass(canPaint: true)
+        XCTAssertNil(first.resolve(isShiny: true, hasColors: false))
+        XCTAssertNil(first.resolve(isShiny: true, hasColors: false))
+        XCTAssertEqual(first.resolve(isShiny: true, hasColors: true), "ready")
+        XCTAssertEqual(requests, [false, true])
+        let next = pass(canPaint: false)
+        XCTAssertEqual(next.resolve(isShiny: true, hasColors: false), "ready")
+        XCTAssertNil(next.resolve(isShiny: true, hasColors: true))
+        XCTAssertEqual(requests, [false, true, false])
+    }
+
     private func pond(eye: SIMD3<Double>, target: SIMD3<Double>, ripples: Double = 0.35, floorRoughness: Double? = nil) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty(name: "Pond")
         func add(_ object: SceneObject) {
