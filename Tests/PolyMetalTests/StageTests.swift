@@ -12,6 +12,28 @@ final class StageTests: XCTestCase {
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
     }
 
+    func testIncompleteRasterLibraryFallsBackBeforePipelineCreation() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+        let resources = root.appendingPathComponent("Contents/Resources")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let info = ["CFBundleIdentifier": "local.macpoly.stale." + UUID().uuidString, "CFBundlePackageType": "BNDL"]
+        try PropertyListEncoder().encode(info).write(to: root.appendingPathComponent("Contents/Info.plist"))
+        let stale = ShaderSources.macPolyShadersMSL.replacingOccurrences(of: "mirror_flat_kernel", with: "old_flat_kernel")
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        options.languageVersion = .version2_4
+        let old = try device.makeLibrary(source: stale, options: options)
+        XCTAssertTrue(old.functionNames.contains("old_flat_kernel"))
+        try stale.write(to: resources.appendingPathComponent("MacPolyShaders.metal"), atomically: true, encoding: .utf8)
+        let bundle = try XCTUnwrap(Bundle(url: root))
+        XCTAssertNotNil(bundle.url(forResource: "MacPolyShaders", withExtension: "metal"))
+        let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: bundle)
+        XCTAssertNotEqual(loaded.origin, .bundleMetalSource)
+        XCTAssertTrue(loaded.library.functionNames.contains("mirror_flat_kernel"))
+    }
+
     func testOrdinaryRenderDefersStageUntilFirstSharedRequest() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let catalog = try PipelineCatalog(device: device)
