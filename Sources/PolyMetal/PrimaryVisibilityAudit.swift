@@ -11,7 +11,7 @@ struct PrimaryVisibilityMismatch: LocalizedError {
         self.detail = detail
     }
 
-    var errorDescription: String? { "\(detail) No tile was published." }
+    var errorDescription: String? { "\(detail) This tile was not published." }
 }
 
 final class PrimaryVisibilityAudit {
@@ -30,9 +30,6 @@ final class PrimaryVisibilityAudit {
         buffer = storage
         self.pixels = pixels
     }
-
-    // Older histories could omit active samples after adaptive warmup.
-    static func checkpointSuffix(samples: Int) -> String { samples > 16 ? "-tail-v1" : "" }
 
     /// Only after a complete, successful replay. The GPU records an
     /// explicit stop for each converged pixel. Any active pixel keeps

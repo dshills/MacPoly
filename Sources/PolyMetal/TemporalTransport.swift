@@ -105,7 +105,7 @@ public enum TemporalTransport {
         let calibrated = opening.calibratedLighting || plan.calibrated
         // Use the same camera intersection rule for every shutter sample.
         let realistic = calibrated || opening.realisticSurfaces
-        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v19" : "v11")
+        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v20" : "v12")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         // A clear pane can enter the frame after the shutter opens.
         let cpuWindow = (calibrated || opening.realisticSurfaces) && plan.indirectClamp == nil
@@ -130,8 +130,7 @@ public enum TemporalTransport {
         }
         // Cameras can share opening matrices and move apart during the shutter.
         // A new prefix also excludes older checkpoints whose camera is unknown.
-        let tailKey = backend == "cpu" ? "" : PrimaryVisibilityAudit.checkpointSuffix(samples: (total + steps - 1) / steps)
-        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(tailKey)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height

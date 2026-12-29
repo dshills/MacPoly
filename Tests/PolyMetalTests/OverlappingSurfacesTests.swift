@@ -77,6 +77,11 @@ final class OverlappingSurfacesTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
         }
+        try checkCrossing(device, split: false)
+        try checkCrossing(device, split: true)
+    }
+
+    private func checkCrossing(_ device: MTLDevice, split: Bool) throws {
         // In the interior of both faces, one plane is at depth 2 and
         // the other is at 2 + x/16. The nearer face switches at x = 0.
         let vertices: [SIMD3<Double>] = [
@@ -84,12 +89,15 @@ final class OverlappingSurfacesTests: XCTestCase {
             [0, 3, -2], [-2, -2, -2], [2, -2, -2]
         ]
         let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
-                                               faceVertexIndices: [0, 1, 2, 3, 4, 5]).get().mesh
+                                               faceVertexIndices: [0, 1, 2, 3, 4, 5], faceMaterialSlots: [0, split ? 1 : 0]).get().mesh
         var doc = DocumentSnapshot.makeEmpty(name: "Crossing")
-        let material = MaterialResource(name: "Matte")
+        var material = MaterialResource(name: "Matte")
+        material.baseColorFactor = [1, 0, 0, 1]
+        var flat = MaterialResource(name: "Flat")
+        flat.baseColorFactor = [0, 1, 0, 1]
         let object = SceneObject(name: "Panels", collectionID: doc.rootCollectionID,
-                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
-        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material),
+                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id, flat.id])))
+        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .createMaterial(material: flat),
             .addObject(object: object, mesh: mesh)], label: "Panels"), to: doc, selection: .init()).get().snapshot
         let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
             cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
@@ -102,9 +110,12 @@ final class OverlappingSurfacesTests: XCTestCase {
             r.origin = float3(gid.x == 1u ? -0x1p-21f : 0x1p-21f, 0.0f, 0.0f);
             r.direction = float3(0, 0, -1);
         """
-        let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
+        let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
         let forceSloped = """
         {
+            // When split, force either initial geometry. Both primitive IDs are zero.
+            hit.geometry_id = \(split ? "gid.y & 1u" : "0u");
+            hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + hit.geometry_id;
             hit.primitive_id = 0u;
             hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x == 2u ? 1u : 0u));
             hit.triangle_barycentric_coord = float2(1.0f / 3.0f);
@@ -126,6 +137,18 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertEqual(tile.normal[0].x, 0, accuracy: 0.001)
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
         XCTAssertGreaterThan(abs(tile.normal[2].x), 0.05)
+        if split {
+            let ids = scene.materials.keys.sorted()
+            for pixel in [0, 1, 2, 16, 17, 18] {
+                let nearFlat = pixel % 16 == 0 || pixel == 18
+                let winner = try XCTUnwrap(ids.firstIndex(of: nearFlat ? flat.id : material.id))
+                XCTAssertEqual(tile.passes["MaterialID"]?[pixel].x.bitPattern, UInt32(winner + 1))
+                XCTAssertEqual(tile.passes["ObjectID"]?[pixel].x.bitPattern, scene.instances.first?.pickID)
+                XCTAssertEqual(tile.depth[pixel], 2, accuracy: 1e-5)
+                XCTAssertEqual(tile.albedo[pixel].y > tile.albedo[pixel].x, nearFlat)
+                XCTAssertEqual(abs(tile.normal[pixel].x) < 0.001, nearFlat)
+            }
+        }
     }
 
     func testReflectedSharedEdgeFollowsRayOnBothSidesWithoutCoplanarLayers() throws {

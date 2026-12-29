@@ -236,8 +236,8 @@ final class PathTraceTileTests: XCTestCase {
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
         // Seed stale Metal tiles from before the camera depth correction at intersecting surfaces.
-        let (old, new) = cpu ? ("v5", "v6") : ("v10", "v11")
-        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v18", "v19")
+        let (old, new) = cpu ? ("v5", "v6") : ("v11", "v12")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v19", "v20")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [
@@ -253,7 +253,7 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
         if !cpu {
-            cases.append((false, false, false, new, new + "-tail-v1"))
+            cases.append((false, false, false, old + "-tail-v1", new))
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
             let realistic = newLit + "-surfaces"
@@ -265,7 +265,7 @@ final class PathTraceTileTests: XCTestCase {
         }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var settings = settings
-            if current.hasSuffix("-tail-v1") { settings.samplesPerPixel = temporal ? 33 : 17 }
+            if previous.hasSuffix("-tail-v1") { settings.samplesPerPixel = temporal ? 33 : 17 }
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
                 let bytes = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: Array(repeating: 1, count: 16 * 8 * 4))

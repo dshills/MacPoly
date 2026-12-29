@@ -108,14 +108,18 @@ final class PrimaryVisibilityTests: XCTestCase {
         \(marker)
         """
         let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: fault)
-        XCTAssertTrue(source.contains(fault))
+            .replacingOccurrences(of: "if (wroteAny) {", with: """
+                if (wroteAny && visibilityMode == 1u && params.width == 69u) return;
+                if (wroteAny) {
+                """)
+        XCTAssertTrue(source.contains(fault) && source.contains("params.width == 69u"))
         let options = MTLCompileOptions()
         options.languageVersion = .version3_1
         options.mathMode = .safe
         let broken = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
         let clean = try MetalPathTracer(device: device)
         let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
-        for (side, spp) in [(63, 17), (65, 33), (68, 20)] {
+        for (side, spp) in [(63, 17), (65, 33), (68, 20), (69, 1)] {
             let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 3, enableDenoiser: false)
             let plan = PathTraceTilePlan(width: side, height: side, sampleStart: 23)
             var reference: PathTraceTile?
@@ -147,6 +151,23 @@ final class PrimaryVisibilityTests: XCTestCase {
             }
             XCTAssertEqual(fresh.resumedTiles, 0)
         }
+    }
+
+    func testStrideChecksLastAbsoluteSampleBeforeRendering() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        let plan = PathTraceTilePlan(width: 16, height: 16, sampleStart: 16_777_213)
+        for step in [Int.min, -1, 0, 3, Int.max] {
+            XCTAssertThrowsError(try tracer.renderTiles(packet: packet, settings: settings, plan: plan, sampleStride: step) { _ in
+                XCTFail("Invalid sample stride reached the consumer")
+            }) { XCTAssertTrue($0.localizedDescription.contains("stride")) }
+        }
+        let valid = try tracer.renderTiles(packet: packet, settings: settings, plan: plan, sampleStride: 2) { _ in }
+        XCTAssertEqual(valid.completedTiles, 1)
     }
 
     func testEmptyWindowsRequireEveryPixelToStop() throws {

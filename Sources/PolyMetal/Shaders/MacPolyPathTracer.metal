@@ -3730,8 +3730,9 @@ inline float ptDepthCorrection(ray r, float at, device const PTInstanceMeta& ins
 }
 
 inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
-                         PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
+                         thread uint& part, device const PTMaterial* materials, device const PTVertex* verts, device const uint* indices,
                          device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
+    PTSubmeshMeta sm = submeshes[part];
     if (ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
     uint depth = as_type<uint>(hit.distance);
     r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
@@ -3742,13 +3743,26 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     intersection_query<triangle_data, instancing> q;
     q.reset(r, tlas, 0xFFu, rules);
     while (q.next()) {
-        uint id = q.get_candidate_primitive_id();
-        if (id == hit.primitive_id || q.get_candidate_instance_id() != hit.instance_id ||
-            q.get_candidate_geometry_id() != hit.geometry_id || as_type<uint>(q.get_candidate_triangle_distance()) != depth ||
-            ptEdgeWeight(q.get_candidate_triangle_barycentric_coord()) <= 0.001f || ptOverlaps(sm, id, submeshes)) continue;
+        uint id = q.get_candidate_primitive_id(), geometry = q.get_candidate_geometry_id();
+        if (q.get_candidate_instance_id() != hit.instance_id || geometry >= inst.submeshCount ||
+            (geometry == hit.geometry_id && id == hit.primitive_id) ||
+            as_type<uint>(q.get_candidate_triangle_distance()) != depth ||
+            ptEdgeWeight(q.get_candidate_triangle_barycentric_coord()) <= 0.001f) continue;
+        // Primitive indices start again at zero in each material slot.
+        // Do not displace a masked or blended layer before alpha testing.
+        uint candidate = inst.submeshBaseIndex + geometry;
+        PTSubmeshMeta otherMesh = submeshes[candidate];
+        if (ptOverlaps(otherMesh, id, submeshes)) continue;
+        if (candidate != part && kHasAlphaShadow &&
+            ((materials[sm.materialIndex].materialFlags | materials[otherMesh.materialIndex].materialFlags)
+                & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) continue;
         float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
-        float other = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, id);
-        if (other < here || (other == here && id < hit.primitive_id)) {
+        float other = ptDepthCorrection(r, hit.distance, inst, otherMesh, verts, indices, id);
+        bool earlier = geometry < hit.geometry_id || (geometry == hit.geometry_id && id < hit.primitive_id);
+        if (other < here || (other == here && earlier)) {
+            part = candidate;
+            sm = otherMesh;
+            hit.geometry_id = geometry;
             hit.primitive_id = id;
             hit.triangle_barycentric_coord = q.get_candidate_triangle_barycentric_coord();
         }
@@ -4904,6 +4918,10 @@ kernel void pathtrace_rows_kernel(
     shadowInter.force_opacity(forced_opacity::opaque);
     shadowInter.accept_any_intersection(true);
 
+    // A hit is not a completed sample. Keep the batch private until the
+    // accumulated beauty and all three guides have been written.
+    uint2 pending = uint2(0u);
+    if (kHasAudit && visibilityMode == 1u) pending = visibility[visibilityIndex];
     bool wroteAny = false;
     for (uint sIdx = 0u; sIdx < batchCount; ++sIdx) {
     const uint curSample = params.sampleIndex + sIdx;
@@ -4918,7 +4936,7 @@ kernel void pathtrace_rows_kernel(
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
         if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
-            if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, curSample);
+            if (kHasAudit && visibilityMode == 1u && pending.x == curSample) pending.x |= kPTStopped;
             break;
         }
     }
@@ -5060,7 +5078,7 @@ kernel void pathtrace_rows_kernel(
                     hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
                     if (!within && crossings == 0u) {
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
-                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     }
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
@@ -5085,7 +5103,7 @@ kernel void pathtrace_rows_kernel(
                     hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
                     if (!within && crossings == 0u && maskStep == 0u) {
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
-                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     }
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
@@ -5217,11 +5235,10 @@ kernel void pathtrace_rows_kernel(
                         ptVisibilityFault(visibilityStatus, didHit ? 2u : 3u, gid, sample);
                     return;
                 }
-                uint2 history = visibility[visibilityIndex];
-                if (sample != history.x)
+                if (sample != pending.x)
                     ptVisibilityFault(visibilityStatus, 4u, gid, sample);
-                if ((sample & 31u) == 0u) history.y = 0u;
-                visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
+                if ((sample & 31u) == 0u) pending.y = 0u;
+                pending = uint2(sample + 1u, pending.y | (didHit ? mask : 0u));
             }
         }
 
@@ -6474,6 +6491,7 @@ kernel void pathtrace_rows_kernel(
         aovAlbedo.write(accAlbedo, gid);
         aovNormal.write(accNormal, gid);
         aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
+        if (kHasAudit && visibilityMode == 1u) visibility[visibilityIndex] = pending;
     }
 }
 
@@ -7172,7 +7190,7 @@ kernel void wf_bounce0(
                         uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
                         if (pIter == 0u) {
-                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                             ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         }
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
@@ -7193,7 +7211,7 @@ kernel void wf_bounce0(
                         uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
                         if (pIter == 0u && maskStep == 0u) {
-                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                             ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         }
                         if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;

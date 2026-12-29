@@ -621,3 +621,19 @@ The Release probe used four alternating two-second trials on the 48 × 48 glass 
 | Horizontal grain | 0.00006271 | 0.00005984 |
 
 All four starting ranges had lower relative error. This is a small-scene measurement. For full frames, 48 Release launches of HypercarStudioReveal and CinematicWatchMacro at 1080p and 4K produced identical PNG bytes by scene and size. Each used four samples, four bounces, 256-pixel tiles and no denoising. Earlier timing attempts that retried a tile were excluded. The recovered images matched. Alternating executables introduced substantial startup variation, so report both the renderer's elapsed time and whole-process wall time.
+
+### Calibrated Watch material crossing
+
+At 1920 × 1080, pixel (393, 453), sample 38, two triangle interiors on object 15 report the same Metal depth word `409cd2da`. The M1 mini returned both materials across eight launches. The M4 Pro returned the farther material in all 24 launches. Double-precision plane intersections put submesh 24, triangle 482, material 9 at 4.90073882964 and submesh 25, triangle 83, material 12 at 4.90073907538. The correction compares each triangle using its own index buffer offsets. It keeps the depth, changes the winning material and excludes cutouts, blended layers and marked coplanar faces from cross-material comparisons.
+
+The probe checks the fixture identity, the winning material, the object and the reported depth. It also checks all 53 EXR channels across fresh launches. The analytic test in OverlappingSurfacesTests forces both possible starting faces and includes a one-step depth difference that must keep the original hit.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/reflected_samples.py "$cli" .build/watch-crossing --watch-crossing --repeats 23
+```
+
+### Adaptive verification
+
+Transport records an explicit stop when a pixel converges. It publishes a completed batch to visibility history after writing beauty, albedo, normal and depth. A dropped batch or a gap in the sample sequence triggers a retry. A second failure rejects that tile and prevents reuse through checkpoints. Fully stopped tiles can omit later windows after successful replay. A single active pixel preserves the next window. This optimization leaves denoiser halves and strided passes on their existing paths.

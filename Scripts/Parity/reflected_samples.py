@@ -1,4 +1,4 @@
-"""Repeat 4K Hypercar or Watch samples with Blender's bundled Python."""
+"""Repeat Hypercar or Watch samples with Blender's bundled Python."""
 import argparse
 import json
 import os
@@ -43,11 +43,14 @@ def decode(path):
         return bits
 
 
-def capture(cli, path, x, y, sample, scene):
+def capture(cli, path, x, y, sample, scene, crossing=False):
+    width, height, tile = (1920, 1080, 96) if crossing else (3840, 2160, 256)
     args = [cli, "render-tiles", ROOT / f"Examples/{scene}.macpoly",
-            "--engine", "metal", "--frame", "0", "--width", "3840", "--height", "2160",
-            "--crop", f"{x},{y},1,1", "--tile-size", "256", "--spp", "1", "--sample-start", str(sample),
+            "--engine", "metal", "--frame", "0", "--width", str(width), "--height", str(height),
+            "--crop", f"{x},{y},1,1", "--tile-size", str(tile), "--spp", "1", "--sample-start", str(sample),
             "--bounces", "4", "--passes", "--no-denoise", "--output", path, "--json"]
+    if crossing:
+        args.append("--calibrated")
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "HOME") if k in os.environ}
     with path.with_suffix(".json").open("xb") as stream, path.with_suffix(".log").open("xb") as log:
         subprocess.run(args, env=env, stdout=stream, stderr=log, check=True)
@@ -55,22 +58,22 @@ def capture(cli, path, x, y, sample, scene):
     require(receipt["command"] == "render" and receipt["exitCode"] == 0 and receipt["warnings"] == []
             and len(receipt["outputs"]) == 1 and receipt["outputs"][0]["kind"] == "exr",
             f"{path} unexpected render receipt or warnings")
-    validate(receipt, path, (1, 1), 256, False, sample, 1)
+    validate(receipt, path, (1, 1), tile, False, sample, 1)
     return receipt["documentHash"], decode(path)
 
 
-def run(cli, out, repeats, watch=False):
+def run(cli, out, repeats, watch=False, crossing=False):
     require(repeats >= 1, "At least one repeat is required")
     out.mkdir(parents=True, exist_ok=False)
-    scene = "CinematicWatchMacro" if watch else "HypercarStudioReveal"
-    samples = WATCH if watch else SAMPLES
+    scene = "CinematicWatchMacro" if watch or crossing else "HypercarStudioReveal"
+    samples = ((393, 453, 38),) if crossing else WATCH if watch else SAMPLES
     report = dict(scene=scene, cliSHA256=file_hash(cli), repeats=repeats, channels=len(CHANNELS), samples=[])
     surfaces = {}
     for x, y, sample in samples:
         changes = {}
         for index in range(repeats + 1):
             path = out / f"{x}-{y}-s{sample}-{index}.exr"
-            document, bits = capture(cli, path, x, y, sample, scene)
+            document, bits = capture(cli, path, x, y, sample, scene, crossing)
             require(report.setdefault("documentHash", document) == document, f"{path} document changed")
             if index == 0:
                 baseline = bits
@@ -90,7 +93,14 @@ def run(cli, out, repeats, watch=False):
     require(file_hash(cli) == report["cliSHA256"], "CLI changed")
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     require(not any(row["changedBits"] for row in report["samples"]),
-            f"Nonrepeatable 4K passes, see {out / 'report.json'}")
+            f"Nonrepeatable passes, see {out / 'report.json'}")
+
+    if crossing:
+        # A consistently wrong winner also passes a repeat-only test.
+        require(report["documentHash"] == "85b09fc990b2be8ad37394d34977ccb05d839dd35b2800979d6dc46bd4b511c1",
+                "Watch fixture changed. Recheck the two planes before updating the expected hit.")
+        require((baseline["ViewLayer.ObjectID.ID"], baseline["ViewLayer.MaterialID.ID"], baseline["ViewLayer.Depth.Z"])
+                == ("0000000f", "00000009", "409cd2da"), "Expected the nearer Watch material at the crossing")
 
 
 if __name__ == "__main__":
@@ -98,6 +108,8 @@ if __name__ == "__main__":
     parser.add_argument("cli", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--repeats", type=int, default=7, help="Fresh launches after each initial sample")
-    parser.add_argument("--watch", action="store_true", help="Check all four samples of both variable Watch pixels")
+    scene = parser.add_mutually_exclusive_group()
+    scene.add_argument("--watch-crossing", action="store_true", help="Check the calibrated 1080p Watch material tie")
+    scene.add_argument("--watch", action="store_true", help="Check all four samples of both variable Watch pixels")
     args = parser.parse_args()
-    run(args.cli.resolve(), args.out.resolve(), args.repeats, args.watch)
+    run(args.cli.resolve(), args.out.resolve(), args.repeats, args.watch, args.watch_crossing)

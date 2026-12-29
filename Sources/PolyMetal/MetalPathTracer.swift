@@ -595,6 +595,11 @@ public final class MetalPathTracer: @unchecked Sendable {
         guard !isCancelled() else { throw CancellationError() }
         let settings = settings.focused(by: packet.activeCamera)
         try plan.validate(settings: settings)
+        // Check the last absolute sample without overflowing on caller input.
+        guard (1...16_777_216).contains(sampleStride),
+              settings.samplesPerPixel - 1 <= (16_777_215 - plan.sampleStart) / sampleStride else {
+            throw PolyCoreError.invalidOperation("Invalid tile sample stride or range.")
+        }
         try plan.transport.validate(packet: packet)
         guard !packet.hasBlockingErrors else {
             throw PolyMetalError.commandExecutionFailed("The evaluated frame has blocking diagnostics.")
@@ -642,10 +647,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         // A composite traces each denoiser half separately. Match HalfTracer's FP32 accumulation
         // before storing its half-float albedo and normal guides, including when exporting passes.
         let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
-        let tailKey = PrimaryVisibilityAudit.checkpointSuffix(samples: settings.samplesPerPixel)
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v19" : (packet.realisticSurfaces ? "v19-surfaces" : "v11"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(tailKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v20" : (packet.realisticSurfaces ? "v20-surfaces" : "v12"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
