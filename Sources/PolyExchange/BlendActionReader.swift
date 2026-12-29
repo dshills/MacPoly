@@ -585,6 +585,16 @@ extension BlendArchive {
     static let compactPreferEndingStrip = 1 << 30
     // Compact NlaStrip only. The rate itself is the saved scene rate.
     static let compactRepeatClock = 1 << 30
+
+    /// Blender evaluates the action span and scale in single precision.
+    /// A five-frame action scaled by 0.8 has exactly four display frames
+    /// per cycle there. Promoting the scale before multiplying loses that.
+    static func matchesRepeatGrid(start:Double, end:Double, first:Double, last:Double,
+                                  scale:Double, count:Double) -> Bool {
+        let cycle = Double((Float(last) - Float(first)) * Float(scale))
+        return cycle > 0 && start * 4 == (start * 4).rounded() &&
+            cycle * 4 == (cycle * 4).rounded() && end - start == cycle * count
+    }
 }
 
 private extension BlendArchive {
@@ -681,12 +691,8 @@ private extension BlendArchive {
                 var strip = ActionStrip(clip:source,start:from,end:to,repeats:Int(count),reversed:flags & 2048 != 0,
                                         mix:mixes[mode],blendIn:fadeIn,blendOut:fadeOut)
                 if upstream {
-                    // Do not infer an integer cycle from a rounded subframe
-                    // or an imprecise scale that only passed timing tolerance.
                     if count > 1, !TimeClock.ticksPerSecond.isMultiple(of: Int64(fps)),
-                       start == start.rounded(), end == end.rounded(),
-                       (end-start).truncatingRemainder(dividingBy:count) == 0,
-                       end-start == (last-first)*scale*count {
+                       Self.matchesRepeatGrid(start:start,end:end,first:first,last:last,scale:scale,count:count) {
                         strip.repeatFrameRate = fps
                     }
                 } else if flags & Self.compactRepeatClock != 0 {

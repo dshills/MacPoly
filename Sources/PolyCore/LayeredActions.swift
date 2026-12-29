@@ -115,7 +115,7 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
     public var sourceStart: Int64
     public var sourceEnd: Int64
     public var repeats: Int
-    /// Original Blender display clock for whole-frame repeats whose frame
+    /// Original Blender display clock for quarter-frame repeats whose frame
     /// length is fractional in native ticks. Native strips omit this.
     public var repeatFrameRate: Int?
     public var reversed: Bool
