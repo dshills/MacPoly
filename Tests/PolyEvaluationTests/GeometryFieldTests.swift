@@ -31,6 +31,32 @@ final class GeometryFieldTests: XCTestCase {
         XCTAssertEqual(try context.adapt(.floats([7, 8]), from: .face, to: .vertex), .floats([7, 7.5, 7.5, 8, 0]))
     }
 
+    func testConstantFieldsMatchDenseAtVerticesWithNoContributors() throws {
+        let loose = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                                faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let triangle = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 2, 0]],
+                                                   faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let values: [(NodeValue, NodeValue)] = [
+            (.int(-7), .int(0)), (.bool(true), .bool(false)),
+            (.vec3([2, -1, 0.5]), .vec3(.zero)), (.color([2, -1, 0.5, 0.625]), .color(.zero))
+        ]
+        for mesh in [loose, triangle, MeshHandle.cube()] {
+            let context = GeometryFieldContext(mesh: mesh)
+            for source in [GeometryFieldDomain.face, .corner, .edge] {
+                let count = try context.ids(source).count
+                for (value, zero) in values {
+                    let uniform = try context.adapt(.uniform(value), from: source, to: .vertex)
+                    let column = try FieldColumn.make(XCTUnwrap(value.fieldType), count: count) { _ in value }
+                    let dense = try context.adapt(column, from: source, to: .vertex)
+                    let expected = (0..<mesh.vertexCount).map { mesh === loose || (mesh === triangle && $0 == 3) ? zero : value }
+                    XCTAssertEqual(expected.indices.map { dense[$0] }, expected, source.rawValue)
+                    XCTAssertEqual(expected.indices.map { uniform[$0] }, expected, source.rawValue)
+                    XCTAssertEqual(uniform.isUniform, mesh !== triangle)
+                }
+            }
+        }
+    }
+
     func testFaceAndEdgeSupportAreDistinctOnAWire() throws {
         // As in ModifierResourceTests, keep a valid wire in a v1 mesh directory.
         // Leave the third vertex isolated and validate the fixture on decode.
@@ -58,6 +84,10 @@ final class GeometryFieldTests: XCTestCase {
         }
         XCTAssertEqual(try context.adapt(constant, from: .edge, to: .vertex), .floats([7, 7, 7, 7, 7, 0]))
         XCTAssertEqual(try context.adapt(constant, from: .vertex, to: .edge), constant)
+        let tint = SIMD4<Double>(0.25, 0.5, 0.75, 1)
+        XCTAssertEqual(try context.adapt(.uniform(.color(tint)), from: .corner, to: .edge), .colors([tint, tint, tint, .zero]))
+        XCTAssertEqual(try context.adapt(.uniform(.bool(true)), from: .face, to: .edge), .bools([true, true, true, false]))
+        XCTAssertEqual(try context.adapt(.uniform(.int(-2)), from: .edge, to: .vertex), .ints([-2, -2, -2, -2, -2, 0]))
     }
 
     func testUniformFloatsStayCompactWithCompleteSupport() throws {

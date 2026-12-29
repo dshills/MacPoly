@@ -183,6 +183,12 @@ Run `bash Scripts/Parity/object_info.sh <fresh-output-directory> <MacPoly-build-
 
 Against Blender 5.3.0 build `02f0899d78e3`, the Debug evaluator at `487acd8f4` matched 12 of 24 cases. All 12 isolated-vertex cases lost their vertices. After the fix all 24 cases matched, with 96 output vertices and a maximum host-local difference of 0.000001438 model units. The maximum world error was 0.000000160 for MacPoly and 0.000001383 for Blender. The tolerance was 0.00001. The comparison checks vertex order, positions and counts. Shading, separate transform outputs and nested instance behavior remain open.
 
+### Transferring attributes to isolated vertices
+
+When a face, corner or edge field is read on vertices, only connected elements contribute. Isolated vertices get zero, false, the zero vector or transparent black. A wire edge contributes to its endpoints but has no incident face or corner. These rules apply to constant fields and individually stored rows alike.
+
+The [join and realization regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) uses two triangles, each with a fourth vertex off the triangle. One branch stores a constant face tint and the other a vertex tint. Joining the branches directly or realizing them as instances must leave the isolated vertex on the face branch transparent. The vertex branch keeps its tint on all four vertices. The [field tests](../Tests/PolyEvaluationTests/GeometryFieldTests.swift) also cover wires, meshes without any faces and fully connected cubes.
+
 ### Mirrored Object Info winding
 
 The same command writes `after-volumes.json` and, if a baseline is supplied, `before-volumes.json`. It checks all 24 distinct cases, including the vertex, edge, face and corner counts. For the 12 solids it also reads the actual face loops in each tool. Cyclic shifts of a triangle preserve its winding. Reversing just some faces fails the check.
