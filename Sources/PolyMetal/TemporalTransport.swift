@@ -105,7 +105,7 @@ public enum TemporalTransport {
         let calibrated = opening.calibratedLighting || plan.calibrated
         // Use the same camera intersection rule for every shutter sample.
         let realistic = calibrated || opening.realisticSurfaces
-        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v24" : "v16")
+        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v25" : "v17")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         // A clear pane can enter the frame after the shutter opens.
         let cpuWindow = (calibrated || opening.realisticSurfaces) && plan.indirectClamp == nil
