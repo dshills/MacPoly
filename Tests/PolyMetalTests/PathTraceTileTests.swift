@@ -458,6 +458,7 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
         if !cpu {
+            cases.append((false, false, false, temporal ? new : new + "-film-v1", new + "-film-v2"))
             cases.append((false, false, false, "v11-tail-v1", new))
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
@@ -470,6 +471,11 @@ final class PathTraceTileTests: XCTestCase {
         }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var settings = settings
+            if current.hasSuffix("-film-v2") {
+                settings.enableDenoiser = true
+                settings.enableAOVExport = false
+                settings.samplesPerPixel = temporal ? 3 : 2
+            }
             if previous.hasSuffix("-tail-v1") { settings.samplesPerPixel = temporal ? 33 : 17 }
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
@@ -507,7 +513,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1", "-film-v1", "-film-v2"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 

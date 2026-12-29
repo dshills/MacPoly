@@ -120,6 +120,29 @@ final class FilmDenoiserTests: XCTestCase {
         XCTAssertLessThan(result[32 * width + 60].x, 2)
     }
 
+    /// Identical light over correlated guide channels has an exact constant solution.
+    /// A near-singular half-precision fit used to turn isolated pixels black.
+    func testConstantLightAcrossCorrelatedGuides() throws {
+        let side = 160, count = side * side
+        var input = FilmHalf(color: .init(repeating: [0.25, 0.25, 0.25, 1], count: count),
+                             albedo: .init(repeating: .zero, count: count),
+                             normal: .init(repeating: [0, 0, 1, 0], count: count),
+                             depth: .init(repeating: 4, count: count))
+        for y in 0..<16 { for x in 0..<16 {
+            let t = Float(16 * y + x + 1) / 512
+            input.albedo[(10 * y + 5) * side + 10 * x + 5] = [t, t, t, 1]
+        } }
+        let denoiser = try FilmDenoiser()
+        for radius in [4, 5] { // cooperative and general kernels
+            var settings = FilmDenoiserSettings()
+            settings.windowRadius = radius
+            let result = try denoiser.denoise(input, input, width: side, height: side, settings: settings,
+                                             scale: FilmScale(gain: 4, distance: 4))
+            XCTAssertEqual(result.count, count)
+            XCTAssertTrue(result.allSatisfy { simd_distance($0, [0.25, 0.25, 0.25, 1]) < 0.001 }, "radius \(radius)")
+        }
+    }
+
     func testBadNumbersAndSizes() throws {
         var a = scene(noise: 0.2, seed: 1)
         let b = scene(noise: 0.2, seed: 2)
