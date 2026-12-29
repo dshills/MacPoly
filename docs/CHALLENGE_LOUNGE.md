@@ -26,3 +26,23 @@ The Debug CLI from `ee0c3f245` ran against the example on `8196e738a` on an M4 P
 FFmpeg decodes each PNG independently. The check applies Rec. 709 weights to the encoded RGB samples. Each step must reduce mean luma by more than 1% and darken more than 5% of pixels by at least one code value. Replaying an identical frame and reversing each pair both failed these checks.
 
 The final frame was 37.73% darker overall. All three frames show visible sampling noise. This tests the direction of the lighting response and preservation of the scene. Physical illuminance, final-quality convergence, Cycles agreement, UI and scripting remain unverified. The single-run times include startup and may include shader compilation.
+
+## Repeating a near-edge camera hit
+
+On the M1 mini at 1600 × 900, pixel (706, 493), zero-based sample 5 alternated between two book surfaces even at one bounce without denoising. In 16 independent EXR captures the flat cover won ten times and the angled spine six. The object, cloth, depth and albedo matched. Twenty-two of the 53 channels varied. Deterministic Swift hashing did not remove the variation.
+
+The two triangles start on the same directed edge. Both interior weights are below 0.001 and above 0.000001. The original interior comparison skipped both and the shared seam check expected reversed endpoints. The measured Metal depth was identical. Using the captured ray and vertices in double precision puts the angled spine 0.75134 micrometres closer. The primary hit comparison now handles that pair at equal reported depth in the same geometry. Reversed edges, masked layers, other instances and distinct depths retain their existing handling.
+
+Run from the checkout with a built CLI and a free Metal GPU. The Swift command independently intersects the captured geometry. The Python probe uses a fresh process per EXR, checks the expected hit and compares all decoded words across the 17 × 17 crop. The two negative tests cover a consistently wrong surface and changes away from the center.
+
+```sh
+xcrun swift Scripts/Parity/reflections.swift
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/challenge_lounge_seam_tests.py
+"$py" -B Scripts/Parity/challenge_lounge_seam.py "$cli" .build/lounge-seam --launches 24
+python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/lounge-full --scene Lounge
+python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/lounge-raw --scene Lounge --no-denoise
+```
+
+The candidate shader on the mini returned the nearer spine on 24 of 24 launches with identical decoded channels throughout the crop. A different CPU sample hit another material. CPU and Metal ray sequences need to be aligned before treating these as the same ray.

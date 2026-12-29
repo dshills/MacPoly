@@ -253,3 +253,23 @@ do {
     print("Hypercar 1880,1439 sample 1, entry 2434 before exit 2425, camera errors",
           length(old - unit), length(corrected - unit))
 }
+
+// MidCenturyLounge at 1600 x 900, (706,493), sample 5. Both camera hits
+// report 7.053152561187744 on M1. The two faces start in the same direction
+// at a shared edge. They overlap in projection, unlike a manifold seam.
+do {
+    let direction = Vector(SIMD3<Float>(-0.13545021414756775, -0.11544425785541534, -0.9840355515480042))
+    let translation = Vector(SIMD3<Float>(-1, -0.9649999737739563, -7.03000020980835))
+    let a = Vector(SIMD3<Float>(0.044647205621004105, 0, 0.08944688737392426))
+    let b = Vector(SIMD3<Float>(0.044647205621004105, 0.21653245389461517, 0.08944688737392426))
+    let spine = Vector(SIMD3<Float>(0.05502871423959732, 0.21653245389461517, 0.09368952363729477))
+    let cover = Vector(SIMD3<Float>(0.04714720696210861, 0.21653245389461517, 0.08944688737392426))
+    let hits = [spine, cover].map { corner in
+        Face(id: corner == spine ? 1 : 17, vertices: [a, corner, b])
+            .intersectPlane(origin: -translation, direction: direction)
+    }
+    precondition(hits.allSatisfy { $0.facing < 0 && $0.leastWeight > 1e-6 && $0.leastWeight < 0.001 })
+    let gap = hits[1].distance - hits[0].distance
+    precondition(abs(hits[0].distance - 7.05315226891) < 1e-10 && (7.50e-7...7.52e-7).contains(gap))
+    print("Lounge 706,493 sample 5, spine 1 before cover 17 by", gap, "m")
+}
