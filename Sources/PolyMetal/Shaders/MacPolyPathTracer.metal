@@ -3944,6 +3944,7 @@ inline void ptMixedInterior(ray r, instance_acceleration_structure tlas, device 
         uv = q.get_candidate_triangle_barycentric_coord();
     }
     if (!observed || other == 0xffffffffu || ptEdgeWeight(uv) <= 0.001f ||
+        !ptMixedCandidate(sm, other, submeshes) ||
         ptOverlaps(sm, other, submeshes) == ptOverlaps(sm, hit.primitive_id, submeshes)) return;
     float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
     float there = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, other);
