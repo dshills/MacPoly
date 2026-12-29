@@ -73,6 +73,61 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
     }
 
+    func testCrossingCameraHitsUseTheNearerPlaneOnlyAtEqualDepth() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        // In the interior of both faces, one plane is at depth 2 and
+        // the other is at 2 + x/16. The nearer face switches at x = 0.
+        let vertices: [SIMD3<Double>] = [
+            [0, 2, -2], [-1, -1, -1.9375], [1, -1, -2.0625],
+            [0, 3, -2], [-2, -2, -2], [2, -2, -2]
+        ]
+        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
+                                               faceVertexIndices: [0, 1, 2, 3, 4, 5]).get().mesh
+        var doc = DocumentSnapshot.makeEmpty(name: "Crossing")
+        let material = MaterialResource(name: "Matte")
+        let object = SceneObject(name: "Panels", collectionID: doc.rootCollectionID,
+                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material),
+            .addObject(object: object, mesh: mesh)], label: "Panels"), to: doc, selection: .init()).get().snapshot
+        let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
+            cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+        // Start on the slanted face. At +2^-21 the flat one is nearer.
+        // At -2^-21 the slanted one wins. In the third column the Metal
+        // depth is one step different, so the first hit must be kept.
+        let marker = "if (!kSettleTies && !kHasAlphaShadow) {"
+        let setup = """
+        \(marker)
+            r.origin = float3(gid.x == 1u ? -0x1p-21f : 0x1p-21f, 0.0f, 0.0f);
+            r.direction = float3(0, 0, -1);
+        """
+        let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
+        let forceSloped = """
+        {
+            hit.primitive_id = 0u;
+            hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x == 2u ? 1u : 0u));
+            hit.triangle_barycentric_coord = float2(1.0f / 3.0f);
+            \(call)
+        }
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
+            .replacingOccurrences(of: call, with: forceSloped)
+        XCTAssertTrue(source.contains(forceSloped))
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let tracer = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var result: PathTraceTile?
+        _ = try tracer.renderTiles(packet: scene, settings: settings, plan: .init(width: 16, height: 16)) { result = $0 }
+        let tile = try XCTUnwrap(result)
+        XCTAssertEqual(tile.normal[0].z, 1, accuracy: 0.001)
+        XCTAssertEqual(tile.normal[0].x, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
+        XCTAssertGreaterThan(abs(tile.normal[2].x), 0.05)
+    }
+
     func testReflectedSharedEdgeFollowsRayOnBothSidesWithoutCoplanarLayers() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")

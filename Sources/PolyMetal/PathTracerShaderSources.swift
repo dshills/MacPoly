@@ -3718,6 +3718,48 @@ inline uint ptOppositeCorner(float2 uv) {
     return a <= min(uv.x, uv.y) ? 0u : (uv.x <= uv.y ? 1u : 2u);
 }
 
+// At a crossing two triangle interiors can round to one hit distance.
+// Measure the correction from the reported point in instance-relative
+// coordinates so adding a large world translation cannot erase the gap.
+inline float ptDepthCorrection(ray r, float at, device const PTInstanceMeta& inst,
+                               PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices, uint id) {
+    uint i = sm.indexOffset + 3u * id;
+    float3 a = verts[sm.vertexOffset + indices[i]].positionAndU.xyz;
+    float3 b = verts[sm.vertexOffset + indices[i+1]].positionAndU.xyz;
+    float3 c = verts[sm.vertexOffset + indices[i+2]].positionAndU.xyz;
+    float3x3 basis = float3x3(inst.modelMatrix[0].xyz, inst.modelMatrix[1].xyz, inst.modelMatrix[2].xyz);
+    float3 normal = cross(basis * (b-a), basis * (c-a));
+    float3 point = fma(r.direction, float3(at), r.origin - inst.modelMatrix[3].xyz);
+    float offset = dot(normal, basis * a - point) / dot(normal, r.direction);
+    return isfinite(offset) ? offset : INFINITY;
+}
+
+inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+                         PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
+                         device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
+    if (ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+    uint depth = as_type<uint>(hit.distance);
+    r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
+    r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> q;
+    q.reset(r, tlas, 0xFFu, rules);
+    while (q.next()) {
+        uint id = q.get_candidate_primitive_id();
+        if (id == hit.primitive_id || q.get_candidate_instance_id() != hit.instance_id ||
+            q.get_candidate_geometry_id() != hit.geometry_id || as_type<uint>(q.get_candidate_triangle_distance()) != depth ||
+            ptEdgeWeight(q.get_candidate_triangle_barycentric_coord()) <= 0.001f || ptOverlaps(sm, id, submeshes)) continue;
+        float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
+        float other = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, id);
+        if (other < here || (other == here && id < hit.primitive_id)) {
+            hit.primitive_id = id;
+            hit.triangle_barycentric_coord = q.get_candidate_triangle_barycentric_coord();
+        }
+    }
+}
+
 inline void ptResolveEdge(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
                          PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
                          device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
@@ -4982,7 +5024,11 @@ kernel void pathtrace_rows_kernel(
                     device const PTInstanceMeta& instRef = instances[hitInstIdx];
                     uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
-                    if (!within && crossings == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    if (!within && crossings == 0u) {
+                        if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    }
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
                     hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -5003,7 +5049,11 @@ kernel void pathtrace_rows_kernel(
                     hitInstIdx = hit.instance_id;
                     uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
-                    if (!within && crossings == 0u && maskStep == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    if (!within && crossings == 0u && maskStep == 0u) {
+                        if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    }
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
                         if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
@@ -7087,7 +7137,10 @@ kernel void wf_bounce0(
                         device const PTInstanceMeta& instRef = instances[hitInstIdx];
                         uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
-                        if (pIter == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (pIter == 0u) {
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        }
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                         device const PTMaterial& matRef = materials[smRef.materialIndex];
                         hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -7105,7 +7158,10 @@ kernel void wf_bounce0(
                         hitInstIdx = hit.instance_id;
                         uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
-                        if (pIter == 0u && maskStep == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (pIter == 0u && maskStep == 0u) {
+                            ptPrimaryInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                            ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        }
                         if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                         if (kSettleTies && tie > 0.0f) {
                             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {

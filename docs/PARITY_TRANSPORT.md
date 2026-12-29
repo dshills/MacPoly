@@ -578,3 +578,15 @@ py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
 cli=.build/DerivedData/Build/Products/Release/macpoly
 "$py" -B Scripts/Parity/reflected_samples.py "$cli" .build/watch-samples --watch --repeats 7
 ```
+
+### Resolving crossing triangles
+
+Using the captured camera ray, local vertices and model matrix, independent CPU calculations identify opposite primitive orders at the two crossings. At (1967, 1324), the ray reaches 9 at 4.279824302 m and 130 at 4.279825053 m. At (2023, 536), it reaches 263 at 5.445641084 m and 47 at 5.445641232 m. The geometrically nearer face has the lower index in only one case.
+
+For the initial camera ray, the Metal row and wavefront kernels compare triangle interiors only within the same instance and submesh at bit-identical hit distances. The existing coplanar layer and shared-edge rules keep their own cases. A fused multiply-add reconstructs the reported point relative to the instance translation. The signed distance from there to each plane along the ray determines which face comes first. The renderer retains Metal's depth and uses the winning face's barycentric coordinates. Checkpoints advance to v11 and v19 for Metal, including shutter samples.
+
+The synthetic crossing test sends rays to either side of two planes whose depths differ by 2⁻²⁵ m. Both round to 2 m. Switching the ray's side must switch the winning triangle. A third ray confirms that a one-step difference in reported depth prevents replacement.
+
+On each M1 Mac, three fresh 4K Watch frames matched within the set. The M1 Pro crop and 16-tile restart agreed with the full image. Reconstructing the other changed samples confirmed the nearer triangle at all four. The new choices were 259 at (2019, 541), 34 at (1997, 542), 131 at (1018, 1032) and 380 at (697, 468) in the 1080p frame.
+
+The M4 Pro passed 40 Watch sample launches and 32 alternating Watch and Hypercar full-frame launches. Only (2023, 536) changed in the four scene and resolution combinations. An earlier baseline Watch frame retried one tile and matched the clean frame. That run was excluded. The combined Debug build used the embedded shader. The Release comparisons used a private copy of the prior CLI with the exact new Metal source alongside it. The warm 4K trace medians changed by less than 1% on the M4, but wall times varied substantially between launches. The separate primary visibility check still has a cost.
