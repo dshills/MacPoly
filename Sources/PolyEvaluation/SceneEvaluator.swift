@@ -257,9 +257,60 @@ public final class SceneEvaluator: Sendable {
         let weights: [Double]
         let binding: MeshSkinBinding?
         let joints: [JointNode]?
-        let jointMatrices: [JointID: simd_double4x4]?
+        var jointMatrices: [JointID: simd_double4x4]?
         let rigPlace: simd_double4x4?
         let world: simd_double4x4?
+        var scopedToBinding = false
+
+        // Compare solved world matrices, so a parent or IK change still
+        // invalidates its weighted descendants. Corrective weights above
+        // remain part of the key even for a driver with no painted vertices.
+        mutating func keepWeightedPose(previous: Self?, mesh: MeshHandle) {
+            guard let binding, let joints, let matrices = jointMatrices,
+                  joints.count > 1, matrices.count == joints.count,
+                  binding.vertexWeights.count == mesh.vertexCount else { return }
+
+            // The prior key already names the exact subset for unchanged
+            // weights and joint order. Never scan every vertex on a cache hit.
+            if let previous, previous.scopedToBinding, previous.meshHash == meshHash, previous.binding == binding,
+               previous.joints == joints, let known = previous.jointMatrices {
+                if known.count < matrices.count {
+                    var subset = [JointID: simd_double4x4](minimumCapacity: known.count)
+                    for id in known.keys {
+                        guard let matrix = matrices[id] else { return }
+                        subset[id] = matrix
+                    }
+                    jointMatrices = subset
+                }
+                scopedToBinding = true
+                return
+            }
+
+            var used = [Bool](repeating: false, count: joints.count)
+            for vertex in mesh.vertices {
+                guard let row = binding.vertexWeights[vertex.id] else { return }
+                var hasWeight = false
+                for slot in row.slots {
+                    let w = row.share(slot)
+                    guard w.isFinite, w >= 0, w <= 1 else { return }
+                    if w == 0 { continue }
+                    let index = Int(row.joint(slot))
+                    guard joints.indices.contains(index) else { return }
+                    used[index] = true
+                    hasWeight = true
+                }
+                guard hasWeight else { return }
+            }
+            var subset = [JointID: simd_double4x4]()
+            for i in joints.indices where used[i] {
+                let id = joints[i].id
+                guard let matrix = matrices[id] else { return }
+                subset[id] = matrix
+            }
+            guard !subset.isEmpty else { return }
+            if subset.count < matrices.count { jointMatrices = subset }
+            scopedToBinding = true
+        }
     }
 
     private struct DeformationEntry: Sendable {
@@ -1418,9 +1469,11 @@ public final class SceneEvaluator: Sendable {
 
     // Called under the per-object lease. Compare large inputs outside the state
     // lock. Release a superseded preview before requesting its replacement.
-    private func cachedDeformation(_ id: ObjectID, input: DeformationInput, epoch: CacheEpoch) -> DeformationEntry? {
+    private func cachedDeformation(_ id: ObjectID, input: inout DeformationInput, skinMesh: MeshHandle?,
+                                   epoch: CacheEpoch) -> DeformationEntry? {
         let doc = input.documentID
         let (base, preview) = state.withLock { ($0.deformations[id], $0.previews[doc]?.deformations[id]) }
+        if let skinMesh { input.keepWeightedPose(previous: preview?.input ?? base?.input, mesh: skinMesh) }
         let useBase = base?.input == input
         let usePreview = !useBase && preview?.input == input
         state.withLock { s in
@@ -1572,7 +1625,7 @@ public final class SceneEvaluator: Sendable {
             ModifierStackEvaluator.keepsFoldsUntilSubdivision(meshData.modifiers, quality: quality)
         let movingSplits = keepsFolds && baseMesh.hasQuadSplits
         if hasActiveShapeKeys || hasActiveSkinning || movingSplits {
-            let input = DeformationInput(
+            var key = DeformationInput(
                 documentID: snapshot.documentID, meshHash: quality.key(of: baseMesh),
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
                 keepsFolds: keepsFolds,
@@ -1583,11 +1636,15 @@ public final class SceneEvaluator: Sendable {
             let lease = "deform:" + oid.uuidString
             if !reference { acquire(lease) }
             defer { if !reference { release(lease) } }
-            if !reference, let cached = cachedDeformation(oid, input: input, epoch: epoch) {
+            // A sculpt may transfer the weights to different vertices below.
+            let canScope = hasActiveSkinning && sculpt == nil && evalSkeleton?.failure == nil && evalSkeleton?.missing.isEmpty == true
+            let skinMesh = canScope ? cage : nil
+            if !reference, let cached = cachedDeformation(oid, input: &key, skinMesh: skinMesh, epoch: epoch) {
                 deformation = .reused
                 effectiveBaseMesh = cached.mesh
                 positionKey = cached.positionKey
             } else {
+                let input = key
                 deformation = .computed
                 let shownKeys = meshData.shownShapeKeys()
                 let deformed = SkinningEvaluator.deformForEvaluation(
