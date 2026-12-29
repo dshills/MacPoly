@@ -8,7 +8,8 @@ import PolyEvaluation
 final class PlacementMetalTests: XCTestCase {
     private let viewport = ViewportMetrics(boundsWidth: 128, boundsHeight: 128, drawableWidth: 128, drawableHeight: 128)
 
-    private func packet(locked: Bool = false, selected: Bool = false, count: Int = 2) throws -> RenderPacket {
+    private func packet(locked: Bool = false, selected: Bool = false, count: Int = 2,
+                        overlap: (firstMirrored: Bool, secondMirrored: Bool, secondZ: Float)? = nil) throws -> RenderPacket {
         let root = CollectionID()
         let cube = MeshHandle.cube(size: .one)
         let host = SceneObject(name: "Host", collectionID: root, transform: Transform(translation: SIMD3(0.5, 0, 0)),
@@ -26,9 +27,12 @@ final class PlacementMetalTests: XCTestCase {
         placements.reserveCapacity(count)
         for i in 0..<count {
             var m = matrix_identity_float4x4
-            let mirrored = !i.isMultiple(of: 2)
+            let mirrored = overlap.map { i == 0 ? $0.firstMirrored : $0.secondMirrored } ?? !i.isMultiple(of: 2)
             if mirrored { m.columns.0.x = -1 }
-            if count == 2 {
+            if let overlap {
+                m.columns.3.x = -0.5
+                if i == 1 { m.columns.3.z = overlap.secondZ }
+            } else if count == 2 {
                 // Centers project to (32,64) and (96,64).
                 m.columns.3.x = Float(i * 2) - 1.5
             } else {
@@ -272,6 +276,50 @@ final class PlacementMetalTests: XCTestCase {
         let locked = try packet(locked: true)
         guard case .empty = PickService.pickObject(at: SIMD2(32, 64), viewport: viewport, packet: locked) else {
             return XCTFail("Hit a locked placement")
+        }
+    }
+
+    func testCoincidentPlacementRayPicksRespectWindingOrderOnlyAtEqualDepth() throws {
+        let point = SIMD2<Double>(60.5, 64.5)
+        // Moving the ordinary copy farther by less than the existing distance
+        // tolerance must not let its draw order override the closer mirror.
+        for (offset, index) in [(Float.zero, 1), (-0.0000005, 0), (-0.01, 0), (0.01, 1)] {
+            let p = try packet(overlap: (true, false, offset))
+            guard case .hit(let hit) = PickService.pickObject(at: point, viewport: viewport, packet: p)
+            else { return XCTFail("No geometric pick") }
+            XCTAssertEqual(hit.pickID, UInt32(7 + index), "Offset \(offset)")
+            XCTAssertEqual(hit.stableID, UInt64(1001 + index))
+            XCTAssertEqual(hit.worldNormal.z, 1, accuracy: 1e-6)
+        }
+    }
+
+    func testCoincidentPlacementRayPicksMatchVisibleIDsForBothWindings() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        for first in [false, true] {
+            for second in [false, true] {
+                for offset: Float in [-0.01, 0, 0.01] {
+                    let p = try packet(overlap: (first, second, offset))
+                    let buffer = try renderer.renderObjectPickIDBuffer(packet: p, viewport: viewport)
+                    // Strict less-depth and the ordinary draw before the mirrored draw.
+                    let index = offset > 0 || (offset == 0 && first && !second) ? 1 : 0
+                    let label = "Reflections \(first), \(second), offset \(offset)"
+                    for point: SIMD2<Double> in [[60.5, 64.5], [70.5, 55.5]] {
+                        guard case .hit(let visible) = PickService.visibleObjectSelection(
+                            at: point, viewport: viewport, packet: p, buffer: buffer) else { return XCTFail(label) }
+                        XCTAssertEqual(visible.pickID, UInt32(7 + index), label)
+                        XCTAssertEqual(visible.stableID, UInt64(1001 + index), label)
+                        for snapshot in [nil, buffer] {
+                            guard case .hit(let hit) = PickService.pickObject(
+                                at: point, viewport: viewport, packet: p, gpuPickBuffer: snapshot) else { return XCTFail(label) }
+                            XCTAssertEqual(hit.pickID, visible.pickID, label)
+                            XCTAssertEqual(hit.stableID, visible.stableID, label)
+                            XCTAssertEqual(hit.worldPoint.z, 0.5 + max(0, Double(offset)), accuracy: 1e-6, label)
+                            XCTAssertEqual(hit.worldNormal.z, 1, accuracy: 1e-6, label)
+                        }
+                    }
+                }
+            }
         }
     }
 
