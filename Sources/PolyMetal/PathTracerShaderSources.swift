@@ -7080,16 +7080,20 @@ struct WFHit {
 constant float kPTSunReach = 1e5f;
 
 struct WFShadowRay {
-    float4 originAndTMin;
+    packed_float3 origin;
+    uint next;
     float4 dirAndTMax;
-    float4 contribAndPathId; // rgb = radiance contribution, w = as_type<float>(pathId)
+    packed_float3 contribution;
+    uint pathId; // Only the head owns a path. Followers have ~0u.
 };
+
+static_assert(sizeof(WFShadowRay) == 48, "Wavefront shadow buffer stride");
 
 struct WFControl {
     atomic_uint activeCount;         // offset 0
     atomic_uint nextCount;           // offset 4
     atomic_uint shadowCount;         // offset 8
-    atomic_uint shadowUseAtomic;     // offset 12
+    uint reserved12;                // offset 12
     uint intersectIndirect[3];       // offset 16
     uint shadeIndirect[3];           // offset 28
     uint shadowIndirect[3];          // offset 40
@@ -7097,7 +7101,7 @@ struct WFControl {
     uint currentActive;              // offset 64
     uint currentShadow;              // offset 68
     uint currentNext;                // offset 72
-    uint currentShadowAtomic;        // offset 76
+    uint reserved76;                // offset 76
     atomic_uint binCounts[64];       // offset 80
     uint binOffsets[64];             // offset 336
     atomic_uint binCursors[64];      // offset 592
@@ -7135,20 +7139,9 @@ inline uint wfOctBin64(float3 d) {
     return (by << 3u) | bx;
 }
 
-inline void wfAtomicAddFloat(device atomic_uint* addr, float val) {
-    if (val == 0.0f) return;
-    uint expected = atomic_load_explicit(addr, memory_order_relaxed);
-    while (true) {
-        uint desired = as_type<uint>(as_type<float>(expected) + val);
-        if (atomic_compare_exchange_weak_explicit(addr, &expected, desired, memory_order_relaxed, memory_order_relaxed)) {
-            break;
-        }
-    }
-}
-
 inline void wfEmitShadowRaySIMD(
     bool emit,
-    float3 origin, float tmin,
+    float3 origin, thread uint& tail,
     float3 dir, float tmax,
     float3 contrib, uint pathId,
     uint maxShadowRays,
@@ -7168,10 +7161,16 @@ inline void wfEmitShadowRaySIMD(
         uint idx = base + laneOffset;
         if (idx < maxShadowRays) {
             WFShadowRay sr;
-            sr.originAndTMin = float4(origin, tmin);
+            sr.origin = packed_float3(origin);
+            sr.next = ~0u;
             sr.dirAndTMax = float4(dir, tmax);
-            sr.contribAndPathId = float4(contrib, as_type<float>(pathId));
+            sr.contribution = packed_float3(contrib);
+            sr.pathId = tail == ~0u ? pathId : ~0u;
             shadowQueue[idx] = sr;
+            // A single shading lane owns this path. Queue indices increase
+            // in emission order, even when other SIMD groups interleave.
+            if (tail != ~0u) shadowQueue[tail].next = idx;
+            tail = idx;
         }
     }
 }
@@ -7185,12 +7184,10 @@ kernel void wf_init_strip(
         atomic_store_explicit(&ctrl->activeCount, 0u, memory_order_relaxed);
         atomic_store_explicit(&ctrl->nextCount, 0u, memory_order_relaxed);
         atomic_store_explicit(&ctrl->shadowCount, 0u, memory_order_relaxed);
-        atomic_store_explicit(&ctrl->shadowUseAtomic, 0u, memory_order_relaxed);
         atomic_store_explicit(&ctrl->tieCount, 0u, memory_order_relaxed);
         ctrl->currentActive = 0u;
         ctrl->currentShadow = 0u;
         ctrl->currentNext = 0u;
-        ctrl->currentShadowAtomic = 0u;
         ctrl->currentTie = 0u;
     }
     if (tid < 64u) {
@@ -8891,9 +8888,9 @@ kernel void wf_shade(
     } while (false);
 
     // SIMD-synchronized NEE shadow ray emission loop:
-    // Emits light `n` contiguously across the SIMD group for high shadow-ray coherence and zero CAS contention!
+    // Reserve consecutive slots for each SIMD group and link each path in light order.
     uint simdMaxRounds = simd_max(maxRounds);
-    uint shadowsEmittedByLane = 0u;
+    uint shadowTail = ~0u;
     for (uint n = 0u; n < simdMaxRounds; ++n) {
         bool emitMain = false;
         float3 mainDir = float3(0.0f), mainContrib = float3(0.0f);
@@ -9091,18 +9088,12 @@ kernel void wf_shade(
         }
 
         if (simd_any(emitGlossy)) {
-            wfEmitShadowRaySIMD(emitGlossy, shadowOrigin, nearRay, glossyDir, glossyMaxDist, glossyContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
-            if (emitGlossy) shadowsEmittedByLane += 1u;
+            wfEmitShadowRaySIMD(emitGlossy, shadowOrigin, shadowTail, glossyDir, glossyMaxDist, glossyContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
         }
         if (simd_any(emitMain)) {
-            wfEmitShadowRaySIMD(emitMain, shadowOrigin, nearRay, mainDir, mainMaxDist, mainContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
-            if (emitMain) shadowsEmittedByLane += 1u;
+            wfEmitShadowRaySIMD(emitMain, shadowOrigin, shadowTail, mainDir, mainMaxDist, mainContrib, pathId, wf.maxShadowRays, ctrl, shadowQueue, simdLane);
         }
     }
-    if (simd_any(shadowsEmittedByLane > 1u) && simdLane == 0u) {
-        atomic_store_explicit(&ctrl->shadowUseAtomic, 1u, memory_order_relaxed);
-    }
-
     // BSDF Importance Sampling + Russian Roulette for next bounce
     if (doShade) {
         float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
@@ -9391,9 +9382,7 @@ kernel void wf_prep_next(
     if (tid == 0u) {
         uint sc = min(atomic_load_explicit(&ctrl->shadowCount, memory_order_relaxed), wf.maxShadowRays);
         uint nc = atomic_load_explicit(&ctrl->nextCount, memory_order_relaxed);
-        uint sa = atomic_load_explicit(&ctrl->shadowUseAtomic, memory_order_relaxed);
         ctrl->currentShadow = sc;
-        ctrl->currentShadowAtomic = sa;
         ctrl->currentNext = nc;
         ctrl->currentActive = nc;
 
@@ -9417,7 +9406,6 @@ kernel void wf_prep_next(
 
         atomic_store_explicit(&ctrl->nextCount, 0u, memory_order_relaxed);
         atomic_store_explicit(&ctrl->shadowCount, 0u, memory_order_relaxed);
-        atomic_store_explicit(&ctrl->shadowUseAtomic, 0u, memory_order_relaxed);
     }
 }
 
@@ -9435,7 +9423,6 @@ kernel void wf_shadow(
     device const uint2* tiles [[buffer(10)]],
     device const WFControl* ctrl [[buffer(16)]],
     device float4* pathRadiance [[buffer(23)]],
-    device atomic_uint* pathRadianceAtomic [[buffer(24)]],
     device const WFShadowRay* shadowQueue [[buffer(28)]],
     texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
     texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
@@ -9444,124 +9431,123 @@ kernel void wf_shadow(
 #pragma METAL fp math_mode(relaxed)
     if (sIdx >= ctrl->currentShadow) return;
 
-    WFShadowRay sr = shadowQueue[sIdx];
-    ray sRay;
-    sRay.origin = sr.originAndTMin.xyz;
-    sRay.min_distance = sr.originAndTMin.w;
-    sRay.direction = sr.dirAndTMax.xyz;
-    sRay.max_distance = sr.dirAndTMax.w;
+    // Accumulate in shader emission order. Racing floating-point additions
+    // can change the filter's input even for the same path and seed.
+    uint pathId = shadowQueue[sIdx].pathId;
+    if (pathId == ~0u) return;
+    uint index = sIdx;
+    do {
+        WFShadowRay sr = shadowQueue[index];
+        ray sRay;
+        sRay.origin = float3(sr.origin);
+        // Same near distance as wf_shade, freeing one word for the next index.
+        sRay.min_distance = params.passInfo.w != 0u ? 5e-5f : 1e-3f;
+        sRay.direction = sr.dirAndTMax.xyz;
+        sRay.max_distance = sr.dirAndTMax.w;
 
-    const bool units = (params.passInfo.w & 1u) != 0u;
-    float3 transmittance = float3(1.0f);
-    float throughWater = 0.0f;
-    bool occluded = false;
+        const bool units = (params.passInfo.w & 1u) != 0u;
+        float3 transmittance = float3(1.0f);
+        float throughWater = 0.0f;
+        bool occluded = false;
 
-    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
-        intersector<triangle_data, instancing> shadowInter;
-        shadowInter.assume_geometry_type(geometry_type::triangle);
-        shadowInter.force_opacity(forced_opacity::opaque);
-        shadowInter.accept_any_intersection(true);
-        occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
-    } else {
-        intersector<triangle_data, instancing> inter;
-        inter.assume_geometry_type(geometry_type::triangle);
-        inter.force_opacity(forced_opacity::opaque);
-        inter.accept_any_intersection(false);
-        intersector<triangle_data, instancing>::result_type sHit;
-        intersection_query<triangle_data, instancing> stackQuery;
-        PTShadowStack stack;
-        stack.active = false;
-        for (uint sStep = 0u; ; ++sStep) {
-            if (sStep >= kPTMaxSheets) { occluded = true; break; }
-            bool another = kSettleTies && stack.active && stack.next(stackQuery, instances, submeshes, sHit);
-            if (!another) {
-                sHit = inter.intersect(sRay, tlas, 0xFFu);
-                if (sHit.type != intersection_type::triangle) break;
-            }
-            device const PTInstanceMeta& sInst = instances[sHit.instance_id];
-            uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
-            PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
-            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes)) {
-                if (ptSolid(materials[sSm.materialIndex], units)) { occluded = true; break; }
-                stack.begin(stackQuery, sRay, tlas, sHit);
-            }
-            device const PTMaterial& sMat = materials[sSm.materialIndex];
-            float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
-                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
-            if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
-                float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
-                float texAlpha = (sMat.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a : 1.0f;
-                float sAlpha = saturate(sBaseColor.a * texAlpha);
-                if ((sMat.materialFlags & kPTBlend) != 0u) {
-                    transmittance *= 1.0f - sAlpha;
-                    if (all(transmittance < 0.002f)) { occluded = true; break; }
-                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
-                    continue;
+        if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+            intersector<triangle_data, instancing> shadowInter;
+            shadowInter.assume_geometry_type(geometry_type::triangle);
+            shadowInter.force_opacity(forced_opacity::opaque);
+            shadowInter.accept_any_intersection(true);
+            occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
+        } else {
+            intersector<triangle_data, instancing> inter;
+            inter.assume_geometry_type(geometry_type::triangle);
+            inter.force_opacity(forced_opacity::opaque);
+            inter.accept_any_intersection(false);
+            intersector<triangle_data, instancing>::result_type sHit;
+            intersection_query<triangle_data, instancing> stackQuery;
+            PTShadowStack stack;
+            stack.active = false;
+            for (uint sStep = 0u; ; ++sStep) {
+                if (sStep >= kPTMaxSheets) { occluded = true; break; }
+                bool another = kSettleTies && stack.active && stack.next(stackQuery, instances, submeshes, sHit);
+                if (!another) {
+                    sHit = inter.intersect(sRay, tlas, 0xFFu);
+                    if (sHit.type != intersection_type::triangle) break;
                 }
-                if (sAlpha < sMat.emissiveAndCutoff.w) {
-                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
-                    continue;
+                device const PTInstanceMeta& sInst = instances[sHit.instance_id];
+                uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+                PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes)) {
+                    if (ptSolid(materials[sSm.materialIndex], units)) { occluded = true; break; }
+                    stack.begin(stackQuery, sRay, tlas, sHit);
                 }
-            }
-            float sMetal = saturate(sMat.pbrParams.x);
-            if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
-                sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
-                    ptInterpolateHitUV(sMat.maps.combined, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices),
-                    sMat.maps.combined, tiles).b;
-            }
-            float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
-            if (!units && sTrans > 0.05f) {
-                float3 sCol = sBaseColor.rgb;
-                float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
-                if (sMat.baseColorTexIndex >= 0) {
+                device const PTMaterial& sMat = materials[sSm.materialIndex];
+                float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
+                    * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
+                if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                     float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
-                    sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
-                }
-                if (kHasPatterns) {
-                    uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
-                    if (sPat != 0u) {
-                        float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
-                        uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
-                        PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
-                        PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
-                        PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
-                        float2 sb = sHit.triangle_barycentric_coord;
-                        float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
-                        float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
-                        float3 sObjScale = float3(length(sInst.modelMatrix[0].xyz), length(sInst.modelMatrix[1].xyz), length(sInst.modelMatrix[2].xyz));
-                        ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                    float texAlpha = (sMat.baseColorTexIndex >= 0) ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a : 1.0f;
+                    float sAlpha = saturate(sBaseColor.a * texAlpha);
+                    if ((sMat.materialFlags & kPTBlend) != 0u) {
+                        transmittance *= 1.0f - sAlpha;
+                        if (all(transmittance < 0.002f)) { occluded = true; break; }
+                        sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                        continue;
+                    }
+                    if (sAlpha < sMat.emissiveAndCutoff.w) {
+                        sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                        continue;
                     }
                 }
-                if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
-                float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
-                transmittance *= sqrt(max(slabTint, float3(0.005f)));
-                if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
-                if (all(transmittance < stack.glassCutoff())) { occluded = true; break; }
-                sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
-                continue;
+                float sMetal = saturate(sMat.pbrParams.x);
+                if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
+                    sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                        ptInterpolateHitUV(sMat.maps.combined, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices),
+                        sMat.maps.combined, tiles).b;
+                }
+                float sTrans = saturate(sMat.coatTransParams.z) * (1.0f - saturate(sMetal));
+                if (!units && sTrans > 0.05f) {
+                    float3 sCol = sBaseColor.rgb;
+                    float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
+                    if (sMat.baseColorTexIndex >= 0) {
+                        float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                        sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
+                    }
+                    if (kHasPatterns) {
+                        uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
+                        if (sPat != 0u) {
+                            float sScale = float(sMat.materialFlags >> 16u) * 0.01f;
+                            uint sTriBase = sSm.indexOffset + sHit.primitive_id * 3u;
+                            PTVertex sv0 = vertices[sSm.vertexOffset + indices[sTriBase + 0u]];
+                            PTVertex sv1 = vertices[sSm.vertexOffset + indices[sTriBase + 1u]];
+                            PTVertex sv2 = vertices[sSm.vertexOffset + indices[sTriBase + 2u]];
+                            float2 sb = sHit.triangle_barycentric_coord;
+                            float sw0 = max(0.0f, 1.0f - sb.x - sb.y);
+                            float3 sLocalP = sv0.positionAndU.xyz * sw0 + sv1.positionAndU.xyz * sb.x + sv2.positionAndU.xyz * sb.y;
+                            float3 sObjScale = float3(length(sInst.modelMatrix[0].xyz), length(sInst.modelMatrix[1].xyz), length(sInst.modelMatrix[2].xyz));
+                            ptApplyProceduralSurfacePattern(sPat, sScale, sLocalP * sObjScale, sCol, sRough);
+                        }
+                    }
+                    if (dot(sCol, float3(0.2126f, 0.7152f, 0.0722f)) < 0.08f) { occluded = true; break; }
+                    float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
+                    transmittance *= sqrt(max(slabTint, float3(0.005f)));
+                    if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
+                    if (all(transmittance < stack.glassCutoff())) { occluded = true; break; }
+                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                    continue;
+                }
+                occluded = true;
+                break;
             }
-            occluded = true;
-            break;
         }
-    }
 
-    // Only the sun, which is the one light whose rays end at kPTSunReach.
-    if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && sr.dirAndTMax.w == kPTSunReach) {
-        float3 entry = sr.originAndTMin.xyz + sr.dirAndTMax.xyz * throughWater + params.cameraWorld.xyz;
-        transmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
-    }
-
-    if (!occluded) {
-        uint pathId = as_type<uint>(sr.contribAndPathId.w);
-        float3 contrib = sr.contribAndPathId.rgb * transmittance;
-        if (ctrl->currentShadowAtomic == 0u) {
-            pathRadiance[pathId].rgb += contrib;
-        } else {
-            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 0u], contrib.r);
-            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 1u], contrib.g);
-            wfAtomicAddFloat(&pathRadianceAtomic[pathId * 4u + 2u], contrib.b);
+        // Only the sun, which is the one light whose rays end at kPTSunReach.
+        if (!occluded && throughWater > 0.0f && params.film.z > 0.0f && sr.dirAndTMax.w == kPTSunReach) {
+            float3 entry = float3(sr.origin) + sr.dirAndTMax.xyz * throughWater + params.cameraWorld.xyz;
+            transmittance *= mix(1.0f, rippleLight(entry.xz, throughWater, params.film.w), params.film.z);
         }
-    }
+
+        if (!occluded) pathRadiance[pathId].rgb += float3(sr.contribution) * transmittance;
+        index = sr.next;
+    } while (index < ctrl->currentShadow);
 }
 
 // Stage 5: 64-bin octahedral directional ray sorting (TG-coalesced counting sort)

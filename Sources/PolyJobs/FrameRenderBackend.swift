@@ -159,10 +159,10 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
-    /// Keep pre-fix denoised frames out of sequence and EXR resumes. Raw sampling is unchanged.
+    /// Keep frames with unordered shadow sums out of sequence and EXR resumes.
     /// Keep the tag two characters wide for existing 128-character manifest budgets.
     static func visibilityRevision(_ settings: PathTracerSettings) -> String {
-        settings.enableDenoiser ? "dk" : "vj"
+        settings.enableDenoiser ? "dl" : "vk"
     }
 
     /// Sequence manifests already compare rendererBuild. Include the calibrated

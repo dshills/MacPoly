@@ -1909,10 +1909,14 @@ public final class MetalPathTracer: @unchecked Sendable {
         var pendingBLAS: [(key: String, entry: CachedBLASEntry, descriptor: MTLPrimitiveAccelerationStructureDescriptor, scratch: any MTLBuffer)] = []
         // One ordered entry per visible host. Bound retained placement matrices
         // to 1 MiB and use only packet-local reuse for crowds and incomplete input.
+        // A denied upload is reported by checkingUploads only after encoding.
+        // Never publish partial offsets or masks under the complete input key.
+        var completeGeometry = true
         var overlapHosts: [OverlapHost]? = forRender && capacity <= 16_384 ? [] : nil
         for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey],
                   let blasEntry = try cachedOrPrepareBLAS(for: evalMesh, pending: &pendingBLAS) else {
+                completeGeometry = false
                 overlapHosts = nil
                 continue
             }
@@ -2054,8 +2058,8 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         if forRender {
             let cacheKey = overlapHosts.map(OverlapCacheKey.spatial) ?? .packet(packet.packetIdentity)
-            let cachedMarks: [[UInt32]] = overlapCache.withLock { state in
-                if state.key == cacheKey { return state.marks }
+            let cachedMarks: [[UInt32]] = overlapCache.withLock { [completeGeometry] state in
+                if completeGeometry && state.key == cacheKey { return state.marks }
                 return []
             }
             let computedMarks: [[UInt32]]
@@ -2063,10 +2067,12 @@ public final class MetalPathTracer: @unchecked Sendable {
                 computedMarks = cachedMarks
             } else {
                 computedMarks = OverlappingSurfaces.transportMarks(surfaces)
-                overlapCache.withLock { state in
+                overlapCache.withLock { [completeGeometry] state in
                     state.searches += 1
-                    state.key = cacheKey
-                    state.marks = computedMarks
+                    if completeGeometry {
+                        state.key = cacheKey
+                        state.marks = computedMarks
+                    }
                 }
             }
             let start = flatSubmeshes.count * MemoryLayout<PTSubmeshMeta>.stride / 4
@@ -2119,8 +2125,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                 array: flatIndices.isEmpty ? [UInt32(0), 0, 0] : flatIndices,
                 label: "MacPoly.PT.Indices"
             )
-            let packed = PackedGeometry(hashes: keys, vertices: vertexBuffer, indices: indexBuffer)
-            packedGeometry.withLock { $0 = packed }
+            if completeGeometry {
+                let packed = PackedGeometry(hashes: keys, vertices: vertexBuffer, indices: indexBuffer)
+                packedGeometry.withLock { $0 = packed }
+            }
         }
         let submeshBuffer = try makeSharedBuffer(
             array: (flatSubmeshes.isEmpty ? [PTSubmeshMeta(vertexOffset: 0, indexOffset: 0, materialIndex: 0)] : flatSubmeshes)
@@ -2843,8 +2851,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                         encoder.setComputePipelineState(wfPipes.prepNext)
                         encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
 
-                        // 2d. Low-register RTU shadow ray pass (non-atomic on 99% of indirect bounces!)
-                        encoder.setBuffer(wfBufs.pathRadiance, offset: 0, index: 24)
+                        // 2d. The head of each shadow chain owns its path's radiance at slot 23.
                         encoder.setComputePipelineState(shadowPSO)
                         encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 40, threadsPerThreadgroup: tg128)
 
