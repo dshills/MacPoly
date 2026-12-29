@@ -269,11 +269,9 @@ public extension ActionStrip {
         return repeatBoundary(after: Int(cycle)) == tick
     }
 
-    /// Rounding the two bounds before dividing a repeat can put its
-    /// restart a tick late. Recover exact quarter-frame indices, then round
-    /// the absolute restart once. Trim can extend the pattern past either
-    /// bound. An off-grid edit uses native ticks.
-    private func repeatBoundary(after cycle: Int) -> Int64? {
+    /// Recover the original quarter-frame indices only when both strip
+    /// bounds and every cycle fit the imported grid. Off-grid edits use ticks.
+    private var repeatGrid: (first: Int128, last: Int128, period: Int128, rate: Int128)? {
         guard let fps = repeatFrameRate, (1...120).contains(fps),
               (2...4096).contains(repeats), start < end else { return nil }
         let clock = Int128(TimeClock.ticksPerSecond), rate = Int128(fps) * 4
@@ -282,8 +280,38 @@ public extension ActionStrip {
         guard roundedQuotient(first * clock, rate) == start,
               roundedQuotient(last * clock, rate) == end,
               (last - first).isMultiple(of: Int128(repeats)) else { return nil }
-        let quarter = first + (last - first) / Int128(repeats) * Int128(cycle)
-        return roundedQuotient(quarter * clock, rate)
+        return (first, last, (last - first) / Int128(repeats), rate)
+    }
+
+    /// Include extensions. A requested midpoint can be outside the old span.
+    internal func isRepeatMidpoint(atEighthFrame frame: Int64) -> Bool {
+        guard let grid = repeatGrid else { return false }
+        let offset = abs(Int128(frame) - 2 * grid.first)
+        return offset % (2 * grid.period) == grid.period
+    }
+
+    /// Round the absolute restart once, including extensions past either bound.
+    private func repeatBoundary(after cycle: Int) -> Int64? {
+        guard let grid = repeatGrid else { return nil }
+        let quarter = grid.first + grid.period * Int128(cycle)
+        return roundedQuotient(quarter * Int128(TimeClock.ticksPerSecond), grid.rate)
+    }
+
+    /// Trim and Split choose the nearest whole cycle. Halfway between
+    /// quarter-frame boundaries is an eighth frame. Recover that exact
+    /// position before rounding the count to even, never its adjacent ticks.
+    private func nearestRepeatCount(for length: Int128, fromEnd: Bool = false) -> Int {
+        guard let grid = repeatGrid else {
+            return Int(roundedQuotient(length * Int128(repeats), Int128(end) - Int128(start)))
+        }
+        let clock = Int128(TimeClock.ticksPerSecond)
+        let origin = fromEnd ? grid.last : grid.first
+        let tick = fromEnd ? Int128(end) - length : Int128(start) + length
+        let eighth = Int128(roundedQuotient(tick * grid.rate * 2, clock))
+        if roundedQuotient(eighth * clock, grid.rate * 2) == tick {
+            return Int(roundedQuotient(abs(eighth - 2 * origin), 2 * grid.period))
+        }
+        return Int(roundedQuotient(abs(tick * grid.rate - origin * clock), grid.period * clock))
     }
 
     /// The first time that a source time plays, inside the strip.
@@ -330,16 +358,16 @@ public extension ActionStrip {
         // The strip gets this long, measured from the edge that stays.
         var wanted = max(Int128(min(Int64(clamping: duration), least)), edge == .end ? Int128(tick) - Int128(start) : Int128(end) - Int128(tick))
         if repeats > 1 {
-            let count = min(4096, max(1, Int128(roundedQuotient(wanted * Int128(repeats), duration))))
-            let cut = edge == .end ? Int(count) : repeats - Int(count)
+            let count = min(4096, max(1, nearestRepeatCount(for: wanted, fromEnd: edge == .start)))
+            let cut = edge == .end ? count : repeats - count
             // The requested time picks the cycle. Snap to its absolute
             // boundary even when the request falls between restarts.
             if let snapped = repeatBoundary(after: cut) {
                 wanted = edge == .end ? Int128(snapped) - Int128(start) : Int128(end) - Int128(snapped)
             } else {
-                wanted = Int128(roundedQuotient(duration * count, Int128(repeats)))
+                wanted = Int128(roundedQuotient(duration * Int128(count), Int128(repeats)))
             }
-            repeats = Int(count)
+            repeats = count
         } else if length > 0 {
             // Which end of the source this edge reveals.
             let late = (edge == .end) != reversed
@@ -362,7 +390,7 @@ public extension ActionStrip {
         var left = self, right = copy(id: UUID())
         if repeats > 1 {
             let duration = Int128(end) - Int128(start)
-            let done = min(repeats - 1, max(1, Int(roundedQuotient((Int128(tick) - Int128(start)) * Int128(repeats), duration))))
+            let done = min(repeats - 1, max(1, nearestRepeatCount(for: Int128(tick) - Int128(start))))
             cut = repeatBoundary(after: done) ??
                 Int64(clamping: Int128(start) + Int128(roundedQuotient(duration * Int128(done), Int128(repeats))))
             left.repeats = done

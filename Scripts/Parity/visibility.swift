@@ -514,13 +514,13 @@ struct Visibility {
         editor.performUndo()
         try require(editor.selection == last && editor.snapshot.semanticHash() == original, "\(label) edge setup undo failed")
 
-        func checkRemoval(_ event: String, previous: String, cleared: Bool = false) throws {
+        func checkRemoval(_ event: String, previous: String, cleared: Bool = false, steps: Int = 2) throws {
             for redo in [false, true] {
                 if redo { editor.performRedo() }
                 let visible = try placements()
                 try require(visible.map(\.stableID) == (cleared ? [] : Array(ids.prefix(2))) && visible.allSatisfy(\.isSelected) &&
                             editor.selection == meshSelection && editor.history.currentSelection == meshSelection &&
-                            editor.canMoveSelection && editor.history.undoCount == 2, "\(label) stale copy after \(event)")
+                            editor.canMoveSelection && editor.history.undoCount == steps, "\(label) stale copy after \(event)")
                 editor.performUndo()
                 try require(editor.selection == last && editor.committedSnapshot.semanticHash() == previous,
                             "\(label) undo lost selection after \(event)")
@@ -547,7 +547,16 @@ struct Visibility {
             try require(editor.selection == last, "\(label) unrelated edit cleared a restored selection: \(command.undoLabel)")
             editor.performUndo()
         }
-        editor.performUndo()
+        // Leaving local view reveals ancestors of Display, but Boxes
+        // has been visible the whole time.
+        let shownLayout = scene.editableSceneLayout()
+        var local = shownLayout
+        local.updateScene { $0.updateLayer { $0.isolatedCollectionID = group.id } }
+        _ = try editor.executeCommand(.setSceneLayout(local))
+        _ = try editor.executeCommand(.setSceneLayout(shownLayout))
+        editor.setSelectionDirectly(last)
+        try require(editor.selection == last, "\(label) leaving local view cleared an unrelated row")
+        for _ in 0..<3 { editor.performUndo() }
 
         // Explicit layouts intentionally prune hidden selections on a
         // collection change. A reveal must not reconstruct that selection.
@@ -589,6 +598,39 @@ struct Visibility {
             editor.setGeometryGraph(fewer, for: host.id)
             try checkRemoval("filtered reduction", previous: filteredBefore)
             editor.performUndo()
+
+            // A client can restore the spreadsheet row while the layer
+            // still hides its host. The next layout edit reveals it.
+            var hiddenLayout = shownLayout
+            hiddenLayout.updateScene { scene in
+                scene.updateLayer { layer in
+                    if frontFirst { layer.collections[folder.id] = .init(viewportVisible: false) }
+                    else { layer.isolatedCollectionID = sibling.id }
+                }
+            }
+            for edited in [reduced, nil, filtered] {
+                _ = try editor.executeCommand(.setSceneLayout(hiddenLayout))
+                try require(editor.selection.activeObjectID == nil, "\(label) layer kept a hidden selection")
+                editor.setSelectionDirectly(last)
+                _ = try editor.executeCommand(.setGeometryGraph(objectID: host.id, graph: edited))
+                try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                            "\(label) lost a restored row while hidden")
+                let hidden = editor.committedSnapshot.semanticHash()
+                let shown = try editor.executeCommand(.setSceneLayout(shownLayout))
+                try require(shown.selection == (edited == filtered ? last : meshSelection), "\(label) stale layer response")
+                if edited == filtered {
+                    try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
+                                "\(label) layer lost a filtered row")
+                    editor.performUndo()
+                } else {
+                    try checkRemoval("layer reveal", previous: hidden, cleared: edited == nil, steps: 3)
+                }
+                editor.performUndo()
+                editor.performUndo()
+                try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]] && editor.selection == last &&
+                            editor.committedSnapshot.semanticHash() == original,
+                            "\(label) layer undo lost the original pick")
+            }
 
             for viaCollection in [false, true] {
                 for clear in [false, true] {

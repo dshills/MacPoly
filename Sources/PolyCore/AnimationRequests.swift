@@ -25,12 +25,15 @@ extension AnimationClip {
         let usual = try ticks(inFrames: frames)
         guard let action, action.frameRate == nil, (1...120).contains(fps),
               !ids.isEmpty, Int(exactly: frames) == nil,
-              let quarter = Int64(exactly: frames * 4) else { return usual }
-        let exact = try RationalRate(4 * fps).ticks(at: quarter)
+              let eighth = Int64(exactly: frames * 8) else { return usual }
+        let exact = try RationalRate(8 * fps).ticks(at: eighth)
         guard usual != exact else { return usual }
         for layer in action.layers {
             for strip in layer.strips where strip.repeatFrameRate == fps && ids.contains(strip.id) {
-                if strip.isRepeatBoundary(at: exact) { return exact }
+                // A half-cycle can also land on a half-tick. Preserve that
+                // tie before a Trim or Split sees an adjacent tick instead.
+                if strip.isRepeatMidpoint(atEighthFrame: eighth) ||
+                    (eighth.isMultiple(of: 2) && strip.isRepeatBoundary(at: exact)) { return exact }
             }
         }
         return usual

@@ -227,7 +227,16 @@ public struct DocumentChangeSet: Sendable {
             record(.document, documentID.rawValue, .hierarchy, .hierarchy)
             domains.formUnion([.transforms, .visibility, .camera])
             objects.formUnion(old.objects.keys)
-            objects.formUnion(new.objects.keys)
+            // A layer can reveal a branch without changing the collection
+            // itself. Record exact hosts because exiting local view can
+            // also reveal ancestors of objects that stayed visible.
+            for (id, object) in new.objects {
+                objects.insert(id)
+                if object.viewportVisible, old.objects[id] != nil,
+                   !old.effectiveViewportVisible(objectID: id), new.effectiveViewportVisible(objectID: id) {
+                    revealedObjects.insert(id)
+                }
+            }
         }
         for id in changes(old.collections, new.collections) {
             // Record a moved branch once, without enumerating its descendants.
