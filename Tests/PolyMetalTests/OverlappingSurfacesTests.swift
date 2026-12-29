@@ -424,6 +424,109 @@ final class OverlappingSurfacesTests: XCTestCase {
         }
     }
 
+    func testFortyEightMaskedTrianglesLeaveTheEmitterVisibleInTriples() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let mask = MaterialResource(name: "Cut-out", baseColorFactor: [0, 0, 0, 0], alphaMode: .mask(cutoff: 0.5))
+        let red = MaterialResource(name: "Emitter", baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 0, 0])
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var reference: [UInt8]?
+        for grouped in [false, true] {
+            // Every camera ray crosses the interiors of 48 transparent masks
+            // before reaching the red triangle at z = -3. Only spacing changes.
+            var vertices = [SIMD3<Double>]()
+            for i in 0...48 {
+                let row = grouped ? (i / 3) * 3 : i
+                let z = i == 48 ? -3.0 : -1.0 - Double(row) / 32
+                vertices += [[-12, -8, z], [12, -8, z], [0, 16, z]]
+            }
+            let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: Array(repeating: 3, count: 49),
+                faceVertexIndices: vertices.indices.map { UInt32($0) }, faceMaterialSlots: Array(repeating: 0, count: 48) + [1]).get().mesh
+            var doc = DocumentSnapshot.makeEmpty()
+            doc.environment.backgroundColor = .zero
+            doc.environment.ambientIntensity = 0
+            let stack = SceneObject(name: "Stack", collectionID: doc.rootCollectionID,
+                kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [mask.id, red.id])))
+            doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: mask), .createMaterial(material: red),
+                .addObject(object: stack, mesh: mesh)], label: "Stack"), to: doc, selection: .init()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
+                cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+            var result: PathTraceTile?
+            _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings,
+                plan: .init(width: 16, height: 16)) { result = $0 }
+            let tile = try XCTUnwrap(result)
+            XCTAssertEqual(tile.beauty.count, 256)
+            XCTAssertTrue(tile.beauty.allSatisfy { $0.x > 0.95 && $0.y < 0.01 && $0.z < 0.01 },
+                          "Every ray should see the red emitter, triples=\(grouped)")
+            var quick = settings
+            quick.enableAOVExport = false
+            quick.maxBounces = 2
+            let frame = try MetalPathTracer(device: device).renderFrame(packet: packet, width: 16, height: 16, settings: quick)
+            let bytes = Array(frame.rgba8SRGBBytes)
+            XCTAssertGreaterThan(bytes[0], 64)
+            if let reference { XCTAssertTrue(reference == bytes) }
+            reference = bytes
+        }
+    }
+
+    func testNinthCoincidentBlendSheetAttenuatesTheShadow() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let clear = try meanShadow([], device: device, settings: settings, realistic: false)
+        XCTAssertGreaterThan(simd_reduce_min(clear), 0)
+        // One direct lamp, no indirect bounces. Each sheet transmits 75%
+        // of the remaining light, including the ninth sheet at the same height.
+        for (count, gap) in [(8, 0.0), (9, 0.125), (9, 0.0)] {
+            let sheets = (0..<count).map { i in
+                (MaterialResource(name: "Sheet \(i)", baseColorFactor: [1, 1, 1, 0.25], alphaMode: .blend), 30 + Double(i) * gap)
+            }
+            let ratio = try meanShadow(sheets, device: device, settings: settings, realistic: false) / clear
+            let expected = pow(0.75, Double(count))
+            XCTAssertLessThan(simd_reduce_max(abs(ratio - SIMD3(repeating: expected))), 0.002,
+                              "\(count) sheets spaced \(gap) transmitted \(ratio), expected \(expected)")
+        }
+    }
+
+    func testMixedShadowStackUsesOneCutoffRegardlessOfTraversalOrder() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let clear = try meanShadow([], device: device, settings: settings, realistic: false)
+        let half = MaterialResource(name: "Half", baseColorFactor: [1, 1, 1, 0.5], alphaMode: .blend)
+        let dark = MaterialResource(name: "Dark", baseColorFactor: [1, 1, 1, 0.99], alphaMode: .blend)
+        let glass = MaterialResource(name: "Clear", baseColorFactor: [1, 1, 1, 1], transmissionFactor: 1)
+        for order in [[half, dark, glass], [glass, dark, half], [dark, glass, half]] {
+            let sheets = order.map { ($0, 30.0) }
+            let ratio = try meanShadow(sheets, device: device, settings: settings, realistic: false) / clear
+            XCTAssertLessThan(simd_reduce_max(abs(ratio - SIMD3(repeating: 0.005))), 0.0001)
+        }
+    }
+
+    /// Sheets are given from the bottom up. Only the lamp above them lights the receiver.
+    private func meanShadow(_ sheets: [(MaterialResource, Double)], device: any MTLDevice, settings: PathTracerSettings,
+                            realistic: Bool, image: PolyCore.ImageResource? = nil) throws -> SIMD3<Double> {
+        var doc = DocumentSnapshot.makeDefault()
+        for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
+        doc.environment.ambientIntensity = 0
+        doc.realisticSurfaces = realistic
+        if let image { doc.images[image.id] = image }
+        func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
+            let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
+                                     kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: object, mesh: mesh)], label: material.name),
+                                            to: doc, selection: SelectionState()).get().snapshot
+        }
+        try add(.plane(width: 80, depth: 80), MaterialResource(name: "Floor", baseColorFactor: [0.6, 0.6, 0.6, 1]), y: -1.6)
+        for (material, y) in sheets { try add(.plane(width: 200, depth: 200, segX: 3, segZ: 3), material, y: y) }
+        let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 40, 0]),
+                               kind: .light(LightData(kind: .point, intensity: 4000)))
+        doc = try DocumentReducer.apply(command: .addObject(object: lamp, mesh: nil), to: doc, selection: SelectionState()).get().snapshot
+        let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+        var sum = SIMD3<Double>.zero, count = 0.0
+        _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { tile in
+            for pixel in tile.beauty { sum += SIMD3(Double(pixel.x), Double(pixel.y), Double(pixel.z)); count += 1 }
+        }
+        return sum / count
+    }
+
     /// Two sheets of colored glass in exactly the same place tint a shadow like the same sheets with a small gap. A ray of the
     /// view bends into the first sheet and never meets the second, so there only the shadow is compared: the sheets hang high
     /// above the camera, and nothing but the lamp over them gives light.
@@ -443,30 +546,8 @@ final class OverlappingSurfacesTests: XCTestCase {
             return made
         }
 
-        /// The mean color of the picture. Sheets are given from the bottom up.
         func mean(_ sheets: [(MaterialResource, Double)], realistic: Bool) throws -> SIMD3<Double> {
-            var doc = DocumentSnapshot.makeDefault()
-            for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
-            doc.environment.ambientIntensity = 0
-            doc.realisticSurfaces = realistic
-            doc.images[notMetal.id] = notMetal
-            func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
-                let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
-                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
-                doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: object, mesh: mesh)], label: material.name),
-                                                to: doc, selection: SelectionState()).get().snapshot
-            }
-            try add(.plane(width: 80, depth: 80), MaterialResource(name: "Floor", baseColorFactor: [0.6, 0.6, 0.6, 1]), y: -1.6)
-            for (material, y) in sheets { try add(.plane(width: 200, depth: 200, segX: 3, segZ: 3), material, y: y) }
-            let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 40, 0]),
-                                   kind: .light(LightData(kind: .point, intensity: 4000)))
-            doc = try DocumentReducer.apply(command: .addObject(object: lamp, mesh: nil), to: doc, selection: SelectionState()).get().snapshot
-            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
-            var sum = SIMD3<Double>.zero, count = 0.0
-            _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { tile in
-                for pixel in tile.beauty { sum += SIMD3(Double(pixel.x), Double(pixel.y), Double(pixel.z)); count += 1 }
-            }
-            return sum / count
+            try meanShadow(sheets, device: device, settings: settings, realistic: realistic, image: notMetal)
         }
 
         // Realistic surfaces, which every new scene has, change reflections and never which glass lets a lamp through.
