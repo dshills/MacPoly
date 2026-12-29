@@ -433,6 +433,40 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertTrue(BlendArchive.needsRepeatClock(fps:64,start:1.5,end:12,count:3))
     }
 
+    func testTrimToNearestCyclePreservesTheRestartAcrossCompactReopening() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Trim")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func at(_ frame:Int) -> Int64 { TimeClock.frameToTicks(frame:frame,fps:64) }
+        let motion = AnimationClip(name:"Move",fps:64,startFrame:1,endFrame:5,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:at(1),value:.vec3([1,0,0])),.init(tick:at(5),value:.vec3([5,0,0]))])])
+        for reversed in [false,true] {
+            var strip = ActionStrip(clip:motion,start:at(1),end:4_980_938,repeats:3,reversed:reversed)
+            strip.repeatFrameRate = 64
+            let take = AnimationClip(name:"Take",fps:64,endFrame:12,action:.init(layers:[
+                .init(name:"Travel",strips:[strip])]))
+            doc.clips = [motion.id:motion,take.id:take]
+            doc.renderSettings.activeClipID = take.id
+            let edit = try doc.applying(.trim(strip.id,.start,to:at(4)),clipID:take.id)
+            doc.clips[take.id]?.action = edit.settings
+            let plan = BlendSavePlan(doc,editableMotion:true)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+            let copy = try convert(BlendWriter(plan:plan).encode())
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let reopened = try XCTUnwrap(copy.clips[active])
+            let trimmed = try XCTUnwrap(reopened.action?.layers.first?.strips.first)
+            XCTAssertEqual(trimmed.start,1_949_062) // 4.5 frames, rounded to even
+            XCTAssertEqual(trimmed.end,strip.end)
+            XCTAssertEqual(trimmed.repeats,2)
+            XCTAssertEqual(trimmed.repeatFrameRate,64)
+            XCTAssertEqual(reopened.actionSamples(at:at(8)).map(\.tick),[reversed ? at(5) : at(1)])
+            XCTAssertEqual(reopened.actionSamples(at:strip.end).map(\.tick),[reversed ? at(1) : at(5)])
+        }
+    }
+
     func testCompactRepeatAndNeighbourKeepTheSameHalfTickBoundary() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Half tick")
         let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)

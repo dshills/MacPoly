@@ -332,6 +332,50 @@ final class StripEditingTests: XCTestCase {
         }
     }
 
+    func testWholeFrameTrimSnapsAndExtendsOnTheImportedCycleClock() throws {
+        for edge in [StripEdge.start, .end] {
+            for reversed in [false, true] {
+                var scene = try Scene()
+                scene.doc.clips[scene.mix]?.fps = 64
+                var strip = try scene.strip(scene.walkID)
+                // Three 3.5-frame cycles from frame 1 or three 2.5-frame cycles from 1.5.
+                strip.start = edge == .start ? 433_125 : 649_688
+                strip.end = edge == .start ? 4_980_938 : 3_898_125
+                strip.repeats = 3
+                strip.reversed = reversed
+                strip.repeatFrameRate = 64
+                _ = try scene.apply(.update(strip))
+                let request = TimeClock.frameToTicks(frame: edge == .start ? 4 : 6, fps: 64)
+                _ = try scene.apply(.trim(strip.id, edge, to: request))
+                let trimmed = try scene.strip(strip.id)
+                XCTAssertEqual(trimmed.repeats, 2)
+                XCTAssertEqual(trimmed.start, edge == .start ? 1_949_062 : strip.start) // 4.5
+                XCTAssertEqual(trimmed.end, edge == .end ? 2_815_312 : strip.end) // 6.5
+                let restart = TimeClock.frameToTicks(frame: edge == .start ? 8 : 4, fps: 64)
+                XCTAssertEqual(trimmed.sourceTick(at: restart), reversed ? strip.sourceEnd : strip.sourceStart)
+                _ = try scene.apply(.trim(strip.id, edge, to: edge == .start ? strip.start : strip.end))
+                XCTAssertEqual(try scene.strip(strip.id), strip)
+            }
+        }
+    }
+
+    func testNativeAndOffGridTrimStillSnapInTicks() throws {
+        for offGrid in [false, true] {
+            var scene = try Scene()
+            scene.doc.clips[scene.mix]?.fps = 64
+            var strip = try scene.strip(scene.walkID)
+            strip.start = offGrid ? 433_126 : 433_125
+            strip.end = 4_980_938
+            strip.repeats = 3
+            strip.repeatFrameRate = offGrid ? 64 : nil
+            _ = try scene.apply(.update(strip))
+            _ = try scene.apply(.trim(strip.id, .start, to: 1_732_500))
+            let trimmed = try scene.strip(strip.id)
+            XCTAssertEqual(trimmed.start, 1_949_063)
+            XCTAssertEqual(trimmed.repeats, 2)
+        }
+    }
+
     func testImportedShortCycleTrimKeepsTheSnappedDuration() throws {
         var scene = try Scene()
         scene.doc.clips[scene.mix]?.fps = 96

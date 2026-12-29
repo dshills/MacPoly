@@ -271,10 +271,11 @@ public extension ActionStrip {
 
     /// Rounding the two bounds before dividing a repeat can put its
     /// restart a tick late. Recover exact quarter-frame indices, then round
-    /// the absolute restart once. An off-grid edit uses native ticks.
+    /// the absolute restart once. Trim can extend the pattern past either
+    /// bound. An off-grid edit uses native ticks.
     private func repeatBoundary(after cycle: Int) -> Int64? {
         guard let fps = repeatFrameRate, (1...120).contains(fps),
-              cycle > 0, cycle < repeats, start < end else { return nil }
+              (2...4096).contains(repeats), start < end else { return nil }
         let clock = Int128(TimeClock.ticksPerSecond), rate = Int128(fps) * 4
         let first = Int128(roundedQuotient(Int128(start) * rate, clock))
         let last = Int128(roundedQuotient(Int128(end) * rate, clock))
@@ -331,10 +332,10 @@ public extension ActionStrip {
         if repeats > 1 {
             let count = min(4096, max(1, Int128(roundedQuotient(wanted * Int128(repeats), duration))))
             let cut = edge == .end ? Int(count) : repeats - Int(count)
-            // An exact imported boundary already includes the rounding of
-            // the absolute frame. Re-dividing the length can shift it a tick.
-            if repeatBoundary(after: cut) == tick {
-                wanted = edge == .end ? Int128(tick) - Int128(start) : Int128(end) - Int128(tick)
+            // The requested time picks the cycle. Snap to its absolute
+            // boundary even when the request falls between restarts.
+            if let snapped = repeatBoundary(after: cut) {
+                wanted = edge == .end ? Int128(snapped) - Int128(start) : Int128(end) - Int128(snapped)
             } else {
                 wanted = Int128(roundedQuotient(duration * count, Int128(repeats)))
             }
