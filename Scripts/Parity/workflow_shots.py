@@ -63,7 +63,9 @@ def edit(cli, name, source, folder):
 
 def native(name, source, folder):
     record = json.loads((folder / "native.json").read_bytes())
-    check_scene(name, source, folder / "Edited.macpoly")
+    require(record["scene"] == name, "Wrong native project")
+    if name in SHOTS:
+        check_scene(name, source, folder / "Edited.macpoly")
     keys = ["open", "edit", "undo", "redo", "undo2", "redo2", "undo3", "redo3"]
     require([s["action"] for s in record["samples"]] == keys, "Missing native event")
     images = [decode(folder / (k + ".png"), *SIZE) for k in keys]

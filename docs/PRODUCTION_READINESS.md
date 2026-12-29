@@ -1,5 +1,7 @@
 # Five production challenges
 
+See the [five-shot workflow benchmarks](PRODUCTION_WORKFLOWS.md) for edit-to-preview latency, save and reopen checks, Blender controls and M1 mini measurements.
+
 A shot is ready when it survives editing, reopen, rendering and delivery for its intended use. These are first passes. They do not close a Blender parity requirement. Keep failures visible in the [scorecard](PARITY_SCORECARD.md) until the relevant workflow passes on a named build.
 
 | Challenge | Reproduced | Next acceptance test |
