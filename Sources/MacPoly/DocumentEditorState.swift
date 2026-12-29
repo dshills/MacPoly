@@ -950,46 +950,52 @@ public final class DocumentEditorState {
         // Branches and nested emitters can still have selectable spreadsheet rows.
         let emitters = graph.nodes.filter { [.instanceOnPoints, .objectInfo, .collectionInfo, .group].contains($0.kind) }
         guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
-              !emitter.muted, emitter.fields == nil,
-              let output = graph.nodes.first(where: { $0.kind == .groupOutput }),
-              let source = graph.links.first(where: { $0.toNodeID == emitter.id && $0.toSocket == "Points" }),
-              let points = graph.nodes.first(where: { $0.id == source.fromNodeID }), points.kind == .curveToPoints,
-              !points.muted, points.setting("mode") == .string("count"),
-              preservesPlacementRows(from: points.id, through: emitter.id, to: output.id, in: graph),
-              // A keyed input can hide a row just for this frame.
-              !graph.inputs.contains(where: { $0.targets.contains(.init(points.id, key: "count")) }),
-              case .int(let count) = points.setting("count"), count > 0,
-              batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible else { return false }
-        return batch.placements.count == count
+              !emitter.muted, emitter.fields?.outputs["selection"] == nil,
+              batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible,
+              let output = graph.nodes.first(where: { $0.kind == .groupOutput }) else { return false }
+        return authoredPlacementCount(through: emitter.id, to: output.id, in: graph) == batch.placements.count
     }
 
-    private func preservesPlacementRows(from points: NodeID, through emitter: NodeID, to output: NodeID,
-                                        in graph: GeometryNodeGraph) -> Bool {
+    private func authoredPlacementCount(through emitter: NodeID, to output: NodeID, in graph: GeometryNodeGraph) -> Int? {
         var upstream: [NodeID: NodeID] = [:]
-        for link in graph.links where link.fromSocket == link.toSocket && (link.toSocket == "Geometry" || link.toSocket == "Curve") {
-            guard upstream.updateValue(link.fromNodeID, forKey: link.toNodeID) == nil else { return false }
+        for link in graph.links where link.fromSocket == link.toSocket &&
+            (link.toSocket == "Geometry" || link.toSocket == "Points" || link.toSocket == "Curve") {
+            guard upstream.updateValue(link.fromNodeID, forKey: link.toNodeID) == nil else { return nil }
         }
         var kinds = Dictionary(graph.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
 
-        // Transforms change matrices only. Muting one passes the same rows through.
+        // Transforms and stored values leave placement IDs and counts intact.
+        // A store selection limits writes and passes every row through.
         var current = output
         while upstream[current] != emitter {
             guard let source = upstream[current], let kind = kinds.removeValue(forKey: source),
-                  [.transform, .translateInstances, .rotateInstances, .scaleInstances].contains(kind) else { return false }
+                  [.transform, .translateInstances, .rotateInstances, .scaleInstances, .storeValue].contains(kind)
+            else { return nil }
             current = source
         }
+        current = emitter
+        while let source = upstream[current], kinds[source] == .storeOnPoints {
+            kinds.removeValue(forKey: source)
+            current = source
+        }
+        guard let sampler = upstream[current], kinds[sampler] == .curveToPoints,
+              let points = graph.nodes.first(where: { $0.id == sampler }),
+              !points.muted, points.setting("mode") == .string("count"),
+              // A keyed input can hide a row just for this frame.
+              !graph.inputs.contains(where: { $0.targets.contains(.init(sampler, key: "count")) }),
+              case .int(let count) = points.setting("count"), count > 0 else { return nil }
 
         // Count applies per spline. Mesh Edges to Curve can temporarily produce
         // only one spline when a field hides the edges of the others.
-        current = points
+        current = sampler
         while let source = upstream[current], let kind = kinds.removeValue(forKey: source) {
             switch kind {
-            case .curveLine, .curveCircle, .objectCurve: return true
+            case .curveLine, .curveCircle, .objectCurve: return count
             case .trimCurve, .resampleCurve, .setCurveRadius, .storeOnCurve: current = source
-            default: return false
+            default: return nil
             }
         }
-        return false
+        return nil
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem], onlyTurned: Bool = false) {

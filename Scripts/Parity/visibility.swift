@@ -333,6 +333,79 @@ struct Visibility {
             editor.performUndo()
         }
 
+        // Storing values and scaling copies never filters a row. Reverse
+        // graph storage order and cancel two translations to isolate IDs.
+        for kind in [GeometryNodeKind.instanceOnPoints, .storeOnPoints, .storeValue] {
+            var decorated = graph
+            let lower = GeometryNode(name: "Lower", kind: .translateInstances, parameters: [
+                "translation": .vec3([0, -0.5, 0]), "local": .bool(false)])
+            func insert(_ node: GeometryNode, before target: NodeID, socket: String) throws {
+                guard let i = decorated.links.firstIndex(where: { $0.toNodeID == target && $0.toSocket == socket }) else {
+                    throw PolyCoreError.invalidOperation("Missing input for \(node.name)")
+                }
+                decorated.nodes.append(node)
+                decorated.links[i].toNodeID = node.id
+                decorated.links.append(NodeLink(fromNodeID: node.id, fromSocket: socket, toNodeID: target, toSocket: socket))
+            }
+            if kind == .instanceOnPoints {
+                decorated.nodes[3].fields = .init(nodes: [.init("half", .constant, value: .float(0.5))],
+                                                  outputs: ["scale": "half"])
+            } else if kind == .storeOnPoints {
+                try insert(GeometryNode(name: "On Points", kind: kind), before: copies.id, socket: "Points")
+            } else {
+                try insert(GeometryNode(name: "On Copies", kind: kind, parameters: ["on": .string("instance")]),
+                           before: output.id, socket: "Geometry")
+            }
+            try insert(lift, before: output.id, socket: "Geometry")
+            try insert(lower, before: output.id, socket: "Geometry")
+            decorated.nodes.reverse()
+            decorated.links.reverse()
+            editor.setGeometryGraph(decorated, for: host.id)
+            let before = editor.committedSnapshot.semanticHash()
+            try require(try placements().map(\.stableID) == ids && editor.selection == last && editor.history.undoCount == 1,
+                        "\(label) reordered \(kind) changed selection")
+            let target = NSPoint(x: endpoint.x, y: 300)
+            try pointer.click(target, host.id, placement: ids[2])
+            // The same two IDs can also be the visible subset of three rows.
+            var filtered = decorated
+            guard let index = filtered.nodes.firstIndex(where: { $0.id == copies.id }) else {
+                throw PolyCoreError.invalidOperation("Missing emitter")
+            }
+            filtered.nodes[index].fields = .init(nodes: [
+                .init("row", .index), .init("limit", .constant, value: .int(2)),
+                .init("keep", .lessThan, inputs: ["a": "row", "b": "limit"]),
+                .init("half", .constant, value: .float(0.5))
+            ], outputs: ["selection": "keep", "scale": "half"])
+            editor.setGeometryGraph(filtered, for: host.id)
+            try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
+                        "\(label) filtered \(kind) lost a selected row")
+            editor.performUndo()
+            let fewer = decorated.setting(.int(2), for: .init(points.id, key: "count"))
+            editor.changeGeometryGraph(fewer, for: host.id, moving: true)
+            var duplicate = fewer
+            duplicate.links.append(duplicate.links[0])
+            editor.changeGeometryGraph(duplicate, for: host.id, moving: false)
+            try require(!editor.hasActivePreview && editor.selection == last && editor.history.undoCount == 1 &&
+                        editor.history.redoCount == 1 && editor.committedSnapshot.semanticHash() == before,
+                        "\(label) rejected \(kind) edit changed selection or history")
+            editor.setGeometryGraph(fewer, for: host.id)
+            for redo in [false, true] {
+                if redo { editor.performRedo() }
+                let rows = try placements()
+                let scale: Float = kind == .instanceOnPoints ? 0.5 : 1
+                try require(rows.map(\.stableID) == Array(ids.prefix(2)) && rows.allSatisfy {
+                    $0.localMatrix.columns.3.y == 0 && $0.localMatrix.columns.0.x == scale
+                }, "\(label) incorrect rows through \(kind)")
+                try require(editor.selection == meshSelection && editor.canMoveSelection && editor.history.undoCount == 2,
+                            "\(label) stale copy after \(kind)")
+                try pointer.click(target, host.id, placement: ids[1])
+                editor.performUndo()
+                try require(editor.selection == last && editor.committedSnapshot.semanticHash() == before,
+                            "\(label) undo lost row through \(kind)")
+            }
+            editor.performUndo()
+        }
+
         // Count is per spline. All twelve edges on a cube meet at degree-three
         // corners, giving twelve splines. One selected edge gives just one.
         var edges = routedCurve(shorter)

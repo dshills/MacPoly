@@ -246,3 +246,19 @@ A visible batch matching Count only proves that the current frame contains one s
 For the three-box count reduction above, try an ordinary **Transform** with a Y translation of 0.5, then try a muted **Translate Instances** with the same translation. Use the same Places count edit in the UI, MCP or Python. Both paths preserve the row IDs. After reducing Count to 2 the host should be selected, and clicking the last endpoint should select the former middle row. Only the active transform moves the endpoint.
 
 The hidden viewport check passed all eight variants at 1× and 2×, including undo, redo and a rejected prototype edit. Reflected hosts included an intermediate Resample Curve node. Separate editor-backed MCP and Python runs repeated all three edits on ordinary and reflected hosts. All 12 edits and 12 missing-node refusals passed.
+
+### Removing a copy when fields or stored values are present
+
+Start with the three boxes above. In **Geometry Nodes**, try each of these changes separately.
+
+- On **Instance on Points**, give the **Scale** field a constant value of 0.5.
+- Insert **Store Value on Points** between **Places** and **Instance on Points**.
+- Insert **Store Value** after **Instance on Points** and set **Store On** to **Copies**.
+
+Select the last box and reduce **Places → Count** from 3 to 2. The equivalent MCP call is `geo_nodes_edit_graph` with `{"object":"Boxes","steps":[{"do":"set","node":"Places","settings":{"count":2}}]}`. In Python with `tools.run`, use `scene.tools.geo_nodes_edit_graph(object="Boxes", steps=[{"do":"set","node":"Places","settings":{"count":2}}])`.
+
+The host becomes selected and **Move to Collection** is available. Undo restores the third copy and its selection. Keeping Count at 3 and adding the **Selection** field **Index < 2** to **Instance on Points** shows the same two copies but preserves the selection of the hidden row.
+
+The [probe](../Scripts/Parity/visibility.swift) reverses the stored node and link order and applies equal and opposite translations. It checks the two surviving IDs, scale, net displacement, endpoint pick, a rejected graph edit, undo and redo.
+
+Before the fix, all 24 count reductions across the three cases left a stale copy selected. Afterward, all 24 passed at 1× and 2×, including filtered and rejected edits with a redo step available. Local editor-backed MCP and Python checks repeated the three cases on ordinary and reflected hosts. All 12 edits and 12 missing-node refusals passed.
