@@ -21,7 +21,8 @@ final class PrimaryVisibilityTests: XCTestCase {
             didHit = !didHit;
         if (visibilityMode == 2u && params.width == 48u && localPixel.z == 31u && sample == 31u)
             didHit = !didHit;
-        if (visibilityMode == 2u && params.width == 288u && sample == 3u &&
+        if ((params.width == 288u || (kReplayOnly && params.width == 256u)) &&
+            visibilityMode == 2u && sample == 3u &&
             gid.x + 1u == params.width && gid.y + 1u == params.height) didHit = !didHit;
         \(marker)
         """
@@ -36,6 +37,39 @@ final class PrimaryVisibilityTests: XCTestCase {
         for export in [false, true] {
             try checkPublication(broken: broken, tracer: tracer, packet: packet, export: export)
         }
+
+        // A command reset followed by a successful visibility retry
+        // affects one tile, even though the two failures are distinct.
+        var reset = false
+        broken.recoveryWait = { _ in }
+        broken.simulatedFailure = { command in
+            guard !reset, command.label?.hasPrefix("MacPoly.PT.Batch.") == true else { return nil }
+            reset = true
+            return NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.Code.timeout.rawValue))
+        }
+        let retryPlan = PathTraceTilePlan(width: 128, height: 128)
+        let retrySettings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false)
+        let counts = try broken.renderTiles(packet: packet, settings: retrySettings, plan: retryPlan) { _ in }
+        broken.simulatedFailure = nil
+        XCTAssertTrue(reset)
+        XCTAssertEqual(counts.completedTiles, 1)
+        XCTAssertEqual(counts.retriedTiles, 1)
+
+        // Only the specialized replay sees the 256-wide fault. Even though
+        // display conversion shares the last command, the writer must still
+        // accept the first band from a clean render after the rejection.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let png = try TilePNG(url: file, width: 256, height: 256)
+        let plan = PathTraceTilePlan(width: 256, height: 256, calibrated: true)
+        let color = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false, enableAOVExport: false)
+        XCTAssertThrowsError(try broken.renderPNGTiles(packet: packet, settings: color, plan: plan, to: png)) {
+            XCTAssertTrue($0 is PrimaryVisibilityMismatch, $0.localizedDescription)
+            XCTAssertTrue($0.localizedDescription.contains("pixel (255, 255), sample 3."))
+        }
+        XCTAssertThrowsError(try png.finish())
+        _ = try tracer.renderPNGTiles(packet: packet, settings: color, plan: plan, to: png)
+        try png.finish()
 
         // The 48-wide tile flips bit 31 during replay. The 80-wide tile
         // flips the fourth hit inside a color batch with eight-layer replay.

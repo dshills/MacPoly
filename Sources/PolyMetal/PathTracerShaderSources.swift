@@ -3675,6 +3675,8 @@ constant bool kHasExtendedBSDF = !is_function_constant_defined(kPTExtendedBSDF) 
 constant bool kPTEnvEffects [[function_constant(9)]];
 constant bool kHasEnvEffects = !is_function_constant_defined(kPTEnvEffects) || kPTEnvEffects;
 constant bool kPTAudit [[function_constant(10)]];
+constant bool kPTReplay [[function_constant(21)]];
+constant bool kReplayOnly = is_function_constant_defined(kPTReplay) && kPTReplay;
 constant bool kHasAudit = !is_function_constant_defined(kPTAudit) || kPTAudit;
 
 // The most light that a material lets through anywhere. An image can hold the metal, and then the number alone would call
@@ -4839,7 +4841,7 @@ kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
     device atomic_uint* visibilityStatus [[buffer(12)]],
-    constant uint& visibilityMode [[buffer(13)]],
+    constant uint& requestedVisibility [[buffer(13)]],
     constant uint& firstRow [[buffer(8)]],
     device float4* passes [[buffer(25)]],
     device const PTShaderWord* shaderCode [[buffer(14)]],
@@ -4894,6 +4896,10 @@ kernel void pathtrace_rows_kernel(
     // Samples that all miss thin smoke look finished. Stopping there would leave dark specks.
     minAdaptiveSamples = 0xffffffffu;
 #endif
+    // Specialize the existing kernel for independent primary replay. The
+    // compiler can discard material shading and secondary bounces while
+    // sharing the exact camera, intersection and acceptance logic.
+    const uint visibilityMode = kReplayOnly ? 2u : requestedVisibility;
     const bool verifying = kHasAudit && (visibilityMode == 2u);
     const uint visibilityIndex = gid.y * params.width + gid.x;
     const uint batchCount = verifying ? 1u : max(1u, params.sampling.x);

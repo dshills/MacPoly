@@ -708,8 +708,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let resets = recovery.total
+            var replayed = false
             let output = try PrimaryVisibilityMismatch.checkAgain(budget: budget, cancelled: isCancelled, retry: {
-                retries += 1
+                replayed = true
                 Logger(subsystem: "com.macpoly", category: "Render").warning("Tracing a tile again after its visibility check failed")
             }) { limit in
                 // A tile is small. After a reset it starts again with new textures and a new visibility status.
@@ -722,7 +723,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                     }
                 }
             }
-            if recovery.total > resets { retries += 1 }
+            // A reset and a visibility mismatch can affect the same tile.
+            if replayed || recovery.total > resets { retries += 1 }
             recovery.progress()
             guard case .tile(let value, let post) = output else {
                 throw PolyMetalError.commandExecutionFailed("Missing tile output.")
@@ -1106,6 +1108,29 @@ public final class MetalPathTracer: @unchecked Sendable {
             uniforms.sampleIndex = UInt32(sample)
             if let tile { uniforms.passInfo.z = UInt32(tile.plan.sampleStart + sample * (tile.sampleStride - 1)) }
         }
+        func resolve(_ commands: any MTLCommandBuffer, linear: any MTLTexture) throws {
+            try encodeResolveSRGB(
+                commandBuffer: commands,
+                linearBeauty: linear,
+                outputSRGB: outRGBA8,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: effectiveTransparent,
+                applyToneMap: true,
+                encodeSRGB: true,
+                toneMapper: packet.environment.postProcess.toneMapper,
+                anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+                chromaticAberration: packet.environment.postProcess.chromaticAberration,
+                vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
+                colorLook: packet.environment.postProcess.colorLook,
+                filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
+            )
+        }
+        // For a plain display tile the last replay and the display conversion
+        // both read the finished film. Keep them as separate encoders, but
+        // pay for one submission. Publication still waits for audit.finish.
+        let resolveWithReplay = tile?.readback == .display && !settings.enableDenoiser &&
+            packet.environment.weather == nil && !prepared.maps.hasInk && usesQuickKernels
+        var resolvedWithReplay = false
         var sampleIdx = 0
         // One batch may still be running, so the lost sample is only certain two batches later.
         var repeatedUntil = 0
@@ -1192,6 +1217,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                                     rowRange: row..<min(end, row + rows), passes: passes, audit: audit,
                                     verifySamples: min(step, batchEnd - sample))
                                 expected += 1
+                            }
+                            if resolveWithReplay, batchEnd == spp, sample + step >= batchEnd, end == height {
+                                try resolve(buffer, linear: accumBeauty)
+                                resolvedWithReplay = true
                             }
                             try flight.submit(buffer, cancelled: isCancelled)
                         }
@@ -1333,23 +1362,11 @@ public final class MetalPathTracer: @unchecked Sendable {
                 light = try post { try encodeLight(of: linear, packet: packet, commands: $0) }
             }
 
-            _ = try post { commands in
-                try encodeResolveSRGB(
-                    commandBuffer: commands,
-                    linearBeauty: linear,
-                    outputSRGB: outRGBA8,
-                    exposureStops: packet.environment.exposureStops,
-                    transparentBackground: effectiveTransparent,
-                    applyToneMap: true,
-                    encodeSRGB: true,
-                    toneMapper: packet.environment.postProcess.toneMapper,
-                    anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-                    chromaticAberration: packet.environment.postProcess.chromaticAberration,
-                    vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
-                    colorLook: packet.environment.postProcess.colorLook,
-                    filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
-                )
-                return outRGBA8
+            if !resolvedWithReplay {
+                _ = try post { commands in
+                    try resolve(commands, linear: linear)
+                    return outRGBA8
+                }
             }
             return linear
         }
@@ -2449,6 +2466,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             needs.insert(.envEffects)
         }
         if audit != nil { needs.insert(.audit) }
+        if verifySamples > 0 && usesQuickKernels { needs.insert(.replay) }
 
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin
         // octahedral ray sorting) whenever scene features are covered and no audit/pass/volume is active.

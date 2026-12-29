@@ -678,6 +678,21 @@ On the M4 Pro, 48 alternating Release launches compared the PNG change against `
 
 The main change is at grids above the old cutoff. At tile 320, median time blocked on output fell from 626 to 162 ms on Hypercar and from 624 to 154 ms on Watch. Default-grid results varied. Separate runs stopped on a GPU reset in a candidate Hypercar frame and a retried baseline Watch tile. Both recovered files matched their references, and neither interrupted run contributes to this table.
 
+### Visibility and display on the default grid
+
+The independent primary replay uses the same camera, cutout, intersection and history checks as before. Specializing the kernel lets Metal remove secondary transport from this dispatch. On a display-only PNG tile without denoising, a film profile, weather or ink, the final replay command also encodes display conversion. The writer still waits for the entire replay and a successful visibility check. An early adaptive stop uses the separate conversion. Full passes and checkpoints retain their own readback.
+
+The [fault test](../Tests/PolyMetalTests/PrimaryVisibilityTests.swift) flips only the final pixel of sample four in the specialized verifier. The same writer must reject this tile and accept a fresh one at the original position. A reset followed by a visibility mismatch on one tile counts once in `retriedTiles`. The metric counts each affected tile once regardless of the number of resets. The [recovery check](../Tests/PolyMetalTests/TraceRecoveryTests.swift) compares PNG bytes after a lost final command and checks the adaptive fallback.
+
+On the M4 Pro, ten warm Release pairs per scene compared the renderer to `67668fdc2`. Each launch rendered frame 0 at 3840 × 2160 with four samples, four bounces and denoising disabled. Omitting `--tile-size` selected 256 pixels and 135 tiles. The first four pairs included a third experimental executable, excluded here. Both series alternated launch order. Every paired PNG matched in bytes and decoded RGBA with zero retries, warnings or resumed tiles.
+
+| Scene | Median wall time before | Median wall time after | Median paired time saved | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Hypercar | 2.155 s | 2.038 s | 2.6% | 9 of 10 |
+| Watch | 1.896 s | 1.858 s | 2.7% | 7 of 10 |
+
+These are full process times. The percentage is the median of the ten individual pair reductions. Separate 1080p checks using all sampling and filter defaults matched on both scenes. An eight-sample baseline run reported a reset and one retried tile. It matched the other PNGs but was excluded from timing. The [ray controls](../Scripts/Parity/reflected_samples.py) repeated 16 disputed samples across 64 launches with all 53 EXR channels unchanged.
+
 ### Hypercar fold at (351, 1551)
 
 At 3840 × 2160, frame 0, sample 1, the M1 Pro returned either triangle 24 or 25 on object 17 with material 6 at depth word `409e50d4`. Normal X and linear RGB varied. The triangles share an edge, yet the ray passes through the interiors of both. Their minimum barycentric weights straddle 0.001. This prevented either of the previous comparisons from handling the pair.
