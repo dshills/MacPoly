@@ -131,6 +131,60 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testStretchedNothingUsesDisplayBoundsAndKeepsActionLocalTime() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        let curve = BlendCurve(path:"location",axis:0,keys:[
+            .init(1,1,.linear),.init(3,3,.linear),.init(7,7,.linear),.init(9,9,.linear)])
+        let cases: [(old:Int,start:Double,scale:Double,first:Double,last:Double)] = [
+            (50,3.5,1.5,7,79), (200,5,1,2.5,14.5), (150,6,1.5,4,28)
+        ]
+        for c in cases {
+            let project = try stretch(bytes,old:c.old,new:100)
+            let timing = try XCTUnwrap(project.archive.timeStretch())
+            XCTAssertFalse(timing.blocked)
+            let bounds = try timing.stripBounds(start:c.start,end:c.start+24*c.scale,first:1,last:9,
+                                                 scale:c.scale,count:3)
+            XCTAssertEqual(bounds.start,c.first)
+            XCTAssertEqual(bounds.end,c.last)
+            try timing.checkStripCurve(curve,first:1,last:9,scale:c.scale)
+        }
+    }
+
+    func testStretchedNothingRejectsLossyTimingAndUnsupportedCurves() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        let timing = try XCTUnwrap(stretch(bytes,old:200,new:100).archive.timeStretch())
+        XCTAssertThrowsError(try timing.stripBounds(start:3,end:28,first:1,last:9,scale:1,count:3))
+        XCTAssertThrowsError(try timing.stripBounds(start:3,end:23,first:1,last:9,scale:1,count:2.5))
+        let slow = try XCTUnwrap(stretch(bytes,old:50,new:100).archive.timeStretch())
+        XCTAssertThrowsError(try slow.stripBounds(start:600_000,end:600_024,first:1,last:9,scale:1,count:3))
+        // At 30 fps this key is exactly 952875 ticks in the action.
+        // Playing twice as fast puts it halfway between display ticks.
+        let curve = BlendCurve(path:"location",axis:0,keys:[
+            .init(1,1,.linear),.init(1.03125,2,.linear),.init(9,9,.linear)])
+        XCTAssertThrowsError(try timing.checkStripCurve(curve,first:1,last:9,scale:1))
+        XCTAssertNoThrow(try slow.checkStripCurve(curve,first:1,last:9,scale:1))
+        XCTAssertThrowsError(try slow.checkStripCurve(curve,first:0,last:9,scale:1))
+        var held = curve
+        held.keys[0].mode = .step
+        XCTAssertThrowsError(try slow.checkStripCurve(held,first:1,last:9,scale:1))
+    }
+
+    func testStretchedStripBoundsTheHalfTickErrorAcrossAllAxes() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        let timing = try XCTUnwrap(stretch(bytes,old:100,new:200).archive.timeStretch())
+        func check(_ distance:SIMD3<Double>) throws {
+            try timing.checkStripSpeed([
+                .init(tick:0,value:.vec3(.zero)),
+                .init(tick:100_000,value:.vec3(.zero)),
+                .init(tick:200_000,value:.vec3(distance))])
+        }
+        // A 2 m segment in 100,000 ticks reaches the 1e-5 m limit.
+        XCTAssertNoThrow(try check([1.99,0,0]))
+        XCTAssertThrowsError(try check([2,0,0]))
+        XCTAssertThrowsError(try check([1.5,1.5,0]))
+        XCTAssertThrowsError(try check([-1.5,0,-1.5]))
+    }
+
     func testUnrepresentableSceneTimeIsNamedAndCannotBeApproved() throws {
         let bytes = try BlendWriter(plan:.init(source().0)).encode()
         for project in try [stretch(bytes,old:100,new:200,start:-1),stretch(bytes,old:100,new:200,fpsBase:1.001),
