@@ -130,7 +130,8 @@ public enum TemporalTransport {
         }
         // Cameras can share opening matrices and move apart during the shutter.
         // A new prefix also excludes older checkpoints whose camera is unknown.
-        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        let panorama = backend == "cpu" ? CPUPathTracer.panoramaKey(plan) : ""
+        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)-\(backend)-\(steps)-\(opening.calibratedLighting)\(panorama)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height

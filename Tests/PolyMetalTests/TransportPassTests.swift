@@ -103,6 +103,109 @@ final class TransportPassTests: XCTestCase {
         return tile
     }
 
+    // A two-meter room with the eye at its center. The quarter-turn pixel looks
+    // at the left wall. A width-eight orthographic near plane would start outside.
+    private func panoramaRoom(_ projection: CameraProjection, near: Double = 0.05) -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.realisticSurfaces = false
+        scene.calibratedLighting = false
+        scene.environment.fullSkyLight = false
+        let root = scene.rootCollectionID, pose = Transform(translation: [2, 3, 4])
+        let mesh = MeshHandle.cube(size: [2, 2, 2])
+        let paint = MaterialResource(emissiveFactor: [1, 0.5, 0.2])
+        let room = SceneObject(name: "Room", collectionID: root, transform: pose,
+                               kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [paint.id])))
+        let eye = SceneObject(name: "Eye", collectionID: root, transform: pose, kind: .camera(.init(projection: projection, nearClip: near)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.materials[paint.id] = paint
+        scene.objects = [room.id: room, eye.id: eye]
+        scene.objectOrder = [room.id, eye.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.renderSettings.activeCameraID = eye.id
+        return scene
+    }
+
+    func testCPUPanoramaStartsAtEyeAndIgnoresLensBlur() throws {
+        let cpu = CPUPathTracer(), evaluator = SceneEvaluator()
+        let ortho = CameraProjection.orthographic(width: 8), lens = CameraProjection.perspective(focalLengthMM: 100)
+        func hit(_ projection: CameraProjection, _ eye: StereoEye = .mono, aperture: Double = 0,
+                 panoramic: Bool = true, near: Double = 0.05) throws -> SIMD4<Float> {
+            let packet = evaluator.evaluate(snapshot: panoramaRoom(projection, near: near), frame: 0, quality: .full, aspectRatio: 2)
+            let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false,
+                                              apertureFStop: aperture, enableAOVExport: true)
+            let plan = PathTraceTilePlan(width: 512, height: 256, cropX: panoramic ? 128 : 288, cropY: 128,
+                                         cropWidth: 1, cropHeight: 1, transparentBackground: true,
+                                         transport: .init(panoramic: panoramic, eye: eye, interocularDistance: 0.2))
+            var tile: PathTraceTile?
+            try cpu.renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+            return try XCTUnwrap(tile?.passes["Position"]?.first)
+        }
+
+        // At most one pixel of jitter in longitude or latitude, 2π/512 radians.
+        let center = try hit(lens)
+        XCTAssertEqual(center.x, 1, accuracy: 0.00001)
+        XCTAssertEqual(center.y, 3, accuracy: 0.013)
+        XCTAssertEqual(center.z, 4, accuracy: 0.013)
+        XCTAssertEqual(try hit(ortho), center)
+        XCTAssertEqual(try hit(lens, aperture: 0.1), center)
+        // Both rays start at the eye, so the same clip distance hides the wall.
+        XCTAssertEqual(try hit(ortho, near: 1.2), .zero)
+        XCTAssertEqual(try hit(lens, near: 1.2), .zero)
+
+        // The baseline turns with longitude. At one meter, 90% of the ±10 cm
+        // eye offset remains for a convergence distance of ten meters.
+        for (eye, offset) in [(StereoEye.left, Float(0.09)), (.right, -0.09)] {
+            let stereo = try hit(lens, eye)
+            XCTAssertEqual(stereo.z, center.z + offset, accuracy: 0.001)
+            XCTAssertEqual(try hit(ortho, eye), stereo)
+            XCTAssertEqual(try hit(lens, eye, aperture: 0.1), stereo)
+        }
+
+        // Ordinary projections retain the near-plane offset and thin lens.
+        let flat = try hit(ortho, panoramic: false)
+        XCTAssertEqual(flat.x, 2.5, accuracy: 0.016)
+        XCTAssertEqual(flat.z, 3, accuracy: 0.00001)
+        XCTAssertEqual(try hit(ortho, .left, panoramic: false).x, flat.x - 0.0905, accuracy: 0.001)
+        XCTAssertEqual(try hit(ortho, .right, panoramic: false).x, flat.x + 0.0905, accuracy: 0.001)
+        XCTAssertNotEqual(try hit(lens, panoramic: false), try hit(lens, aperture: 0.1, panoramic: false))
+    }
+
+    func testCPUPanoramaCheckpointsRetraceOnlyAffectedProjection() throws {
+        let scene = panoramaRoom(.orthographic(width: 8))
+        let evaluator = SceneEvaluator(), cpu = CPUPathTracer()
+        let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 2)
+        let id = try XCTUnwrap(packet.activeCamera.objectID)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for panoramic in [true, false] {
+            let plan = PathTraceTilePlan(width: 512, height: 256, cropX: panoramic ? 128 : 288, cropY: 128,
+                                         cropWidth: 1, cropHeight: 1, sourceIdentity: scene.semanticHash(),
+                                         transport: .init(panoramic: panoramic))
+            for temporal in [true, false] {
+                let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
+                                                  motionBlurShutter: temporal ? 1 : 0)
+                let old = temporal ? "temporal-camera-v1-\(id.uuidString)-v6-cpu-2-false" : "cpu-v6"
+                var sample: PathTraceTile?
+                try cpu.renderTiles(packet: packet, settings: settings, plan: plan) { sample = $0 }
+                let tile = try XCTUnwrap(sample)
+                _ = try plan.render(packet: packet, settings: settings, engine: old,
+                                    checkpointDirectory: folder, consume: { _ in }, trace: { _ in tile })
+                func resume() throws -> Int {
+                    if temporal {
+                        return try TemporalTransport.render(snapshot: scene, frame: 0, settings: settings, plan: plan,
+                            backend: "cpu", evaluator: evaluator, checkpointDirectory: folder, consume: { _ in }) { p, batch, crop, deliver in
+                                try cpu.renderTiles(packet: p, settings: batch, plan: crop, consume: deliver)
+                            }.resumedTiles
+                    }
+                    return try cpu.renderTiles(packet: packet, settings: settings, plan: plan,
+                                               checkpointDirectory: folder, consume: { _ in }).resumedTiles
+                }
+                XCTAssertEqual(try resume(), panoramic ? 0 : 1, "temporal=\(temporal), panoramic=\(panoramic)")
+                XCTAssertEqual(try resume(), 1)
+            }
+        }
+    }
+
     func testLinkedLightAndPanorama() throws {
         let renderer = try tracer()
         let on = try sample(renderer, linked: true)

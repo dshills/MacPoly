@@ -35,15 +35,25 @@ In **File → Inspect Blender Project…**, MCP `inspect_blend` or Python `scene
 
 Blender evaluates an action at the display frame multiplied by Old divided by New. Conversion moves key times and Bézier handles to display frames. The frame range and FPS stay unchanged. A scene starting at frame 4 with Old 100 and New 200 evaluates the source at frame 2. The frame range does not shift the origin. A supported Hold strip is expanded before the scene timing is applied.
 
-Time Stretching requires one scene, a saved playback rate exactly equal to Old divided by New, and an integral 1–120 fps rate with whole native ticks per frame. The display range must stay within 0–1048574. Conversion checks the actual retimed keys for range and tick precision. Conversion still refuses Nothing strips combined with scene Time Stretching.
+Time Stretching requires one scene, a saved playback rate exactly equal to Old divided by New, and an integral 1–120 fps rate with whole native ticks per frame. The display range must stay within 0–1048574. Conversion checks the actual retimed keys for range and tick precision.
 
 If timing cannot be preserved, work in a separate Blender copy. Bake the evaluated motion onto the display timeline with equal Old and New values, verify the motion at intermediate frames and inspect again. Changing Old or New without compensating the keys changes playback.
 
 The shared-slot and inspection probes use `HalfSpeed.blend` and `InexactSpeed.blend`. Both start at frame 4, end at 16 and use 25 fps. Blender reopens each at frame 4.25. The probes check 49 quarter-frame positions. Half speed moves the two keys from source frames 0.5 and 32.5 to display frames 1 and 65. The second file uses 100 divided by 300, which Blender rounds in the stored rate. Approval still returns CLI code 4 and creates no converted package.
 
+### Editing a stretched Nothing strip
+
+Blender 5.3 files can retain one enabled **Replace** strip with **Nothing** extrapolation, whole repeats and optional reverse playback. Use a single unparented animated object with all three location axes keyed together, linear interpolation and the full action range. The source keys, their positions within the display cycle, and the strip edges must land on exact ticks. The display edges and adjusted scale must also fit Blender’s single-precision fields exactly. Bake fades, blended layers, animated strip controls, constraints and pose channels first. Remove muted groups from the assigned action in a Blender copy. Conversion refuses a segment if rounding its source time by half a tick could move the object by 0.00001 m or more. This support applies to original Blender files. Compact exports already use display time and keep their authored rest pose.
+
+In **File → Inspect Blender Project…**, review the timing warning and convert to a new project. In **Timeline → Strips**, drag the end of the strip to keep two cycles. MCP `inspect_blend` and `convert_blend` and Python `scene.tools.inspect_blend` and `scene.tools.convert_blend` use the same review and conversion rules. On the converted project, get the strip ID with `animation_strips` using `operation="inspect"`. Use `operation="trim"`, `edge="end"`, `frame=55` and `strips=[id]` through that MCP tool or `scene.tools.animation_strips` in Python.
+
+The carriage example uses Old 100, New 200, a scale of 1.5 and three cycles of source frames 1–9. Its Blender strip spans 3.5–39.5 in scene time. Conversion keeps the source keys at 1, 3, 7 and 9 and places the strip at display frames 7–79. Trimming at 55 retains two cycles. After 55 the carriage returns to zero location.
+
+Run `python3 -B Scripts/Parity/production_motion.py --output .build/production-motion.json` after building the Debug CLI. The probe uses a disposable Blender process and checks 333 quarter-frame positions per stage against both reopened Blender scenes and an independent rational timing model. It compares the initial conversion, saved MCP and Python edits and the editable compact round trip. It also checks fast reverse playback, 1.5× playback, an unchanged-speed control, enabled and muted groups, a scaled parent and a pair of slopes on opposite sides of the precision limit.
+
 ## Location outside a Nothing strip
 
-With equal **Old** and **New** settings, Blender 5.3 returns each keyed location axis to zero when no NLA strip contributes. Saving inside a strip stores the evaluated location on the object. Conversion restores the zero base for supported Blender object stacks with all three location axes keyed together. Static scale and rotation stay intact. Compact MacPoly files retain their authored rest transform. Bone animation is unchanged.
+Blender 5.3 returns each keyed location axis to zero when no NLA strip contributes. Saving inside a strip stores the evaluated location on the object. Conversion restores the zero base for supported Blender object stacks with all three location axes keyed together. Static scale and rotation stay intact. Compact MacPoly files retain their authored rest transform. Bone animation is unchanged.
 
 The inspection probes reopen `RestInside` and `RestAdd` at frame 4.25 and `RestOutside` at 1.25. They check 61 quarter-frame positions across frames 1–16 for strips spanning frames 3–15. `RestPartial` keys only X, leaving Y and Z at their authored values. Conversion refuses that partial stack and creates no package.
 
