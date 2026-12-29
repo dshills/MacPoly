@@ -286,6 +286,30 @@ extension BlendRecord {
         return [scale, Transform(rotation:forward.rotation.inverse)]
     }
 
+    // Blender retains inactive rotation channels when the mode changes.
+    // Only the selected representation contributes to the object matrix.
+    func deltaTransformRefusal() throws -> String? {
+        var channels = [String]()
+        if try vector("dloc") != .zero { channels.append("location") }
+        switch try short("rotmode") {
+        case 0:
+            let base = try field("dquat",size:16)
+            // Blender normalizes the quaternion. Either scalar sign can
+            // represent identity, but any nonzero vector part can turn it.
+            _ = try archive.float(base)
+            let xyz = try SIMD3(archive.float(base+4),archive.float(base+8),archive.float(base+12))
+            if xyz != .zero { channels.append("quaternion rotation") }
+        case -1:
+            if layout.fields["drotAngle"] != nil, try float("drotAngle") != 0 { channels.append("axis-angle rotation") }
+        default:
+            if try vector("drot") != .zero { channels.append("Euler rotation") }
+        }
+        if try vector("dscale") != .one { channels.append("scale") }
+        guard !channels.isEmpty else { return nil }
+        let name = try nested("id").string("name").dropFirst(2)
+        return "Object “\(name)” uses delta \(channels.joined(separator:", ")). Bake delta transforms in Blender before conversion."
+    }
+
     func transform(optical: Bool = false, opticalParent: Bool = false, includeInverse: Bool = true) throws -> Transform {
         let loc = try vector("loc"), sizes = try vector("size")
         let rotation: Quatd
@@ -300,8 +324,7 @@ extension BlendRecord {
             rotation = try Self.angularRotation(order:order, values:values)
         default: throw ExchangeError.unsupportedFeature("Unsupported object rotation mode.")
         }
-        try BlendLimits.check(try vector("dloc") == .zero && vector("drot") == .zero &&
-                              vector("dscale") == SIMD3<Double>(repeating:1),"Delta transforms require an explicit bake.")
+        if let reason = try deltaTransformRefusal() { throw ExchangeError.invalidInput(reason) }
         let local = try Transform(translation:loc,rotation:rotation,scale:sizes).normalized()
         var matrix = local.matrix
         if includeInverse, try pointer("parent") != 0 { matrix = try parentMatrix() * matrix }
@@ -686,8 +709,7 @@ extension BlendRecord {
         guard users[ref] == 1, try owner.pointer("parent") == 0, try owner.pointer("adt") == 0,
               try owner.nested("constraints").pointer("first") == 0,
               try abs(owner.vector("loc")).max() <= 8, try owner.vector("size") == SIMD3(repeating:1),
-              try owner.vector("dloc") == .zero, try owner.vector("drot") == .zero,
-              try owner.vector("dscale") == SIMD3(repeating:1) else { return nil }
+              try owner.deltaTransformRefusal() == nil else { return nil }
         let data = try a.target(ref,scope:-1)
         guard data.code == "ME", data.count == 1 else { return nil }
         let source = try a.record(data)

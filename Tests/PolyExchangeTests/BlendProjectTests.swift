@@ -111,6 +111,50 @@ final class BlendProjectTests: XCTestCase {
         }
     }
 
+    func testObjectDeltaBakeReviewFollowsTheActiveRotationMode() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        doc.objects = [cube.id:cube]
+        doc.objectOrder = [cube.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [cube.id]
+        doc.renderSettings.activeCameraID = nil
+        let original = try BlendWriter(plan:.init(doc)).encode(), archive = try BlendArchive(original)
+        let object = try archive.record(XCTUnwrap(archive.blocks.first { $0.code == "OB" }))
+        func project(_ order:Int, _ key:String, _ values:[Double]) throws -> BlendProject {
+            var data = original, mode = Data(), payload = Data()
+            mode.blendInt(order,2)
+            for value in values { try payload.blendFloat(value) }
+            let start = try object.field(key,size:payload.count), rotation = try object.field("rotmode",size:2)
+            data.replaceSubrange(rotation..<(rotation+2),with:mode)
+            data.replaceSubrange(start..<(start+payload.count),with:payload)
+            return try BlendProject(source:URL(fileURLWithPath:"Delta.blend"),data:data)
+        }
+
+        // A 180-degree turn about Z flips +X even though the base is identity.
+        let halfTurn: [Double] = [0,0,0,1]
+        for control in try [project(1,"dquat",halfTurn), project(0,"dquat",[-1,0,0,0]),
+                            project(0,"dquat",[2,0,0,0]), project(0,"drot",[0,0,.pi])] {
+            XCTAssertEqual(control.inventory.conversionLosses,[])
+            XCTAssertEqual(try control.convert().objects.values.first?.transform,cube.transform)
+        }
+        for blocked in try [project(0,"dquat",halfTurn), project(0,"dquat",[1,0.000001,0,0]),
+                            project(1,"drot",[0,0,.pi]), project(6,"drot",[0,0,.pi]),
+                            project(0,"dloc",[0,1,0]), project(1,"dscale",[1,1,2])] {
+            let losses = blocked.inventory.conversionLosses
+            XCTAssertEqual(losses.count,1)
+            let reason = try XCTUnwrap(losses.first)
+            XCTAssertTrue(reason.contains("Object “\(cube.name)”") && reason.contains("Bake delta transforms"))
+            XCTAssertThrowsError(try blocked.convert()) { error in
+                guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("Expected review") }
+                XCTAssertEqual(message,reason)
+            }
+            XCTAssertThrowsError(try blocked.convert(acceptLosses:true)) { error in
+                guard case ExchangeError.invalidInput(let message, _) = error else { return XCTFail("Expected bake refusal") }
+                XCTAssertEqual(message,reason)
+            }
+        }
+    }
+
     func testLinkedParentBlocksConversionOnlyForAnActualObjectReference() throws {
         let doc = DocumentSnapshot.makeDefault()
         let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })

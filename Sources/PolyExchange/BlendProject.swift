@@ -146,6 +146,9 @@ public struct BlendProject {
                     try add(prefix+"/scale."+axis,record.field("size",size:12)+4*index,.scale)
                 }
                 if type == "Object" {
+                    if block.code == "OB", let reason = try record.deltaTransformRefusal() {
+                        losses.insert(reason)
+                    }
                     if block.code == "OB", record.layout.fields["parent"] != nil,
                        let reason = try a.linkedParentRefusal(owner:String(owner.dropFirst(2)),parent:record.pointer("parent")) {
                         losses.insert(reason)

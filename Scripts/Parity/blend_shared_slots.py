@@ -17,8 +17,9 @@ def check(ok, detail):
 
 
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
-                "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet"}
-BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent"}
+                "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
+                "DeltaRotation": "OBRemotePanel"}
+BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation"}
 
 
 def blender(mode, root):
@@ -91,7 +92,7 @@ def blender(mode, root):
         bpy.ops.mesh.primitive_cube_add(size=1)
         anchor = bpy.context.object
         anchor.name, anchor.data.name = "Anchor", "LocalShape"
-        whole = mode in ("LinkedObject", "LinkedParent")
+        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation")
         with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
             if whole:
                 imported.objects = ["RemotePanel"]
@@ -108,6 +109,9 @@ def blender(mode, root):
         bpy.context.scene.collection.objects.link(obj)
         if mode == "LinkedParent":
             anchor.parent = obj
+        if mode in ("LinkedObject", "DeltaRotation"):
+            anchor.rotation_mode = "QUATERNION" if mode == "DeltaRotation" else "XYZ"
+            anchor.delta_rotation_quaternion = (0, 0, 0, 1)
         save(mode)
         scene = load(mode)
         name = "LocalStand" if instance else ("RemotePanel" if whole else "LocalPanel")
@@ -118,6 +122,12 @@ def blender(mode, root):
         # Anchor's local origin stays at zero. The translated parent alone
         # changes its world origin, without a compensating parent inverse.
         anchor = scene.objects["Anchor"]
+        if mode in ("LinkedObject", "DeltaRotation"):
+            # A half turn about Z maps +X to -X, but only in quaternion mode.
+            direction = tuple(anchor.matrix_world.col[0][:3])
+            check(tuple(anchor.delta_rotation_quaternion) == (0, 0, 0, 1) and
+                  direction == ((-1, 0, 0) if mode == "DeltaRotation" else (1, 0, 0)),
+                  ("unexpected direction for local X", direction))
         origin = (0, 0, 0)
         check(tuple(anchor.location) == origin and
               tuple(anchor.matrix_world.translation) == (offset if mode == "LinkedParent" else origin),
@@ -578,6 +588,8 @@ def check_library(reference, native, root):
 
 
 def geometry_warning(mode):
+    if mode == "DeltaRotation":
+        return "Object “Anchor” uses delta quaternion rotation. Bake delta transforms in Blender before conversion."
     if mode == "LinkedParent":
         return ("Object “Anchor” has linked parent “RemotePanel” from “Palette.blend”. "
                 "Conversion cannot import linked parents, even with library access. Make the parent local in Blender first.")
@@ -593,7 +605,7 @@ def geometry_warning(mode):
 
 def check_geometry_losses(mode, losses):
     expected = [geometry_warning(mode)]
-    if mode == "LinkedParent":
+    if mode in ("LinkedParent", "DeltaRotation"):
         expected.append(geometry_warning("LinkedObject"))
     check(len(losses) == len(expected) + 1 and all(line in losses for line in expected)
           and any(line.startswith("Links remain external.") for line in losses), losses)
@@ -606,6 +618,9 @@ def geometry_objects(package, mode):
         expected["LocalStand"] = "empty"
     check(len(objects) == len(expected) and {o["name"]: o["kind"] for o in objects} == expected and
           all(bool(o.get("meshID")) == (o["name"] == "Anchor") for o in objects), objects)
+    if mode == "LinkedObject":
+        anchor = next(o for o in objects if o["name"] == "Anchor")
+        check(anchor["transform"]["rotation"] == [0, 0, 0, 1], "applied an inactive delta rotation")
     return sorted(expected)
 
 

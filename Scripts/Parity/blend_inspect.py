@@ -131,13 +131,13 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     require(not any(work.rglob("*.macpoly")), "Conversion refusal created a package")
 
     if source.stem in BLOCKED_GEOMETRY:
-        # Loss approval and folder access cannot provide a local mesh or parent.
+        # Approval and folder access cannot localize geometry or bake transforms.
         call(probe, source, targets["Native"], code=1)
         call(cli, "blend", "convert", source, targets["CLI"], *flags, code=3)
         blocked, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
         require(blocked["isError"] and geometry_warning(source.stem) in blocked["content"][0]["text"], blocked)
         python("blocked")
-        require(not any(work.rglob("*.macpoly")), "Created a package for an unavailable mesh or parent")
+        require(not any(work.rglob("*.macpoly")), f"Published the blocked {source.stem} project")
         return dict(refused=list(targets), offlineRefused=True, previewRefused=True)
 
     native = json.loads(call(probe, source, targets["Native"]))
