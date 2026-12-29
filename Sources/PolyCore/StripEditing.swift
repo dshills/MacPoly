@@ -259,9 +259,11 @@ public extension ActionStrip {
     }
 
     internal func isRepeatBoundary(at tick: Int64) -> Bool {
-        guard repeatFrameRate != nil, (2...4096).contains(repeats), start < end,
+        guard repeatFrameRate != nil, (1...4096).contains(repeats), start < end,
               tick >= start, tick <= end else { return false }
+        // Trim and Split retain the imported clock on a single cycle.
         if tick == start || tick == end { return true }
+        guard repeats > 1 else { return false }
         let local = Int128(tick) - Int128(start)
         let cycle = roundedQuotient(local * Int128(repeats), Int128(end) - Int128(start))
         return repeatBoundary(after: Int(cycle)) == tick

@@ -280,6 +280,39 @@ final class StripEditingTests: XCTestCase {
         XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: selection), 404_250)
     }
 
+    func testSingleCycleAfterTrimOrSplitKeepsImportedEdgeRounding() throws {
+        for clocked in [false, true] {
+            var scene = try Scene()
+            scene.doc.clips[scene.mix]?.fps = 96
+            var strip = try scene.strip(scene.walkID)
+            strip.start = 505_312 // 1.75 frames
+            strip.end = 3_104_062 // 10.75 frames
+            strip.repeats = 2
+            strip.repeatFrameRate = clocked ? 96 : nil
+            _ = try scene.apply(.update(strip))
+            let middle: Int64 = 1_804_688 // 6.25 frames
+            var split = scene
+            let right = try XCTUnwrap(split.apply(.split([strip.id], at: middle)).first)
+            for keepFirst in [false, true] {
+                var trimmed = scene
+                _ = try trimmed.apply(.trim(strip.id, keepFirst ? .end : .start, to: middle))
+                let frame = keepFirst ? 1.75 : 10.75
+                let saved = keepFirst ? strip.start : strip.end
+                let inside = keepFirst ? 2.75 : 8.75
+                for (edited, id) in [(trimmed, strip.id), (split, keepFirst ? strip.id : right)] {
+                    let clip = try XCTUnwrap(edited.doc.clips[edited.mix])
+                    let single = try edited.strip(id)
+                    XCTAssertEqual(single.repeats, 1)
+                    XCTAssertEqual(single.repeatFrameRate, strip.repeatFrameRate)
+                    XCTAssertEqual(keepFirst ? single.start : single.end, saved)
+                    let usual = try clip.ticks(inFrames: frame)
+                    XCTAssertEqual(try clip.ticks(inFrames: frame, forStrips: [id]), clocked ? saved : usual)
+                    XCTAssertEqual(try clip.ticks(inFrames: inside, forStrips: [id]), try clip.ticks(inFrames: inside))
+                }
+            }
+        }
+    }
+
     func testTrimmingEitherEdgeToAnImportedRestartKeepsTheAbsoluteTick() throws {
         for edge in [StripEdge.start, .end] {
             var scene = try Scene()
