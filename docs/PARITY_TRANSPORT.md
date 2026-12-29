@@ -438,6 +438,31 @@ git archive ff247d773 Examples/HypercarStudioReveal.macpoly | tar -xf - -C "$old
 .build/DerivedData/Build/Products/Release/macpoly validate "$old/Examples/HypercarStudioReveal.macpoly" --json
 ```
 
+#### Checking filtered reflections
+
+The Metal filter fits color to local surface guides. The center contributes unit weight with zero guide offsets. Its remaining weight after elimination must therefore be at least one. Each regularized predictor must also retain at least its diagonal regularization. Half-precision accumulation can violate these bounds for correlated guides. An invalid fit now uses the weighted neighborhood mean for that sample half. Both kernels have a constant-light regression. The bright-lamp test still requires a real 20,000-unit source to survive.
+
+Use Blender's Python for OpenEXR and NumPy. The optional original package comes from the preceding archive command. The comparison renders linear RGB without a display transform, using a 192 × 144 crop from each 1600 × 900 frame. Two raw 1,024-sample blocks starting at 8,192 and 16,384 form a reference independent of the tested samples. Each filtered crop must reduce RMS error against that estimate compared with its own raw crop. The estimate still contains sampling noise and does not establish physical correctness or equivalence to Cycles.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$py" -B Scripts/Parity/production_denoise.py .build/DerivedData/Build/Products/Release/macpoly \
+  .build/production-denoise --original "$old/Examples/HypercarStudioReveal.macpoly"
+```
+
+On the original Hypercar, the M4 Pro produced a channel above 2,061 in the filtered hub crop at 192 samples starting at zero. The raw peak was 4.343. With the corrected filter the peak is 4.058. On the current scenes the measured linear RGB errors were as follows.
+
+| Scene | Samples | Start | Raw RMSE | Filtered RMSE |
+|---|---:|---:|---:|---:|
+| Hypercar | 32 | 0 | 0.11358 | 0.04370 |
+| Hypercar | 192 | 0 | 0.04714 | 0.02783 |
+| Hypercar | 192 | 4096 | 0.04616 | 0.02764 |
+| Watch | 32 | 0 | 0.11308 | 0.04186 |
+| Watch | 192 | 0 | 0.04908 | 0.02990 |
+| Watch | 192 | 4096 | 0.04931 | 0.02777 |
+
+Filtered Metal tiles, affected shutter accumulations and denoised sequence and delivery sources invalidate older cached results. Raw tracing keeps its previous revision.
+
 #### Independent M1 checks
 
 Both Macs used `6703d10b9`, before the corrections above, on CinematicWatchMacro. The M1 mini CPU rendered the 480 × 270 frame in 0.673 s with 256-pixel tiles and 0.727 s with 64-pixel tiles, measured inside the renderer. Both the full frame and the 1080p crop matched decoded M4 Pro CPU output byte for byte. All four resumed crop tiles were reused. The M1 Pro Metal wall times were 6.28 s at 1080p and 6.46 s at 4K. The 1080p first tile alone took 2.392 s, compared with 0.081 s at 4K. These are single launches with different startup costs. Its 8,633-pixel crop exactly matched its own full image. Cross-device GPU byte equality is not required or claimed.

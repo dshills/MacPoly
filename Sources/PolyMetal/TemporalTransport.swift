@@ -131,7 +131,11 @@ public enum TemporalTransport {
         // Cameras can share opening matrices and move apart during the shutter.
         // A new prefix also excludes older checkpoints whose camera is unknown.
         let panorama = backend == "cpu" ? CPUPathTracer.panoramaKey(plan) : ""
-        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)-\(backend)-\(steps)-\(opening.calibratedLighting)\(panorama)"
+        // A stratum with multiple samples can contribute filtered beauty.
+        // With exported passes the temporal accumulator uses raw beauty instead.
+        let filtered = backend != "cpu" && settings.enableDenoiser && !settings.enableAOVExport && total > steps
+        let film = filtered ? FilmDenoiserSource.checkpointSuffix : ""
+        let identity = "temporal-camera-v1-\(camera?.uuidString ?? "none")-\(revision)\(surfaces)\(sky)\(fiber)\(fog)\(sheen)\(panel)\(film)-\(backend)-\(steps)-\(opening.calibratedLighting)\(panorama)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
