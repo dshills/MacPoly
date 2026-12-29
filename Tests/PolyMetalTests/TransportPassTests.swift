@@ -517,7 +517,8 @@ final class TransportPassTests: XCTestCase {
             kind: .light(.init(kind: .area(width: 4, height: 4), intensity: 16 * .pi)))
         scene.objects[lamp.id] = lamp
         scene.objectOrder.append(lamp.id)
-        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let root = scene.rootCollectionID, objects = scene.objectOrder
+        scene.collections[root]?.objectIDs = objects
         let camera = CameraOverride.lookAt(eye: [0,0,0.5], target: .zero, projection: .orthographic(width: 0.04), aspectRatio: 1)
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
         let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
