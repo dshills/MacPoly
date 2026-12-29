@@ -2101,6 +2101,7 @@
 		D2FBD596F14A5A945DB09B65 /* MotionKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3C8246A2BEE1F2CA17DA3E /* MotionKeys.swift */; };
 		D306C3AE405A4EA65DD97D7D /* GraphicsResetReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF432C02EC6C9F3CC31269F /* GraphicsResetReport.swift */; };
 		D308182B81425E5937012348 /* RenderNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE4CB262F807A38BC7005B1A /* RenderNoticeTests.swift */; };
+		D30E664184A52E09E157C073 /* PortraitFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6607ED6A48CB2825778F1AEA /* PortraitFilm.swift */; };
 		D33AEAB14F60993183AA1694 /* CharacterRigBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADD7AD472FCB1FE5537CF8F /* CharacterRigBuilder.swift */; };
 		D380D9C56DC4DED96549E3CD /* HeightPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 124A2F3981C4A93BD70EF701 /* HeightPicture.swift */; };
 		D3887C46B276C807D32A2A90 /* LightShapingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078A00843381B9F5E2F00A8F /* LightShapingTests.swift */; };
@@ -4275,6 +4276,7 @@
 		65F3A5A29EF884A725A32E6B /* PathTraceTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathTraceTiles.swift; sourceTree = "<group>"; };
 		65FE4B5CF9EEBD8DE2D1A42B /* LastViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastViews.swift; sourceTree = "<group>"; };
 		6607397412E85E3CD2613449 /* CompositeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeEditor.swift; sourceTree = "<group>"; };
+		6607ED6A48CB2825778F1AEA /* PortraitFilm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortraitFilm.swift; sourceTree = "<group>"; };
 		6632C83F99D676E351B8BBED /* GameAssetSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAssetSection.swift; sourceTree = "<group>"; };
 		664571425CD87DF869292965 /* VertexGroupStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VertexGroupStorage.swift; sourceTree = "<group>"; };
 		66EEA9385A920F58C97513E6 /* MaritimeFantasyGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaritimeFantasyGenerators.swift; sourceTree = "<group>"; };
@@ -8300,6 +8302,7 @@
 				18B4B77337155D003A984416 /* PictureArtist.swift */,
 				1D4F93D2D987AB93ADD4A669 /* PointColors.swift */,
 				C55687E73DB392DC5D35824B /* PolyMetalBootstrap.swift */,
+				6607ED6A48CB2825778F1AEA /* PortraitFilm.swift */,
 				E46E33BDB8B4F3099194F761 /* PrimaryVisibilityAudit.swift */,
 				AFE399C921E1EB58D1520563 /* QuadDrawOverlay.swift */,
 				C47FBBE924993B860D5973B3 /* QuickFilm.swift */,
@@ -11360,6 +11363,7 @@
 				E9FE84CB3BAC4FCF2F4B29AD /* PictureArtist.swift in Sources */,
 				C95AF6AE040539BCE48A1F24 /* PointColors.swift in Sources */,
 				18E8679C8364B4CEEBEC2C95 /* PolyMetalBootstrap.swift in Sources */,
+				D30E664184A52E09E157C073 /* PortraitFilm.swift in Sources */,
 				83748DD97F5757B479DF358A /* PrimaryVisibilityAudit.swift in Sources */,
 				5D3B94B6E27C1D0692CCD334 /* QuadDrawOverlay.swift in Sources */,
 				0A246ED9BA6E4B286EFDB864 /* QuickFilm.swift in Sources */,

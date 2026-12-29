@@ -29,7 +29,7 @@ Open **File → Character Studio… → Hair** and turn on **Windblown strands**
 - **Wind response** controls how strongly the hair reacts to gusts. At zero it follows the head without wind.
 - **Scalp coverage** adjusts how far the roots spread over the scalp.
 
-Save the editable settings in a version 8 `.mpcharacter` recipe. Turn off **Windblown strands** to return to the previous cut, guide edits and locks. **Comb** and **Guides** work on layered hair. The recipe returns to the version required by the remaining settings.
+Strands use version 8 of the editable `.mpcharacter` recipe. Combining them with **Natural portrait study** selects version 10 so older editors cannot silently drop the hair. Turn off **Windblown strands** to return to the previous cut, guide edits and locks. **Comb** and **Guides** work on layered hair. The recipe returns to the version required by the remaining settings.
 
 In MCP, call `character_studio_recipe` with `{"preset":"Theo","changes":{"strandHair":{"length":0.9,"density":0.75,"windResponse":0.8,"scalpCoverage":0.95}}}`. All four values run from 0 to 1. Pass the returned `recipe` instead of `preset` to edit just one value. An empty `strandHair` object selects the defaults on first use. Set it to `null` to restore the prior cut.
 
@@ -68,7 +68,7 @@ Use [the same setting in MCP and scripts](CHARACTER_STUDIO_MCP.md) with `charact
 
 ## Sculpt the resting face
 
-On a natural face with medium or high detail, choose **Face → Natural portrait study**. This reshapes the rest surface around the eyes, nose, lips and jaw. Turn on **Surface → Portrait materials** to see the fine skin and brows. The study saves a version 9 draft. Keep a copy of the original for older readers. Turning the study off clears its extra depth values and restores the minimum version for the remaining settings.
+On a natural face with medium or high detail, choose **Face → Natural portrait study**. This reshapes the rest surface around the eyes, nose, lips and jaw. Turn on **Surface → Portrait materials** to see the fine skin and brows. The study saves a version 9 draft, or version 10 with windblown strands. Keep a copy of the original for older readers. Turning the study off clears its extra depth values and restores the minimum version for the remaining settings.
 
 In **Front → Edit on face**, compare **Front**, **−35°** and **35°**. Toggle **Clay view** to check the shape without changing the saved materials. With **Drag cheeks in depth** enabled, drag outward to bring the cheek forward. **Linked** moves both sides. **Pin for drag** protects one side for a linked adjustment. Escape cancels the current drag and a completed drag takes one undo. Use the numerical depth fields for a precise change. The [automation guide](CHARACTER_STUDIO_MCP.md) shows how to set those same values from MCP or a script.
 

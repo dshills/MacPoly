@@ -4646,7 +4646,7 @@ impl Fields for ShapeKeyEditTool<'_> {
 /// The settings of `Tools::face_slider_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct FaceSliderEditTool<'a> {
-    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
+    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. One of: add, move, glance, rename, place, remove, blink.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -4654,6 +4654,8 @@ pub struct FaceSliderEditTool<'a> {
     pub clip: Option<&'a str>,
     /// Frame of the keyframe. Needs clip.
     pub frame: Option<i64>,
+    /// With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.
+    pub key_only: Option<bool>,
     /// New name for rename.
     pub name: Option<&'a str>,
     /// With blink: true to blink by itself, false to stop.
@@ -4675,6 +4677,7 @@ impl Fields for FaceSliderEditTool<'_> {
         out.field("object", &self.object);
         out.optional("clip", &self.clip);
         out.optional("frame", &self.frame);
+        out.optional("keyOnly", &self.key_only);
         out.optional("name", &self.name);
         out.optional("on", &self.on);
         out.optional("position", &self.position);
@@ -7368,6 +7371,20 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// File path for the PNG.
     pub output_path: Option<&'a str>,
+    /// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
+    pub portrait_character: Option<&'a str>,
+    /// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
+    pub portrait_finish: Option<&'a str>,
+    /// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
+    pub portrait_lighting: Option<&'a str>,
+    /// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
+    pub portrait_mode: Option<&'a str>,
+    /// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
+    pub portrait_pitch: Option<f64>,
+    /// Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+    pub portrait_yaw: Option<f64>,
+    /// Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+    pub portrait_zoom: Option<f64>,
     /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
@@ -7408,6 +7425,13 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("height", &self.height);
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
+        out.optional("portraitCharacter", &self.portrait_character);
+        out.optional("portraitFinish", &self.portrait_finish);
+        out.optional("portraitLighting", &self.portrait_lighting);
+        out.optional("portraitMode", &self.portrait_mode);
+        out.optional("portraitPitch", &self.portrait_pitch);
+        out.optional("portraitYaw", &self.portrait_yaw);
+        out.optional("portraitZoom", &self.portrait_zoom);
         out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);
@@ -15008,13 +15032,31 @@ pub struct CharacterStudioEditTool<'a> {
     pub face: Option<&'a Json>,
     /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
     pub front_photo: Option<&'a str>,
+    /// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
+    pub hair_children: Option<i64>,
+    /// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
+    pub hair_clump: Option<f64>,
+    /// Iona strand portrait only. Variation along the loose fibers from 0 to 1.
+    pub hair_flyaways: Option<f64>,
+    /// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
+    pub hair_luster: Option<f64>,
+    /// Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+    pub hair_roots: Option<&'a str>,
+    /// Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+    pub hair_tips: Option<&'a str>,
     /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
     pub height_meters: Option<f64>,
+    /// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
+    pub iris_color: Option<Vector>,
+    /// Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.
+    pub lip_gloss: Option<f64>,
+    /// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
+    pub lip_tint: Option<f64>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,
-    /// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+    /// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
     pub weights: Option<&'a Json>,
 }
 impl Fields for CharacterStudioEditTool<'_> {
@@ -15024,7 +15066,16 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
         out.optional("frontPhoto", &self.front_photo);
+        out.optional("hairChildren", &self.hair_children);
+        out.optional("hairClump", &self.hair_clump);
+        out.optional("hairFlyaways", &self.hair_flyaways);
+        out.optional("hairLuster", &self.hair_luster);
+        out.optional("hairRoots", &self.hair_roots);
+        out.optional("hairTips", &self.hair_tips);
         out.optional("heightMeters", &self.height_meters);
+        out.optional("irisColor", &self.iris_color);
+        out.optional("lipGloss", &self.lip_gloss);
+        out.optional("lipTint", &self.lip_tint);
         out.optional("profilePhoto", &self.profile_photo);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);

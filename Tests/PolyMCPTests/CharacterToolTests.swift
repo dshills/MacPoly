@@ -827,9 +827,17 @@ extension CharacterToolTests {
         XCTAssertNotEqual(afterPNG, beforePNG)
         XCTAssertEqual(enhanced["portraitMaterials"], .bool(true))
         XCTAssertEqual(enhanced["facePins"]?.objectValue?.count, 4)
-        for key in ["facePins", "dimensions", "measurements", "leftEye", "rightEye"] {
+        for key in ["facePins", "dimensions", "leftEye", "rightEye"] {
             XCTAssertEqual(enhanced[key], original[key], key)
         }
+        // The natural portrait adds 112 skinned lashes with six triangular rings
+        // each. Every other measurement, including the head bounds, must match.
+        var measurements = try XCTUnwrap(original["measurements"]?.objectValue)
+        for (field, perLash) in [("vertices", 18), ("weightedVertices", 18), ("triangles", 30)] {
+            let baseCount = try XCTUnwrap(measurements[field]?.intValue)
+            measurements[field] = .int(Int64(baseCount) + Int64(112 * perLash))
+        }
+        XCTAssertEqual(enhanced["measurements"], .object(measurements))
         let script = try portraitScript(enabled)
         XCTAssertEqual(script["result"], enhanced)
         XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, afterPNG.base64EncodedString())
@@ -1293,6 +1301,17 @@ extension CharacterToolTests {
         native.strandHair = .init()
         XCTAssertEqual(enabled, try JSONDecoder().decode(JSONValue.self, from: native.encoded()))
         XCTAssertEqual(enabled["version"]?.intValue, 8)
+
+        native.portraitStudy = true
+        let combined = ["recipe": enabled, "changes": JSONValue.object(["portraitStudy": .bool(true)])]
+        let study = try await studio("recipe", combined)
+        XCTAssertEqual(try maskScript("recipe", combined), study)
+        let both = try XCTUnwrap(study["recipe"])
+        XCTAssertEqual(both, try JSONDecoder().decode(JSONValue.self, from: native.encoded()))
+        XCTAssertEqual(both["version"]?.intValue, 10)
+        let classic = try await edit(both, .null)
+        XCTAssertEqual(classic["version"]?.intValue, 9)
+        native.portraitStudy = nil
 
         let longer = try await edit(enabled, .object(["length": .double(0.95), "density": .double(0.75)]))
         let still = try await edit(longer, .object(["windResponse": .int(0), "scalpCoverage": .int(1)]))

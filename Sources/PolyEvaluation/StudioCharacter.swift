@@ -22,7 +22,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
-        if portraitStudy == true { return 9 }
+        // The version 9 reader knows the study but would discard the strands.
+        if portraitStudy == true { return strandHair == nil ? 9 : 10 }
         if strandHair != nil { return 8 }
         if portraitMaterials == true { return 7 }
         if hasGuideLocks { return 6 }
@@ -2010,6 +2011,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private static func geometryKey(for recipe: StudioCharacter) -> StudioCharacter {
             var key = recipe
             key.name = "Studio"
+            // Clothing inspection suppresses blinks. Reuse the standing rig and
+            // its garment IDs when switching between inspection and playback.
+            key.autoBlink = true
             key.portraitMaterials = nil
             key.breastDynamics = nil
             key.lowerBodyDynamics = nil
@@ -2038,6 +2042,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private static func standingRecipe(for recipe: StudioCharacter, name: String) -> StudioCharacter {
             var original = recipe
             original.name = name
+            original.autoBlink = true
             if original.strandHair != nil { original.wearsHair = false; original.strandHair = nil }
             original.portraitMaterials = nil
             original.breastDynamics = nil
@@ -2145,6 +2150,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             scene = try recipe.shapingHem(scene, on: standing.bodyID)
             var commands = [DocumentCommand]()
             if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }
+            // Apply after the standing, performance and pose caches. A blink-free
+            // inspection must neither inherit nor remove the playback blink source.
+            if !recipe.autoBlink, data.blinking != nil {
+                commands.append(.setBlinking(objectID: standing.bodyID, blinking: nil))
+            }
             commands.append(recipe.expression(on: standing.bodyID, data: data))
             commands += try recipe.fitCommands(in: scene, on: standing.bodyID)
             commands += appearance(in: scene)

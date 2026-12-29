@@ -781,7 +781,7 @@ struct PTFrameUniforms {
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
     float4 rayOriginOffset; // xyz = cameraPositionWorld - prepared.anchorWorld (for anchored viewport TLAS)
-    uint4 sampling;    // x = samples in one go, y = step between their numbers, z = 1 asks every lamp at every step
+    uint4 sampling;    // x = samples in one go, y = step between their numbers, z = 1 asks every lamp at every step, w = guide portrait denoising through clear surfaces
     float4 nightSky;   // x = how much more of a night sky reaches matte surfaces than mirrors, 0 = no more, yzw = free
     float4 air;        // x = strength of sunbeams in haze
 };
@@ -1304,8 +1304,8 @@ inline SkinLight ptSkinLight(instance_acceleration_structure scene,
     float3 P, float3 Ng, float3 L, float farLight, float3 radius, float3 blood,
     float amount, bool shadows, uint seed) {
     SkinLight result = { float3(0), float3(0) };
-    intersector<triangle_data, instancing> probe;
-    probe.assume_geometry_type(geometry_type::triangle);
+    intersector<triangle_data, curve_data, instancing> probe;
+    probe.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     probe.force_opacity(forced_opacity::opaque);
     probe.accept_any_intersection(false);
     const float eps = 0.00001f;
@@ -1469,26 +1469,83 @@ inline float3 ptFiberAxis(PTVertex a, PTVertex b, PTVertex c, float3 ab, float3 
     float2 v = float2(c.positionAndU.w - a.positionAndU.w, c.normalAndV.w - a.normalAndV.w);
     float det = u.x * v.y - u.y * v.x;
     float3 along = abs(det) > 1e-12f ? (ac * u.x - ab * v.x) / det : ab;
-    return ptSafeNormalize(along - N * dot(N, along), fallback);
+    return ptSafeNormalize(abs(det) > 1e-12f ? along : along - N * dot(N, along), fallback);
 }
 
-// Direct-light approximation for the existing Hair closure. A longitudinal
-// highlight follows the fiber. Pigment returns more light toward the source.
-// The weights are a convex blend with the ordinary BRDF. The new response
-// is bounded by cos(theta)/pi per channel and uses the same shadow ray.
-inline float3 ptFiberDirect(float3 base, float3 N, float3 V, float3 L, float3 axis, float rough,
-                            float3 surface, thread float3& diffuse) {
-    float width = mix(0.055f, 0.46f, saturate(rough));
-    float a = dot(axis, ptSafeNormalize(V + L, N)) / width;
-    float stripe = exp(-0.5f * a * a) * (1.0f - 0.7f * saturate(rough));
-    float retro = pow(saturate(dot(L, V)), 6.0f);
-    float cosine = saturate(dot(N, L)) / M_PI_F;
-    float3 tint = saturate(base);
-    float3 pigment = cosine * (0.53f * tint + 0.17f * retro * sqrt(tint));
-    float3 sheen = cosine * stripe * (0.08f + 0.22f * tint);
-    diffuse = mix(diffuse, pigment, 0.68f);
-    return mix(surface, pigment + sheen, 0.68f);
+// A strand intercepts light across its width. Integrate in sin(inclination)
+// and azimuth around the tangent, independent of how the tube is tessellated.
+// The Gaussian integrates to at most one over [-1,1]. At the poles the
+// projected width vanishes instead of amplifying an end-on ray.
+inline float ptFiberLongitudinal(float residual, float width) {
+    float x = residual / width;
+    return (0.39894228f / width) * exp(-0.5f * x * x);
 }
+
+// Attenuate at both walls of a closed fibre. The straight component
+// decays exponentially with optical depth. Rougher fibres return more
+// of the light outside the narrow forward cone. Continue to the next
+// representable distance so a nearby opaque strand or skin still wins.
+inline bool ptIsCurve(PTSubmeshMeta sm) { return sm.overlaps == 0xffffffffu; }
+
+// Hair tint is a transmittance at a reference radius of 70 micrometres.
+// Scale optical depth along the taper in groom space. Bound the ratio so
+// subpixel ends retain a surface reflection. Triangle hair has no radius.
+inline float ptFiberDepth(float radius) {
+    return radius > 0.0f ? clamp(radius / 0.000070f, 0.24f, 2.25f) : 1.0f;
+}
+
+inline float3 ptFiberThrough(float3 tint, float rough, float radius = 0.0f) {
+    float3 wall = sqrt(saturate(tint)) * (0.86f - 0.26f * saturate(rough));
+    return radius > 0.0f ? pow(wall, float3(ptFiberDepth(radius))) : wall;
+}
+
+// Native strand materials are uniform across U. Store the two endpoint
+// radii in its place and restore the original U=0.5 for all UV consumers.
+inline float ptShadowRadius(PTSubmeshMeta sm, uint primitive, float t,
+                            device const PTVertex* vertices, device const uint* indices) {
+    if (!ptIsCurve(sm)) return 0.0f;
+    uint start = sm.indexOffset + primitive * 3u;
+    return mix(vertices[sm.vertexOffset + indices[start]].positionAndU.w,
+               vertices[sm.vertexOffset + indices[start+1u]].positionAndU.w, t);
+}
+
+
+inline float3 ptFiberDirect(float3 base, float3 N, float3 V, float3 L, float3 axis, float rough,
+                            float3 surface, thread float3& diffuse, float radius = 0.0f) {
+    float sv = clamp(dot(axis, V), -1.0f, 1.0f);
+    float sl = clamp(dot(axis, L), -1.0f, 1.0f);
+    float cv = sqrt(saturate(1.0f - sv * sv));
+    float cl = sqrt(saturate(1.0f - sl * sl));
+    float az = clamp((dot(L, V) - sl * sv) / max(cv * cl, 1e-5f), -1.0f, 1.0f);
+    float r = saturate(rough);
+    bool roundHair = radius > 0.0f;
+    float sigma = roundHair ? 0.028f + 0.25f * r : 0.045f + 0.30f * r;
+    float tilt = 0.075f * cv;
+    float sum = sl + sv;
+
+    // Opposite cuticle shifts for white surface reflection and the broader
+    // internally reflected colour. Transmission favours the far side.
+    float R = ptFiberLongitudinal(sum + tilt, sigma) * (1.0f + az) / (2.0f * M_PI_F);
+    float TT = ptFiberLongitudinal(sum, 1.5f * sigma) * (1.0f - az) / (2.0f * M_PI_F);
+    float TRT = ptFiberLongitudinal(sum - 1.5f * tilt, 2.0f * sigma) * (1.0f + 0.85f * az) / (2.0f * M_PI_F);
+    float broad = ptFiberLongitudinal(sum, 0.45f + 0.18f * r) * (1.0f + 0.55f * az) / (2.0f * M_PI_F);
+    float f = 0.046f + 0.954f * pow(1.0f - cv, 5.0f);
+    float3 tint = saturate(base);
+    if (roundHair) {
+        // The centre chord carries more colour than a glancing one. Shift
+        // energy from the broad return to forward and internal scattering.
+        float chord = clamp(abs(dot(N, V)) / max(cv, 1e-5f), 0.35f, 1.0f);
+        float3 absorb = pow(tint, float3(ptFiberDepth(radius) * chord));
+        float3 forward = sqrt(absorb);
+        diffuse = (1.0f - f) * cl * forward * (0.29f * broad + 0.27f * TT);
+        return diffuse + cl * (f * R + (1.0f - f) * 0.44f * absorb * TRT);
+    }
+    float3 trans = sqrt(tint);
+    float3 pigment = (1.0f - f) * cl * (0.52f * trans * broad + 0.17f * trans * TT);
+    diffuse = pigment;
+    return pigment + cl * (f * R + (1.0f - f) * 0.31f * tint * TRT);
+}
+
 
 // Evaluate direct PBR 2.0 BRDF * NdotL for Next Event Estimation (NEE)
 inline float3 evaluateDirectBRDF(
@@ -1749,6 +1806,7 @@ inline float2 ptInterpolateHitUV(
     float w1 = bary.x;
     float w2 = bary.y;
 
+    if (ptIsCurve(sm)) v0.positionAndU.w = v1.positionAndU.w = v2.positionAndU.w = 0.5f;
     float2 uv0 = mapUV(binding, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
     float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
     float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
@@ -3649,8 +3707,40 @@ inline bool ptBefore(uint4 a, uint4 b) {
     return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z != b.z ? a.z < b.z : a.w < b.w;
 }
 
+// The queues carry a float2 hit coordinate. Curves interpolate the two
+// endpoints with t. The submesh tag survives sorting, unlike the ray result.
+using PTSurfaceHit = intersector<triangle_data, curve_data, instancing>::result_type;
+inline PTSurfaceHit ptSurfaceHit(PTSurfaceHit h) {
+    if (h.type == intersection_type::curve) {
+        h.triangle_barycentric_coord = float2(h.curve_parameter, 0.0f);
+        h.type = intersection_type::triangle;
+    }
+    return h;
+}
+
+
+
+// The hit is on the round surface, not its centerline. Evaluate the same
+// cubic as Metal and use its derivative for the strand lighting frame.
+inline void ptCurveFrame(float4x4 model, float3x3 normals, PTVertex a, PTVertex b,
+                         float t, float3 contact, thread float3& worldP, thread float3& localPos,
+                         thread float3& localN, thread float3& edgeA, thread float3& edgeB) {
+    float3 p = mix(a.positionAndU.xyz, a.normalAndV.xyz, t);
+    float3 q = mix(a.normalAndV.xyz, b.normalAndV.xyz, t);
+    float3 r = mix(b.normalAndV.xyz, b.positionAndU.xyz, t);
+    float3 left = mix(p, q, t), right = mix(q, r, t);
+    float3 axis = ptSafeNormalize(right-left, ptSafeNormalize(b.positionAndU.xyz-a.positionAndU.xyz, float3(0,1,0)));
+    worldP = contact;
+    localPos = transpose(normals) * (contact - model[3].xyz);
+    float3 radial = localPos - mix(left, right, t);
+    float3 helper = abs(axis.y) < 0.9f ? float3(0,1,0) : float3(1,0,0);
+    localN = ptSafeNormalize(radial - axis * dot(axis, radial), normalize(cross(axis,helper)));
+    edgeA = (model * float4(cross(axis,localN), 0)).xyz;
+    edgeB = (model * float4(axis, 0)).xyz;
+}
+
 inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshMeta* submeshes) {
-    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
+    return !ptIsCurve(sm) && sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
 }
 
 // Surfaces that lie in the same place tie for the nearest hit. Structure builds differ from launch to launch, and with
@@ -3658,19 +3748,20 @@ inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshM
 // `passed` asks for the surface after `hit`, which let the ray through, and returns false when it was the last one there.
 inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
                         device const PTSubmeshMeta* submeshes, device const PTMaterial* materials,
-                        thread intersector<triangle_data, instancing>::result_type& hit) {
+                        thread intersector<triangle_data, curve_data, instancing>::result_type& hit) {
     // Rounding grows with the distance from the camera, where coordinates start, and not only with the length of the ray.
     float margin = 1e-5f * (length(r.origin) + at);
     r.min_distance = max(r.min_distance, at - margin);
     r.max_distance = at + margin;
     intersection_params rules;
-    rules.assume_geometry_type(geometry_type::triangle);
+    rules.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     rules.force_opacity(forced_opacity::non_opaque);
-    intersection_query<triangle_data, instancing> near;
+    intersection_query<triangle_data, curve_data, instancing> near;
     near.reset(r, tlas, 0xFFu, rules);
     uint4 last = ptTurn(hit.instance_id, hit.geometry_id, hit.primitive_id, instances, submeshes, materials), best = last;
     bool found = !passed;
     while (near.next()) {
+        if (near.get_candidate_intersection_type() == intersection_type::curve) continue;
         uint4 other = ptTurn(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id(),
                              instances, submeshes, materials);
         uint part = instances[other.y].submeshBaseIndex + min(other.z, max(instances[other.y].submeshCount, 1u) - 1u);
@@ -3688,9 +3779,55 @@ inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_stru
 }
 
 inline bool ptSolid(device const PTMaterial& mat, bool calibrated) {
-    return (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u &&
+    return mat.maps.closure.z <= 0.0f && (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u &&
         (calibrated || ptMostClear(mat) <= 0.05f);
 }
+
+// Hair-only intersections commute. Traverse once and stop on a solid blocker.
+// For cutouts, blends and transmissive slabs defer to the ordered shadow walk
+// with its original ray and throughput. No partial attenuation is carried over.
+inline bool ptFiberVisibility(ray r, bool units, instance_acceleration_structure tlas,
+                              device const PTVertex* vertices, device const uint* indices,
+                              device const PTSubmeshMeta* submeshes, device const PTInstanceMeta* instances,
+                              device const PTMaterial* materials, device const float2* coordinates,
+                              device const uint2* tiles, texture2d_array<float> colors, sampler state,
+                              thread float3& transmission) {
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, curve_data, instancing> query;
+    query.reset(r, tlas, 0xFFu, rules);
+    float3 product = 1.0f;
+    uint count = 0u;
+    while (query.next()) {
+        device const PTInstanceMeta& inst = instances[query.get_candidate_instance_id()];
+        PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(query.get_candidate_geometry_id(), max(inst.submeshCount, 1u) - 1u)];
+        device const PTMaterial& mat = materials[sm.materialIndex];
+        if (ptSolid(mat, units) || ++count >= kPTMaxSheets) {
+            transmission = 0.0f;
+            return true;
+        }
+        if (mat.maps.closure.z <= 0.0f || (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) return false;
+        uint primitive = query.get_candidate_primitive_id();
+        float2 bary = query.get_candidate_intersection_type() == intersection_type::curve
+            ? float2(query.get_candidate_curve_parameter(), 0.0f) : query.get_candidate_triangle_barycentric_coord();
+        float4 color = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
+            * ptPointColor(mat.maps.pointColor, coordinates, sm, primitive, bary, indices);
+        if (mat.baseColorTexIndex >= 0) {
+            float2 uv = ptInterpolateHitUV(mat.maps.base, coordinates, sm, primitive, bary, vertices, indices);
+            color *= sampleSurfaceMap(colors, state, uv, mat.maps.base, tiles);
+        }
+        product *= ptFiberThrough(color.rgb, mat.maps.closure.z,
+                                  ptShadowRadius(sm, primitive, bary.x, vertices, indices));
+        if (all(product < 0.002f)) {
+            transmission = 0.0f;
+            return true;
+        }
+    }
+    transmission = product;
+    return true;
+}
+
 
 // The other surfaces in the place of a shadow ray's hit. Each one takes its share of the light and the order doesn't
 // matter, so one search finds them all.
@@ -3703,16 +3840,17 @@ struct PTPlace {
 // Returns false when a solid surface is among them, which blocks the light.
 inline bool ptGather(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
                      device const PTSubmeshMeta* submeshes, device const PTMaterial* materials, bool calibrated,
-                     thread const intersector<triangle_data, instancing>::result_type& hit, thread PTPlace& place) {
+                     thread const intersector<triangle_data, curve_data, instancing>::result_type& hit, thread PTPlace& place) {
     float margin = 1e-5f * (length(r.origin) + hit.distance);
     r.min_distance = max(r.min_distance, hit.distance - margin);
     r.max_distance = min(r.max_distance, hit.distance + margin);
     intersection_params rules;
-    rules.assume_geometry_type(geometry_type::triangle);
+    rules.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     rules.force_opacity(forced_opacity::non_opaque);
-    intersection_query<triangle_data, instancing> near;
+    intersection_query<triangle_data, curve_data, instancing> near;
     near.reset(r, tlas, 0xFFu, rules);
     while (near.next()) {
+        if (near.get_candidate_intersection_type() == intersection_type::curve) continue;
         uint3 other = uint3(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id());
         if (all(other == uint3(hit.instance_id, hit.geometry_id, hit.primitive_id))) continue;
         PTSubmeshMeta sm = submeshes[instances[other.x].submeshBaseIndex + min(other.y, max(instances[other.x].submeshCount, 1u) - 1u)];
@@ -4412,7 +4550,7 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
 }
 
 // What is left of light that comes along `r` to a place in the air. Solid things stop it and clear ones tint it.
-inline float3 ptLightLeft(ray r, thread intersector<triangle_data, instancing>& inter, bool units, constant PTFrameUniforms& params,
+inline float3 ptLightLeft(ray r, thread intersector<triangle_data, curve_data, instancing>& inter, bool units, constant PTFrameUniforms& params,
                           instance_acceleration_structure tlas, device const PTVertex* vertices, device const uint* indices,
                           device const PTSubmeshMeta* submeshes, device const PTInstanceMeta* instances, device const PTMaterial* materials,
                           device const float2* coordinates, device const uint2* tiles, texture2d_array<float, access::sample> baseColorArray,
@@ -4420,7 +4558,7 @@ inline float3 ptLightLeft(ray r, thread intersector<triangle_data, instancing>& 
     float3 through = float3(1.0f);
     for (uint step = 0u; ; ++step) {
         if (step >= kPTMaxSheets) { through = float3(0.0f); break; }
-        auto hit = inter.intersect(r, tlas, 0xFFu);
+        auto hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
         if (hit.type != intersection_type::triangle) break;
         if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
         PTInstanceMeta inst = instances[hit.instance_id];
@@ -4489,8 +4627,8 @@ inline float3 ptSunbeams(float3 origin, float3 direction, float distance, float 
         r.direction = L;
         r.min_distance = nearRay;
         r.max_distance = 1e5f;
-        intersector<triangle_data, instancing> inter;
-        inter.assume_geometry_type(geometry_type::triangle);
+        intersector<triangle_data, curve_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         inter.force_opacity(forced_opacity::opaque);
         inter.accept_any_intersection(params.hasAlphaMask == 0u);
         lit = ptLightLeft(r, inter, units, params, tlas, vertices, indices, submeshes, instances, materials, coordinates, tiles,
@@ -4510,8 +4648,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                            device const uint* lightExtra, device const float2* coordinates, device const uint2* tiles,
                            texture2d_array<float, access::sample> baseColorArray,
                            texture2d_array<float, access::sample> metallicRoughnessArray, sampler texSampler, thread uint& random, thread float3* parts) {
-    intersector<triangle_data, instancing> inter;
-    inter.assume_geometry_type(geometry_type::triangle);
+    intersector<triangle_data, curve_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(params.hasAlphaMask == 0u);
     float3 sum = float3(0.0f);
@@ -4702,13 +4840,13 @@ kernel void pathtrace_rows_kernel(
     const uint maxBounces = clamp(params.maxBounces, 1u, 16u);
     const float indirectLimit = params.cameraWorld.w;
 
-    intersector<triangle_data, instancing> inter;
-    inter.assume_geometry_type(geometry_type::triangle);
+    intersector<triangle_data, curve_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(false);
 
-    intersector<triangle_data, instancing> shadowInter;
-    shadowInter.assume_geometry_type(geometry_type::triangle);
+    intersector<triangle_data, curve_data, instancing> shadowInter;
+    shadowInter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     shadowInter.force_opacity(forced_opacity::opaque);
     shadowInter.accept_any_intersection(true);
 
@@ -4807,6 +4945,7 @@ kernel void pathtrace_rows_kernel(
     float3 parts[kPTLightGroups];
     if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) parts[i] = float3(0.0f); }
     PTContributions layers = {};
+    bool throughClear = false;
     uint primaryLobe = 0u;
 
     float rouletteEta = 1.0f;
@@ -4839,7 +4978,7 @@ kernel void pathtrace_rows_kernel(
 #endif
     for (uint bounce = 0u; bounce < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep));) {
         bool didHit = false;
-        intersector<triangle_data, instancing>::result_type hit;
+        intersector<triangle_data, curve_data, instancing>::result_type hit;
         uint hitInstIdx = 0u;
         uint hitSubmeshIdx = 0u;
         float4 hitBaseColor = float4(1.0f);
@@ -4852,7 +4991,7 @@ kernel void pathtrace_rows_kernel(
             r.max_distance = 1e6f;
 
             if (!kSettleTies && !kHasAlphaShadow) {
-                hit = inter.intersect(r, tlas, 0xFFu);
+                hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
                 if (hit.type == intersection_type::triangle) {
                     hitInstIdx = hit.instance_id;
                     device const PTInstanceMeta& instRef = instances[hitInstIdx];
@@ -4870,7 +5009,7 @@ kernel void pathtrace_rows_kernel(
                     // The last surface let the ray through. Another one in the same place still counts.
                     bool passed = kSettleTies && tie > 0.0f;
                     if (!passed) {
-                        hit = inter.intersect(r, tlas, 0xFFu);
+                        hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
                         if (hit.type != intersection_type::triangle) {
                             break;
                         }
@@ -5121,6 +5260,7 @@ kernel void pathtrace_rows_kernel(
         PTVertex v2 = vertices[sm.vertexOffset + i2];
 
         float2 bary = hit.triangle_barycentric_coord;
+        float fiberRadius = 0.0f;
         float w0 = max(0.0f, 1.0f - bary.x - bary.y);
         float w1 = bary.x;
         float w2 = bary.y;
@@ -5134,6 +5274,12 @@ kernel void pathtrace_rows_kernel(
         // upward. Subtract locally to retain precision, then normalize at unit scale.
         float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
         float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        if (ptIsCurve(sm)) {
+            fiberRadius = mix(v0.positionAndU.w, v1.positionAndU.w, bary.x);
+            v0.positionAndU.w = v1.positionAndU.w = v2.positionAndU.w = 0.5f;
+            ptCurveFrame(inst.modelMatrix, float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz),
+                         v0, v1, bary.x, rayOrigin + rayDir * hit.distance, worldP, localPos, localN, edgeA, edgeB);
+        }
         float3 face = cross(edgeA, edgeB);
         float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
         float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
@@ -5329,6 +5475,15 @@ kernel void pathtrace_rows_kernel(
 
         if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N,V,Ng);
 
+        // Keep the surface normal and depth at the first hit. For portrait
+        // denoising only, a clear transmitted sample can resolve the texture
+        // directly below it. Reflection and sky samples keep their own guide.
+        if (params.sampling.w != 0u) {
+            if (bounce == 0u) throughClear = transmission >= 0.99f && roughness <= 0.12f;
+            if (bounce == 1u && throughClear && primaryLobe == 2u && transmission == 0.0f)
+                primaryAlbedo *= saturate(baseColor);
+        }
+
         // Primary hit AOV recording
         if (bounce == 0u) {
             primaryAlbedo = max(baseColor, saturate(emissive));
@@ -5436,7 +5591,7 @@ kernel void pathtrace_rows_kernel(
                     probe.direction = normalize(worldP + (side * cos(around) + up * sin(around)) * far * wide - rayOrigin);
                     probe.min_distance = nearRay;
                     probe.max_distance = 1e6f;
-                    intersector<triangle_data, instancing>::result_type near = inter.intersect(probe, tlas, 0xFFu);
+                    intersector<triangle_data, curve_data, instancing>::result_type near = ptSurfaceHit(inter.intersect(probe, tlas, 0xFFu));
                     float weight = 1.0f;
                     if (near.type == intersection_type::triangle) {
                         PTInstanceMeta other = instances[near.instance_id];
@@ -5485,6 +5640,7 @@ kernel void pathtrace_rows_kernel(
             }
             if (mat.maps.closure.z > 0.0f) {
                 fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
+                if (ptIsCurve(sm)) fiberAxis = ptSafeNormalize(edgeB, T);
             }
         }
         // Emissive contribution
@@ -5751,7 +5907,7 @@ kernel void pathtrace_rows_kernel(
                     if (kLightGroups) ptAddToGroup(parts, lightExtra, li, scatter);
                     if (kHasPasses) { layers.direct += scatter; layers.diffuse += scatter; }
                 }
-                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) {
+                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f && !(kHasExtendedBSDF && mat.maps.closure.z > 0.0f))) {
                     continue;
                 }
 
@@ -5778,11 +5934,14 @@ kernel void pathtrace_rows_kernel(
                     sRay.direction = L;
                     sRay.min_distance = nearRay;
                     sRay.max_distance = shadowMaxDist;
-                    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+                    if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
+                            instances, materials, coordinates, tiles, baseColorArray, texSampler, shadowTransmittance)) {
+                        occluded = all(shadowTransmittance == 0.0f);
+                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
                         auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
                         occluded = (sHit.type != intersection_type::none);
                     } else {
-                        intersector<triangle_data, instancing>::result_type sHit;
+                        intersector<triangle_data, curve_data, instancing>::result_type sHit;
                         PTPlace place;
                         place.count = 0u;
                         for (uint sStep = 0u; ; ++sStep) {
@@ -5795,7 +5954,7 @@ kernel void pathtrace_rows_kernel(
                                 sHit.primitive_id = place.surface[place.count].z;
                                 sHit.triangle_barycentric_coord = place.at[place.count];
                             } else {
-                                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                                sHit = ptSurfaceHit(inter.intersect(sRay, tlas, 0xFFu));
                                 if (sHit.type != intersection_type::triangle) {
                                     break;
                                 }
@@ -5832,6 +5991,19 @@ kernel void pathtrace_rows_kernel(
                                 }
                             }
                             // V5.9 Physical Colored Transparent & Procedural Stained-Glass Caustic Shadow Filtering
+                            if (sMat.maps.closure.z > 0.0f) {
+                                float3 pigment = sBaseColor.rgb;
+                                if (sMat.baseColorTexIndex >= 0) {
+                                    float2 uv = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id,
+                                                                   sHit.triangle_barycentric_coord, vertices, indices);
+                                    pigment *= sampleSurfaceMap(baseColorArray, texSampler, uv, sMat.maps.base, tiles).rgb;
+                                }
+                                shadowTransmittance *= ptFiberThrough(pigment, sMat.maps.closure.z, ptShadowRadius(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord.x, vertices, indices));
+                                if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
+                                if (kSettleTies && place.count > 0u) continue;
+                                sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
+                                continue;
+                            }
                             float sMetal = saturate(sMat.pbrParams.x);
                             if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
                                 sMetal *= sampleSurfaceMap(metallicRoughnessArray, texSampler,
@@ -5907,7 +6079,7 @@ kernel void pathtrace_rows_kernel(
                         iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
                     if (kHasExtendedBSDF && mat.maps.closure.z > 0.0f) {
-                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF);
+                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF, fiberRadius);
                     }
                     // The glow just past the edge of the light fades in before the edge, or a dark line stays between them.
                     if (kHasExtendedBSDF && skinAmount > 0.0f) {
@@ -6921,13 +7093,13 @@ kernel void wf_bounce0(
             }
         }
 
-        intersector<triangle_data, instancing> inter;
-        inter.assume_geometry_type(geometry_type::triangle);
+        intersector<triangle_data, curve_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         inter.force_opacity(forced_opacity::opaque);
         inter.accept_any_intersection(false);
 
-        intersector<triangle_data, instancing> shadowInter;
-        shadowInter.assume_geometry_type(geometry_type::triangle);
+        intersector<triangle_data, curve_data, instancing> shadowInter;
+        shadowInter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         shadowInter.force_opacity(forced_opacity::opaque);
         shadowInter.accept_any_intersection(true);
 
@@ -6940,7 +7112,7 @@ kernel void wf_bounce0(
 
         bool didHit = false;
         bool exhaustedPortal = false;
-        intersector<triangle_data, instancing>::result_type hit;
+        intersector<triangle_data, curve_data, instancing>::result_type hit;
         uint hitInstIdx = 0u, hitSubmeshIdx = 0u;
         float4 hitBaseColor = float4(1.0f);
 
@@ -6955,7 +7127,7 @@ kernel void wf_bounce0(
                 r.max_distance = 1e6f;
 
                 if (!kSettleTies && !kHasAlphaShadow) {
-                    hit = inter.intersect(r, tlas, 0xFFu);
+                    hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
                     if (hit.type == intersection_type::triangle) {
                         hitInstIdx = hit.instance_id;
                         device const PTInstanceMeta& instRef = instances[hitInstIdx];
@@ -6972,7 +7144,7 @@ kernel void wf_bounce0(
                     for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
                         bool passed = kSettleTies && tie > 0.0f;
                         if (!passed) {
-                            hit = inter.intersect(r, tlas, 0xFFu);
+                            hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
                             if (hit.type != intersection_type::triangle) break;
                         }
                         hitInstIdx = hit.instance_id;
@@ -7078,6 +7250,7 @@ kernel void wf_bounce0(
         PTVertex v2 = vertices[sm.vertexOffset + i2];
 
         float2 bary = hit.triangle_barycentric_coord;
+        float fiberRadius = 0.0f;
         float w0 = max(0.0f, 1.0f - bary.x - bary.y);
         float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * bary.x + v2.positionAndU.xyz * bary.y;
         float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * bary.x + v2.normalAndV.xyz   * bary.y;
@@ -7085,6 +7258,12 @@ kernel void wf_bounce0(
 
         float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
         float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        if (ptIsCurve(sm)) {
+            fiberRadius = mix(v0.positionAndU.w, v1.positionAndU.w, bary.x);
+            v0.positionAndU.w = v1.positionAndU.w = v2.positionAndU.w = 0.5f;
+            ptCurveFrame(inst.modelMatrix, float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz),
+                         v0, v1, bary.x, rayOrigin + rayDir * hit.distance, worldP, localPos, localN, edgeA, edgeB);
+        }
         float3 face = cross(edgeA, edgeB);
         float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
         float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
@@ -7182,7 +7361,9 @@ kernel void wf_bounce0(
         if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N, V, Ng);
 
         // Primary AOVs
-        pathAov[pathId * 3u + 0u] = half4(half3(max(baseColor, saturate(emissive))), 0.0h);
+        // Alpha is private per-path scratch, resolve reads only RGB.
+        bool throughClear = params.sampling.w != 0u && transmission >= 0.99f && roughness <= 0.12f;
+        pathAov[pathId * 3u + 0u] = half4(half3(max(baseColor, saturate(emissive))), throughClear ? 1.0h : 0.0h);
         pathAov[pathId * 3u + 1u] = half4(half3(N), 1.0h);
         pathDepth[pathId] = hit.distance;
 
@@ -7218,6 +7399,7 @@ kernel void wf_bounce0(
             }
             if (mat.maps.closure.z > 0.0f) {
                 fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
+                if (ptIsCurve(sm)) fiberAxis = ptSafeNormalize(edgeB, T);
             }
         }
         if (any(emissive > float3(0.0f))) radiance += throughput * emissive;
@@ -7368,7 +7550,7 @@ kernel void wf_bounce0(
                                    * lightColor * (intensity * attenuation);
                     radiance += scatter;
                 }
-                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) continue;
+                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f && !(kHasExtendedBSDF && mat.maps.closure.z > 0.0f))) continue;
                 if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
                     radiance += throughput * ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor) * lightColor * (intensity * attenuation);
                     continue;
@@ -7383,10 +7565,13 @@ kernel void wf_bounce0(
                     sRay.direction = L;
                     sRay.min_distance = nearRay;
                     sRay.max_distance = shadowMaxDist;
-                    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+                    if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
+                            instances, materials, coordinates, tiles, baseColorArray, texSampler, shadowTransmittance)) {
+                        occluded = all(shadowTransmittance == 0.0f);
+                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
                         occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
                     } else {
-                        intersector<triangle_data, instancing>::result_type sHit;
+                        intersector<triangle_data, curve_data, instancing>::result_type sHit;
                         PTPlace place;
                         place.count = 0u;
                         for (uint sStep = 0u; ; ++sStep) {
@@ -7399,7 +7584,7 @@ kernel void wf_bounce0(
                                 sHit.primitive_id = place.surface[place.count].z;
                                 sHit.triangle_barycentric_coord = place.at[place.count];
                             } else {
-                                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                                sHit = ptSurfaceHit(inter.intersect(sRay, tlas, 0xFFu));
                                 if (sHit.type != intersection_type::triangle) break;
                             }
                             device const PTInstanceMeta& sInst = instances[sHit.instance_id];
@@ -7430,6 +7615,19 @@ kernel void wf_bounce0(
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
+                            }
+                            if (sMat.maps.closure.z > 0.0f) {
+                                float3 pigment = sBaseColor.rgb;
+                                if (sMat.baseColorTexIndex >= 0) {
+                                    float2 uv = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id,
+                                                                   sHit.triangle_barycentric_coord, vertices, indices);
+                                    pigment *= sampleSurfaceMap(baseColorArray, texSampler, uv, sMat.maps.base, tiles).rgb;
+                                }
+                                shadowTransmittance *= ptFiberThrough(pigment, sMat.maps.closure.z, ptShadowRadius(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord.x, vertices, indices));
+                                if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
+                                if (kSettleTies && place.count > 0u) continue;
+                                sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
+                                continue;
                             }
                             float sMetal = saturate(sMat.pbrParams.x);
                             if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {
@@ -7481,7 +7679,7 @@ kernel void wf_bounce0(
                         transmission, ior, sheenColor, sheenRoughness, iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
                     if (kHasExtendedBSDF && mat.maps.closure.z > 0.0f) {
-                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF);
+                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF, fiberRadius);
                     }
                     if (kHasExtendedBSDF && skinAmount > 0.0f) {
                         brdfNdotL -= skinReplace * diffuseBRDF;
@@ -7787,13 +7985,13 @@ kernel void wf_intersect(
         r.direction = float3(wr.dx, wr.dy, wr.dz);
         r.max_distance = 1e6f;
 
-        intersector<triangle_data, instancing> inter;
-        inter.assume_geometry_type(geometry_type::triangle);
+        intersector<triangle_data, curve_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         inter.force_opacity(forced_opacity::opaque);
         inter.accept_any_intersection(false);
 
         if (!kHasAlphaShadow) {
-            auto hit = inter.intersect(r, tlas, 0xFFu);
+            auto hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
             if (hit.type == intersection_type::triangle) {
                 uint instIdx = hit.instance_id;
                 device const PTInstanceMeta& instRef = instances[instIdx];
@@ -7816,7 +8014,7 @@ kernel void wf_intersect(
             bool rngChanged = false;
             bool queuedTie = false;
             for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
-                auto hit = inter.intersect(r, tlas, 0xFFu);
+                auto hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
                 if (hit.type != intersection_type::triangle) break;
                 uint instIdx = hit.instance_id;
                 device const PTInstanceMeta& instRef = instances[instIdx];
@@ -7914,8 +8112,8 @@ kernel void wf_settle_ties(
     r.direction = float3(wr.dx, wr.dy, wr.dz);
     r.max_distance = 1e6f;
 
-    intersector<triangle_data, instancing> inter;
-    inter.assume_geometry_type(geometry_type::triangle);
+    intersector<triangle_data, curve_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(false);
 
@@ -7923,7 +8121,7 @@ kernel void wf_settle_ties(
     uint rng = kHasAlphaShadow ? pathRng[pathId].x : 0u;
     bool rngChanged = false;
     float tie = 0.0f;
-    intersector<triangle_data, instancing>::result_type hit;
+    intersector<triangle_data, curve_data, instancing>::result_type hit;
 
     WFHit outHit;
     outHit.dist = 0.0f;
@@ -7936,7 +8134,7 @@ kernel void wf_settle_ties(
     for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
         bool passed = tie > 0.0f;
         if (!passed) {
-            hit = inter.intersect(r, tlas, 0xFFu);
+            hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
             if (hit.type != intersection_type::triangle) break;
         }
         uint instIdx = hit.instance_id;
@@ -8068,7 +8266,7 @@ kernel void wf_shade(
     float metallic = 0.0f, roughness = 0.5f, clearcoat = 0.0f, clearcoatRoughness = 0.02f;
     float transmission = 0.0f, ior = 1.5f, sheenRoughness = 0.5f;
     float3 fiberAxis = float3(0);
-    float fiberRough = 0.0f;
+    float fiberRough = 0.0f, fiberRadius = 0.0f;
     float iridFactor = 0.0f, iridThicknessNM = 420.0f, sssFactor = 0.0f, aniso = 0.0f;
     float4 energy = float4(1.0f);
     uint smLightMask = 0u;
@@ -8228,6 +8426,12 @@ kernel void wf_shade(
 
         float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
         float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        if (ptIsCurve(sm)) {
+            fiberRadius = mix(v0.positionAndU.w, v1.positionAndU.w, bary.x);
+            v0.positionAndU.w = v1.positionAndU.w = v2.positionAndU.w = 0.5f;
+            ptCurveFrame(inst.modelMatrix, float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz),
+                         v0, v1, bary.x, rayOrigin + rayDir * hit.dist, worldP, localPos, localN, edgeA, edgeB);
+        }
         float3 face = cross(edgeA, edgeB);
         float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
         float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
@@ -8329,6 +8533,11 @@ kernel void wf_shade(
 
         if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N, V, Ng);
 
+        if (params.sampling.w != 0u && bounce == 1u && primaryLobe == 2u && transmission == 0.0f) {
+            half4 guide = pathAov[pathId * 3u];
+            if (guide.w > 0.0h) pathAov[pathId * 3u] = half4(guide.rgb * half3(saturate(baseColor)), 0.0h);
+        }
+
         const bool traveledInside = kHasExtendedBSDF && !frontFace && (matFlags & kPTOpenSurface) == 0u;
         tintDepth = kHasExtendedBSDF ? as_type<float>(mat.maps.pointColor.y) : 0.0f;
         if (kHasExtendedBSDF) {
@@ -8366,6 +8575,7 @@ kernel void wf_shade(
             }
             if (mat.maps.closure.z > 0.0f) {
                 fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
+                if (ptIsCurve(sm)) fiberAxis = ptSafeNormalize(edgeB, T);
             }
         }
         if (any(emissive > float3(0.0f))) {
@@ -8606,7 +8816,7 @@ kernel void wf_shade(
 
                     if (validLightSample) {
                         float NdotL = dot(N, L);
-                        if (attenuation > 1e-6f && (NdotL > 1e-4f || sssFactor > 1e-3f)) {
+                        if (attenuation > 1e-6f && (NdotL > 1e-4f || sssFactor > 1e-3f || fiberRough > 0.0f)) {
                             if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
                                 float3 sssContrib = ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor);
                                 addedRad += ptIndirect(tpEta.rgb * sssContrib * lightColor * (intensity * attenuation), limit, survival);
@@ -8621,7 +8831,7 @@ kernel void wf_shade(
                                     iridFactor, iridThicknessNM, T, aniso, calibrated, energy, diffuseBRDF
                                 );
                                 if (fiberRough > 0.0f) {
-                                    brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, fiberRough, brdfNdotL, diffuseBRDF);
+                                    brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, fiberRough, brdfNdotL, diffuseBRDF, fiberRadius);
                                 }
                                 if (calibrated && sssFactor > 1e-3f) {
                                     float edge = 1.0f - saturate(NdotL);
@@ -9020,18 +9230,21 @@ kernel void wf_shadow(
     float throughWater = 0.0f;
     bool occluded = false;
 
-    if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
-        intersector<triangle_data, instancing> shadowInter;
-        shadowInter.assume_geometry_type(geometry_type::triangle);
+    if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
+            instances, materials, coordinates, tiles, baseColorArray, texSampler, transmittance)) {
+        occluded = all(transmittance == 0.0f);
+    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+        intersector<triangle_data, curve_data, instancing> shadowInter;
+        shadowInter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         shadowInter.force_opacity(forced_opacity::opaque);
         shadowInter.accept_any_intersection(true);
         occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
     } else {
-        intersector<triangle_data, instancing> inter;
-        inter.assume_geometry_type(geometry_type::triangle);
+        intersector<triangle_data, curve_data, instancing> inter;
+        inter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
         inter.force_opacity(forced_opacity::opaque);
         inter.accept_any_intersection(false);
-        intersector<triangle_data, instancing>::result_type sHit;
+        intersector<triangle_data, curve_data, instancing>::result_type sHit;
         PTPlace place;
         place.count = 0u;
         for (uint sStep = 0u; ; ++sStep) {
@@ -9044,7 +9257,7 @@ kernel void wf_shadow(
                 sHit.primitive_id = place.surface[place.count].z;
                 sHit.triangle_barycentric_coord = place.at[place.count];
             } else {
-                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                sHit = ptSurfaceHit(inter.intersect(sRay, tlas, 0xFFu));
                 if (sHit.type != intersection_type::triangle) break;
             }
             device const PTInstanceMeta& sInst = instances[sHit.instance_id];
@@ -9075,6 +9288,19 @@ kernel void wf_shadow(
                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                     continue;
                 }
+            }
+            if (sMat.maps.closure.z > 0.0f) {
+                float3 pigment = sBaseColor.rgb;
+                if (sMat.baseColorTexIndex >= 0) {
+                    float2 uv = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id,
+                                                   sHit.triangle_barycentric_coord, vertices, indices);
+                    pigment *= sampleSurfaceMap(baseColorArray, texSampler, uv, sMat.maps.base, tiles).rgb;
+                }
+                transmittance *= ptFiberThrough(pigment, sMat.maps.closure.z, ptShadowRadius(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord.x, vertices, indices));
+                if (all(transmittance < 0.002f)) { occluded = true; break; }
+                if (kSettleTies && place.count > 0u) continue;
+                sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
+                continue;
             }
             float sMetal = saturate(sMat.pbrParams.x);
             if (!units && sMat.coatTransParams.z > 0.05f && sMat.metallicRoughnessTexIndex >= 0) {

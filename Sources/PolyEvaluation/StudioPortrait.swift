@@ -981,6 +981,36 @@ public struct StudioCranialDepth: Sendable {
         hair = cap.id
     }
 
+    /// Temporary inspection overlays. Keep the animated head, brow hairs,
+    /// optics, light rig and shot intact. Never replace a shared material.
+    public static func inspection(in scene: DocumentSnapshot, person: ObjectID,
+                                  hideHair: Bool, clay: Bool) throws -> DocumentSnapshot {
+        guard hideHair || clay else { return scene }
+        guard let portrait = Self(in: scene, person: person), var actor = scene.objects[person],
+              var body = actor.kind.meshData else {
+            throw PolyCoreError.invalidOperation("Choose a fitted scene portrait with its own hair.")
+        }
+        var copy = scene
+        if hideHair {
+            copy.objects[portrait.hair]?.renderVisible = false
+            copy.objects[portrait.hair]?.viewportVisible = false
+        }
+        if clay {
+            // Bind only the calibrated skin, scalp and lip slots on this body.
+            // The original materials and any other users remain unchanged.
+            guard body.materialSlots.indices.contains(6), [0, 1, 6].allSatisfy({ body.materialSlots[$0] != nil }) else {
+                throw PolyCoreError.invalidOperation("This head is missing its skin, scalp or lip material.")
+            }
+            let surface = MaterialResource(name: "Portrait inspection", baseColorFactor: [0.48, 0.42, 0.36, 1],
+                                           roughnessFactor: 0.84)
+            copy.materials[surface.id] = surface
+            for slot in [0, 1, 6] { body.materialSlots[slot] = surface.id }
+            actor.kind = .mesh(body)
+            copy.objects[person] = actor
+        }
+        return copy
+    }
+
     // The calibrated head can carry the strand brows alone, or brows and
     // two cornea/tear pairs. Reject any cross-group faces or attachments
     // inside the rear cranial displacement field.
@@ -1083,6 +1113,114 @@ public struct StudioCranialDepth: Sendable {
 public struct StudioPortraitAppearance: Equatable, Sendable {
     public var age: Double
     public var skinTone: Double
+    public var lipTint: Double
+    public var lipGloss: Double
+    public let hasLipFinish: Bool
+    private static let tintKey = "Studio.LipTint"
+    private static let glossKey = "Studio.LipGloss"
+    /// Linear RGB on the paired iris surfaces. No extra stored appearance property.
+    public var irisColor: SIMD3<Double>?
+
+    /// A single editable sRGB multiplier along the V coordinate shared by
+    /// the fitted undercoat and the moving guide tubes. White keeps the dye beneath.
+    public struct Tint: Equatable, Sendable {
+        public var roots = SIMD3<UInt8>(repeating: 255)
+        public var tips = SIMD3<UInt8>(repeating: 255)
+        public init() {}
+
+        private static let width = 8, height = 256
+
+        private static func id(_ host: ObjectID) -> ImageID {
+            var bytes = host.rawValue.uuid
+            bytes.0 ^= 0xdb
+            bytes.1 ^= 0x5b
+            return ImageID(rawValue: UUID(uuid: bytes))
+        }
+
+        private static func title(_ hash: String) -> String { "Studio strand tint • " + hash.prefix(16) }
+
+        private static func binding(_ id: ImageID) -> TextureBinding {
+            TextureBinding(imageID: id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        }
+
+        fileprivate static func read(_ scene: DocumentSnapshot, host: ObjectID) -> Self? {
+            let map = id(host)
+            guard let slots = scene.objects[host]?.kind.meshData?.materialSlots, !slots.isEmpty,
+                  let first = slots[0], let sample = scene.materials[first] else { return nil }
+            let bound = sample.baseColorTexture != nil
+            // All layers must still be independent and identically mapped.
+            let expected = bound ? binding(map) : nil
+            var users = Set<MaterialID>()
+            for slot in slots {
+                guard let slot, users.insert(slot).inserted, let m = scene.materials[slot],
+                      m.hairRoughness > 0, m.shaderGraph == nil, m.realSize == nil,
+                      m.baseColorTexture == expected, scene.objectsUsingMaterial(slot) == [host],
+                      m.allTextureBindings.filter({ $0.imageID == map }).count == (bound ? 1 : 0),
+                      !m.allTextureBindings.contains(where: { $0.udimTiles?.values.contains(map) == true })
+                else { return nil }
+            }
+            guard let image = scene.images[map] else { return bound ? nil : Self() }
+            guard image.name == title(image.sha256), !image.isMissingOrCorrupt,
+                  image.width == width, image.height == height,
+                  Set(scene.materialsUsingImage(map)).isSubset(of: users),
+                  scene.environment.hdriImageID != map,
+                  !scene.referencePictures.contains(where: { $0.imageID == map }),
+                  let decoded = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: true),
+                  decoded.width == width, decoded.height == height else { return nil }
+            let b = decoded.bytes
+            var tint = Self()
+            tint.roots = SIMD3(b[0], b[1], b[2])
+            tint.tips = SIMD3(b[b.count-4], b[b.count-3], b[b.count-2])
+            guard b == tint.pixels() else { return nil }
+            return bound ? tint : Self()
+        }
+
+        private func pixels() -> [UInt8] {
+            var bytes = [UInt8]()
+            bytes.reserveCapacity(Self.width * Self.height * 4)
+            let a = SIMD3<Float>(roots) / 255, b = SIMD3<Float>(tips) / 255
+            for row in 0..<Self.height {
+                // V is zero at the root. Hold the root color through the
+                // part, then blend in linear light for a soft transition.
+                let t = min(1, max(0, (Float(row) / Float(Self.height - 1) - 0.04) / 0.82))
+                let w = t * t * (3 - 2 * t)
+                var rgba: [UInt8] = [0, 0, 0, 255]
+                for c in 0..<3 {
+                    let x = ColorService.sRGBToLinear(a[c]), y = ColorService.sRGBToLinear(b[c])
+                    rgba[c] = ColorService.linearToSRGB8(x + (y - x) * w)
+                }
+                for _ in 0..<Self.width { bytes.append(contentsOf: rgba) }
+            }
+            return bytes
+        }
+
+        fileprivate func install(in scene: DocumentSnapshot, host: ObjectID,
+                                 edits: inout [DocumentCommand]) throws -> TextureBinding? {
+            if self == Self() { return nil }
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels()), width: Self.width,
+                                                      height: Self.height, isSRGB: true).get()
+            let map = Self.id(host), hash = ImageResource.computeSHA256Hex(png)
+            let image = ImageResource(id: map, name: Self.title(hash), sha256: hash, format: .png,
+                                      width: Self.width, height: Self.height, encodedBytes: png)
+            if scene.images[map] == nil { edits.append(.addImage(image: image)) }
+            else if scene.images[map]?.sha256 != hash { edits.append(.relinkImage(imageID: map, newImage: image)) }
+            return Self.binding(map)
+        }
+    }
+
+    public struct Strands: Equatable, Sendable {
+        public let guideCount: Int
+        public let maxChildren: Int
+        public var children: Int
+        public var clump: Double
+        public var flyaways: Double
+        public var luster: Double
+        public var tint: Tint?
+
+        public var count: Int { guideCount * (1 + children) }
+    }
+    public var strands: Strands?
+    private static let lusterKey = "Studio.HairLuster"
     public static let range = -1.0...1.0
     private static let ageKey = "Studio.Age"
     private static let toneKey = "Studio.SkinTone"
@@ -1093,6 +1231,66 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         age = read(Self.ageKey)
         skinTone = read(Self.toneKey)
+        lipTint = read(Self.tintKey)
+        lipGloss = read(Self.glossKey)
+        hasLipFinish = Self.canFinishLips(in: scene, person: person)
+        if let depth = StudioCranialDepth(in: scene, person: person),
+           let groom = scene.grooms[depth.hair], groom.segmentCount > 0,
+           let data = scene.objects[depth.hair]?.kind.meshData,
+           data.materialSlots.indices.contains(Int(groom.materialSlot)),
+           let slot = data.materialSlots[Int(groom.materialSlot)],
+           let m = scene.materials[slot], m.hairRoughness > 0 {
+            let cost = groom.segmentCount / (1 + groom.children)
+            strands = Strands(guideCount: groom.guides.count, maxChildren: min(16, 500_000 / cost - 1),
+                              children: groom.children, clump: Double(groom.clump),
+                              flyaways: Double(groom.shape.frizz), luster: read(Self.lusterKey),
+                              tint: Tint.read(scene, host: depth.hair))
+        }
+        if let material = Self.iris(in: scene, person: person) {
+            let color = material.baseColorFactor
+            irisColor = SIMD3(color.x, color.y, color.z)
+        }
+    }
+
+    // The dedicated lip atlas carries the grooves. Leave it bound, even
+    // when a complexion edit in the same transaction rebuilds the face.
+    private static func canFinishLips(in scene: DocumentSnapshot, person: ObjectID) -> Bool {
+        guard let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 13,
+              let id = body.materialSlots[6], let m = scene.materials[id],
+              let skin = body.materialSlots[0], let image = m.baseColorTexture?.imageID,
+              image != scene.materials[skin]?.baseColorTexture?.imageID,
+              m.shaderGraph == nil, m.normalTexture != nil,
+              m.roughnessFactor > 0, m.roughnessFactor < 1,
+              (0..<3).allSatisfy({ m.baseColorFactor[$0] > 0 && m.baseColorFactor[$0] < 1 }),
+              scene.objectsUsingMaterial(id) == [person], body.materialSlots.filter({ $0 == id }).count == 1
+        else { return false }
+        let channels: Set<AnimatedChannel> = [.baseRed, .baseGreen, .baseBlue, .roughness]
+        func driven(_ path: AnimatedPath) -> Bool { path.owner == id.rawValue && channels.contains(path.channel) }
+        guard let animation = scene.propertyAnimation else { return true }
+        return !animation.curves.contains { driven($0.target) } && !animation.drivers.contains { driven($0.target) }
+    }
+
+    private static func scatter(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
+        rgb * 0.83 + SIMD3(0.018, 0.018, 0.017)
+    }
+
+    // Recognize the optical pass by its paired stroma maps and calibrated response.
+    // Never replace a hand-wired emission, animated color or shared eye material.
+    private static func iris(in scene: DocumentSnapshot, person: ObjectID) -> MaterialResource? {
+        guard let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 21,
+              body.shapeKeys.contains(where: { $0.name == "Iris scale" }),
+              let id = body.materialSlots[5], let m = scene.materials[id],
+              m.shaderGraph == nil, m.baseColorTexture != nil, m.baseColorTexture == m.emissiveTexture,
+              scene.objectsUsingMaterial(id) == [person], body.materialSlots.filter({ $0 == id }).count == 1
+        else { return nil }
+        let c = m.baseColorFactor
+        guard simd_length(m.emissiveFactor - scatter(SIMD3(c.x, c.y, c.z))) < 1e-7 else { return nil }
+        let channels: Set<AnimatedChannel> = [.baseRed, .baseGreen, .baseBlue, .emissionRed, .emissionGreen, .emissionBlue]
+        func drivesColor(_ path: AnimatedPath) -> Bool { path.owner == id.rawValue && channels.contains(path.channel) }
+        if let animation = scene.propertyAnimation,
+           animation.curves.contains(where: { drivesColor($0.target) })
+            || animation.drivers.contains(where: { drivesColor($0.target) }) { return nil }
+        return m
     }
 
     public static func reliefID(_ person: ObjectID) -> ShapeKeyID {
@@ -1107,6 +1305,12 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         guard [age, skinTone, start.age, start.skinTone].allSatisfy(Self.range.contains) else {
             throw PolyCoreError.invalidOperation("Age and Skin Tone are relative values between −1 and 1.")
         }
+        let lipsChanged = start.lipTint != lipTint || start.lipGloss != lipGloss
+        if lipsChanged {
+            guard start.hasLipFinish, [lipTint, lipGloss, start.lipTint, start.lipGloss].allSatisfy(Self.range.contains) else {
+                throw PolyCoreError.invalidOperation("Use lip tint and gloss from −1 to 1 on an independent mapped lip material without color or roughness animation.")
+            }
+        }
         guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
               let depth = StudioCranialDepth(in: scene, person: person),
               let body = scene.objects[person]?.kind.meshData, body.materialSlots.count >= 13,
@@ -1116,7 +1320,23 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
         }
         var edits: [DocumentCommand] = []
         var animation = scene.propertyAnimation ?? PropertyAnimation()
-        for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone)] where value != old {
+        let shine = strands?.luster ?? 0, priorShine = start.strands?.luster ?? 0
+        if strands != start.strands {
+            guard !scene.effectiveLocked(objectID: depth.hair) else { throw PolyCoreError.objectLocked(depth.hair) }
+            guard let target = strands, let saved = start.strands, let groom = scene.grooms[depth.hair],
+                  target.maxChildren == saved.maxChildren, target.guideCount == saved.guideCount,
+                  (0...saved.maxChildren).contains(target.children), (0...1).contains(target.clump), (0...1).contains(target.flyaways),
+                  Self.range.contains(shine), Self.range.contains(priorShine) else {
+                throw PolyCoreError.invalidOperation("Use a supported strand portrait, a whole child count within the guide budget, grouping and flyaways from 0 to 1 and luster from −1 to 1.")
+            }
+            var form = groom.shape
+            form.frizz = Float(target.flyaways)
+            let next = try groom.configured(children: target.children, clump: Float(target.clump), materialSlot: groom.materialSlot, shape: form)
+            if next != groom { edits.append(.setGroom(objectID: depth.hair, groom: next)) }
+        }
+        for (key, value, old) in [(Self.ageKey, age, start.age), (Self.toneKey, skinTone, start.skinTone),
+                                  (Self.lusterKey, shine, priorShine),
+                                  (Self.tintKey, lipTint, start.lipTint), (Self.glossKey, lipGloss, start.lipGloss)] where value != old {
             let property = CustomProperty(objectID: person, key: key, value: value)
             guard !animation.curves.contains(where: { $0.target == property.path }),
                   !animation.drivers.contains(where: { $0.target == property.path || $0.variables.values.contains(property.path) }) else {
@@ -1125,7 +1345,18 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             animation.custom.removeAll { $0.path == property.path }
             if value != 0 { animation.custom.append(property) }
         }
-        if self != start { edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation)) }
+        if age != start.age || skinTone != start.skinTone || shine != priorShine || lipsChanged {
+            edits.append(.setPropertyAnimation(animation.isEmpty ? nil : animation))
+        }
+        if irisColor != start.irisColor {
+            guard let rgb = irisColor, (0..<3).allSatisfy({ (0...1).contains(rgb[$0]) }),
+                  var iris = Self.iris(in: scene, person: person) else {
+                throw PolyCoreError.invalidOperation("Use three linear color values from 0 to 1 and an independent, unanimated portrait iris with its original maps.")
+            }
+            iris.baseColorFactor = SIMD4(rgb, iris.baseColorFactor.w)
+            iris.emissiveFactor = Self.scatter(rgb)
+            edits.append(.updateMaterial(material: iris))
+        }
 
         // Work in log odds, so moving either direction stays in gamut without
         // clipping the original channels or quantizing the material on each edit.
@@ -1173,11 +1404,38 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
                 users.insert(lip)
             }
             atlas = (image, try skinImage(in: scene, bound: image, original: start.age == 0, users: users, edits: &edits))
+        }
+
+        let tintChanged = strands?.tint != start.strands?.tint
+        var binding: TextureBinding?
+        if tintChanged {
+            guard let target = strands?.tint, start.strands?.tint != nil else {
+                throw PolyCoreError.invalidOperation("Restore independent strand materials and the unpainted Studio tint before editing the gradient.")
+            }
+            binding = try target.install(in: scene, host: depth.hair, edits: &edits)
+        }
+        if age != start.age || shine != priorShine || tintChanged {
             // Independently lift the highlights and the lowlights of the fitted
             // ribbons. A positive offset introduces silver in stages.
             for (slot, id) in hair.materialSlots.enumerated() {
                 guard let id else { continue }
                 var m = try unique(id, depth.hair)
+                if tintChanged { m.baseColorTexture = binding }
+                if shine != priorShine {
+                    let path = AnimatedPath(id.rawValue, .roughness)
+                    guard m.hairRoughness > 0, m.shaderGraph == nil,
+                          !animation.curves.contains(where: { $0.target == path }),
+                          !animation.drivers.contains(where: { $0.target == path }) else {
+                        throw PolyCoreError.invalidOperation("Use independent fiber materials without a custom shader or animated roughness for Luster.")
+                    }
+                    let delta = shine - priorShine
+                    m.hairRoughness = shift(m.hairRoughness, -0.95 * delta)
+                    m.roughnessFactor = shift(m.roughnessFactor, -0.85 * delta)
+                }
+                guard age != start.age else {
+                    edits.append(.updateMaterial(material: m))
+                    continue
+                }
                 func silver(_ a: Double) -> Double {
                     let lift = [0.6, 1.3, 3.2, 1.55, 2.45, 1.05, 2.1, 1.25, 0.92][slot % 9]
                     return a >= 0 ? a * lift : a * (slot >= 7 ? 2.9 : 0.66)
@@ -1199,7 +1457,8 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
         }
 
-        for slot in [0, 1, 6, 12] {
+        let skinChanged = age != start.age || skinTone != start.skinTone
+        for slot in [0, 1, 6, 12] where skinChanged || (slot == 6 && lipsChanged) {
             guard let id = body.materialSlots[slot] else { continue }
             var m = try unique(id, person)
             if let atlas, slot == 0 || slot == 6, m.baseColorTexture?.imageID == atlas.was {
@@ -1214,6 +1473,16 @@ public struct StudioPortraitAppearance: Equatable, Sendable {
             }
             if slot == 0 {
                 m.roughnessFactor = shift(m.roughnessFactor, (age - start.age) * 0.52)
+            }
+            if slot == 6 && lipsChanged {
+                // Concentrate rose pigment without clipping the highlight or
+                // baking the underlying skin tone into a second texture.
+                let delta = lipTint - start.lipTint
+                let strength = SIMD3<Double>(-0.80, -1.74, -0.92)
+                for channel in 0..<3 {
+                    m.baseColorFactor[channel] = shift(m.baseColorFactor[channel], delta * strength[channel])
+                }
+                m.roughnessFactor = shift(m.roughnessFactor, -1.12 * (lipGloss - start.lipGloss))
             }
             if scene.materials[id] != m { edits.append(.updateMaterial(material: m)) }
         }
@@ -1546,6 +1815,64 @@ final class PortraitCreases: Sendable {
 // noise to skin. Use the existing catch lamp and both evaluated optical axes
 // instead. Only the transparent cornea receives this small texture.
 enum PortraitReflection {
+    // The paired high-resolution map is a transparent carrier. A painted
+    // texture must survive evaluation even if it has the same dimensions.
+    private static let blank = [UInt8](repeating: 0, count: 1024 * 512 * 4)
+
+    private static func isClearPanel(_ map: ImageResource) -> Bool {
+        guard map.width == 1024, map.height == 512, !map.isMissingOrCorrupt,
+              let decoded = ColorService.decodeRGBA8(data: map.encodedBytes, isSRGB: false)
+        else { return false }
+        return decoded.width == 1024 && decoded.height == 512 && decoded.bytes == blank
+    }
+
+    // Project the existing softbox onto the central corneal tangent frame.
+    // Leave the pupil dark outside the aperture. Keep the reflection in the
+    // lens material so lid coverage, gaze and view angle still govern it.
+    private static func panel(_ points: [SIMD3<Double>], _ camera: EvaluatedCamera,
+                              _ light: EvaluatedLight, _ strength: Double,
+                              _ eye: Int, _ pixels: inout [UInt8]) {
+        let p = points[0]
+        guard let right = (points[1] - points[3]).normalized(),
+              let axis = simd_cross(right, points[2] - points[4]).normalized(),
+              let view = (camera.position - p).normalized(),
+              let toward = (light.worldPosition - p).normalized(),
+              let half = (view + toward).normalized() else { return }
+        let up = simd_cross(axis, right)
+        let incidence = simd_dot(axis, half)
+        let facing = simd_dot(axis, view)
+        guard incidence > 0.55, facing > 0 else { return }
+        let distance = max(0.01, simd_distance(light.worldPosition, p))
+        let gain = min(1, strength) * min(1, light.intensity / 0.55) * pow(min(1, facing / 0.84), 3)
+        // Each eye occupies 512 square texels with a two-texel inset.
+        let radial = 1 - 0.11 * pow(incidence, 8)
+        let cx = 256 + 254 * simd_dot(half, right) * radial
+        let cy = 256 - 254 * simd_dot(half, up) * radial
+        // Half the angular width of the source, halved again by reflection.
+        let w = min(76, max(2, 254 * 0.238 * light.areaWidth / distance))
+        let h = min(76, max(2, 254 * 0.238 * light.areaHeight / distance))
+        let x0 = max(0, Int(cx - 2*w)), x1 = min(512, Int(cx + 2*w) + 1)
+        let y0 = max(0, Int(cy - 2*h)), y1 = min(512, Int(cy + 2*h) + 1)
+        guard x1 > x0, y1 > y0 else { return }
+        for j in y0..<y1 {
+            for i in x0..<x1 {
+                let x = (Double(i) + 0.5 - cx) / w, y = (Double(j) + 0.5 - cy) / h
+                let r2 = x*x + y*y
+                let d = 0.65*r2*r2 + 0.35*(x*x*x*x + y*y*y*y)
+                let aperture = exp(-1.5*d*d)
+                let rim = exp(-26*(r2 - 0.68)*(r2 - 0.68))
+                let center = exp(-4*(x*x + (y - 0.18)*(y - 0.18)))
+                let pane = aperture * (0.57 + 0.14*y) * (1 - 0.948*center)
+                let value = gain * (pane + rim*0.38 + 0.006*exp(-2*r2))
+                let k = 4 * (j*1024 + eye*512 + i)
+                for c in 0..<3 {
+                    let linear = max(0, min(1, light.linearColor[c] * value))
+                    pixels[k+c] = ColorService.linearToSRGB8(Float(linear), shift: 0)
+                }
+            }
+        }
+    }
+
     static func project(_ images: [ImageID: ImageResource], scene: DocumentSnapshot,
                         pose: EvaluatedPose, instances: [RenderInstance], meshes: [String: EvaluatedRenderMesh],
                         camera: EvaluatedCamera, lights: [EvaluatedLight], full: Bool) -> [ImageID: ImageResource] {
@@ -1562,7 +1889,7 @@ enum PortraitReflection {
             guard strength > 0, let body = scene.objects[id]?.kind.meshData,
                   body.materialSlots.count == 21, let lens = body.materialSlots[19],
                   let key = scene.materials[lens]?.emissiveTexture?.imageID,
-                  let base = images[key], base.width == 512, base.height == 256,
+                  let base = images[key],
                   scene.objectsUsingMaterial(lens) == [id], scene.materialsUsingImage(key) == [lens],
                   let actor = instances.first(where: { $0.objectID == id }),
                   let original = scene.meshes[body.meshID], [59_096, 59_808].contains(original.vertexCount),
@@ -1570,7 +1897,11 @@ enum PortraitReflection {
             // The clothing Hide modifier removes covered torso vertices and
             // compacts the evaluated buffer. Match the optical samples by ID.
             let rest = original.vertices
-            let samples = [0,361,379,397,415]
+            let detailed = isClearPanel(base)
+            guard detailed || (base.width == 512 && base.height == 256) else { continue }
+            // The upper lid can change the slope of the outer cap. Use
+            // the central ring for the small, high-contrast reflection.
+            let samples = detailed ? [0, 73, 91, 109, 127] : [0,361,379,397,415]
             let eyeStride = (original.vertexCount - 56_450) / 2
             let ids = (0..<2).map { eye in samples.map { rest[56_450 + eye * eyeStride + $0].id } }
             let needed = Set(ids.joined())
@@ -1578,11 +1909,15 @@ enum PortraitReflection {
             for v in mesh.vertices where needed.contains(v.id) {
                 positions[v.id] = actor.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
             }
-            var pixels = [UInt8](repeating: 0, count: 512*256*4)
+            var pixels = [UInt8](repeating: 0, count: base.width * base.height * 4)
             for i in stride(from: 3, to: pixels.count, by: 4) { pixels[i] = 255 }
             for eye in 0..<2 {
                 let points = ids[eye].compactMap { positions[$0] }
                 guard points.count == 5 else { continue }
+                if detailed {
+                    panel(points, camera, light, strength, eye, &pixels)
+                    continue
+                }
                 let p = points[0]
                 // Opposite points on the half-radius ring define the cap frame.
                 guard let right = (points[1] - points[3]).normalized(),
@@ -1614,9 +1949,220 @@ enum PortraitReflection {
                     }
                 }
             }
-            if let png = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels),width:512,height:256).get() {
-                result[key] = ImageResource(id:key,name:base.name,format:.png,width:512,height:256,encodedBytes:png)
+            if let png = try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: base.width, height: base.height).get() {
+                result[key] = ImageResource(id: key, name: base.name, format: .png,
+                                            width: base.width, height: base.height, encodedBytes: png)
             }
+        }
+        return result
+    }
+}
+
+/// Borrow only the authored lamp intensities from the portrait studies.
+/// Switching the active clip instead would also replace the gaze, expression
+/// and camera move that the artist is trying to compare.
+public enum StudioPortraitLighting: String, CaseIterable, Sendable {
+    case studio, sun, side
+
+    public var label: String {
+        switch self {
+        case .studio: "Studio"
+        case .sun: "Sun"
+        case .side: "Side"
+        }
+    }
+
+    private static func levels(_ clip: AnimationClip, in scene: DocumentSnapshot) -> [ObjectID: Double]? {
+        guard clip.action?.layers.isEmpty != false else { return nil }
+        var values = [ObjectID: Double]()
+        for track in clip.tracks {
+            guard case .lightIntensity(let lamp) = track.target else { continue }
+            guard scene.objects[lamp]?.kind.lightData != nil, values[lamp] == nil,
+                  track.keyframes.count == 1, let first = track.keyframes.first,
+                  case .scalar(let gain) = first.value, gain.isFinite, gain >= 0,
+                  clip.action?.channels.contains(where: { $0.trackID == track.id && !$0.modifiers.isEmpty }) != true
+            else { return nil }
+            values[lamp] = gain
+        }
+        guard !values.isEmpty, values.values.contains(where: { $0 > 0 }) else { return nil }
+        return values
+    }
+
+    private func intensities(in scene: DocumentSnapshot, target: AnimationClip) -> [ObjectID: Double]? {
+        let matches = scene.clips.values.filter { $0.name == "Light • " + label }
+        guard matches.count == 1, let source = matches.first,
+              let levels = Self.levels(source, in: scene), let current = Self.levels(target, in: scene),
+              levels.keys == current.keys else { return nil }
+        return levels
+    }
+
+    public static func available(in scene: DocumentSnapshot, clip: AnimationClip) -> Bool {
+        allCases.allSatisfy { $0.intensities(in: scene, target: clip) != nil }
+    }
+
+    public func preview(in scene: DocumentSnapshot, clipID: ClipID) throws -> DocumentSnapshot {
+        guard var clip = scene.clips[clipID], Self.available(in: scene, clip: clip),
+              let values = intensities(in: scene, target: clip) else {
+            throw PolyCoreError.invalidOperation("Use a portrait with matching static lamp keys in Studio, Sun, Side and the selected take.")
+        }
+        for i in clip.tracks.indices {
+            if case .lightIntensity(let lamp) = clip.tracks[i].target, let gain = values[lamp] {
+                clip.tracks[i].keyframes[0].value = .scalar(gain)
+            }
+        }
+        var copy = scene
+        copy.clips[clipID] = clip
+        return copy
+    }
+}
+
+/// Orbit a fitted study from its two perpendicular, static authored cameras.
+/// The front and side rays locate the original portrait target in world space.
+/// Only the temporary front camera is moved. The authored take is never edited.
+public struct StudioPortraitOrbit: Sendable, Equatable {
+    public var yaw: Double
+    public var pitch: Double
+    public var zoom: Double
+
+    public init(yaw: Double = 0, pitch: Double = 0, zoom: Double = 1) {
+        self.yaw = yaw
+        self.pitch = pitch
+        self.zoom = zoom
+    }
+
+    public func preview(in scene: DocumentSnapshot, camera: ObjectID, clipID: ClipID) throws -> DocumentSnapshot {
+        guard (-180...180).contains(yaw), (-50...50).contains(pitch), (0.65...2.5).contains(zoom),
+              let clip = scene.clips[clipID], clip.action?.layers.isEmpty != false else {
+            throw PolyCoreError.invalidOperation("Use yaw from –180° to 180°, elevation from –50° to 50° and zoom from 0.65 to 2.5.")
+        }
+        func fixed(_ label: String) -> SceneObject? {
+            let matches = scene.objects.values.filter { $0.name == label && $0.kind.cameraData != nil }
+            guard matches.count == 1, let obj = matches.first, obj.parentID == nil,
+                  obj.constraints.isEmpty, obj.transform.scale == SIMD3(repeating: 1),
+                  !clip.tracks.contains(where: { $0.target.objectID == obj.id }),
+                  !scene.objects.values.contains(where: { $0.parentID == obj.id }) else { return nil }
+            // A component curve or driver can replace the temporary
+            // transform even when there are no ordinary camera keys.
+            if let properties = scene.propertyAnimation {
+                func affectsCamera(_ path: AnimatedPath) -> Bool {
+                    path.owner == obj.id.rawValue && path.channel != .custom
+                }
+                if properties.curves.contains(where: { $0.clipID == clipID && affectsCamera($0.target) })
+                    || properties.drivers.contains(where: { affectsCamera($0.target) }) { return nil }
+            }
+            return obj
+        }
+        guard let front = fixed("11   Gaze front"), let side = fixed("13   Gaze profile"), front.id == camera else {
+            throw PolyCoreError.invalidOperation("Choose Gaze front with its matching static profile camera.")
+        }
+        let eye = front.transform.translation
+        let other = side.transform.translation
+        let z = front.transform.rotation.rotate([0, 0, 1])
+        let r = side.transform.rotation.rotate([0, 0, 1])
+        let separation = eye - other
+        let dot = simd_dot(z, r)
+        guard abs(dot) < 0.10 else { throw PolyCoreError.invalidOperation("The two portrait cameras must be nearly perpendicular.") }
+        let radius = (simd_dot(separation, z) - dot * simd_dot(separation, r)) / (1 - dot * dot)
+        let center = eye - z * radius
+        let sideDistance = simd_dot(other - center, r)
+        guard (0.3...1.2).contains(radius),
+              abs(sideDistance - radius) < 0.01,
+              simd_distance(center, other - r * sideDistance) < 0.002 else {
+            throw PolyCoreError.invalidOperation("The cameras no longer share a portrait target.")
+        }
+        if self == Self() { return scene }
+        let up = front.transform.rotation.rotate([0, 1, 0])
+        let right = simd_normalize(simd_cross(up, z))
+        let a = yaw * .pi / 180
+        let b = pitch * .pi / 180
+        let direction = (cos(a) * z + sin(a) * right) * cos(b) + sin(b) * up
+        var copy = scene
+        copy.objects[camera]?.transform = CameraMath.cameraWorldTransform(
+            eye: center + direction * (radius / zoom), target: center, up: up)
+        return copy
+    }
+}
+
+/// The editable Iona portrait family. Order is part of the pin and comparison UI.
+/// Only advertise complete passes, so partial older projects never gain a
+/// control for geometry they lack. Photo and expression keys stay independent.
+public enum StudioPortraitFoundation {
+    public static let required = ["Jaw contour", "Nose projection", "Lip projection"]
+    public static let passes = [
+        ["Lid contour", "Orbital fold", "Iris scale", "Lash curl"],
+        ["Canthal tilt", "Orbital support"],
+        ["Nasal contour", "Cheek contour"],
+        ["Nostril roll", "Upper cheek blend"],
+        ["Eye alignment", "Brow relief", "Forehead arc"],
+        ["Upper lid drape"],
+        ["Lower lid contour", "Inner corner taper"],
+        ["Tip projection", "Nostril rims", "Nose to cheek"],
+        ["Upper lid fold"],
+        ["Outer corner softness"],
+        ["Upper lid cushion", "Lower lid to cheek"]
+    ]
+    public static let names = required + passes.flatMap { $0 }
+
+    // A study head has no body rig. Require the complete independent controls
+    // so ordinary meshes with a Smile or a Nose projection are never adopted.
+    private static let signedStudyControls = [
+        "Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
+        "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
+        "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
+        "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"
+    ]
+    private static let studyRefinements = [
+        "Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
+        "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
+        "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
+        "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
+        "Cheek compression lines", "Helix span"
+    ]
+
+    public static func studyControls(in keys: [ShapeKey]) -> [ShapeKey] {
+        let groups = Dictionary(grouping: keys, by: \.name)
+        var result: [ShapeKey] = []
+        for (i, name) in (signedStudyControls + studyRefinements).enumerated() {
+            let range: ClosedRange<Double> = i < signedStudyControls.count ? -1...1 : 0...1
+            guard let matches = groups[name], matches.count == 1,
+                  matches[0].range == range, range.contains(matches[0].weight) else { return [] }
+            result.append(matches[0])
+        }
+        return result
+    }
+
+    public enum Region: String, CaseIterable, Sendable {
+        case all = "All", eyes = "Eyes", nose = "Nose", cheeks = "Cheeks", mouth = "Mouth", profile = "Profile"
+
+        public static func of(_ name: String) -> Self {
+            switch name {
+            case "Mouth width", "Lip fullness", "Lip contour", "Mouth surround", "Lip anatomy", "Dental character": .mouth
+            case "Cheek plane", "Malar volume", "Cheeks and folds", "Cheekbone arc", "Midface volume",
+                 "Cheek compression lines", "Skin relief", "Skin transitions": .cheeks
+            case "Nasal length", "Alar width", "Bridge arch", "Alar structure", "Nose planes": .nose
+            case "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth", "Brow ridge",
+                 "Brow contour", "Orbital shape", "Lid softness", "Lower lid roll": .eyes
+            case "Lid contour", "Orbital fold", "Iris scale", "Lash curl", "Canthal tilt", "Orbital support",
+                 "Eye alignment", "Brow relief", "Upper lid drape", "Lower lid contour", "Inner corner taper",
+                 "Upper lid fold", "Outer corner softness", "Upper lid cushion": .eyes
+            case "Nose projection", "Nasal contour", "Nostril roll", "Tip projection", "Nostril rims": .nose
+            case "Cheek contour", "Upper cheek blend", "Nose to cheek", "Lower lid to cheek": .cheeks
+            default: .profile
+            }
+        }
+    }
+
+    public static func controls(in keys: [ShapeKey]) -> [ShapeKey] {
+        let groups = Dictionary(grouping: keys, by: \.name)
+        func unique(_ name: String) -> ShapeKey? {
+            guard let matches = groups[name], matches.count == 1 else { return nil }
+            return matches[0]
+        }
+        var result = required.compactMap(unique)
+        guard result.count == required.count else { return [] }
+        for pass in passes {
+            let members = pass.compactMap(unique)
+            if members.count == pass.count { result += members }
         }
         return result
     }

@@ -134,6 +134,172 @@ internal struct PTVertex: Sendable {
     var normalAndV: SIMD4<Float>
 }
 
+/// Derived from the *evaluated* groom, including its skinned filament layer.
+/// Keep the editable cage, scalp attachment triangles and interchange mesh intact.
+/// Any unrecognized topology stays on the regular triangle path.
+struct PTStrandCurves {
+    private(set) var controls = [SIMD4<Float>]() // local center and radius
+    private(set) var starts = [UInt32: [UInt32]]()
+    private(set) var vertices = [PTVertex]()
+    private(set) var indices = [UInt32]()
+    private(set) var parts = [GPUSubmeshRange]()
+    private(set) var strandCount = 0
+
+    // A longitudinal tint can use the original V. Circumferential textures,
+    // secondary coordinates, painted attributes and cutouts need real corners.
+    static func compatible(_ host: RenderInstance, packet: RenderPacket) -> Bool {
+        !host.materialSlots.isEmpty && host.materialSlots.allSatisfy {
+            guard let id = $0, let m = packet.materials[id], m.hairRoughness > 0,
+                  case .opaque = m.alphaMode, m.shaderGraph == nil, m.realSize == nil,
+                  m.surfacePattern == .none, m.anime == nil, m.softEdges == 0, m.transmissionFactor == 0 else { return false }
+            guard let binding = m.baseColorTexture else { return m.allTextureBindings.isEmpty }
+            guard m.allTextureBindings.count == 1, let image = packet.images[binding.imageID],
+                  image.width == 8, image.height == 256, !image.isMissingOrCorrupt,
+                  image.name == "Studio strand tint • " + image.sha256.prefix(16) else { return false }
+            return binding == TextureBinding(imageID: binding.imageID, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        }
+    }
+
+    @_optimize(speed)
+    static func build(_ mesh: MeshHandle, slots: Int, hasAnchors: Bool) -> Self? {
+        let vs = mesh.vertices, fs = mesh.faces, cs = mesh.corners
+        guard !vs.isEmpty, !fs.isEmpty, cs.count == 3 * fs.count, cs.count < Int(UInt32.max) else { return nil }
+        var v = 0, f = 0, curves = Self()
+        if hasAnchors {
+            // Only the generated, independent scalp patches preceding the tubes.
+            while f < fs.count && cs[3*f].uv.x == 0.85 {
+                guard fs[f].cornerCount == 3, fs[f].materialSlot == 0, cs[3*f].uv.y == 0.5,
+                      cs[3*f+1].uv.x == 0.325, cs[3*f+2].uv.x == 0.325, v+3 <= vs.count else { return nil }
+                for i in 0..<3 where cs[3*f+i].vertexID != UInt64(v+i+1) || vs[v+i].id != UInt64(v+i+1) { return nil }
+                v += 3
+                f += 1
+            }
+            guard f > 0 else { return nil }
+        }
+        var centers = [SIMD3<Double>](), radii = [Float](), lengths = [Float](), materials = [UInt32]()
+        var shading = [UInt32: [UInt32]]()
+        while f < fs.count {
+            let sides = cs[3*f+1].uv.x == 0.25 ? 4 : 3
+            centers.removeAll(keepingCapacity: true)
+            radii.removeAll(keepingCapacity: true)
+            materials.removeAll(keepingCapacity: true)
+            lengths.removeAll(keepingCapacity: true)
+            var u: Float = 0
+            while true {
+                guard v+sides <= vs.count else { return nil }
+                var center = SIMD3<Double>.zero
+                for j in 0..<sides {
+                    let vertex = vs[v+j], p = vertex.position
+                    guard vertex.id == UInt64(v+j+1) else { return nil }
+                    center += SIMD3<Double>(p.x,p.y,p.z)
+                }
+                center /= Double(sides)
+                var perimeter = 0.0
+                for j in 0..<sides {
+                    let a = vs[v+j].position, b = vs[v+(j+1)%sides].position
+                    perimeter += simd_length(SIMD3<Double>(a.x-b.x,a.y-b.y,a.z-b.z))
+                }
+                // Match mean projected width under rotation, including taper.
+                let radius = Float(perimeter / (2 * Double.pi))
+                guard radius.isFinite, radius > 0, simd_length(center).isFinite else { return nil }
+                if let prior = centers.last, simd_distance(center,prior) < 1e-10 { return nil }
+                centers.append(center)
+                lengths.append(u)
+                radii.append(radius)
+                if u == 1 { v += sides; break }
+                guard f+2*sides <= fs.count else { return nil }
+                let next = cs[3*f+2].uv.y, slot = fs[f].materialSlot
+                guard next > u, next <= 1, Int(slot) < slots, cs[3*f].uv.x == 0,
+                      abs(cs[3*f+1].uv.x - 1/Float(sides)) < 1e-5 else { return nil }
+                for j in 0..<sides {
+                    let l = UInt64(v+j+1), r = UInt64(v+(j+1)%sides+1), n = UInt64(sides)
+                    for k in f...f+1 where fs[k].cornerCount != 3 || Int(fs[k].cornerStart) != k*3 || fs[k].materialSlot != slot { return nil }
+                    let i = f*3
+                    guard cs[i].vertexID == l, cs[i+1].vertexID == r, cs[i+2].vertexID == r+n,
+                          cs[i+3].vertexID == l, cs[i+4].vertexID == r+n, cs[i+5].vertexID == l+n,
+                          cs[i].uv.y == u, cs[i+1].uv.y == u, cs[i+2].uv.y == next,
+                          cs[i+3].uv.y == u, cs[i+4].uv.y == next, cs[i+5].uv.y == next else { return nil }
+                    f += 2
+                }
+                materials.append(slot)
+                u = next
+                v += sides
+            }
+            // Unit chord bisectors give a shared tangent even with unequally
+            // spaced guides. Limit handles near short roots and tight turns.
+            func handle(_ i: Int) -> SIMD3<Double> {
+                if i == 0 { return (centers[1]-centers[0])/3 }
+                if i == materials.count { return (centers[i]-centers[i-1])/3 }
+                let a = centers[i]-centers[i-1], b = centers[i+1]-centers[i]
+                return (simd_normalize(a)+simd_normalize(b)) * (min(simd_length(a),simd_length(b))/6)
+            }
+            var h = handle(0)
+            curves.controls.append(SIMD4(SIMD3<Float>(centers[0]),radii[0]))
+            for (i,slot) in materials.enumerated() {
+                let k = i+1, a = SIMD3<Float>(centers[i]+h)
+                h = handle(k)
+                let b = SIMD3<Float>(centers[k]-h), dr = (radii[k]-radii[i])/3
+                let root = curves.controls.last!, tip = SIMD4(SIMD3<Float>(centers[k]),radii[k])
+                guard root != tip, simd_length(tip).isFinite else { return nil }
+                curves.starts[slot, default: []].append(UInt32(curves.controls.count-1))
+                curves.controls.append(SIMD4(a,radii[i]+dr))
+                curves.controls.append(SIMD4(b,radii[k]-dr))
+                curves.controls.append(tip)
+                // The two endpoint records carry the interior handles in the
+                // normal lanes and radius in the otherwise constant U lane.
+                let index = UInt32(curves.vertices.count)
+                shading[slot, default: []].append(index)
+                curves.vertices.append(.init(positionAndU: root, normalAndV: SIMD4(a,lengths[i])))
+                curves.vertices.append(.init(positionAndU: tip, normalAndV: SIMD4(b,lengths[k])))
+            }
+            curves.strandCount += 1
+        }
+        guard v == vs.count, curves.strandCount > 0 else { return nil }
+        for slot in shading.keys.sorted() {
+            let offset = curves.indices.count
+            for i in shading[slot]! {
+                curves.indices.append(i)
+                curves.indices.append(i+1)
+                curves.indices.append(i+1)
+            }
+            curves.parts.append(.init(materialSlot: slot, indexOffset: offset, indexCount: curves.indices.count-offset))
+        }
+        return curves
+    }
+
+    func descriptor(_ device: any MTLDevice) throws -> MTLPrimitiveAccelerationStructureDescriptor {
+        let stride = MemoryLayout<SIMD4<Float>>.stride
+        guard let buffer = device.makeBuffer(bytes: controls, length: stride * controls.count, options: .storageModeShared)
+        else { throw PolyMetalError.commandExecutionFailed("Cannot allocate strand control points.") }
+        let desc = MTLPrimitiveAccelerationStructureDescriptor()
+        desc.geometryDescriptors = try parts.map { part in
+            let offsets = starts[part.materialSlot]!
+            guard let indices = device.makeBuffer(bytes: offsets, length: offsets.count * 4, options: .storageModeShared)
+            else { throw PolyMetalError.commandExecutionFailed("Cannot allocate strand offsets.") }
+            let g = MTLAccelerationStructureCurveGeometryDescriptor()
+            g.controlPointCount = controls.count
+            g.controlPointBuffer = buffer
+            g.controlPointStride = stride
+            g.controlPointFormat = .float3
+            g.radiusBuffer = buffer
+            g.radiusBufferOffset = 12
+            g.radiusStride = stride
+            g.radiusFormat = .float
+            g.indexBuffer = indices
+            g.indexType = .uint32
+            g.segmentCount = offsets.count
+            g.segmentControlPointCount = 4
+            g.curveType = .round
+            g.curveBasis = .bezier
+            g.curveEndCaps = .sphere
+            g.opaque = true
+            return g
+        }
+        return desc
+    }
+}
+
+
 internal struct PTSubmeshMeta: Sendable {
     var vertexOffset: UInt32
     var indexOffset: UInt32
@@ -280,9 +446,11 @@ public final class MetalPathTracer: @unchecked Sendable {
         let indices: [UInt32]
         let open = OpenSurfaces.Slots()
         var lastAccess: UInt64
+        var curved = false
 
         func isOpen(_ slot: UInt32) -> Bool {
-            open.contains(slot) { OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: submeshes) }
+            if curved { return true }
+            return open.contains(slot) { OpenSurfaces.slots(vertices: vertices, indices: indices, submeshes: submeshes) }
         }
     }
 
@@ -1547,10 +1715,9 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     private func cachedOrPrepareBLAS(
-        for evalMesh: EvaluatedRenderMesh,
+        for evalMesh: EvaluatedRenderMesh, key: String, slots: Int,
         pending: inout [(key: String, entry: CachedBLASEntry, descriptor: MTLPrimitiveAccelerationStructureDescriptor, scratch: any MTLBuffer)]
     ) throws -> CachedBLASEntry? {
-        let key = evalMesh.renderCacheKey
         let existing: CachedBLASEntry? = blasLock.withLock { state in
             if var entry = state.entries[key] {
                 state.accessClock &+= 1
@@ -1565,6 +1732,22 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
         if let queued = pending.first(where: { $0.key == key }) {
             return queued.entry
+        }
+
+        if key != evalMesh.renderCacheKey,
+           let fibers = PTStrandCurves.build(evalMesh.meshHandle, slots: slots, hasAnchors: key.hasPrefix("scalp:")) {
+            let descriptor = try fibers.descriptor(device)
+            if #available(macOS 26.0, *) { descriptor.usage = .preferFastIntersection }
+            let sizes = device.accelerationStructureSizes(descriptor: descriptor)
+            guard let blas = device.makeAccelerationStructure(size: max(sizes.accelerationStructureSize, 256)),
+                  let scratch = device.makeBuffer(length: max(sizes.buildScratchBufferSize, 256), options: .storageModePrivate) else {
+                throw PolyMetalError.commandExecutionFailed("Failed to allocate the strand acceleration structure.")
+            }
+            blas.label = "MacPoly.PT.Strands.\(fibers.strandCount)"
+            let entry = CachedBLASEntry(blas: blas, submeshes: fibers.parts, vertices: fibers.vertices,
+                                        indices: fibers.indices, lastAccess: 0, curved: true)
+            pending.append((key: key, entry: entry, descriptor: descriptor, scratch: scratch))
+            return entry
         }
 
         guard let gpuMesh = resourceCache.meshBuffers(for: evalMesh),
@@ -1690,12 +1873,25 @@ public final class MetalPathTracer: @unchecked Sendable {
             + packet.instanceBatches.map { ($0.prototype, Optional($0.placements), $0.isParticles) }
         func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
         var capacity = 0
+        // Only the evaluated groom placement and its matching filament host
+        // qualify. Never reinterpret an ordinary mesh because it looks like hair.
+        let groomHosts = Set(packet.instanceBatches.filter {
+            !$0.isParticles && $0.placements.count == 1 && $0.placements[0].stableID == UInt64.max
+        }.map { $0.prototype.objectID })
+        func geometryKey(_ host: RenderInstance, _ mesh: EvaluatedRenderMesh, _ placements: [RenderPlacement]?) -> String {
+            let key = mesh.renderCacheKey
+            guard groomHosts.contains(host.objectID), maps.pointColors[key] == nil, maps.pointLights[key] == nil,
+                  placements == nil || (placements?.count == 1 && placements?.first?.stableID == UInt64.max),
+                  PTStrandCurves.compatible(host, packet: packet) else { return key }
+            return (placements == nil ? "scalp:" : "groom:") + String(host.materialSlots.count) + ":" + key
+        }
         var geometryKeys: [String] = []
         var seen = Set<String>()
         for (host, placements, _) in hosts where visible(host) && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
             capacity += placements?.count ?? 1
-            if seen.insert(mesh.renderCacheKey).inserted { geometryKeys.append(mesh.renderCacheKey) }
+            let key = geometryKey(host, mesh, placements)
+            if seen.insert(key).inserted { geometryKeys.append(key) }
         }
         let keys = geometryKeys
         let previous = packedGeometry.withLock { $0?.hashes == keys ? $0 : nil }
@@ -1774,6 +1970,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                     packed.subsurfaceColorAndFactor = SIMD4(SIMD3<Float>(portal.tint),0)
                 }
                 packed.maps = maps.layouts[surfaceKey] ?? maps.plainLayout(hash: surfaceKey.hash)
+                // Resolve ordered strand transmission along direct-light shadow rays.
+                if packed.maps.closure.z > 0 { hasAnyAlphaMask |= 5 }
                 if packed.maps.skin.x > 0 || packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
                     hasExtendedBSDF = true
                 }
@@ -1806,9 +2004,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         var pendingBLAS: [(key: String, entry: CachedBLASEntry, descriptor: MTLPrimitiveAccelerationStructureDescriptor, scratch: any MTLBuffer)] = []
         for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
-            guard let blasEntry = try cachedOrPrepareBLAS(for: evalMesh, pending: &pendingBLAS) else { continue }
+            let meshHash = geometryKey(instance, evalMesh, placements)
+            guard let blasEntry = try cachedOrPrepareBLAS(for: evalMesh, key: meshHash, slots: instance.materialSlots.count,
+                                                          pending: &pendingBLAS) else { continue }
 
-            let meshHash = evalMesh.renderCacheKey
             let blasIndex: Int
             let meshOffsets: (vertexOffset: UInt32, indexOffset: UInt32, submeshes: [GPUSubmeshRange])
 
@@ -1839,11 +2038,12 @@ public final class MetalPathTracer: @unchecked Sendable {
                     materialIndex: matIdx,
                     pad0: Int(sm.materialSlot) < instance.materialSlots.count
                         ? instance.materialSlots[Int(sm.materialSlot)].flatMap { materialIDs[$0] } ?? 0 : 0,
-                    lightMask: lightMasks[instance.objectID] ?? everyLight
+                    lightMask: lightMasks[instance.objectID] ?? everyLight,
+                    overlaps: blasEntry.curved ? .max : 0
                 ))
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
-                    surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
+                    surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<(blasEntry.curved ? first : max(first, end))],
                                           placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
                 }
             }

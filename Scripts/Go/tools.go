@@ -3966,7 +3966,7 @@ func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
 
 // FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
 type FaceSliderEditTool struct {
-	// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
+	// add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. One of: add, move, glance, rename, place, remove, blink.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -3974,6 +3974,8 @@ type FaceSliderEditTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// Frame of the keyframe. Needs clip.
 	Frame *int `json:"frame,omitempty"`
+	// With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.
+	KeyOnly *bool `json:"keyOnly,omitempty"`
 	// New name for rename.
 	Name *string `json:"name,omitempty"`
 	// With blink: true to blink by itself, false to stop.
@@ -6410,6 +6412,20 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
+	// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
+	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
+	// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
+	PortraitFinish *string `json:"portraitFinish,omitempty"`
+	// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
+	PortraitLighting *string `json:"portraitLighting,omitempty"`
+	// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
+	PortraitMode *string `json:"portraitMode,omitempty"`
+	// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
+	PortraitPitch *float64 `json:"portraitPitch,omitempty"`
+	// Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+	PortraitYaw *float64 `json:"portraitYaw,omitempty"`
+	// Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+	PortraitZoom *float64 `json:"portraitZoom,omitempty"`
 	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
@@ -12432,13 +12448,31 @@ type CharacterStudioEditTool struct {
 	Face           *CharacterStudioEditFace `json:"face,omitempty"`
 	// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
 	FrontPhoto *string `json:"frontPhoto,omitempty"`
+	// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
+	HairChildren *int `json:"hairChildren,omitempty"`
+	// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
+	HairClump *float64 `json:"hairClump,omitempty"`
+	// Iona strand portrait only. Variation along the loose fibers from 0 to 1.
+	HairFlyaways *float64 `json:"hairFlyaways,omitempty"`
+	// Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).
+	HairLuster *float64 `json:"hairLuster,omitempty"`
+	// Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+	HairRoots *string `json:"hairRoots,omitempty"`
+	// Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.
+	HairTips *string `json:"hairTips,omitempty"`
 	// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
 	HeightMeters *float64 `json:"heightMeters,omitempty"`
+	// Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
+	IrisColor *Vector `json:"irisColor,omitempty"`
+	// Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.
+	LipGloss *float64 `json:"lipGloss,omitempty"`
+	// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
+	LipTint *float64 `json:"lipTint,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`
-	// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+	// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
 	Weights map[string]any `json:"weights,omitempty"`
 }
 

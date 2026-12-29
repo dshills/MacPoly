@@ -11,7 +11,7 @@ import PolyMetal
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
-    Usage: macpoly script run <script> [--project <package.macpoly>] (--output <new.macpoly> | --preview)
+    Usage: macpoly script run <script> [--project <package.macpoly> | --template iona] (--output <new.macpoly> | --preview)
                    [--allow <permission,...>] [--files <folder>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
            macpoly script describe [--tools]
 
@@ -19,8 +19,9 @@ struct ScriptOptions: Sendable, Equatable {
     as a new project only if the script finishes without an error.
 
     Options:
-      --project <package>    Project to work on. It is never changed. Without it, the script
-                             starts with an empty project.
+      --project <package>    Project to work on. It is never changed.
+      --template iona        Start a new Iona portrait from the local app. With neither
+                             option the script starts with an empty project.
       --output <package>     New project to write.
       --preview              Run the script without saving anything.
       --allow <list>         What the script may do, separated by commas: document.read,
@@ -43,6 +44,7 @@ struct ScriptOptions: Sendable, Equatable {
     var script = URL(filePath: "/")
     /// Nil for a new project.
     var project: URL?
+    var iona = false
     var output: URL?
     var files: URL?
     var describesTools = false
@@ -76,7 +78,7 @@ struct ScriptOptions: Sendable, Equatable {
             guard token.hasPrefix("--") else { files.append(token); continue }
             guard values[token] == nil else { throw usage("\(token) is given twice.") }
             if ["--json", "--preview"].contains(token) { values[token] = ""; continue }
-            guard ["--project", "--output", "--allow", "--files", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
+            guard ["--project", "--template", "--output", "--allow", "--files", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
             guard let value = rest.next(), !value.isEmpty, !value.hasPrefix("--") else { throw usage("\(token) needs a value.") }
             values[token] = value
         }
@@ -84,6 +86,10 @@ struct ScriptOptions: Sendable, Equatable {
         guard (values["--output"] != nil) != (values["--preview"] != nil) else { throw usage("Use either --output or --preview.") }
         script = URL(fileURLWithPath: files[0])
         project = values["--project"].map { URL(fileURLWithPath: $0) }
+        if let template = values["--template"] {
+            guard template == "iona", project == nil else { throw usage("Use --template iona or --project, separately.") }
+            iona = true
+        }
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
         libraries = values["--libraries"].map { URL(fileURLWithPath: $0) }
@@ -125,7 +131,9 @@ enum ScriptCommand {
                 return fail(.ioOrPermission, "Choose a new project path. \(output.path) already exists.")
             }
             let start: DocumentSnapshot
-            if let project = options.project {
+            if options.iona {
+                start = try PackageReader().newIona()
+            } else if let project = options.project {
                 let source = try PackageReader().read(at: project)
                 guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
                 start = source.snapshot.carryingFigures()

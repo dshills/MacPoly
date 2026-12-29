@@ -718,3 +718,41 @@ extension PackageCodec.DecodedScenePayload {
         return snapshot
     }
 }
+
+// A versioned local resource. Open a new document on every request, never
+// associate the source URL with a window, history or scripting destination.
+public extension PackageReader {
+    static var ionaTemplate: URL? {
+        let bundle = Bundle.main
+        let relative = "CharacterStudio/Iona.macpoly"
+        let inside = bundle.resourceURL?.appendingPathComponent(relative)
+        // The standalone CLI ships alongside the app. It uses the same asset.
+        let sibling = bundle.executableURL?.deletingLastPathComponent()
+            .appendingPathComponent("MacPoly.app/Contents/Resources/" + relative)
+        let helper = bundle.executableURL?.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/" + relative)
+        return [inside, sibling, helper].compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    func newIona(name: String? = nil) throws -> DocumentSnapshot {
+        guard let url = Self.ionaTemplate else {
+            throw PolyCoreError.invalidOperation("This build needs the local Iona foundation. You can also open an editable Iona project.")
+        }
+        let loaded = try read(at: url)
+        return try Self.ionaCopy(of: loaded, name: name)
+    }
+
+    static func ionaCopy(of loaded: PackageLoadResult, name: String? = nil) throws -> DocumentSnapshot {
+        var scene = loaded.snapshot
+        // Released content fingerprint excludes the document ID and generation.
+        guard !scene.isReadOnly, !loaded.requiresRepair,
+              scene.semanticHash() == "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344" else {
+            throw PolyCoreError.invalidOperation("The local Iona foundation is damaged or belongs to a different version. Open a saved portrait instead.")
+        }
+        scene.documentID = DocumentID()
+        scene.revision = 0
+        scene.generation = 0
+        if let name { scene.name = name }
+        return scene
+    }
+}

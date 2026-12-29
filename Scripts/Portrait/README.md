@@ -289,15 +289,27 @@ interface and an in-memory MCP host. It does not exercise GUI pointer input.
 
 The default scene uses ordinary materials so existing installations can reopen
 and render the same portraits. Hair is opt-in through the existing closure or
-positive hair roughness. The Metal path tracer derives the longitudinal axis
-from increasing UV V. Under direct lights it blends a bounded directional
-highlight and pigment response with ordinary shading. The shadow ray is shared
-with the surface. There is no separate emissive stripe. This is a direct light
-approximation. It does not implement internal scattering paths, an environment
-hair lobe or a matching CPU or raster shader. Preflight retains
-`MATERIAL_APPROXIMATION`. Metal tile keys add `-fiber-v1` for Hair, including
-shutter samples. Settings-only sequence and source EXR revisions advance to
-`va` and `da` for all path-traced jobs.
+positive hair roughness. The Metal path tracer derives the strand direction
+from increasing UV V. Under direct lights it separates the pale surface
+reflection, light transmitted through the fibre and a broader coloured
+return. Hair roughness controls the spread. Shadow rays accumulate the
+strand tint at each crossing. The single traversal stops at solid geometry
+and defers to the ordered walk for mixed cutouts and translucent materials.
+
+For compatible grooms and skinned Studio filament layers the Metal path
+tracer intersects round cubic Bézier curves. It reconstructs each centerline
+from the evaluated rings, follows the taper and uses the tangent at the hit
+for direct lighting. Thin tips transmit more of the light through each
+shadow crossing. The optical depth scales with the local radius in groom
+space relative to 70 μm, bounded between 0.24 and 2.25 times the reference.
+Direct lighting also estimates the path through the fibre from the viewing
+angle. See [Curved strands](../Iona/README.md#curved-strands)
+for the eligibility rules. Environment and indirect bounces still use
+surface shading. The direct lobes approximate scattering in a cylinder.
+Preflight retains `MATERIAL_APPROXIMATION`. CPU, raster and interchange
+continue to use mesh geometry. Metal tile keys add `-fiber-v4` for Hair,
+including shutter samples. Settings-only sequence and source EXR revisions
+are `vg` and `dg` for all path-traced jobs.
 
 One M4 Pro run, Debug libraries at the 7371e2eee base with the Hair patch.
 Times cover SceneEvaluator only. Sizes sum the device's uncompacted per-mesh

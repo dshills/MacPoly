@@ -1,5 +1,5 @@
 // Compile like body-dynamics-panel.swift in Scripts/render-anatomy-review.sh --panel.
-// Run with a disposable output directory. This only drives our offscreen SwiftUI tree.
+// Run with a disposable output directory and optional --study. This only drives our offscreen SwiftUI tree.
 import AppKit
 import SwiftUI
 import PolyCore
@@ -18,8 +18,14 @@ import PolyEvaluation
         session.section = .hair
         session.recipe = StudioCharacter(.mira)
         session.recipe[groom: "Side Locks"].setLocked(true, guides: [0])
+        let study = CommandLine.arguments.dropFirst(2).contains("--study")
+        if study {
+            session.recipe.face = FaceShape()
+            session.recipe.portraitMaterials = true
+            session.recipe.portraitStudy = true
+        }
         let original = session.recipe
-        precondition(original.version == 6 && original.strandHair == nil)
+        precondition(original.version == (study ? 9 : 6) && original.strandHair == nil)
         let content = VStack(alignment: .leading, spacing: 15) {
             StudioStrandControls(session: session)
         }.frame(width: 292, alignment: .leading).padding(17)
@@ -54,7 +60,7 @@ import PolyEvaluation
         }
 
         try await act("strands")
-        precondition(session.recipe.strandHair == StudioCharacter.StrandHair() && session.recipe.version == 8)
+        precondition(session.recipe.strandHair == StudioCharacter.StrandHair() && session.recipe.version == (study ? 10 : 8))
         let fields: [(String, KeyPath<StudioCharacter.StrandHair, Double>)] = [
             ("Length", \.length), ("Density", \.density), ("Wind response", \.windResponse),
             ("Scalp coverage", \.scalpCoverage)
@@ -89,6 +95,6 @@ import PolyEvaluation
         precondition(session.recipe == edited)
         session.redo()
         precondition(session.recipe == original)
-        print("PASS Windblown strands, four sliders, profile, motion dispatch, v8 reopen, undo/redo and original locked v6 cut.")
+        print("PASS Windblown strands, four sliders, profile, motion dispatch, v\(edited.version) reopen, undo/redo and original locked v\(original.version) cut.")
     }
 }

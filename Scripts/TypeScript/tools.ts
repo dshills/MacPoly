@@ -2724,14 +2724,16 @@ export interface ShapeKeyEditTool {
 }
 
 export interface FaceSliderEditTool {
-  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. */
-  readonly action: "add" | "move" | "rename" | "place" | "remove" | "blink";
+  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. */
+  readonly action: "add" | "move" | "glance" | "rename" | "place" | "remove" | "blink";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** With move: write a keyframe into this clip. */
   readonly clip?: string;
   /** Frame of the keyframe. Needs clip. */
   readonly frame?: number;
+  /** With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider. */
+  readonly keyOnly?: boolean;
   /** New name for rename. */
   readonly name?: string;
   /** With blink: true to blink by itself, false to stop. */
@@ -4351,6 +4353,20 @@ export interface RenderFrameTool {
   readonly includeBase64Image?: boolean;
   /** File path for the PNG. */
   readonly outputPath?: string;
+  /** Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
+  readonly portraitCharacter?: string;
+  /** Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. */
+  readonly portraitFinish?: "oidn" | "agx" | "oidnAgx";
+  /** With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. */
+  readonly portraitLighting?: "studio" | "sun" | "side";
+  /** With portraitCharacter, hide fitted hair, show clay skin and lips, or both. */
+  readonly portraitMode?: "bare" | "clay" | "bareClay";
+  /** Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
+  readonly portraitPitch?: number;
+  /** Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
+  readonly portraitYaw?: number;
+  /** Dolly magnification for Gaze front from 0.65 to 2.5. Default 1. */
+  readonly portraitZoom?: number;
   /** Path tracer quality. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";
   /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
@@ -8724,13 +8740,31 @@ export interface CharacterStudioEditTool {
   readonly face?: { readonly amount?: number; readonly blush?: number; readonly browArch?: number; readonly browHeight?: number; readonly browThickness?: number; readonly browTilt?: number; readonly cheeks?: number; readonly chin?: number; readonly definition?: number; readonly eyeHeight?: number; readonly eyeLevel?: number; readonly eyeSpacing?: number; readonly eyeTilt?: number; readonly eyeWidth?: number; readonly faceLength?: number; readonly faceWidth?: number; readonly highlight?: number; readonly iris?: number; readonly jaw?: number; readonly lashTips?: number; readonly lashes?: number; readonly lipColor?: number; readonly lips?: number; readonly look?: "calm" | "smirk" | "fierce"; readonly lowerLashes?: number; readonly mouthLevel?: number; readonly mouthWidth?: number; readonly noseLevel?: number; readonly noseShade?: number; readonly noseSize?: number; readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier"; readonly reset?: boolean; readonly upperLid?: number; };
   /** Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
   readonly frontPhoto?: string;
+  /** Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
+  readonly hairChildren?: number;
+  /** Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
+  readonly hairClump?: number;
+  /** Iona strand portrait only. Variation along the loose fibers from 0 to 1. */
+  readonly hairFlyaways?: number;
+  /** Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky). */
+  readonly hairLuster?: number;
+  /** Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
+  readonly hairRoots?: string;
+  /** Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
+  readonly hairTips?: string;
   /** Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
   readonly heightMeters?: number;
+  /** Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
+  readonly irisColor?: Vector;
+  /** Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve. */
+  readonly lipGloss?: number;
+  /** Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
+  readonly lipTint?: number;
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
   readonly profilePhoto?: string;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
   readonly skinTone?: number;
-  /** Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+  /** Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
   readonly weights?: Json;
 }
 

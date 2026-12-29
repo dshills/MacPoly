@@ -3364,10 +3364,11 @@ static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shap
 }
 
 typedef struct {
-    const char *action; /* Required. add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink. */
+    const char *action; /* Required. add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y. One of: add, move, glance, rename, place, remove, blink. */
     const char *object; /* Required. Mesh object name or UUID. */
     const char *clip; /* With move: write a keyframe into this clip. */
     mp_integer frame; /* Frame of the keyframe. Needs clip. */
+    mp_flag key_only; /* With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider. */
     const char *name; /* New name for rename. */
     mp_flag on; /* With blink: true to blink by itself, false to stop. */
     mp_vector position; /* New place in the object's space for place. */
@@ -3383,6 +3384,7 @@ static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_fa
     mp_set_text(&w, "object", settings.object);
     mp_set_text(&w, "clip", settings.clip);
     mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "keyOnly", settings.key_only);
     mp_set_text(&w, "name", settings.name);
     mp_set_flag(&w, "on", settings.on);
     mp_set_vector(&w, "position", settings.position);
@@ -5312,6 +5314,13 @@ typedef struct {
     mp_integer height; /* Pixels, like width. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* File path for the PNG. */
+    const char *portrait_character; /* Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
+    const char *portrait_finish; /* Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx. */
+    const char *portrait_lighting; /* With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side. */
+    const char *portrait_mode; /* With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay. */
+    mp_number portrait_pitch; /* Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
+    mp_number portrait_yaw; /* Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
+    mp_number portrait_zoom; /* Dolly magnification for Gaze front from 0.65 to 2.5. Default 1. */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
@@ -5341,6 +5350,13 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "portraitCharacter", settings.portrait_character);
+    mp_set_text(&w, "portraitFinish", settings.portrait_finish);
+    mp_set_text(&w, "portraitLighting", settings.portrait_lighting);
+    mp_set_text(&w, "portraitMode", settings.portrait_mode);
+    mp_set_number(&w, "portraitPitch", settings.portrait_pitch);
+    mp_set_number(&w, "portraitYaw", settings.portrait_yaw);
+    mp_set_number(&w, "portraitZoom", settings.portrait_zoom);
     mp_set_text(&w, "quality", settings.quality);
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
@@ -10931,10 +10947,19 @@ typedef struct {
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
     const char *front_photo; /* Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
+    mp_integer hair_children; /* Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
+    mp_number hair_clump; /* Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
+    mp_number hair_flyaways; /* Iona strand portrait only. Variation along the loose fibers from 0 to 1. */
+    mp_number hair_luster; /* Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky). */
+    const char *hair_roots; /* Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
+    const char *hair_tips; /* Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep. */
     mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
+    mp_vector iris_color; /* Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
+    mp_number lip_gloss; /* Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve. */
+    mp_number lip_tint; /* Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
-    const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+    const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
 /* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
@@ -10944,7 +10969,16 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_number(&w, "cranialDepthMM", settings.cranial_depth_mm);
     mp_set_json(&w, "face", settings.face);
     mp_set_text(&w, "frontPhoto", settings.front_photo);
+    mp_set_integer(&w, "hairChildren", settings.hair_children);
+    mp_set_number(&w, "hairClump", settings.hair_clump);
+    mp_set_number(&w, "hairFlyaways", settings.hair_flyaways);
+    mp_set_number(&w, "hairLuster", settings.hair_luster);
+    mp_set_text(&w, "hairRoots", settings.hair_roots);
+    mp_set_text(&w, "hairTips", settings.hair_tips);
     mp_set_number(&w, "heightMeters", settings.height_meters);
+    mp_set_vector(&w, "irisColor", settings.iris_color);
+    mp_set_number(&w, "lipGloss", settings.lip_gloss);
+    mp_set_number(&w, "lipTint", settings.lip_tint);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);

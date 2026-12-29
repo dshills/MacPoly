@@ -138,6 +138,11 @@ final class StudioFingerCanvas: NSView {
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var scenePortrait: StudioScenePortrait?
+
+    init(session: CharacterStudioSession, initialPortrait: StudioScenePortrait? = nil) {
+        self.session = session
+        _scenePortrait = State(initialValue: initialPortrait)
+    }
     @State private var dragStart: Int?
     @State private var group = "Face"
     @State private var facePage = "Front"
@@ -199,6 +204,12 @@ struct CharacterStudioView: View {
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
                 .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.save")
+            Button(session.loadingIona ? "Loading Iona…" : "New Iona") {
+                Task { await session.newIona() }
+            }
+            .disabled(session.loadingIona || session.reviewingFit || session.editingKey)
+            .accessibilityIdentifier("studio.newIona")
+            .help("Open the local Iona foundation in a separate editable portrait project.")
             if let editor = session.owner?.state, StudioScenePortrait.target(in: editor) != nil {
                 Button("Scene portrait…", systemImage: "person.crop.rectangle") {
                     do {
@@ -4077,9 +4088,55 @@ private struct StudioTipPad: View {
     }
 }
 
+private struct StudioSculptPin: View {
+    @Bindable var portrait: StudioScenePortrait
+    let pin: StudioScenePortrait.SurfacePin
+    let index: Int
+    @GestureState private var travel: CGFloat?
+    @State private var hovering = false
+
+    var body: some View {
+        let locked = portrait.locked.contains(index)
+        let value = min(1, max(0, portrait.values[index] + Double(travel ?? 0) / 120))
+        let label = locked ? "Locked" : value.formatted(.percent.precision(.fractionLength(0)))
+        let active = hovering || travel != nil
+        let selected = pin.name == portrait.activePin
+        Button { portrait.select(pin) } label: {
+            ZStack {
+                Circle().fill(selected || active ? Color.orange : Color.black.opacity(0.48))
+                    .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1.5))
+                    .frame(width: active ? 18 : 14, height: active ? 18 : 14)
+                Image(systemName: locked ? "lock.fill" : "arrow.left.and.right")
+                    .font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+            }.frame(width: 24, height: 24).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($travel) { gesture, distance, _ in
+                distance = locked ? 0 : gesture.translation.width
+            }
+            .onEnded { portrait.select(pin, translation: Double($0.translation.width)) })
+        .onHover { hovering = $0 }
+        .overlay {
+            if active {
+                Text(pin.name + "   " + label).font(.caption.bold()).monospacedDigit()
+                    .fixedSize().padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.regularMaterial, in: Capsule())
+                    .offset(x: pin.x < 0.22 ? 62 : (pin.x > 0.78 ? -62 : 0), y: pin.y < 0.15 ? 28 : -28)
+                    .allowsHitTesting(false)
+            }
+        }
+        .zIndex(active ? 1 : 0)
+        .accessibilityLabel(pin.name)
+        .accessibilityValue(label)
+        .accessibilityIdentifier("studio.profile.pin." + pin.id)
+    }
+}
+
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingNumber: Int?
     private let gold = Color(red: 0.95, green: 0.75, blue: 0.54)
 
     var body: some View {
@@ -4087,8 +4144,21 @@ struct StudioScenePortraitView: View {
         VStack(spacing: 0) {
             HStack {
                 Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
-                Text("Scene portrait").foregroundStyle(.secondary)
+                Text(portrait.lighting.map { $0.label + " preview" } ?? "Scene portrait").foregroundStyle(.secondary)
                 Spacer()
+                if portrait.supportsPhotos {
+                    Toggle("Hide hair", isOn: $portrait.hideHair)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.hideHair")
+                        .help("Inspect the hairline and silhouette without the fitted hair. Preview only.")
+                    Toggle("Clay", isOn: $portrait.clay)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.clay")
+                        .help("Inspect skin and lips under the shot lighting without pigment or texture. Preview only.")
+                }
+                if !portrait.angleCameras.isEmpty {
+                    Toggle("Three views", isOn: $portrait.threeViews)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
+                        .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
+                }
                 Toggle("Original", isOn: $portrait.comparing)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
                 Toggle("Path trace", isOn: $portrait.refined)
@@ -4098,8 +4168,28 @@ struct StudioScenePortraitView: View {
             HStack(spacing: 0) {
                 ZStack {
                     Color.black.opacity(0.55)
-                    if let image = portrait.image {
-                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    VStack(spacing: 6) {
+                        if let image = portrait.image {
+                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                                .overlay {
+                                    GeometryReader { size in
+                                        if portrait.orbit != nil {
+                                            Color.clear.contentShape(Rectangle())
+                                                .gesture(DragGesture(minimumDistance: 3).onEnded { portrait.orbitDrag($0.translation) })
+                                                .accessibilityLabel("Drag to orbit the portrait")
+                                        }
+                                        ForEach(portrait.pins) { pin in
+                                            if let index = portrait.keys.firstIndex(where: { $0.name == pin.name }) {
+                                                StudioSculptPin(portrait: portrait, pin: pin, index: index)
+                                                    .position(x: pin.x * size.size.width, y: pin.y * size.size.height)
+                                            }
+                                        }
+                                    }
+                                }
+                        }
+                        if portrait.threeViews {
+                            angleStrip.disabled(portrait.displayed != request)
+                        }
                     }
                     if portrait.displayed != request && portrait.problem == nil {
                         ProgressView().padding(14).background(.regularMaterial, in: Circle())
@@ -4112,10 +4202,15 @@ struct StudioScenePortraitView: View {
             HStack {
                 if portrait.stale {
                     Text("Scene changed. Close and reopen the portrait.").foregroundStyle(.orange)
+                } else if portrait.numberIndex != nil {
+                    Text("Confirm the value or cancel it before applying.").foregroundStyle(gold)
                 } else if portrait.pendingPhotos {
                     Text("Fit or clear the selected files in Photo fit before applying.").foregroundStyle(gold)
                 } else if let message = portrait.problem {
                     Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
+                } else if portrait.poseCount > 0 {
+                    Text("Apply \(portrait.poseCount) face edits across \(portrait.stagedPoses.count) frames in one step.")
+                        .foregroundStyle(gold)
                 } else {
                     Text("Apply to the open project in one undo step. The Studio draft stays separate.")
                         .foregroundStyle(.secondary)
@@ -4191,14 +4286,119 @@ struct StudioScenePortraitView: View {
         }
     }
 
+    private var angleStrip: some View {
+        HStack(spacing: 16) {
+            ForEach(portrait.angleCameras.indices, id: \.self) { i in
+                let id = portrait.angleCameras[i]
+                let current = portrait.camera == id
+                Button {
+                    portrait.camera = id
+                } label: {
+                    VStack(spacing: 3) {
+                        ZStack {
+                            Color.black
+                            if let image = portrait.images[id] {
+                                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            }
+                        }
+                        .frame(width: 88, height: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(current ? gold : .clear, lineWidth: 2))
+                        Text(["Front", "Three-quarter", "Profile"][i])
+                            .font(.caption.weight(.medium)).foregroundStyle(current ? gold : .white)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("studio.profile.angle.\(i)")
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 7)
+    }
+
+    private func orbitSlider(_ name: String, _ key: WritableKeyPath<StudioPortraitOrbit, Double>,
+                             _ range: ClosedRange<Double>, _ state: StudioPortraitOrbit) -> some View {
+        let zoom = key == \.zoom
+        return HStack(spacing: 5) {
+            Text(name).frame(width: 67, alignment: .leading)
+            Slider(value: Binding(get: { state[keyPath: key] }, set: { v in portrait.orbit?[keyPath: key] = v }),
+                   in: range, step: zoom ? 0.01 : 1)
+                .accessibilityLabel(name).accessibilityIdentifier("studio.profile.orbit." + name)
+            Text(zoom ? state.zoom.formatted(.percent.precision(.fractionLength(0))) : "\(Int(state[keyPath: key]))°")
+                .monospacedDigit().frame(width: 46, alignment: .trailing)
+        }
+    }
+
+    private var filmControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text("Finish").foregroundStyle(.secondary)
+                Spacer()
+                Button("Native") { portrait.finish = nil }
+                    .disabled(portrait.finish == nil)
+                    .accessibilityIdentifier("studio.profile.finish.native")
+                ForEach(PortraitFinish.allCases, id: \.self) { option in
+                    Button(option == .oidnAgx ? "Both" : option.label) { portrait.finish = option }
+                        .disabled(portrait.finish == option)
+                        .help(option.label)
+                        .accessibilityIdentifier("studio.profile.finish." + option.rawValue)
+                }
+            }
+            HStack {
+                Toggle("1024 × 1280", isOn: $portrait.fullSize)
+                    .accessibilityIdentifier("studio.profile.fullSize")
+                Spacer()
+                Button("Save PNG…") {
+                    guard let image = portrait.image, portrait.displayed == portrait.view else { return }
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.png]
+                    panel.nameFieldStringValue = "Portrait.png"
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do {
+                        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                            throw PolyCoreError.invalidOperation("Could not encode the portrait.")
+                        }
+                        try data.write(to: url, options: .atomic)
+                    } catch { NSApp.presentError(error) }
+                }
+                .disabled(portrait.displayed != portrait.view || portrait.image == nil || portrait.problem != nil)
+                .accessibilityIdentifier("studio.profile.savePicture")
+            }
+        }
+        .help("Preview and PNG only. OIDN removes noise. AgX replaces the display transform. Both use local Blender 5.3 libraries.")
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
-            Picker("Camera", selection: $portrait.camera) {
-                ForEach(portrait.cameras, id: \.self) { id in
-                    Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
+            HStack {
+                Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                if portrait.supportsPhotos && portrait.canOrbit {
+                    if portrait.orbit != nil {
+                        Button("Reset") { portrait.orbit = StudioPortraitOrbit() }
+                            .accessibilityIdentifier("studio.profile.orbitReset")
+                    }
+                    Button(portrait.orbit == nil ? "Orbit" : "Exit orbit") { portrait.toggleOrbit() }
+                        .accessibilityIdentifier("studio.profile.orbit")
+                        .help("Drag the image to turn around the head. Preview only.")
                 }
-            }.accessibilityIdentifier("studio.profile.camera")
+            }
+            if let orbit = portrait.orbit {
+                VStack(spacing: 2) {
+                    orbitSlider("Turn", \.yaw, -180...180, orbit)
+                    orbitSlider("Elevation", \.pitch, -50...50, orbit)
+                    orbitSlider("Zoom", \.zoom, 0.65...2.5, orbit)
+                }
+            } else {
+                Picker("Camera", selection: Binding(get: { portrait.camera }, set: { id in
+                    if !portrait.angleCameras.contains(id) { portrait.threeViews = false }
+                    portrait.camera = id
+                })) {
+                    ForEach(portrait.cameras, id: \.self) { id in
+                        Text(portrait.original.objects[id]?.name ?? "Camera").tag(id)
+                    }
+                }.accessibilityIdentifier("studio.profile.camera")
+            }
             if portrait.span.lowerBound < portrait.span.upperBound {
                 HStack {
                     Text("Frame \(portrait.frame)").monospacedDigit().frame(width: 86, alignment: .leading)
@@ -4207,51 +4407,478 @@ struct StudioScenePortraitView: View {
                         .accessibilityLabel("Frame")
                 }
             }
+            let recent = portrait.reviewFrames
+            if recent.count > 1 {
+                HStack(spacing: 8) {
+                    Image(systemName: "film").foregroundStyle(gold)
+                        .accessibilityLabel("Reviewed frames")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(recent, id: \.self) { frame in
+                                Button(String(frame)) { portrait.visit(frame) }
+                                    .monospacedDigit()
+                                    .disabled(frame == portrait.frame)
+                                    .accessibilityIdentifier("studio.profile.visit." + String(frame))
+                            }
+                        }
+                    }
+                }.help("Return to a reviewed frame with this edit, camera and light.")
+            }
+            if portrait.refined { filmControls }
+            if portrait.supportsPhotos && portrait.hasStudyLights {
+                HStack(spacing: 5) {
+                    Text("Light").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Scene") { portrait.lighting = nil }
+                        .disabled(portrait.lighting == nil)
+                        .accessibilityIdentifier("studio.profile.light.scene")
+                    ForEach(StudioPortraitLighting.allCases, id: \.self) { light in
+                        Button(light.label) { portrait.lighting = light }
+                            .disabled(portrait.lighting == light)
+                            .accessibilityIdentifier("studio.profile.light." + light.rawValue)
+                    }
+                }.help("Compare lamp intensity presets without switching takes. Preview only.")
+            }
             Divider()
             if portrait.supportsPhotos {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
                     Text("Photo fit").tag(StudioScenePortrait.Page.photos)
                     Text("Appearance").tag(StudioScenePortrait.Page.appearance)
+                    if portrait.appearance.strands != nil {
+                        Text("Hair").tag(StudioScenePortrait.Page.hair)
+                    }
+                    if !portrait.expressions.isEmpty {
+                        Text("Expression").tag(StudioScenePortrait.Page.expression)
+                        if portrait.gazeControl != nil {
+                            Text("Gaze").tag(StudioScenePortrait.Page.gaze)
+                        }
+                    }
+                }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
+            } else if portrait.initialSkin != nil || portrait.initialEyes != nil {
+                Picker("Portrait controls", selection: $portrait.page) {
+                    Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
+                    if portrait.initialSkin != nil {
+                        Text("Skin").tag(StudioScenePortrait.Page.skin)
+                    }
+                    if portrait.initialEyes != nil {
+                        Text("Eyes").tag(StudioScenePortrait.Page.eyes)
+                    }
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .appearance {
-                appearanceControls
+            if portrait.page == .eyes, let eyes = portrait.view.eyes {
+                eyeControls(eyes)
+            } else if portrait.page == .skin, let material = portrait.view.skin {
+                skinControls(material)
+            } else if portrait.page == .gaze, let eyes = portrait.gazeControl {
+                gazeControls(eyes)
+            } else if portrait.page == .expression {
+                expressionControls
+            } else if portrait.page == .hair, let style = portrait.view.appearance.strands {
+                ScrollView {
+                    strandControls(style).padding(.trailing, 8)
+                }
+            } else if portrait.page == .appearance {
+                ScrollView { appearanceControls.padding(.trailing, 8) }
             } else if portrait.photoPage {
                 photoControls
             } else {
                 HStack {
-                    Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                    if portrait.baseCount > 4 {
+                        Picker("Face region", selection: $portrait.region) {
+                            ForEach(portrait.regions, id: \.self) { area in Text(area.rawValue).tag(area) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("studio.profile.region")
+                        if portrait.supportsPhotos {
+                            Toggle("Pins", isOn: $portrait.showPins)
+                                .toggleStyle(.button).accessibilityIdentifier("studio.profile.pins")
+                                .help("Pick a feature or drag horizontally to adjust its paired shape.")
+                        }
+                    } else {
+                        Text("FACE").font(.caption.bold()).foregroundStyle(gold)
+                    }
                     Spacer()
                     Button("Reset unlocked") { portrait.reset() }
-                        .disabled(portrait.comparing || !portrait.changed)
+                        .help("Restore the unlocked controls in the selected region.")
+                        .disabled(!portrait.canRestoreSculpt)
                         .accessibilityIdentifier("studio.profile.reset")
                 }
                 if portrait.baseCount > 4 {
                     ScrollView {
                         VStack(spacing: 14) {
-                            ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                            ForEach(portrait.sculptIndices, id: \.self) { index in control(index) }
                         }.padding(.trailing, 8)
-                    }
+                    }.id(portrait.region)
                 } else {
-                    ForEach(0..<portrait.baseCount, id: \.self) { index in control(index) }
+                    ForEach(portrait.sculptIndices, id: \.self) { index in control(index) }
                 }
-                Text("Lock a feature to protect its current value. Original shows the scene before this edit.")
+                Text(portrait.showPins
+                     ? "Click a pin to select its region. Drag left to reduce or right to increase the shape. Release to preview."
+                     : "Lock a feature to protect its current value. Original shows the scene before this edit.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
     }
 
+    private func eyeControls(_ material: StudioScenePortrait.EyeFinish) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Eye finish").font(.headline)
+                    Spacer()
+                    Button("Reset eyes") { portrait.resetEyes() }
+                        .disabled(material == portrait.initialEyes)
+                        .accessibilityIdentifier("studio.profile.eyes.reset")
+                }
+                ForEach(StudioScenePortrait.EyeControl.allCases, id: \.self) { field in
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(field.rawValue)
+                            Spacer()
+                            Text(field.read(material), format: .number.precision(.fractionLength(3)))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Slider(value: Binding(get: { field.read(portrait.view.eyes ?? material) },
+                                              set: { portrait.setEye(field, $0) }),
+                               in: field.range, step: 0.001)
+                            .accessibilityLabel(field.rawValue)
+                            .accessibilityIdentifier("studio.profile.eyes." + String(describing: field))
+                    }
+                }
+                Text(material.hasCornea ? "Path trace shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Path trace shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private func skinControls(_ material: MaterialResource) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(material.name).font(.headline)
+                    Spacer()
+                    Button("Reset skin") { portrait.resetSkin() }
+                        .disabled(material == portrait.initialSkin)
+                        .accessibilityIdentifier("studio.profile.skin.reset")
+                }
+                ForEach(StudioScenePortrait.SkinControl.allCases, id: \.self) { field in
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(field.rawValue)
+                            Spacer()
+                            Text(field.read(material), format: .number.precision(.fractionLength(2)))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Slider(value: Binding(get: { field.read(portrait.view.skin ?? material) },
+                                              set: { portrait.setSkin(field, $0) }),
+                               in: field.range, step: 0.01)
+                            .accessibilityLabel(field.rawValue)
+                            .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
+                    }
+                }
+                Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private func gazeControls(_ eyes: FaceControl) -> some View {
+        let glance = Result { try portrait.proposedGlance() }
+        let point = portrait.poseValue(eyes)
+        let frames = portrait.stagedPoses.compactMap { $0.value[eyes.id] == nil ? nil : $0.key }.sorted()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("AIM AT FRAME \(portrait.frame)").font(.caption.bold()).foregroundStyle(gold)
+                    Spacer()
+                    Button("Center") { portrait.pose(eyes.id, value: .zero) }
+                        .accessibilityIdentifier("studio.profile.centerGaze")
+                }
+                GeometryReader { box in
+                    let pad = CharacterStudioSession.GazePad(box.size)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.3))
+                        Path { path in
+                            for step in -2...2 {
+                                let t = Double(step) / 2
+                                path.move(to: pad.point([t, -1]))
+                                path.addLine(to: pad.point([t, 1]))
+                                path.move(to: pad.point([-1, t]))
+                                path.addLine(to: pad.point([1, t]))
+                            }
+                        }.stroke(.white.opacity(0.14), lineWidth: 1)
+                        Circle().stroke(.white.opacity(0.6)).frame(width: 9, height: 9)
+                        if let point {
+                            Path { path in
+                                path.move(to: pad.mid)
+                                path.addLine(to: pad.point(point))
+                            }.stroke(gold.opacity(0.7), lineWidth: 1.5)
+                            Circle().fill(gold).frame(width: 17, height: 17)
+                                .overlay(Circle().stroke(.white, lineWidth: 2)).position(pad.point(point))
+                        }
+                    }.contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged {
+                            portrait.dragGaze($0.location, in: box.size)
+                        })
+                        .accessibilityLabel("Aim both eyes from the front")
+                        .accessibilityIdentifier("studio.profile.aimGaze")
+                }.frame(height: 144)
+                if let point { expressionPad(eyes, point) }
+                Divider()
+                switch glance {
+                case .success(let points):
+                    Text("Start at \(points[0].frame), arrive at \(points[1].frame), hold to \(points[2].frame) and return at \(points[3].frame).")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Button("Make a glance") { portrait.stageGlance() }
+                        .accessibilityIdentifier("studio.profile.glance")
+                case .failure(let error):
+                    Text(error.localizedDescription).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !frames.isEmpty {
+                    HStack {
+                        Text("Gaze keys").font(.caption.bold())
+                        Spacer()
+                        Button("Discard gaze") { portrait.discardGaze() }
+                            .accessibilityIdentifier("studio.profile.discardGaze")
+                    }
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(frames, id: \.self) { f in
+                                Button(String(f)) { portrait.frame = f }
+                                    .disabled(f == portrait.frame)
+                                    .accessibilityIdentifier("studio.profile.gazeFrame." + String(f))
+                            }
+                        }
+                    }
+                }
+            }.padding(.trailing, 8)
+        }.disabled(point == nil || portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private var expressionControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("KEY AT FRAME \(portrait.frame)").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("Discard all") { portrait.discardPose() }
+                    .disabled(portrait.poseCount == 0 || portrait.comparing)
+                    .accessibilityIdentifier("studio.profile.discardPoses")
+            }
+            Text("Adjust a slider to stage a key. Apply to Scene saves all staged frames. Other takes keep their rest pose.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(portrait.expressions) { control in
+                        if let point = portrait.poseValue(control) {
+                            expressionPad(control, point)
+                        }
+                    }
+                }.padding(.trailing, 8)
+            }.disabled(portrait.comparing || portrait.loading || portrait.displayed?.frame != portrait.frame)
+        }
+    }
+
+    private func expressionPad(_ control: FaceControl, _ point: SIMD2<Double>) -> some View {
+        let keyed = portrait.stagedPoses[portrait.frame]?[control.id] != nil
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(control.name).fontWeight(.medium)
+                if keyed { Image(systemName: "diamond.fill").foregroundStyle(gold) }
+                Spacer()
+                Button { portrait.discardPose(control.id) } label: { Image(systemName: "arrow.counterclockwise") }
+                    .disabled(!keyed).accessibilityLabel("Discard " + control.name + " at this frame")
+                    .accessibilityIdentifier("studio.profile.discard." + control.name)
+            }
+            ForEach(0..<2, id: \.self) { axis in
+                let range = axis == 0 ? control.reach.x : control.reach.y
+                if range.lowerBound < range.upperBound {
+                    let title = axis == 0 ? "Horizontal" : "Vertical"
+                    HStack {
+                        Image(systemName: axis == 0 ? "arrow.left.and.right" : "arrow.up.and.down")
+                            .frame(width: 18)
+                        Slider(value: Binding(get: { point[axis] }, set: { value in
+                            var target = portrait.poseValue(control) ?? point
+                            target[axis] = value
+                            portrait.pose(control.id, value: target)
+                        }), in: range, step: 0.01)
+                        .accessibilityLabel(control.name + " " + title)
+                        .accessibilityIdentifier("studio.profile.pose." + control.name + "." + String(axis))
+                        Text(point[axis].formatted(.percent.precision(.fractionLength(0))))
+                            .monospacedDigit().frame(width: 50, alignment: .trailing)
+                    }
+                }
+            }
+        }
+    }
+
+    private func strandTint(_ style: StudioPortraitAppearance.Strands, _ tint: StudioPortraitAppearance.Tint) -> some View {
+        typealias RGB = SIMD3<UInt8>
+        func color(_ c: RGB) -> Color {
+            Color(.sRGB, red: Double(c.x) / 255, green: Double(c.y) / 255, blue: Double(c.z) / 255)
+        }
+        func put(_ roots: RGB, _ tips: RGB) {
+            var next = style
+            next.tint?.roots = roots
+            next.tint?.tips = tips
+            portrait.styleHair(next)
+        }
+        func well(_ label: String, roots: Bool) -> some View {
+            ColorPicker(label, selection: Binding(get: { color(roots ? tint.roots : tint.tips) }, set: { value in
+                let c = value.resolve(in: EnvironmentValues())
+                let rgb = RGB(ColorService.linearToSRGB8(c.linearRed), ColorService.linearToSRGB8(c.linearGreen),
+                              ColorService.linearToSRGB8(c.linearBlue))
+                put(roots ? rgb : tint.roots, roots ? tint.tips : rgb)
+            }), supportsOpacity: false)
+            .accessibilityIdentifier(roots ? "studio.profile.hairRoots" : "studio.profile.hairTips")
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                well("Roots", roots: true)
+                LinearGradient(colors: [color(tint.roots), color(tint.tips)], startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 6).clipShape(Capsule())
+                well("Tips", roots: false)
+            }
+            HStack {
+                Button("Honey") { put([177, 147, 124], [255, 243, 225]) }
+                    .accessibilityIdentifier("studio.profile.honey")
+                Button("Copper") { put([126, 79, 61], [255, 167, 110]) }
+                    .accessibilityIdentifier("studio.profile.copper")
+                Spacer()
+                Button("Clear tint") { put(.init(repeating: 255), .init(repeating: 255)) }
+                    .disabled(tint == .init())
+                    .accessibilityIdentifier("studio.profile.clearTint")
+            }
+            Text("The tint filters the existing hair color. White keeps it unchanged.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func strandControls(_ style: StudioPortraitAppearance.Strands) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("STRANDS").font(.caption.bold()).foregroundStyle(gold)
+                Spacer()
+                Button("Silky") {
+                    var next = style
+                    next.children = min(5, style.maxChildren)
+                    next.clump = 0.625
+                    next.flyaways = 0.06
+                    next.luster = 0.65
+                    portrait.styleHair(next)
+                }.accessibilityIdentifier("studio.profile.silky")
+                Button("Restore") {
+                    if let saved = portrait.initialAppearance.strands { portrait.styleHair(saved) }
+                }.disabled(style == portrait.initialAppearance.strands)
+                .accessibilityIdentifier("studio.profile.hairRestore")
+            }
+            VStack(spacing: 5) {
+                HStack {
+                    Text("Density").fontWeight(.medium)
+                    Spacer()
+                    Text("+\(style.children) per guide").monospacedDigit()
+                }
+                Slider(value: Binding(get: { Double(style.children) }, set: { count in
+                    var next = style
+                    next.children = Int(count.rounded())
+                    portrait.styleHair(next)
+                }), in: 0...Double(max(1, style.maxChildren)), step: 1)
+                .disabled(style.maxChildren == 0)
+                .accessibilityLabel("Additional strands per guide")
+                .accessibilityIdentifier("studio.profile.hairChildren")
+                Text("\(style.guideCount) guides · up to \(style.count) fine strands")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            strandSlider("Grouping", "hairClump", style, \.clump)
+            strandSlider("Flyaways", "hairFlyaways", style, \.flyaways)
+            strandSlider("Luster", "hairLuster", style, \.luster, range: -1...1)
+            if let tint = style.tint {
+                strandTint(style, tint)
+            } else {
+                Text("To tint, restore the original unshared hair materials and strand maps.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use Path trace to check the highlights.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.disabled(portrait.comparing || portrait.loading)
+    }
+
+    private func strandSlider(_ title: String, _ key: String, _ style: StudioPortraitAppearance.Strands,
+                              _ path: WritableKeyPath<StudioPortraitAppearance.Strands, Double>,
+                              range: ClosedRange<Double> = 0...1) -> some View {
+        let value = Binding<Double>(get: { style[keyPath: path] }, set: { value in
+            var next = style
+            next[keyPath: path] = value
+            portrait.styleHair(next)
+        })
+        return VStack(spacing: 5) {
+            HStack {
+                Text(title).fontWeight(.medium)
+                Spacer()
+                Text(value.wrappedValue, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }
+            Slider(value: value, in: range, step: 0.01)
+                .accessibilityLabel(title).accessibilityIdentifier("studio.profile." + key)
+        }
+    }
+
+    private func irisControls(_ rgb: SIMD3<Double>) -> some View {
+        let choices: [(String, SIMD3<Double>)] = [
+            ("Slate", [0.125, 0.172, 0.205]), ("Blue", [0.094, 0.229, 0.354]),
+            ("Jade", [0.092, 0.20, 0.132]), ("Hazel", [0.204, 0.144, 0.052]),
+            ("Amber", [0.256, 0.106, 0.028]), ("Umber", [0.095, 0.036, 0.019])
+        ]
+        func tint(_ c: SIMD3<Double>) -> Color {
+            Color(.sRGBLinear, red: c.x, green: c.y, blue: c.z)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Iris color").fontWeight(.medium)
+                Spacer()
+                ColorPicker("Iris color", selection: Binding(get: { tint(rgb) }, set: { color in
+                    let c = color.resolve(in: EnvironmentValues())
+                    portrait.tintIris(simd_clamp(SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue)), .zero, .one))
+                }), supportsOpacity: false)
+                .labelsHidden().disabled(portrait.irisLocked)
+                .accessibilityIdentifier("studio.profile.irisColor")
+                Button { portrait.irisLocked.toggle() } label: {
+                    Image(systemName: portrait.irisLocked ? "lock.fill" : "lock.open")
+                }
+                .buttonStyle(.plain).foregroundStyle(portrait.irisLocked ? gold : Color.secondary)
+                .accessibilityLabel(portrait.irisLocked ? "Unlock iris color" : "Lock iris color")
+                .accessibilityIdentifier("studio.profile.lock.irisColor")
+                Button {
+                    if let c = portrait.initialAppearance.irisColor { portrait.tintIris(c) }
+                } label: { Image(systemName: "arrow.counterclockwise") }
+                .disabled(portrait.irisLocked || rgb == portrait.initialAppearance.irisColor)
+                .accessibilityLabel("Restore iris color")
+                .accessibilityIdentifier("studio.profile.restoreIris")
+            }
+            HStack(spacing: 12) {
+                ForEach(choices.indices, id: \.self) { index in
+                    let choice = choices[index]
+                    Button { portrait.tintIris(choice.1) } label: {
+                        Circle().fill(tint(choice.1)).frame(width: 28, height: 28)
+                            .overlay(Circle().stroke(rgb == choice.1 ? gold : Color.white.opacity(0.25), lineWidth: 2))
+                    }
+                    .buttonStyle(.plain).help(choice.0).accessibilityLabel(choice.0)
+                    .accessibilityIdentifier("studio.profile.iris." + choice.0)
+                }
+            }.disabled(portrait.irisLocked)
+        }
+    }
+
     private var appearanceControls: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("APPEARANCE").font(.caption.bold()).foregroundStyle(gold)
-            ForEach(StudioScenePortrait.Attribute.allCases, id: \.self) { item in
+            ForEach(portrait.attributes, id: \.self) { item in
                 let value = Binding<Double>(
                     get: { portrait.view.appearance[keyPath: item.path] },
                     set: { portrait.adjust(item, to: $0) })
                 let locked = portrait.protectedAttributes.contains(item)
-                let key = item == .age ? "age" : "skinTone"
+                let key = item.labels.key
                 VStack(spacing: 5) {
                     HStack {
                         Text(item.rawValue).fontWeight(.medium)
@@ -4274,16 +4901,22 @@ struct StudioScenePortraitView: View {
                         .accessibilityLabel(item.rawValue).accessibilityIdentifier("studio.profile." + key)
                         .accessibilityValue(Text(String(format: "%+.0f", value.wrappedValue * 100)))
                     HStack {
-                        Text(item == .age ? "Younger" : "Deeper")
+                        Text(item.labels.low)
                         Spacer()
                         Text("0")
                         Spacer()
-                        Text(item == .age ? "Older" : "Lighter")
+                        Text(item.labels.high)
                     }.font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if portrait.appearance.hasLipFinish {
+                Text("Lip tint changes pigment. Gloss changes how the lips catch the light. Both keep the original texture.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let iris = portrait.view.appearance.irisColor { irisControls(iris) }
             Button("Restore saved values") {
-                for item in StudioScenePortrait.Attribute.allCases {
+                if let iris = portrait.initialAppearance.irisColor { portrait.tintIris(iris) }
+                for item in portrait.attributes {
                     portrait.adjust(item, to: portrait.initialAppearance[keyPath: item.path])
                 }
             }.disabled(portrait.appearance == portrait.initialAppearance)
@@ -4298,12 +4931,27 @@ struct StudioScenePortraitView: View {
         let value = Binding<Double>(get: { portrait.view.weights[index] }, set: { portrait.set(index, $0) })
         return VStack(spacing: 4) {
             HStack {
-                Text(key.name)
+                Text(key.name).foregroundStyle(portrait.showPins && portrait.activePin == key.name ? gold : Color.primary)
                 Spacer()
-                if key.id == nil {
-                    Text("\(value.wrappedValue, specifier: "%.1f") mm").monospacedDigit()
+                if portrait.numberIndex == index {
+                    Button { portrait.numberIndex = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Cancel value")
+                        .accessibilityIdentifier("studio.profile.cancelNumber")
                 } else {
-                    Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                    Button {
+                        portrait.enterNumber(index)
+                    } label: {
+                        HStack(spacing: 3) {
+                            let amount = value.wrappedValue * (key.id == nil ? 1 : 100)
+                            Text(amount.formatted(.number.precision(.fractionLength(0...3))) + (key.id == nil ? " mm" : "%"))
+                                .monospacedDigit()
+                            Image(systemName: "pencil").font(.caption)
+                        }
+                    }.buttonStyle(.plain).foregroundStyle(protected ? Color.secondary : gold)
+                        .disabled(protected || portrait.comparing || portrait.loading || portrait.stale)
+                        .accessibilityIdentifier("studio.profile.number.\(index)")
+                        .accessibilityLabel("Enter " + key.name)
+                        .help("Enter an exact value for " + key.name)
                 }
                 Button {
                     if protected { portrait.locked.remove(index) } else { portrait.locked.insert(index) }
@@ -4315,9 +4963,24 @@ struct StudioScenePortraitView: View {
                     .disabled(protected || portrait.comparing || value.wrappedValue == key.weight)
                     .accessibilityLabel("Restore " + key.name)
             }
-            Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
-                .disabled(protected || portrait.comparing)
-                .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
+            if portrait.numberIndex == index {
+                HStack(spacing: 5) {
+                    TextField(key.name, text: $portrait.numberText)
+                        .focused($editingNumber, equals: index).onAppear { editingNumber = index }
+                        .onSubmit { portrait.acceptNumber(index) }
+                        .onExitCommand { portrait.numberIndex = nil }
+                        .accessibilityIdentifier("studio.profile.numberField")
+                    Text(key.id == nil ? "184–210 mm" : (key.range.lowerBound < 0 ? "−100–100%" : "0–100%")).font(.caption)
+                        .foregroundStyle(portrait.parsedNumber == nil ? Color.orange : .secondary)
+                    Button("Set") { portrait.acceptNumber(index) }
+                        .disabled(portrait.parsedNumber == nil)
+                        .accessibilityIdentifier("studio.profile.setNumber")
+                }
+            } else {
+                Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
+                    .disabled(protected || portrait.comparing)
+                    .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
+            }
         }
     }
 }

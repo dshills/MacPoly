@@ -6160,7 +6160,7 @@
                 ]
               },
               "portraitStudy" : {
-                "description" : "Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9. False or null clears the sculpt and these two depths.",
+                "description" : "Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9, or 10 with strandHair. False or null clears the sculpt and these two depths.",
                 "type" : [
                   "boolean",
                   "null"
@@ -6168,7 +6168,7 @@
               },
               "strandHair" : {
                 "additionalProperties" : false,
-                "description" : "Windblown strands (version 8) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut.",
+                "description" : "Windblown strands (version 8, or 10 with portraitStudy) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut.",
                 "properties" : {
                   "density" : {
                     "description" : "Number of strands across the scalp. Default 0.65.",
@@ -11128,10 +11128,11 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off.",
+            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off. glance keys approach, hold and return on a two-axis slider with no keys in this clip. Give clip, arrival frame, x and y.",
             "enum" : [
               "add",
               "move",
+              "glance",
               "rename",
               "place",
               "remove",
@@ -11146,6 +11147,10 @@
           "frame" : {
             "description" : "Frame of the keyframe. Needs clip.",
             "type" : "integer"
+          },
+          "keyOnly" : {
+            "description" : "With move, clip and frame, write face keys without changing the rest expression. Requires an unlayered clip and undriven slider.",
+            "type" : "boolean"
           },
           "name" : {
             "description" : "New name for rename.",
@@ -16907,6 +16912,49 @@
           "outputPath" : {
             "description" : "File path for the PNG.",
             "type" : "string"
+          },
+          "portraitCharacter" : {
+            "description" : "Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.",
+            "type" : "string"
+          },
+          "portraitFinish" : {
+            "description" : "Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.",
+            "enum" : [
+              "oidn",
+              "agx",
+              "oidnAgx"
+            ],
+            "type" : "string"
+          },
+          "portraitLighting" : {
+            "description" : "With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.",
+            "enum" : [
+              "studio",
+              "sun",
+              "side"
+            ],
+            "type" : "string"
+          },
+          "portraitMode" : {
+            "description" : "With portraitCharacter, hide fitted hair, show clay skin and lips, or both.",
+            "enum" : [
+              "bare",
+              "clay",
+              "bareClay"
+            ],
+            "type" : "string"
+          },
+          "portraitPitch" : {
+            "description" : "Orbit elevation in degrees from –50 to 50. Positive looks down from above.",
+            "type" : "number"
+          },
+          "portraitYaw" : {
+            "description" : "Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.",
+            "type" : "number"
+          },
+          "portraitZoom" : {
+            "description" : "Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.",
+            "type" : "number"
           },
           "quality" : {
             "description" : "Path tracer quality. spp, bounces and denoise still win.",
@@ -29952,8 +30000,49 @@
             "description" : "Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.",
             "type" : "string"
           },
+          "hairChildren" : {
+            "description" : "Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.",
+            "type" : "integer"
+          },
+          "hairClump" : {
+            "description" : "Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).",
+            "type" : "number"
+          },
+          "hairFlyaways" : {
+            "description" : "Iona strand portrait only. Variation along the loose fibers from 0 to 1.",
+            "type" : "number"
+          },
+          "hairLuster" : {
+            "description" : "Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky).",
+            "type" : "number"
+          },
+          "hairRoots" : {
+            "description" : "Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.",
+            "type" : "string"
+          },
+          "hairTips" : {
+            "description" : "Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep.",
+            "type" : "string"
+          },
           "heightMeters" : {
             "description" : "Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.",
+            "type" : "number"
+          },
+          "irisColor" : {
+            "description" : "Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "lipGloss" : {
+            "description" : "Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.",
+            "type" : "number"
+          },
+          "lipTint" : {
+            "description" : "Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.",
             "type" : "number"
           },
           "profilePhoto" : {
@@ -29969,7 +30058,7 @@
               "description" : "Base weight within this shape key's range.",
               "type" : "number"
             },
-            "description" : "Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.",
+            "description" : "Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {\"jawOpen\":0.25}.",
             "type" : "object"
           }
         },

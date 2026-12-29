@@ -2,6 +2,94 @@
 
 This is a local character and lighting fixture. Start from the v7 Headland draft in `Original.mpcharacter`. The unstyled control and the new study both switch to High and remove the fitted hair for inspection. The original file stays unchanged. The control still has the stock painted cap. The study gives it a skin finish.
 
+## Iona foundation
+
+Use the local MacPoly build with the approved scene resource. In **File → Character
+Studio… → New Iona**, the app creates a separate untitled document and opens
+**Scene portrait**. Each new copy has its own document identity. The original
+draft and any open project remain separate. To resume later, open the saved
+`.macpoly` file and choose **File → Character Studio… → Scene portrait…**.
+The portrait is a rigged scene with textures, clips and hair. Save it as a
+project. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.
+
+Choose **Sculpt** and a region. Reset restores only unlocked controls in that
+region. Apply to Scene commits the proposed values together. Use Undo to
+restore the prior state. The foundation has 26 independent 0–1 sculpt weights
+plus cranial depth in millimetres. The newest weights are grouped as follows.
+
+| Region | Controls |
+|---|---|
+| Eyes | Eye alignment, Brow relief, Upper lid drape, Lower lid contour, Inner corner taper, Upper lid fold, Outer corner softness, Upper lid cushion |
+| Nose | Tip projection, Nostril rims |
+| Cheeks | Nose to cheek, Lower lid to cheek |
+| Profile | Forehead arc |
+
+Photo fit, expression keys, iris and lip finish, age, skin tone, hair controls,
+gaze, lights and views remain separate. The photo-fit section appears first on
+previously fitted characters. Return to Sculpt for the regional weights. Earlier
+portrait projects retain their own controls. Each optional group requires its
+complete shape set. The current template is local to this build. A missing,
+damaged or different master cannot start a new Iona copy.
+
+### Automation
+
+Use MCP `scene_new` with `{"template":"iona"}` in a fresh session.
+Use `character_studio_inspect` with `{"character":"Iona"}`. The response
+`state.face.sculpt` lists names, regions, ranges and base weights.
+Use `character_studio_review` with
+`{"character":"Iona","weights":{"Upper lid cushion":0.8,"Lower lid to cheek":0.9}}`.
+Review the changes before sending the returned checkpoint to
+`character_studio_apply` with `accept:true`. To save, choose a fresh project path.
+
+For a script, invoke the bundled CLI with `script run edit.py --template iona
+--output Study.macpoly --allow tools.run`. Use `--project PATH` instead of
+`--template iona` to edit a prior project. The same starting option works with
+the other script languages as well. The example uses Python.
+
+```python
+import macpoly
+with macpoly.script("Lid study", needs=["tools.run"]) as scene:
+    scene.tools.character_studio_edit(
+        character="Iona", weights={"Upper lid cushion": .8, "Lower lid to cheek": .9})
+```
+
+### Local reproduction
+
+The versioned master is the approved Eye Volume project. Its content fingerprint
+is checked when creating the untitled document. Only the private local package
+contains the large asset. Run the packaging script with an unused output path.
+The standalone CLI can also find the asset when placed beside MacPoly.app.
+
+```sh
+bash Scripts/Iona/package-foundation.sh "$P/MacPoly.app" "$MASTER" "$KIT/MacPoly.app"
+bash Scripts/Iona/build.sh foundation
+.build/foundation "$MASTER" "$GAZE/Iona.macpoly" "$WING" "$NEW" Kenji Priya Evan Amara
+```
+
+`$WING` holds the saved registered subjects, each at `NAME/NAME.macpoly`.
+`$GAZE` contains the neutral comparison project. Use an empty directory for
+`$NEW`. The transfer is an offline release tool for this matching topology. Arbitrary meshes require separate registration. It preserves each subject's photo shapes,
+pigmentation, mouth assembly, rig, motion and groom. It adds the missing
+sculpts, transfers changes in the registered skin maps, reattaches the new
+lash fans to the triangle beneath each root, and creates matching front and
+profile takes using the subject's own motion. Every output is reopened and
+checked against its in-memory scene hash. Keep the original Iona project as
+the fifth portrait.
+
+For the focused check below, put the check executable beside the packaged
+MacPoly.app, or provide the template in `CharacterStudio/Iona.macpoly` beside
+the executable. Use `--foundation` as the final argument to both commands.
+The native check takes the master path and a scratch directory, the Python
+comparison takes the bundled CLI path and the resulting `native.macpoly`.
+
+For a separate launch check, compile `Foundation/StarterCheck.swift` with the
+same testable app flags as PortraitCheck.swift. Place the master in
+`CharacterStudio/Iona.macpoly` next to the executable. Run without arguments
+with `MACPOLY_OFFSCREEN=1`, `MACPOLY_ISOLATED_DEFAULTS=1` and isolated
+`HOME`, `CFFIXED_USER_HOME` and `MACPOLY_RECOVERY_DIR` scratch paths. It presses
+New Iona through accessibility and checks the new untitled document, original
+scene, content fingerprint and sculpt sheet.
+
 ## Master portrait
 
 The approved master is a byte-for-byte copy of the approved Iona Profile project (semantic hash `61c4d1214bbd9f9056c1e5ea174d640298cad92b14a96a0511d8b5af47a25c21`). Keep that copy untouched. Work in a second copy called **Iona Working.macpoly**. The earlier draft cannot rebuild the finished portrait, including its skinned hair, eye placement and complexion.
@@ -380,3 +468,511 @@ Use the same weight operation through MCP `shape_key_set_weight` with
 Python script with permission `tools.run` and
 `scene.tools.shape_key_set_weight(object="Iona", shape_key="Nostril roll", weight=0.35)`.
 Repeat with `Upper cheek blend` for the second control.
+
+### Iona eye study
+
+Start with the blonde Iona scene from the nostril and upper cheek pass, with
+**Light • Studio** active. Use the 39,170-vertex master before strand brows
+and optical geometry. Set SOURCE to the package and OUTPUT to a new folder.
+
+```sh
+set -eu
+bash Scripts/Iona/build.sh gaze
+bash Scripts/Iona/build.sh gazeshots
+mkdir -p "$OUTPUT"
+.build/gazepass "$SOURCE" "$OUTPUT/Iona.macpoly"
+for stage in Before After; do
+    project="$SOURCE"
+    if [ "$stage" = After ]; then project="$OUTPUT/Iona.macpoly"; fi
+    for view in 0 1 2; do
+        .build/gazeshots "$project" "$OUTPUT/$stage" "$view" 768 960 28 24
+    done
+    .build/gazeshots "$project" "$OUTPUT/$stage" 4 960 480 32 24
+done
+.build/gazeshots "$OUTPUT/Iona.macpoly" "$OUTPUT/arc" 3 400 500 12 $(seq 24 2 82)
+```
+
+The front, 42° and 90° cameras use the head frame at frame 24. The arc is
+keyed on camera 14. The comparison renderer creates the same cameras in
+memory for the original scene. The fit keeps the existing eye centers and
+wraps the outer lids back toward the globe. Brow hairs follow their skin
+triangles and the corneal and tear layers inherit the motion of the eye and
+lid keys. The source photos informed the proportions and are not required
+to run the pass.
+
+On **Iona → Shape Keys**, try **Lid contour**, **Orbital fold**, **Iris
+scale**, **Lash curl**, **Canthal tilt** and **Orbital support** between 0
+and 1. They use the same MCP and script weight operation as above. To see
+the exact earlier version, open the original package. Setting weights to
+zero retains the new surfaces and their materials.
+
+### Regional sculpting
+
+Open the saved project. Choose File → Character Studio → Scene portrait → Sculpt.
+Select Eyes, Nose, Cheeks or Profile to work with that region, or All to see
+every available control. The camera initially follows the project's active
+camera. Lock a slider before using Reset unlocked. Reset applies only to
+the displayed region and leaves the other regions and photo fit alone.
+Apply to Scene commits the whole edit with one undo. The filter and locks
+are temporary editing aids. Older projects show only their available groups.
+
+For automation use `character_studio_inspect` to read the original weights.
+For example, review `{"character":"Iona","weights":{"Orbital support":0.85,"Upper cheek blend":0.77}}`
+with `character_studio_review`, then approve with `character_studio_apply`.
+A script can call `scene.tools.character_studio_edit(character="Iona", weights={"Orbital support":.85, "Upper cheek blend":.77})`.
+For a selective reset send the original weights only for the unlocked
+shapes in the region. Omitted keys keep their values. Both use the existing
+named weights interface. Run both portrait checks above with `--regions`
+on the eye study project to compare the saved edits.
+
+### Three views
+
+Choose **File → Character Studio… → Scene portrait… → Three views**.
+Click a thumbnail to enlarge the front, three-quarter or profile shot.
+They follow the same frame, expression and pending edits. **Original**
+compares against the saved appearance. **Path trace** refines only the
+large picture. Choosing another camera leaves the three-view layout.
+This changes neither the scene’s active camera nor the timeline.
+
+The panel uses the complete Gaze front, three-quarter and profile rig
+(11–13), falling back to Face, Three quarter and Profile (01–03). If a
+set is incomplete or ambiguous, the regular camera picker still works.
+
+For MCP, use `render_frame` for each camera. For the same three images
+from a Python script with `tools.run` on the current project copy, use
+
+```python
+for name in ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]:
+    shot = scene.tools.render_frame(camera=name, clip="Light • Studio", frame=24,
+                                    width=512, height=640, samples=4, include_base64_image=True)
+    png = shot.pictures[0].data
+```
+
+Use the scene’s clip, camera names and frame. MCP spells the last setting
+`includeBase64Image`. To compare a variation, apply it on a scratch copy.
+Run PortraitCheck with `--angles` and give check-portrait.py the same
+source project, the capture directory and `--angles`. The check uses
+ffmpeg to compare decoded RGB for all three views.
+
+### Iris color
+
+On the optical Iona portraits, open **Scene portrait → Appearance → Iris color**.
+Pick one of the six swatches or click the color well for a custom tint.
+The arrow recalls the color at the start of the edit. The iris lock also
+protects against **Restore saved values**. Original shows the starting color.
+The two irises share the same material. The color affects its base and
+scattered light together, leaving the mapped fibers, pupil, cornea, eye
+whites, skin, hair and motion intact. A custom shader, independent emission,
+shared material or keyed or driven pigment makes this control unavailable.
+
+Read `state.face.irisColor` from `character_studio_inspect`. When present,
+pass a linear RGB triplet in 0–1 to `character_studio_review` as
+`"irisColor":[0.204,0.144,0.052]` for Hazel, then use `character_studio_apply`
+with the returned checkpoint. In Python the equivalent is
+`scene.tools.character_studio_edit(character="Iona", iris_color=(.204,.144,.052))`.
+Omit the setting to keep the current color. The material itself stores
+the result. No new scene version is required. Run both Iona portrait
+checks with `--iris` to compare the saved scene and exercise refusal cases.
+
+### Strand density and finish
+
+In **Scene portrait → Hair**, a fitted strand portrait can grow more fine
+hairs around each combed guide. **Density** sets the number of children
+per guide. **Grouping** gathers their ends and **Flyaways** adds individual
+variation. **Luster** changes both the raster roughness and the fiber
+response in the path tracer. The **Silky** preset adjusts the four values
+together. **Restore** recalls the saved hair settings. Original, Three
+views and Apply to Scene work as for sculpting.
+
+These controls use the fitted hair’s native groom. They leave the roots,
+guide paths, underlying mesh, rig and wind curves intact. The estimate
+assumes full guide density. An ordinary viewport may thin the display.
+The maximum child count follows the current guide and segment budget.
+Custom shader or animated roughness edits must be resolved before changing
+Luster. The Hair panel does not appear for older ribbon-only projects.
+
+In MCP read `state.face` with `character_studio_inspect`. Check
+`hairGuideCount` and `hairMaxChildren`, then use `character_studio_review`
+and `character_studio_apply`. Silky uses `hairChildren` 5 (capped by
+the guide limit), `hairClump` 0.625, `hairFlyaways` 0.06 and `hairLuster`
+0.65. In Python on the strand master use
+`scene.tools.character_studio_edit(character="Iona", hair_children=5, hair_clump=.625, hair_flyaways=.06, hair_luster=.65)`.
+Omit any field to keep its current value. Grouping and Flyaways take 0–1,
+Luster takes −1 to +1. Run the two portrait checks with `--strands`.
+
+### Root and tip tint
+
+In **Scene portrait → Hair**, choose separate **Roots** and **Tips** colors,
+start from **Honey** or **Copper**, or **Clear tint**. The gradient filters
+the current strand palette. White leaves the original color visible.
+Moving the hair, changing its density or adding silver with Age keeps the
+gradient attached. All fitted hair slots use the same small texture, with
+V running from zero at each root to one at the tip. Clear removes the
+bindings and leaves the image available for reuse. The controls become
+unavailable on an artist-modified binding, a custom texture or shader, or
+materials shared with other objects.
+
+On a supported portrait, `character_studio_inspect` returns `hairRoots`
+and `hairTips` under `state.face`. Both are sRGB hex colors. In MCP use
+`character_studio_review` with `"hairRoots":"#B1937C","hairTips":"#FFF3E1"`
+then `character_studio_apply` for Honey. In Python use
+`scene.tools.character_studio_edit(character="Iona", hair_roots="#B1937C", hair_tips="#FFF3E1")`.
+Omit an endpoint to preserve it, or set both to `#FFFFFF` to clear.
+Use both portrait checks with `--tint` on an untinted strand portrait.
+
+### Sculpt inspection
+
+In **Scene portrait**, use **Hide hair** to check the head silhouette or
+**Clay** to inspect the lips, scalp and skin in the shot's lighting.
+Combine them with **Three views**, **Original**, or **Path trace**.
+Clay keeps the eyes and brows visible for orientation. These switches
+affect only the previews. Applying a sculpt while inspecting it leaves
+the saved hair and materials intact.
+
+Use MCP `render_frame` with `"portraitCharacter":"Iona"` and
+`"portraitMode":"bareClay"`. Use `bare` for hidden hair alone or `clay`
+to keep the hair. Specify the same camera, clip and frame in each call.
+In a Python script with `tools.run`:
+
+```python
+view = scene.tools.render_frame(
+    portrait_character="Iona", portrait_mode="bareClay",
+    camera="11   Gaze front", clip="Light • Studio", frame=24,
+    width=512, height=640, samples=4, include_base64_image=True)
+```
+
+This requires the calibrated portrait and fitted hair. An ambiguous or
+unsupported character is refused. Run the offscreen portrait check with
+`--inspection`, followed by `check-portrait.py CLI PROJECT OUTPUT --inspection`
+using the same input and output folder to compare the three views.
+
+### Sculpt pins
+
+Open **Scene portrait → Sculpt** and turn on **Pins**. Click a pin to
+focus its controls. Drag left to reduce the shape or right to increase it.
+A 120-point drag covers the full range. Release to review the change.
+The two handles on a paired feature edit one shape. Locks protect the
+same values as the sliders. **Original** hides pins while comparing.
+
+Pins follow the posed mesh under the active camera. They mark jaw contour,
+lip and nose projection, cheek contour, orbital support and iris scale
+where those calibrated shapes exist. The far-side twin drops out when
+turning the head. These are editing guides and can appear over a lock of
+hair. **Hide hair** clears the silhouette.
+
+A 60-point left drag from a full cheek is equivalent to a
+`character_studio_review` with `"character":"Iona","weights":{"Cheek contour":0.5}`,
+then `character_studio_apply` with the reviewed checkpoint and consent.
+For scripting use `scene.tools.character_studio_edit(character="Iona",
+weights={"Cheek contour":0.5})` with `tools.run`. Run `PortraitCheck` and
+`check-portrait.py` with `--pins` on the full cheek starting project.
+
+### Expression keys
+
+In **Scene portrait → Portrait controls → Expression**, choose a frame in
+the active clip. Adjust the sliders, move to another frame and repeat.
+The diamond marks a staged slider at this frame. Undo its proposed change
+with the adjacent arrow, or use **Discard all** to drop all staged
+expression keys. **Original** previews the unedited shot. **Apply to Scene**
+writes the reviewed changes as one undo step.
+
+An edit keys all moving axes of that slider at the chosen frame. A key
+already present there keeps its identity and interpolation. Existing
+animation between keys follows the edited curve. Rest values and other
+clips are preserved. This panel requires an unlayered shot and skips
+driver-controlled sliders. Authored shape weights still contribute to
+the final expression.
+
+Use `face_slider_edit` with `action="move"`, a clip and frame, and
+`keyOnly=true` for the same behavior in MCP. The `keyed` result describes
+the authored position, while `sliders` shows the resting value. Omit
+`keyOnly` for the original behavior that updates the rest value too.
+In a local script using `tools.run`:
+
+```python
+for f, x, y in [(61, .03, .78), (80, -.11, .42)]:
+    scene.tools.face_slider_edit(
+        object="Iona", action="move", slider="Smile",
+        clip="Light • Studio", frame=f, x=x, y=y, key_only=True)
+```
+
+Run the native and automation portrait checks with `--expression`
+on the same Light • Studio project. The fixture uses existing keys
+so their IDs are the same in independent saves.
+
+### Gaze and glance
+
+In **Scene portrait → Gaze**, click or drag to aim both eyes in the
+character's front view. Right and up are positive. Use **Center** to
+stage zero or adjust either slider for precision. The portrait must
+have a single undriven two-axis Look control and an editable, unlayered
+clip. Scrub to an arrival frame before aiming.
+
+For the first glance on a take, choose **Make a glance**. The eyes leave
+their resting direction about 100 ms before arrival, hold for 200 ms
+and return in about 130 ms. Times round to whole frames, with at least
+one frame per segment. Four ordinary editable keys appear on each axis.
+Jump to a staged frame to adjust it, use **Discard gaze** to remove just
+the pending eye changes, or **Apply to Scene** to save all staged edits
+in one undo step. The template requires room on the timeline and no prior
+keys for this slider in the clip. For an already animated gaze, edit
+individual frames using the same pad or the key-only move command.
+
+MCP and scripts use `face_slider_edit`. For example, run this with
+`tools.run` permission on a copy of Iona.
+
+```python
+scene.tools.face_slider_edit(
+    action="glance", object="Iona", slider="Look", clip="Light • Studio",
+    frame=48, x=.58, y=.21)
+```
+
+At 30 fps this keys frames 45, 48, 54 and 58. The response includes
+`frames`. The native and automation portrait checks accept `--gaze`.
+They compare curve values and timing because the new keys have unique IDs.
+
+### Light comparisons
+
+In Scene portrait use **Studio**, **Sun** or **Side** under View to
+compare the same expression and camera under three light setups. **Scene**
+restores the take's own lighting. The rig uses authored intensity keys from
+**Light • Studio**, **Light • Sun** and **Light • Side**. All three
+studies and the target take need a matching set of static lamp intensity
+tracks. Duplicates, animation on those intensities, missing tracks and
+layered takes are unsupported. The light buttons are hidden if the set
+does not match. Other animated properties, including the camera and gaze,
+stay on the current take. Neither Apply to Scene nor undo saves a preview
+light choice. To edit lights use the scene's own lamp tracks.
+
+In MCP `render_frame` supply `portraitCharacter`, `clip` and
+`portraitLighting` with `studio`, `sun` or `side`. The choice can be
+combined with `portraitMode` for clay or hair inspection. Omit `viewLight`.
+For a local script with `tools.run` permission, the equivalent call is
+
+```python
+scene.tools.render_frame(
+    camera="11   Gaze front", clip="Light • Studio", frame=48,
+    portrait_character="Iona", portrait_lighting="sun",
+    width=512, height=640, samples=4)
+```
+
+Run both portrait checks with `--lighting` on the project from
+`--gaze`. The checks compare the same frame and camera in Studio,
+MCP and scripting, and verify that editing the lips in Sun keeps
+the original lighting and performance when reopened.
+
+### Reviewed frames
+
+In Scene portrait, scrub to a few frames. A filmstrip of frame numbers
+appears under the frame slider. Click a number to return to a recent frame
+with exactly the current edits, camera, lights and display options. Reuse
+is limited to twelve preview images within one open portrait. Three views
+use three slots. At most two distinct edits involving material, photo
+or depth data stay in the cache. Closing the portrait releases the history.
+The strip saves no new animation.
+
+To inspect the same frames in automation, use `render_frame` or
+`scene.tools.render_frame` with the take, frame and camera. These requests
+do not access the app’s private image cache. The portrait checks accept
+`--review` with the gaze project to compare frames 45, 48 and 58 in both
+directions, check cache isolation and apply a cheek edit.
+
+### Orbit inspection
+
+In a fitted Iona portrait, press Orbit in View. Drag the image to turn or
+tilt the camera after release. Turn ranges from −180° to 180°, elevation
+from −50° to 50°. Positive elevation looks down. Zoom moves the camera
+toward the head by dividing the initial viewing distance by 0.65 to 2.5.
+Reset returns to the front. Exit orbit restores the camera selected before
+entering. Selecting Three views leaves orbit. These inspection controls
+leave the authored cameras, lights and animation intact.
+
+Orbit needs matching static Gaze front and Gaze profile cameras aimed
+at the same point. It can be combined with Hide hair, Clay and lighting
+previews. For MCP use `render_frame` with `portraitCharacter`, `camera`
+set to `11   Gaze front`, an explicit `clip`, and one or more of
+`portraitYaw`, `portraitPitch` and `portraitZoom`. In Python, for example,
+
+```python
+image = scene.tools.render_frame(
+    portrait_character="Iona", clip="Light • Studio", camera="11   Gaze front",
+    frame=48, portrait_mode="bare", portrait_yaw=-34, portrait_pitch=12,
+    portrait_zoom=1.28, samples=4, width=512, height=640, include_base64_image=True)
+```
+
+Use `--turn` with both portrait checks on the gaze project to compare the
+front and two opposite elevations. Only the native host keeps a camera
+selection between calls.
+
+### Strand light check
+
+The quick renderer estimates the average light across thin curved fibers
+with Hair roughness. U runs around each guide and V runs along it. This is
+an approximation at small screen sizes. It leaves the authored color,
+groom geometry, guide motion and final path tracer untouched. The strand
+controls apply in Scene portrait, `character_studio_review` and
+`scene.tools.character_studio_edit`.
+
+Run both `--lighting` checks on the same Iona glance project. To compare
+the old and new preview under all three lighting presets, use
+
+```sh
+python3 Scripts/Iona/check-strand-light.py old-light new-light old-review/Review-48-render.png
+```
+
+Use the original hair-hidden frame from `--review`. The measurement checks
+the parting at 512 × 640, with the face stationary between the old and new
+renders. It compares luma to four neighboring pixels, checks brightness and
+compares eye, mouth and hair-hidden controls. It is specific to this camera
+and fixture. Start new Quick sequences after changing the raster renderer.
+
+### Exact face values
+
+Click a gold number beside a sculpt or photo weight to enter a percentage,
+including fractions. Cranial depth takes millimeters. Press Return or Set
+to review it, or Escape to discard the number. Values outside the displayed
+range leave the face untouched. Locking the control, changing region or
+choosing Original dismisses an unfinished number. Apply to Scene uses the
+last confirmed preview.
+
+A weight of 70.125% corresponds to `0.70125` in the `weights` dictionary
+on `character_studio_edit` and `scene.tools.character_studio_edit`.
+Use `cranialDepthMM` or the Python argument `cranial_depth_mm` for depth
+in millimeters. Use `--numbers` in both portrait checks with the gaze
+project to compare a precise cheek edit, including save and reopen.
+
+### Lip finish
+
+In Scene portrait → Appearance, Lip tint goes from pale to rose and Lip
+gloss from matte to glossy. These are relative adjustments. Zero returns
+to the underlying pigment and roughness, including any Skin Tone changes.
+The lock protects each slider from direct edits and resets in this
+session. The face atlas, lip grooves, smile curves and skin weights stay
+intact. The controls require independent textured lips with a separate
+color map, a normal map and unanimated color and roughness. Materials
+with a custom shader are left alone.
+
+Use `character_studio_review` with `lipTint` and `lipGloss`, or script with
+`scene.tools.character_studio_edit(character="Iona", lip_tint=.68, lip_gloss=.55)`.
+The tool range is −1 to 1, corresponding to −100 to +100 in the panel.
+Omit a value to preserve it. Both portrait checks accept `--lips` on
+the glance study. They compare editable packages, material isolation,
+locks, rejected settings, history and restoration after reopening.
+
+### Portrait finishing
+
+Open the fitted project and choose **File → Character Studio → Scene
+portrait → Path trace**. The large preview uses 32 samples, three bounces
+and a 640 × 800 frame. Select **1024 × 1280** to trace the larger picture,
+then **Save PNG** to save the displayed result. These settings belong
+to the current inspection. The scene, Quick previews, thumbnails, EXR
+outputs, sequence renderer and checkpoints stay unchanged.
+
+| Studio | MCP `render_frame` field `portraitFinish` | Python `portrait_finish` | Denoiser | Display |
+| --- | --- | --- | --- | --- |
+| Native | omit | omit | MacPoly | Scene |
+| OIDN | `oidn` | `"oidn"` | Open Image Denoise RT | Scene |
+| AgX | `agx` | `"agx"` | MacPoly | OpenColorIO AgX |
+| Both | `oidnAgx` | `"oidnAgx"` | Open Image Denoise RT | OpenColorIO AgX |
+
+The optional runtime uses the local macOS Blender 5.3 distribution at
+`/Applications/Blender.app`. It starts its isolated Python 3.13 interpreter
+to use the included OIDN 2 CPU library and PyOpenColorIO with the bundled
+AgX configuration. Blender itself does not launch. Only temporary float
+planes, image dimensions and exposure are shared with the worker. The
+worker has no project, user code or custom configuration input. MacPoly
+does not download or redistribute the runtime. Select Native if absent.
+
+OIDN receives the full noisy HDR frame and its matching noisy linear
+albedo and world-normal guides before display or glow. The OCIO path uses
+linear Rec.709, applies the shot's exposure once and outputs AgX for sRGB
+instead of the scene tone mapper. Disable custom film color, grading,
+grain, vignette, glare and chromatic aberration when choosing AgX.
+These finishes support opaque whole Metal stills up to 2.5 megapixels,
+with denoising on, at least two samples and no shutter or AOV export.
+Use a scene without an active compositor for matching automation.
+
+```python
+from pathlib import Path
+import macpoly
+
+with macpoly.script("Studio portrait", needs=["tools.run"]) as scene:
+    shot = scene.tools.render_frame(
+        engine="pathtracer", camera="11   Gaze front", clip="Light • Studio",
+        frame=48, width=1024, height=1280, spp=32, bounces=3,
+        denoise=True, portrait_finish="oidnAgx", include_base64_image=True)
+    Path("Iona.png").write_bytes(shot.pictures[0].data)
+```
+
+On the editable gaze or lip study use `--film` with PortraitCheck.swift
+and check-portrait.py. This checks the combined finish on the same
+hair-hidden frame at 640 × 800 through Studio, MCP and Python, including
+reset and unsupported requests. Use the source project and the capture
+directory as the final two paths for the Python check.
+
+Run the isolated gray-patch, noise, invalid-input and cancellation controls
+from the project root after building testable Debug products.
+
+```bash
+P="$PWD/.build/DD/Build/Products/Debug"
+xcrun swiftc -j 2 -swift-version 5 -O -target arm64-apple-macos15.0 \
+    -I "$P" -I Sources/PolyGeometry/include -L "$P" Scripts/Iona/CheckFilm.swift \
+    -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore \
+    -lPolyGeometry -lc++ -lz -o .build/check-film
+.build/check-film
+```
+
+### Directional hair lighting
+
+Use Scene portrait → Path trace with hair visible. The shared Metal path
+tracer uses the existing Hair materials in Studio, MCP and scripts. Compare
+the same camera, clip, frame, exposure, sample count and finish before
+changing the strand tint. In particular, lightening Roots changes the
+pigment as well as the colour of the shadow. Keep a separate project for
+that comparison. Quick preview still uses its own shading.
+
+The controls in `PathTraceTileTests` integrate the direct response over a
+white environment, check the two UV triangles, measure one and two strand
+crossings and put a cutout or an opaque blocker on either side. See
+[Portrait lighting](../Portrait/README.md#lighting-and-costs) for limits.
+
+### Curved strands
+
+With the hair visible, choose Scene portrait → Path trace. The same geometry
+is automatic in MCP `render_frame` and Python `scene.tools.render_frame`
+with `engine="pathtracer"` on Metal. For the blonde comparison use frame
+48 of Light • Studio, the front camera, 1024 × 1280, 32 samples, 3 bounces
+and OIDN + AgX. The optional +1 EV review is a separate display exposure.
+
+The renderer reconstructs round Bézier segments from the evaluated groom
+and its skinned filament base. The guide roots, animation, scalp attachments
+and mesh remain editable. The generated scalp attachment triangles locate
+roots and are omitted from this strand pass. Each control ring sets a point
+on the curve. Its perimeter sets the circular diameter, matching average
+width. Longitudinal V and material boundaries follow the original spans.
+
+The taper controls shadow transmission and the coloured return. A thin
+tip lets more light through. The surface highlight follows the strand
+direction and narrows with lower Hair roughness. This approximation uses
+the radius in groom space. Use Scene portrait to edit the fine layer's
+clumping, flyaways and luster. MCP `character_studio_edit` and Python
+`scene.tools.character_studio_edit` accept `hair_clump`, `hair_flyaways`
+and `hair_luster`. The lower-wave Iona study uses 0.57, 0.026 and 0.8
+respectively. Its swept base and combed guides are stored in the project.
+
+Use an opaque Hair material on every slot, with either plain colour or the
+Studio strand tint. Custom maps, painted point attributes, incompatible
+geometry and mixed surface materials keep their triangle representation.
+This does not convert arbitrary imported tubes. Quick preview, CPU tracing
+and mesh export continue to use the original geometry.
+
+`PathTraceTileTests/testRoundStrandGeometryAndFallback` checks continuity,
+taper, changing material slots, an off-chord Metal hit and rejection of
+incompatible layouts. Renderer revisions prevent reuse of older hair tiles.
+
+For a matched hair-visible check use `--curves` in place of `--film`
+with both PortraitCheck.swift and check-portrait.py on the same blonde
+project. The Swift check saves the 640 × 800 frame and resets the finish.
+The second check validates rejected settings, then compares each channel
+of the MCP and Python renders to that native frame. Use a fresh output
+directory. Both checks read the document without saving over it.

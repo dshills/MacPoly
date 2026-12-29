@@ -68,6 +68,37 @@ public extension MetalPathTracer {
 }
 
 extension MetalPathTracer {
+    /// Full, opaque stills only. External filters see linear RGB, never an
+    /// already tone-mapped PNG. Existing delivery and recovery stay native.
+    public func renderPortrait(packet: RenderPacket, width: Int, height: Int,
+                               settings: PathTracerSettings, finish: PortraitFinish,
+                               isCancelled: @escaping @Sendable () -> Bool = { false }) throws -> PathTraceOutput {
+        let start = Date()
+        try PortraitFinish.validate(width: width, height: height, settings: settings)
+        try finish.prepare(packet)
+        guard device.supportsRaytracing else { throw PolyMetalError.unsupportedFeature("Metal tracing required.") }
+        let plan = LargePicturePlan(width: width, height: height)
+        var linear = [SIMD4<Float>](), bytes = [UInt8]()
+        do {
+            try traceStrips(packet: packet, plan: plan, settings: settings.focused(by: packet.activeCamera),
+                            nextCameraViewProjMatrix: nil, isCancelled: isCancelled, useOIDN: finish.denoise) { rows in
+                if finish.display { linear += rows.linear } else { bytes += rows.rgba8 }
+            }
+        } catch let failure as TraceBatchFailure {
+            forgetUploads()
+            throw failure
+        }
+        if finish.display {
+            bytes = try PortraitFilm.agx(linear, width: width, height: height,
+                                         stops: packet.environment.exposureStops, cancelled: isCancelled)
+        }
+        guard !isCancelled() else { throw CancellationError() }
+        let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: bytes, width: width, height: height, transparentBackground: false)
+        return PathTraceOutput(width: width, height: height, samplesRendered: settings.samplesPerPixel,
+                               pngData: png, rgba8SRGBBytes: bytes, aovs: nil,
+                               renderTimeMilliseconds: Date().timeIntervalSince(start) * 1000, usedHardwareRayTracing: true)
+    }
+
     /// An ordinary picture, traced in two halves and cleaned by the noise they show, like a large one.
     func renderCleaned(
         packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool, forRender: Bool,
@@ -323,13 +354,13 @@ extension MetalPathTracer {
     private func traceStrips(
         packet: RenderPacket, plan: LargePicturePlan, settings: PathTracerSettings, forRender: Bool = true, nextCameraViewProjMatrix: simd_float4x4?,
         isCancelled: @escaping @Sendable () -> Bool, progress: (Double) -> Void = { _ in }, keepsPlain: Bool = false,
-        halves: (FilmHalf, FilmHalf, Float) -> Void = { _, _, _ in }, consume: @escaping (LargePictureRows) throws -> Void
+        useOIDN: Bool = false, halves: (FilmHalf, FilmHalf, Float) -> Void = { _, _, _ in }, consume: @escaping (LargePictureRows) throws -> Void
     ) throws {
         let recovery = TraceRecovery(wait: recoveryWait)
         let prepared = try prepareScene(packet: packet, forRender: forRender, recovery: recovery, isCancelled: isCancelled)
         let tracer = HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings,
                                 transparent: plan.transparentBackground || (packet.environment.preset == .transparent && forRender),
-                                nextCamera: nextCameraViewProjMatrix, recovery: recovery)
+                                nextCamera: nextCameraViewProjMatrix, recovery: recovery, guideThroughClear: useOIDN)
         let lens = LensStrips(tracer: self, packet: packet, plan: plan, glow: SceneGlow(packet, settings), keepsPlain: keepsPlain,
                               transparent: tracer.transparent, hasInk: prepared.maps.hasInk, forRender: forRender,
                               recovery: recovery, isCancelled: isCancelled, output: consume)
@@ -387,7 +418,12 @@ extension MetalPathTracer {
             }
         }
         if let whole {
-            try clean(FilmScale(whole.0, whole.1)).append(whole.0, whole.1, isCancelled: isCancelled)
+            if useOIDN {
+                try finished(PortraitFilm.denoised(whole.0, whole.1, share: share, width: plan.width,
+                                                  height: plan.height, cancelled: isCancelled))
+            } else {
+                try clean(FilmScale(whole.0, whole.1)).append(whole.0, whole.1, isCancelled: isCancelled)
+            }
         }
     }
 }
@@ -445,6 +481,7 @@ private struct HalfTracer {
     let recovery: TraceRecovery
     /// The camera and light limit of a picture in tiles.
     var tiles: PathTraceTilePlan?
+    var guideThroughClear = false
 
     /// Brightness and distance of a picture of this size, from a small version of it.
     func scale(of film: SIMD2<Int>, isCancelled: @escaping @Sendable () -> Bool) throws -> FilmScale {
@@ -484,6 +521,7 @@ private struct HalfTracer {
             maxBounces: max(1, min(16, settings.maxBounces)), apertureFStop: settings.apertureFStop, focusDistance: settings.focusDistance,
             transparentBackground: transparent, seed: 0x9E37_79B9, motionBlurShutter: settings.motionBlurShutter,
             nextCameraViewProjMatrix: nextCamera)
+        uniforms.sampling.w = guideThroughClear ? 1 : 0
         uniforms.cameraWorld.w = settings.bounceLimit(at: packet.environment.exposureStops)
         uniforms.tileInfo = SIMD4(UInt32(left), UInt32(top), UInt32(film.x), UInt32(film.y))
         if let tiles {

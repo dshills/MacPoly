@@ -476,7 +476,7 @@ extension MCPToolRegistry {
                     enumValues: StudioCharacter.DynamicsPreset.allCases.map(\.rawValue)),
                 "portraitStudy": .object([
                     "type": .array([.string("boolean"), .string("null")]),
-                    "description": .string("Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9. False or null clears the sculpt and these two depths.")
+                    "description": .string("Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9, or 10 with strandHair. False or null clears the sculpt and these two depths.")
                 ]),
                 "portraitMaterials": .object([
                     "type": .array([.string("boolean"), .string("null")]),
@@ -484,7 +484,7 @@ extension MCPToolRegistry {
                 ]),
                 "strandHair": .object([
                     "type": nullable, "additionalProperties": .bool(false),
-                    "description": .string("Windblown strands (version 8) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut."),
+                    "description": .string("Windblown strands (version 8, or 10 with portraitStudy) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut."),
                     "properties": .object([
                         "length": strandControl("Free length from 10 to 78 cm before layering. Default 0.78."),
                         "density": strandControl("Number of strands across the scalp. Default 0.65."),
@@ -642,12 +642,21 @@ extension MCPToolRegistry {
                     "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
+                    "hairRoots": S.string("Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
+                    "hairTips": S.string("Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
+                    "hairChildren": S.integer("Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren."),
+                    "hairClump": S.number("Iona strand portrait only. Group ends together from 0 (open) to 1 (tight)."),
+                    "hairFlyaways": S.number("Iona strand portrait only. Variation along the loose fibers from 0 to 1."),
+                    "hairLuster": S.number("Iona strand portrait only. Relative finish from -1 (matte) to 1 (silky)."),
+                    "lipTint": S.number("Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve."),
+                    "lipGloss": S.number("Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve."),
+                    "irisColor": S.vec3("Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep."),
                     "skinTone": S.number("Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve."),
                     "cranialDepthMM": S.number("Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits."),
                     "heightMeters": S.number("Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin."),
                     "face": S.object(properties: face),
                     "weights": .object(["type": .string("object"), "additionalProperties": S.number("Base weight within this shape key's range."),
-                                        "description": .string("Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.")])
+                                        "description": .string("Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {\"jawOpen\":0.25}.")])
                 ], required: ["character"])),
             MCPToolSchema(name: "character_studio_apply",
                 description: "Apply the last reviewed Character Studio edit as one undo step, only with approval and on the same unchanged project. No replacement settings are accepted.",
@@ -750,8 +759,34 @@ extension MCPToolRegistry {
             var face = MCPToolRegistry.faceState(on: body.id, in: scene)
             if let depth = StudioCranialDepth(in: scene, person: body.id) {
                 let appearance = StudioPortraitAppearance(in: scene, person: body.id)
+                let sculpt = StudioPortraitFoundation.controls(in: keys)
+                face["sculpt"] = .array(sculpt.map { key in
+                    .object(["name": .string(key.name), "region": .string(StudioPortraitFoundation.Region.of(key.name).rawValue),
+                             "min": .double(key.range.lowerBound), "max": .double(key.range.upperBound),
+                             "weight": .double(key.weight)])
+                })
                 face["age"] = .double(appearance.age)
                 face["skinTone"] = .double(appearance.skinTone)
+                if let style = appearance.strands {
+                    face["hairChildren"] = .int(Int64(style.children))
+                    face["hairMaxChildren"] = .int(Int64(style.maxChildren))
+                    face["hairGuideCount"] = .int(Int64(style.guideCount))
+                    face["hairClump"] = .double(style.clump)
+                    face["hairFlyaways"] = .double(style.flyaways)
+                    face["hairLuster"] = .double(style.luster)
+                    if let tint = style.tint {
+                        func text(_ rgb: SIMD3<UInt8>) -> JSONValue {
+                            .string(String(format: "#%02X%02X%02X", Int(rgb.x), Int(rgb.y), Int(rgb.z)))
+                        }
+                        face["hairRoots"] = text(tint.roots)
+                        face["hairTips"] = text(tint.tips)
+                    }
+                }
+                if appearance.hasLipFinish {
+                    face["lipTint"] = .double(appearance.lipTint)
+                    face["lipGloss"] = .double(appearance.lipGloss)
+                }
+                if let iris = appearance.irisColor { face["irisColor"] = .from(iris) }
                 face["cranialDepthMM"] = .double(depth.millimeters)
                 let fitted = Set(StudioPhotoFit.ids(body.id))
                 let offsets = keys.filter { fitted.contains($0.id) }
@@ -816,7 +851,9 @@ extension MCPToolRegistry {
         let scene = await host.readSnapshot()
         do {
             switch tool {
-            case "character_studio_recipe", "character_studio_open", "character_studio_save":
+            case "character_studio_recipe":
+                return try await StudioWork.run { try studioDraft(tool, args, maskSamples: args["maskSamples"]) }
+            case "character_studio_open", "character_studio_save":
                 return try await StudioWork.run { try studioDraft(tool, args) }
             case "character_studio_review_bake":
                 return try await publishReview(StudioWork.run { try prepareBake(args, in: scene) })
@@ -868,6 +905,49 @@ extension MCPToolRegistry {
         return refused(field.isEmpty ? "Check the Studio document format." : "Check the type and size of \(field).")
     }
 
+    func portraitInspection(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        let lighting = args["portraitLighting"]
+        let inspection = args["portraitMode"]
+        let orbiting = ["portraitYaw", "portraitPitch", "portraitZoom"].contains { args[$0] != nil }
+        guard args["portraitCharacter"] != nil || inspection != nil || lighting != nil || orbiting else { return scene }
+        guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil || orbiting else {
+            throw Self.refused("Give portraitCharacter with an inspection, light or orbit setting.")
+        }
+        let figure = try studioFigure(character, in: scene)
+        var copy = scene
+        if let inspection {
+            guard let mode = inspection.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
+                throw Self.refused("Choose bare, clay or bareClay for portraitMode.")
+            }
+            copy = try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
+                                                     hideHair: mode != "clay", clay: mode != "bare")
+        }
+        if let lighting {
+            guard let name = lighting.stringValue, let light = StudioPortraitLighting(rawValue: name),
+                  args["viewLight"] == nil, let take = args["clip"]?.stringValue, !take.isEmpty,
+                  inspection != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                throw Self.refused("Choose a fitted portrait, a clip and studio, sun or side lighting. Omit viewLight.")
+            }
+            let id = try resolveClip(take, in: scene).id
+            copy = try light.preview(in: copy, clipID: id)
+        }
+        if orbiting {
+            guard let view = args["camera"]?.stringValue, let take = args["clip"]?.stringValue, !take.isEmpty,
+                  inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                throw Self.refused("Give a fitted portrait, Gaze front camera and explicit clip.")
+            }
+            func angle(_ name: String, or fallback: Double) throws -> Double {
+                guard let value = args[name] else { return fallback }
+                guard let n = value.doubleValue, n.isFinite else { throw Self.refused("Give a number for " + name + ".") }
+                return n
+            }
+            let orbit = try StudioPortraitOrbit(yaw: angle("portraitYaw", or: 0), pitch: angle("portraitPitch", or: 0),
+                                                zoom: angle("portraitZoom", or: 1))
+            copy = try orbit.preview(in: copy, camera: resolveObject(view, in: scene).id, clipID: resolveClip(take, in: scene).id)
+        }
+        return copy
+    }
+
     private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
         let word = name.lowercased()
         let matches = scene.objectOrder.compactMap { scene.objects[$0] }.filter { object in
@@ -893,10 +973,12 @@ extension MCPToolRegistry {
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
         var photoFit: [ShapeKey]?
+        let lipFinish = args["lipTint"] != nil || args["lipGloss"] != nil
+        let styling = ["hairRoots", "hairTips", "hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
         if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
             guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
                   args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
-                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil else {
+                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling, !lipFinish else {
                 throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
             }
             func photo(_ name: String) throws -> CGImage {
@@ -935,7 +1017,7 @@ extension MCPToolRegistry {
                 commands.append(.setShapeKeyWeight(objectID: id, shapeKeyID: key.id, weight: weight))
             }
         }
-        if args["age"] != nil || args["skinTone"] != nil {
+        if args["age"] != nil || args["skinTone"] != nil || args["irisColor"] != nil || styling || lipFinish {
             guard args["face"] == nil else { throw Self.refused("Review procedural face settings separately.") }
             var look = StudioPortraitAppearance(in: scene, person: id)
             if let input = args["age"] {
@@ -946,6 +1028,60 @@ extension MCPToolRegistry {
                 guard let value = input.doubleValue else { throw Self.refused("Use a numeric skinTone offset.") }
                 look.skinTone = value
             }
+            if lipFinish {
+                guard look.hasLipFinish else {
+                    throw Self.refused("Choose a portrait with a separate mapped lip material without driven color or roughness.")
+                }
+                if let input = args["lipTint"] {
+                    guard let value = input.doubleValue else { throw Self.refused("Use a number for lipTint.") }
+                    look.lipTint = value
+                }
+                if let input = args["lipGloss"] {
+                    guard let value = input.doubleValue else { throw Self.refused("Use a number for lipGloss.") }
+                    look.lipGloss = value
+                }
+            }
+            if let input = args["irisColor"] {
+                guard let rgb = input.vec3Value, input.arrayValue?.count == 3 else {
+                    throw Self.refused("Use three numbers for irisColor.")
+                }
+                look.irisColor = rgb
+            }
+            if styling {
+                guard var style = look.strands else { throw Self.refused("Choose a portrait with fitted strand hair.") }
+                if let input = args["hairChildren"] {
+                    guard let count = input.intValue else { throw Self.refused("Use a whole number for hairChildren.") }
+                    style.children = count
+                }
+                if let input = args["hairClump"] {
+                    guard let clump = input.doubleValue else { throw Self.refused("Use a number for hairClump.") }
+                    style.clump = clump
+                }
+                if let input = args["hairFlyaways"] {
+                    guard let amount = input.doubleValue else { throw Self.refused("Use a number for hairFlyaways.") }
+                    style.flyaways = amount
+                }
+                if let input = args["hairLuster"] {
+                    guard let shine = input.doubleValue else { throw Self.refused("Use a number for hairLuster.") }
+                    style.luster = shine
+                }
+                if args["hairRoots"] != nil || args["hairTips"] != nil {
+                    guard var tint = style.tint else { throw Self.refused("Restore the original hair maps before tinting this portrait.") }
+                    func color(_ name: String, saved: SIMD3<UInt8>) throws -> SIMD3<UInt8> {
+                        guard let input = args[name] else { return saved }
+                        guard let value = input.stringValue, value.utf8.count == 7, value.hasPrefix("#"),
+                              value.dropFirst().allSatisfy(\.isHexDigit),
+                              let code = UInt32(value.dropFirst(), radix: 16) else {
+                            throw Self.refused("Use #RRGGBB for \(name), for example #B28A70.")
+                        }
+                        return SIMD3(UInt8(code >> 16), UInt8((code >> 8) & 255), UInt8(code & 255))
+                    }
+                    tint.roots = try color("hairRoots", saved: tint.roots)
+                    tint.tips = try color("hairTips", saved: tint.tips)
+                    style.tint = tint
+                }
+                look.strands = style
+            }
             commands.append(try look.edit(in: scene, person: id))
         }
         if let input = args["cranialDepthMM"] {
@@ -955,7 +1091,7 @@ extension MCPToolRegistry {
             }
             if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, face or weights to review.") }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.
@@ -1304,7 +1440,8 @@ extension MCPToolRegistry {
         return try StudioCharacter.read(value.encoded())
     }
 
-    private func studioDraft(_ tool: String, _ args: [String: JSONValue]) throws -> MCPToolCallResult {
+    private func studioDraft(_ tool: String, _ args: [String: JSONValue],
+                             maskSamples: JSONValue? = nil) throws -> MCPToolCallResult {
         let draft: StudioCharacter
         switch tool {
         case "character_studio_open":
@@ -1344,7 +1481,7 @@ extension MCPToolRegistry {
             "leftEye": try Self.studioJSON(draft.baseEye(left: true)),
             "rightEye": try Self.studioJSON(draft.baseEye(left: false))
         ]
-        if let request = args["maskSamples"] {
+        if let request = maskSamples {
             guard let samples = request.arrayValue, (1...AnatomyMask.capacity).contains(samples.count) else {
                 throw Self.refused("Provide 1 to \(AnatomyMask.capacity) mask sample locations.")
             }
