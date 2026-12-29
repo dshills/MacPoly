@@ -22,9 +22,9 @@ def inventory(folder):
     return {p.relative_to(folder): digest(p) for p in folder.rglob("*") if p.is_file()}
 
 
-def distribution(values):
+def distribution(values, allow_zero=False):
     data = sorted(values)
-    require(data and all(math.isfinite(v) and v > 0 for v in data), "Invalid timing")
+    require(data and all(math.isfinite(v) and (v >= 0 if allow_zero else v > 0) for v in data), "Invalid timing")
     return dict(samples=len(data), median=median(data), p95=data[math.ceil(.95 * len(data)) - 1],
                 p99=data[math.ceil(.99 * len(data)) - 1], worst=data[-1])
 
@@ -37,13 +37,22 @@ def check_sessions(rows, initial_generation):
     prior = 98
     for block, row in enumerate(rows):
         expected = []
+        frames = []
         for step in range(40):
             index = (step + 7 * block) % 40
             frame, density = index * 7 % 11, 55 + index % 30
             expected.extend([trees(density, frame), trees(prior, frame), trees(density, frame),
                              trees(density, (frame + 4) % 11), trees(density, (frame + 9) % 11)])
+            frames.extend([(frame + 4) % 11, (frame + 9) % 11])
             prior = density
         expected.append(trees(prior, block % 11))
+        require([v["frame"] for v in row["seekStats"]] == frames, "Mismatched seek telemetry")
+        require(math.isfinite(row["hostLoad1m"]) and row["hostLoad1m"] >= 0, "Invalid host load")
+        for wall, stats in zip(row["seekMS"], row["seekStats"]):
+            require(0 <= stats["queueMS"] <= wall and stats["processMS"] > 0, "Invalid CPU or queue time")
+            require(all(stats[k] >= 0 for k in ("meshEvaluations", "meshCacheHits", "displayTriangulations",
+                                               "displayCacheHits", "cachedMeshCount", "estimatedCacheBytes")),
+                    "Negative cache telemetry")
         require(expected == row["counts"], f"Incorrect live or reopened forest in session {block+1}")
         require(row["generation"] == initial_generation + block + 1, "Skipped save generation")
         require(row["peakBytes"] >= row["footprintBytes"] > 0, "Invalid physical footprint")
@@ -51,8 +60,38 @@ def check_sessions(rows, initial_generation):
             require(len(row[label]) == (80 if label == "seekMS" else 40), f"Incomplete {label}")
 
 
+def seek_summary(samples):
+    if not samples:
+        return dict(samples=0)
+    return dict(samples=len(samples), processMS=distribution([s["processMS"] for s in samples]),
+                queueMS=distribution([s["queueMS"] for s in samples], allow_zero=True),
+                meshEvaluationSeeks=sum(s["meshEvaluations"] > 0 for s in samples),
+                triangulationSeeks=sum(s["displayTriangulations"] > 0 for s in samples),
+                minMeshHits=min(s["meshCacheHits"] for s in samples),
+                minDisplayHits=min(s["displayCacheHits"] for s in samples))
+
+
+def seek_evidence(rows):
+    def record(block, offset):
+        row = rows[block]
+        return dict(session=block + 1, step=offset // 2 + 1, hostLoad1m=row["hostLoad1m"],
+                    wallMS=row["seekMS"][offset], **row["seekStats"][offset])
+
+    ranked = sorted(((ms, block, offset) for block, r in enumerate(rows)
+                     for offset, ms in enumerate(r["seekMS"])), reverse=True)
+    high = [(block, offset) for ms, block, offset in ranked if ms > 100]
+    examples = []
+    for _, block, offset in ranked[:5]:
+        # Same edit, frame, and position in the 40-session schedule, across all other periods.
+        repeats = [record(i, offset) for i in range(block % 40, len(rows), 40) if i != block]
+        examples.append(dict(slowest=record(block, offset), repeats=repeats))
+    return dict(over100MS=seek_summary([rows[i]["seekStats"][j] for i, j in high]),
+                slowestFive=examples, hostLoad1mRange=[f(r["hostLoad1m"] for r in rows) for f in (min, max)])
+
+
 def window(rows):
-    return dict(footprintMedianBytes=median(r["footprintBytes"] for r in rows),
+    return dict(seekStats=seek_summary([s for row in rows for s in row["seekStats"]]),
+                footprintMedianBytes=median(r["footprintBytes"] for r in rows),
                 footprintMinBytes=min(r["footprintBytes"] for r in rows),
                 footprintMaxBytes=max(r["footprintBytes"] for r in rows),
                 cacheEndEstimateBytes=rows[-1]["cacheBytes"],
@@ -82,6 +121,7 @@ def report(products, out, sessions):
                   lastPeriodCacheChangeBytes=rows[-1]["cacheBytes"] - rows[-41]["cacheBytes"])
     result = dict(project="Autumn Island", sessions=sessions, editUndoRedoCycles=40 * sessions,
                   staleWritesRefused=sessions, checkedForests=201 * sessions, timings=timings, memory=memory,
+                  seekEvidence=seek_evidence(rows),
                   checks=dict(referenceTrees=860, stableIDs=True, transforms=True, tints=True,
                               countRange=[min(min(r["counts"]) for r in rows), max(max(r["counts"]) for r in rows)],
                               savedGenerations=[rows[0]["generation"], rows[-1]["generation"]],
@@ -89,6 +129,8 @@ def report(products, out, sessions):
                   librarySHA256={lib: digest(products / f"lib{lib}.a") for lib in LIBS},
                   limitations=[
                       "Single CPU process, full evaluations, no display. Transaction timings include evaluation.",
+                      "Process CPU spans all threads and can exceed wall time. Queue time is the last mesh lane start delay.",
+                      "Host load is the one-minute average at each session start. No attribution to specific tasks.",
                       "One warm evaluator across reopens. Each session starts fresh undo history.",
                       "Footprint includes collected timing records and a fixed reference forest after history release.",
                       "Cache and undo estimates differ from physical allocations. Each period covers 40 sessions.",

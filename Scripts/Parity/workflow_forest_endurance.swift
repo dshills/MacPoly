@@ -6,7 +6,7 @@ import PolyEvaluation
 import PolyStorage
 
 private enum Failure: Error {
-    case fixture, memory, history(Int), geometry(Int, Int, Int), save, conflict
+    case fixture, memory, load, history(Int), geometry(Int, Int, Int), save, conflict
 }
 
 private struct Edit {
@@ -28,11 +28,32 @@ private struct Edit {
     }
 }
 
+private struct SeekStats: Encodable {
+    let frame: Int
+    let processMS, queueMS: Double
+    let meshEvaluations, meshCacheHits, displayTriangulations, displayCacheHits: Int
+    let cachedMeshCount, estimatedCacheBytes: Int
+
+    init(frame: Int, cpu: UInt64, stats: EvaluationStats) {
+        self.frame = frame
+        processMS = Double(cpu) / 1e6
+        queueMS = stats.queueWaitMilliseconds
+        meshEvaluations = stats.meshEvaluations
+        meshCacheHits = stats.meshCacheHits
+        displayTriangulations = stats.displayTriangulations
+        displayCacheHits = stats.displayCacheHits
+        cachedMeshCount = stats.cachedMeshCount
+        estimatedCacheBytes = stats.estimatedCacheBytes
+    }
+}
+
 private struct Block: Encodable {
     var editMS: [Double] = []
     var undoMS: [Double] = []
     var redoMS: [Double] = []
     var seekMS: [Double] = []
+    var seekStats: [SeekStats] = []
+    var hostLoad1m = 0.0
     var counts: [Int] = []
     var generation: UInt64 = 0
     var footprintBytes: UInt64 = 0
@@ -107,6 +128,8 @@ private func timed<T>(_ body: () throws -> T) rethrows -> (T, Double) {
         samples.reserveCapacity(sessions)
         for block in 0..<sessions {
             var sample = Block()
+            sample.seekStats.reserveCapacity(80)
+            guard getloadavg(&sample.hostLoad1m, 1) == 1 else { throw Failure.load }
             try autoreleasepool {
                 let history = TransactionHistory(initialSnapshot: scene)
                 func evaluate(_ frame: Int) -> RenderPacket {
@@ -150,7 +173,10 @@ private func timed<T>(_ body: () throws -> T) rethrows -> (T, Double) {
                         sample.redoMS.append(redoMS)
                         sample.counts.append(try inspect(redone, next, frame, cycle))
                         for seek in [(frame + 4) % 11, (frame + 9) % 11] {
+                            let start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
                             let (packet, ms) = timed { evaluate(seek) }
+                            let cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start
+                            sample.seekStats.append(SeekStats(frame: seek, cpu: cpu, stats: packet.stats))
                             sample.seekMS.append(ms)
                             sample.counts.append(try inspect(packet, next, seek, cycle))
                         }
