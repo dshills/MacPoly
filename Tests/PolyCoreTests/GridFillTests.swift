@@ -162,6 +162,62 @@ final class GridFillTests: XCTestCase {
         let quads: [[Int]]
     }
 
+    // The four straight rails bound a twisted bilinear surface. Predict every
+    // corner from grid coordinates, without using Blender or mesh remaps.
+    func testTaperedDuctsIncludingSingleRowAndColumn() throws {
+        var reference: [Cap]?
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_TAPERED_REFERENCE"] {
+            let rows = try JSONDecoder().decode([Cap].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            guard rows.count == 3 else { return XCTFail("Expected three tapered duct openings") }
+            reference = rows
+        }
+        // The last span exceeds Blender's hard limit. Check it analytically.
+        for (index, (w, h)) in [(1, 1499), (999, 1), (5, 251), (1499, 1)].enumerated() {
+            func point(_ x: Int, _ y: Int) -> SIMD3<Double> {
+                let u = Double(x) / Double(w), v = Double(y) / Double(h)
+                return [u + 0.2*v + 0.3*u*v, 1.5*v - 0.2*u, 0.2*u*v + 0.15*v]
+            }
+            var contour = (0..<h).map { point(0, h-$0) }
+            contour += (0..<w).map { point($0, 0) }
+            contour += (0..<h).map { point(w, $0) }
+            contour += (0..<w).map { point(w-$0, h) }
+            let (mesh, edges) = try rim(contour: contour, depth: 2)
+            let original = try mesh.encodeMPMesh().get()
+            XCTAssertThrowsError(try mesh.gridFill(edgeIDs: edges, span: UInt32(w+h)))
+            XCTAssertEqual(try mesh.encodeMPMesh().get(), original)
+            let filled = try mesh.gridFill(edgeIDs: edges.reversed(), span: UInt32(w), simple: false).mesh
+            XCTAssertTrue(filled.validate().isValid)
+            XCTAssertEqual(filled.vertexCount - mesh.vertexCount, (w-1)*(h-1))
+            XCTAssertEqual(filled.edgeCount - mesh.edgeCount, (w-1)*h + (h-1)*w)
+            XCTAssertEqual(filled.faceCount - mesh.faceCount, w*h)
+            let vertices = filled.vertices
+            let positions = vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+            let indices = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) })
+            let corners = filled.corners
+            var quads = [[Int]](), deviation = 0.0
+            for (i, face) in filled.faces.dropFirst(mesh.faceCount).enumerated() {
+                guard face.cornerCount == 4 else { return XCTFail("Expected four corners") }
+                let x = i % w, y = i / w
+                let expected = [point(x, y), point(x+1, y), point(x+1, y+1), point(x, y+1)]
+                let quad = try (0..<4).map { try XCTUnwrap(indices[corners[Int(face.cornerStart) + $0].vertexID]) }
+                quads.append(quad)
+                for k in 0..<4 {
+                    deviation = max(deviation, simd_distance(expected[k], positions[quad[k]]))
+                }
+            }
+            XCTAssertLessThan(deviation, 1e-12, "Tapered \(w) × \(h)")
+            if let reference, index < reference.count {
+                let cap = reference[index]
+                XCTAssertEqual(quads, cap.quads)
+                let added = positions.dropFirst(mesh.vertexCount)
+                XCTAssertEqual(added.count, cap.added.count)
+                let error = zip(added, cap.added).map { simd_distance($0, $1) }.max() ?? 0
+                print("Tapered \(w) × \(h), maximum vertex deviation \(deviation), Blender difference \(error)")
+                XCTAssertLessThan(error, 1e-6)
+            }
+        }
+    }
+
     /// Two duct ends in opposite directions. Their contours are asymmetric
     /// in plan and vary in height. See Scripts/Parity/production_model_grid.py.
     private func duct(_ n: Int, side: Double) throws -> (MeshHandle, Set<UInt64>) {

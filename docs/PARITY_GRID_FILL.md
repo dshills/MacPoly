@@ -75,17 +75,34 @@ mkdir -p .build/parity
 /Applications/Blender.app/Contents/MacOS/Blender -b -t 1 --factory-startup \
   --disable-autoexec --python-exit-code 1 --python Scripts/Parity/production_model_grid.py \
   -- "$PWD/.build/parity/ducts.json"
+/Applications/Blender.app/Contents/MacOS/Blender -b -t 1 --factory-startup \
+  --disable-autoexec --python-exit-code 1 --python Scripts/Parity/production_model_grid.py \
+  -- --tapered "$PWD/.build/parity/tapered.json"
 xcodebuild build-for-testing -project MacPoly.xcodeproj -scheme MacPoly-Focused-CoreTests \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$PWD/.build/DerivedData" -jobs 2
-MACPOLY_DUCT_REFERENCE="$PWD/.build/parity/ducts.json" xcrun xctest \
-  -XCTest PolyCoreTests.GridFillTests/testPairedDuctsFillTogetherOrStayUnchanged \
+MACPOLY_DUCT_REFERENCE="$PWD/.build/parity/ducts.json" \
+MACPOLY_TAPERED_REFERENCE="$PWD/.build/parity/tapered.json" \
+  xcrun xctest -XCTest PolyCoreTests.GridFillTests \
   .build/DerivedData/Build/Products/Debug/PolyCoreTests.xctest
 ```
 
 On Blender 5.3.0 (`02f0899d78e3`), all 280 ordered quads matched, including winding. The 81 and 153 new vertices stayed within the existing 0.000001 model unit tolerance. Maximum deviations were 2.97 × 10⁻⁷ on the 40-edge opening and 4.38 × 10⁻⁷ on the 56-edge opening, rounded up.
 
 For the refusal check, undo the successful fill and deselect two neighboring edges of the larger rim. Its 54 remaining edges satisfy the count and span limits but form an open chain. Blender reported `FINISHED` and added 100 faces to the first duct and zero to the second. MacPoly rejected the edit as invalid topology. Both original meshes were byte-identical after the refusal. The edge selection and pending redo survived, and redo restored both complete patches.
+
+### Narrow openings
+
+The tapered ducts use four straight sides on a twisted bilinear surface. The test predicts the position of each quad corner from the surface equation. This checks the orientation of every cell even when the grid adds no vertices. All four cases stayed within 5 × 10⁻¹⁶ model units of the predicted positions.
+
+| Columns × rows | Rim edges | New vertices | Comparison with Blender 5.3.0 |
+| --- | ---: | ---: | --- |
+| 1 × 1,499 | 3,000 | 0 | All 1,499 ordered quads matched |
+| 999 × 1 | 2,000 | 0 | All 999 ordered quads matched |
+| 5 × 251 | 512 | 1,000 | All 1,255 ordered quads matched. Maximum vertex difference below 4.14 × 10⁻⁷ |
+| 1,499 × 1 | 3,000 | 0 | Analytic check only. Blender caps Span at 1,000 |
+
+On a separate 3,000-edge tube, `AutomationAuthoringTests/testLargeGridFillDistinguishesInvalidRimsFromGrowthLimits` checks both narrow spans. Span 1 and Span 1,499 each add 1,499 quads. Span 750 and automatic span return `limit_exceeded` under the scripting budget. Deselecting one rim edge leaves an odd count. Scripting returns `invalid_command` for that selection even when the requested span would otherwise trigger a budget refusal. MCP reports both refusals as `INVALID_AUTOMATION`. Its message distinguishes a missing edge from a budget problem.
 
 ### Running the edit through MCP or a Python script
 

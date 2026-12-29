@@ -601,7 +601,10 @@ extension AutomationAuthoring {
 
         // Grid growth is quadratic in the selected perimeter. For automatic
         // span a balanced patch bounds every possible fitted rectangle.
-        if case .gridFill(let span, _, _) = operation, (4...8192).contains(components.ids.count) {
+        // Odd perimeters cannot form a grid. Let the shared validator report
+        // the selection error before estimating growth for valid dimensions.
+        if case .gridFill(let span, _, _) = operation, (4...8192).contains(components.ids.count),
+           components.ids.count.isMultiple(of: 2) {
             let half = components.ids.count / 2
             let columns = span == 0 ? half / 2 : Int(span)
             let rows = half - columns
