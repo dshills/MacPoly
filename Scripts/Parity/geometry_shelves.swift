@@ -10,6 +10,7 @@ import PolyStorage
 @main @MainActor
 struct ShelvesProbe {
     struct Capture: Encodable {
+        let sources: Int
         let edges: Int
         let faces: Int
         let rows: [[Double]]
@@ -37,9 +38,9 @@ struct ShelvesProbe {
             guard quad.count == 4 else { throw PolyCoreError.invalidOperation("Expected shelf quads") }
             volume += simd_dot(quad[0], simd_cross(quad[1], quad[2]) + simd_cross(quad[2], quad[3])) / 6
         }
-        guard result.instanceSets.isEmpty, Set(result.realizedSources.map(\.stableID)).count == 8,
-              abs(volume - 8) < 1e-10 else {
-            throw PolyCoreError.invalidOperation("Expected eight distinct realized unit boxes")
+        let sources = Set(result.realizedSources.map(\.stableID)).count
+        guard result.instanceSets.isEmpty, sources == result.realizedSources.count, abs(volume - 8) < 1e-10 else {
+            throw PolyCoreError.invalidOperation("Expected distinct sources and eight realized unit boxes")
         }
         let labels = try names.map { name in
             guard let layer = result.held?.mesh?.layers[name], layer.domain == .vertex,
@@ -67,7 +68,7 @@ struct ShelvesProbe {
             }
             return row
         }
-        return Capture(edges: mesh.edgeCount, faces: mesh.faceCount, rows: rows)
+        return Capture(sources: sources, edges: mesh.edgeCount, faces: mesh.faceCount, rows: rows)
     }
 
     static func main() throws {

@@ -12,7 +12,8 @@ from motion import mcp
 
 LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
           "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"],
-          "scalarVector": ["Axis", "Bank"], "vectorColor": ["Coat", "Bank"]}
+          "scalarVector": ["Axis", "Bank"], "vectorColor": ["Coat", "Bank"],
+          "nested": ["Level", "Axis", "Coat", "Bank"]}
 CASES = list(product(LABELS, (False, True), (False, True)))
 
 
@@ -42,9 +43,26 @@ def graph(layout, reverse, staged):
         wire("Pair", shared)
     branches = []
     for branch, x, side in [("Left", -6, 2), ("Right", 6, 5)]:
+        if layout == "nested" and branch == "Right":
+            # The right pair is one direct mesh alongside the two left instances.
+            for i in range(2):
+                add("transform", f"Box {i}", translation=[x + 3*i, 0, 0])
+                wire("Unit", f"Box {i}")
+            add("joinGeometry", "Direct")
+            wire("Box 0", "Direct", "GeometryA")
+            wire("Box 1", "Direct", "GeometryB")
+            branches.append("Direct")
+            continue
         add("transform", "Move " + branch, translation=[x, 0, 0])
         wire(shared, "Move " + branch)
-        if layout in ("single", "color") and branch == "Right":
+        if layout == "nested":
+            last = "Move Left"
+            for tag in ("Level", "Axis", "Coat"):
+                add("storeValue", "Inner " + tag, on="instance", name=tag)
+                wire(last, "Inner " + tag)
+                last = "Inner " + tag
+            branches.append(last)
+        elif layout in ("single", "color") and branch == "Right":
             branches.append("Move Right")
         else:
             if layout == "color":
@@ -66,7 +84,12 @@ def graph(layout, reverse, staged):
     add("storeOnPoints", "Banks", name="Bank")
     wire("Rows", "Banks", "Points")
     outer = "Banks"
-    if layout == "color":
+    if layout == "nested":
+        for tag, value in (("Level", 5.25), ("Axis", 2.5), ("Coat", 0)):
+            add("storeOnPoints", "Outer " + tag, name=tag, value=value)
+            wire(outer, "Outer " + tag, "Points")
+            outer = "Outer " + tag
+    elif layout == "color":
         outer = "Outer Tint"
         add("storeOnPoints", outer, name="Tint")
         wire("Banks", outer, "Points")
@@ -94,12 +117,12 @@ def edits(steps):
     for step in steps:
         name = step.get("name")
         label = step.get("settings", {}).get("name")
-        if name in ("Slots", "Banks") or (name == "Left" and label in ("Level", "Axis")):
+        if name in ("Slots", "Banks", "Inner Level") or (name == "Left" and label in ("Level", "Axis")):
             field = dict(id="i", op="index", inputs={}, muted=False)
-        elif label in ("Tint", "Axis", "Coat"):
+        elif label in ("Tint", "Axis", "Coat") and name != "Outer Axis":
             if label == "Tint":
                 value = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
-            elif label == "Coat" and name == "Right":
+            elif label == "Coat" and name in ("Right", "Outer Coat"):
                 value = [0.875, 0.25, 0.5, 0.625]
             else:
                 value = [0.25, 0.5, 0.75]
@@ -153,6 +176,11 @@ def check(cases, route):
             right = 44.5 if layout == "single" else (5 if x > 0 else 0)
             if layout == "color":
                 tags = [0.25, 0.5, 0.75, 0.625, bank] if x < 0 else [0, 0, 0, 0, bank]
+            elif layout == "nested":
+                if x < 0:
+                    tags = [slot, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 1, bank]
+                else:
+                    tags = [5.25, 2.5, 2.5, 2.5, 0.875, 0.25, 0.5, 0.625, bank]
             elif layout == "mixed":
                 tags = [slot if x < 0 else 5.25, bank]
             elif layout == "scalarVector":
@@ -164,6 +192,8 @@ def check(cases, route):
             for dx, y, z in product((-0.5, 0.5), repeat=3):
                 expected.append([24*bank + x + 3*slot + dx, y, z, *tags])
         expected.sort()
+        if route != "Blender" and case["sources"] != (6 if layout == "nested" else 8):
+            raise ValueError(f"{route} case {i} lost realized copy IDs")
         if case["faces"] != 48 or case["edges"] != 96 or sorted(case["rows"]) != expected:
             raise ValueError(f"{route} case {i} changed shelf geometry or tags")
 

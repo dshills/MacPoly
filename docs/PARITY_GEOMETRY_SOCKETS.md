@@ -298,4 +298,18 @@ In the shelf assembly, use **Store Value** on instances after each **Transform**
 
 These eight graphs check every component at all 64 vertices after reopening. The [CPU tests](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) also combine face values with vertex or instance values and check the joined instance rows before partial realization.
 
-The widening rule applies only when combining stored layers. **Stored Value** still rejects reading a scalar as a vector or color, a vector as a color, or a color as a vector. A prototype’s own layer still supplies its values ahead of an instance tag. Copying onto points and reading curve fields retain their existing type rules.
+The widening rule applies only when combining stored layers. **Stored Value** still rejects reading a scalar as a vector or color, a vector as a color, or a color as a vector. A prototype’s own layer still supplies its values ahead of an instance tag. Curve fields keep their existing type rules.
+
+### Mixing a mesh and nested copies on the same points
+
+**Instance on Points** also widens a named value when an outer point and a nested copy supply different types. The nested copy keeps its own value. A direct mesh without a matching layer receives the outer point's value.
+
+For the right branch, use two **Transform** nodes to place unit cubes at X = 6 and 9. Combine those meshes with **Join Geometry** before joining them to the two shared boxes on the left. Use **Store Value** on the left copies and **Store Value on Points** on the two outer points. Keep the outer `Bank` index. Use these fields in both banks.
+
+| Name | Left copies | Outer points | Left boxes after realization | Right boxes after realization |
+| --- | --- | --- | --- | --- |
+| `Level` | Index | 5.25 | 0 and 1 as floating-point numbers | 5.25 |
+| `Axis` | Vector (0.25, 0.5, 0.75) | 2.5 | (0.25, 0.5, 0.75) | (2.5, 2.5, 2.5) |
+| `Coat` | Vector (0.25, 0.5, 0.75) | Color (0.875, 0.25, 0.5, 0.625) | (0.25, 0.5, 0.75, 1) | (0.875, 0.25, 0.5, 0.625) |
+
+The [shelf probe](../Scripts/Parity/geometry_shelves.py) builds this layout with MCP `geo_nodes_edit_graph` and `geo_nodes_edit_fields` or Python `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. It checks the reopened projects from both routes and the editor controller against the table and box positions. It checks Blender independently with the same expectations. The four cases swap the join inputs and compare realizing everything at once with realizing one level first. Each bank now has three distinct copy IDs because the right pair forms one mesh. Before the fix, the right boxes showed 5 instead of 5.25 and zero vectors for both `Axis` and `Coat`.

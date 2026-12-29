@@ -338,9 +338,18 @@ final class StoredValueFlow {
             }
             let rows = StoredRowValues.Rows(ids)
             for name in Set(onPoints.layers.keys).union(inner.rows.layers.keys) {
-                let a = inner.rows.layers[name], b = onPoints.layers[name], type = (a ?? b)?.column.type ?? .float
+                let a = inner.rows.layers[name], b = onPoints.layers[name]
+                // The inner value wins on nested copies, but both layers determine
+                // the type. Direct mesh copies still need the outer point's value.
+                let type: GeometryFieldType
+                if let innerType = a?.column.type, let outerType = b?.column.type {
+                    type = Self.joinedType(innerType, outerType)
+                } else {
+                    type = (a ?? b)?.column.type ?? .float
+                }
                 result.rows.layers[name] = .init(rows: rows, column: try .make(type, count: ids.count) { i in
-                    (within[i].flatMap { a?.value($0) } ?? b?.value(outer[i]))?.converted(to: type) ?? .nothing(type)
+                    guard let value = within[i].flatMap({ a?.value($0) }) ?? b?.value(outer[i]) else { return .nothing(type) }
+                    return Self.joinedValue(value, as: type)
                 })
             }
         }

@@ -53,12 +53,25 @@ def capture(layout, reverse, staged):
     # Newly connected links go above previous links in the Blender editor.
     branches = [(-6, 2), (6, 5)]
     for x, value in branches if reverse else reversed(branches):
+        if layout == "nested" and x > 0:
+            direct = new("GeometryNodeJoinGeometry")
+            for i in (1, 0):
+                box = new("GeometryNodeTransform")
+                box.inputs["Translation"].default_value = (x + 3*i, 0, 0)
+                link(cube.outputs["Mesh"], box.inputs["Geometry"])
+                link(box.outputs["Geometry"], direct.inputs["Geometry"])
+            link(direct.outputs["Geometry"], join.inputs["Geometry"])
+            continue
         move = new("GeometryNodeTransform")
         move.inputs["Translation"].default_value = (x, 0, 0)
         link(pair, move.inputs["Geometry"])
         branch = move.outputs["Geometry"]
         if layout == "paired":
             branch = store(branch, "Side", value)
+        elif layout == "nested":
+            branch = store(branch, "Level")
+            branch = store(branch, "Axis", (0.25, 0.5, 0.75))
+            branch = store(branch, "Coat", (0.25, 0.5, 0.75))
         elif layout == "mixed":
             branch = store(branch, "Level", None if x < 0 else 5.25)
         elif layout == "scalarVector":
@@ -72,7 +85,11 @@ def capture(layout, reverse, staged):
             branch = store(branch, "Left" if x < 0 else "Right", value)
         link(branch, join.inputs["Geometry"])
     outer = store(line(24), "Bank", domain="POINT")
-    if layout == "color":
+    if layout == "nested":
+        outer = store(outer, "Level", 5.25, domain="POINT")
+        outer = store(outer, "Axis", 2.5, domain="POINT")
+        outer = store(outer, "Coat", (0.875, 0.25, 0.5, 0.625), domain="POINT")
+    elif layout == "color":
         outer = store(outer, "Tint", (1, 1, 1, 1), domain="POINT")
     elif layout in ("single", "disjoint"):
         outer = store(outer, "Left", 99.5, domain="POINT")
@@ -89,7 +106,11 @@ def capture(layout, reverse, staged):
     bpy.context.view_layer.update()
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
-    if layout == "color":
+    if layout == "nested":
+        names = ("Level", "Axis", "Coat", "Bank")
+        if [mesh.attributes[k].data_type for k in names] != ["FLOAT", "FLOAT_VECTOR", "FLOAT_COLOR", "INT"]:
+            raise ValueError("Unexpected nested shelf attribute types")
+    elif layout == "color":
         names = ("Tint", "Bank")
     elif layout == "mixed":
         names = ("Level", "Bank")
@@ -122,6 +143,6 @@ def capture(layout, reverse, staged):
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor", "nested")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))
