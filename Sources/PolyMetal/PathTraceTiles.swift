@@ -226,11 +226,15 @@ public extension PathTraceTilePlan {
                     try consume(tile)
                     metrics.outputMilliseconds += (ProcessInfo.processInfo.systemUptime - t2) * 1000
                 }
+                // The output sink can cancel during a write, including on a resumed tile.
+                guard !isCancelled() else { throw CancellationError() }
                 metrics.completedTiles += 1
                 metrics.elapsedMilliseconds = metrics.preparationMilliseconds + (ProcessInfo.processInfo.systemUptime - start) * 1000
                 progress(metrics)
             }
         }
+        // A final progress callback has no next tile to observe its cancellation.
+        guard !isCancelled() else { throw CancellationError() }
         return metrics
     }
 

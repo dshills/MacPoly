@@ -626,6 +626,42 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertEqual(try alpha(first, cached: true, resumed: 1), 0)
     }
 
+    func testCancellationAtLastTilePreservesCheckpoint() throws {
+        let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault(), frame: 0, quality: .full)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16)
+        let settings = PathTracerSettings(samplesPerPixel: 2)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let color = SIMD4<Float>(1, 0, 0, 1)
+        var traces = 0
+        func generate(_ work: PathTraceTileWork) -> PathTraceTile {
+            traces += 1
+            return checkpointTile(plan, color: color)
+        }
+
+        // Cancel in the sink on the cold render, then in progress on a warm restart.
+        for inSink in [true, false] {
+            let stop = OSAllocatedUnfairLock(initialState: false)
+            var consumed = 0, reported = 0
+            XCTAssertThrowsError(try plan.render(packet: packet, settings: settings, engine: "test",
+                checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+                progress: { _ in
+                    reported += 1
+                    if !inSink { stop.withLock { $0 = true } }
+                }, consume: { tile in
+                    consumed += 1
+                    XCTAssertEqual(tile.beauty.first, color)
+                    if inSink { stop.withLock { $0 = true } }
+                }, trace: generate)) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(consumed, 1)
+            XCTAssertEqual(reported, inSink ? 0 : 1)
+        }
+        let resumed = try plan.render(packet: packet, settings: settings, engine: "test",
+            checkpointDirectory: folder, consume: { XCTAssertEqual($0.beauty.first, color) }, trace: generate)
+        XCTAssertEqual(resumed.resumedTiles, 1)
+        XCTAssertEqual(traces, 1)
+    }
+
     func testRestartVerifiesPayloadAndIdentity() throws {
         let scene = DocumentSnapshot.makeDefault()
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
