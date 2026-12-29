@@ -241,6 +241,12 @@ targets:
         PRODUCT_NAME: macpoly
         PRODUCT_MODULE_NAME: MacPolyCLI
         OTHER_LDFLAGS: "-lc++ $(inherited)"
+      configs:
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: non-global
+          STRIP_SWIFT_SYMBOLS: NO
 
   MacPoly:
     type: application
