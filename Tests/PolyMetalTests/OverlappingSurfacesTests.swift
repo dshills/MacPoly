@@ -108,7 +108,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             r.direction = float3(0, 0, -1);
         """
         let call = transmitted
-            ? "ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);"
+            ? "ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);"
             : "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
         let forced = """
         {
@@ -158,18 +158,31 @@ final class OverlappingSurfacesTests: XCTestCase {
         try checkCrossing(device, split: false, nearEdge: true)
     }
 
-    private func checkCrossing(_ device: MTLDevice, split: Bool, nearEdge: Bool = false) throws {
+    func testSecondaryCrossingWithOneMarkedLayerKeepsTheNearerFace() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        try checkCrossing(device, split: false, mixed: true)
+    }
+
+    private func checkCrossing(_ device: MTLDevice, split: Bool, nearEdge: Bool = false, mixed: Bool = false) throws {
         // Both faces cover the ray. One plane is at depth 2 and
         // the other is at 2 + x/16. The nearer face switches at x = 0.
         // At y=0 the flat triangle's apex weight is 11/16384 (0.000671)
         // in the near-edge case. The slanted face has weights near 1/3.
         let h = 11.0 / 4096.0
-        let vertices: [SIMD3<Double>] = [
+        var vertices: [SIMD3<Double>] = [
             [0, 2, -2], [-1, -1, -1.9375], [1, -1, -2.0625],
             [0, nearEdge ? 4 - h : 3, -2], [-2, nearEdge ? -h : -2, -2], [2, nearEdge ? -h : -2, -2]
         ]
-        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
-                                               faceVertexIndices: [0, 1, 2, 3, 4, 5], faceMaterialSlots: [0, split ? 1 : 0]).get().mesh
+        // This extra sheet marks the flat face for overlap handling, but
+        // does not cover the ray or mark the sloping triangle.
+        if mixed {
+            vertices += [[0, 2, -2], [-0.25, 1, -2], [0.25, 1, -2]]
+        }
+        let slots: [UInt32] = mixed ? [0, 0, 0] : [0, split ? 1 : 0]
+        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: Array(repeating: 3, count: slots.count),
+                                               faceVertexIndices: vertices.indices.map(UInt32.init), faceMaterialSlots: slots).get().mesh
         var doc = DocumentSnapshot.makeEmpty(name: "Crossing")
         var material = MaterialResource(name: "Matte")
         material.baseColorFactor = [1, 0, 0, 1]
@@ -181,14 +194,43 @@ final class OverlappingSurfacesTests: XCTestCase {
             .addObject(object: object, mesh: mesh)], label: "Panels"), to: doc, selection: .init()).get().snapshot
         let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
             cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+        if mixed {
+            // Force the wrong face in the fast intersection and in the
+            // wavefront replay. Even paths must enqueue an unmarked seed.
+            let launch = "uint packedFlags = 1u"
+            let hit = "uint instIdx = hit.instance_id;"
+            let read = "bool didHit = (hit.instIdx != 0xFFFFFFFFu);"
+            let replay = PathTracerShaderSources.pathTracerMSL
+                .replacingOccurrences(of: launch, with: """
+                    nextOrigin = float3((pathId & 1u) == 0u ? 0x1p-21f : -0x1p-21f, 0, 0);
+                    nextDir = float3(0, 0, -1);
+                    pathRadiance[pathId] = float4(0, 0, 0, 1);
+                    \(launch)
+                    """)
+                .replacingOccurrences(of: "(dot(nextDir, geomN) < 0.0f ? kWFFlagWithin : 0u)", with: "0u")
+                .replacingOccurrences(of: hit, with: """
+                    hit.primitive_id = r.origin.x > 0.0f ? 0u : 1u;
+                    hit.triangle_barycentric_coord = float2(hit.primitive_id == 0u ? 1.0f/3.0f : 0.3f);
+                    hit.distance = 2.0f;
+                    \(hit)
+                    """)
+                .replacingOccurrences(of: read, with: """
+                    \(read)
+                    if (bounce == 1u) {
+                        addedRad = hit.primId == 1u ? float3(0,1,0) : float3(1,0,0);
+                        break;
+                    }
+                    """)
+            try checkEdge(device, scene, replay, evenGreen: true)
+        }
         // Start on the slanted face. At +2^-21 the flat one is nearer.
         // At -2^-21 the slanted one wins. In the third column the Metal
         // depth is one step different, so the first hit must be kept.
         let marker = "if (!kSettleTies && !kHasAlphaShadow) {"
         let setup = """
-        \(marker)
             r.origin = float3(gid.x == 1u ? -0x1p-21f : 0x1p-21f, 0.0f, 0.0f);
             r.direction = float3(0, 0, -1);
+        \(marker)
         """
         let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
         let forceSloped = """
@@ -205,18 +247,19 @@ final class OverlappingSurfacesTests: XCTestCase {
         // In a single slot both faces enter the ray. Supply the actual
         // barycentrics for either initial primitive. The query still tests
         // the other face against the acceleration structure.
+        let secondary = "ptMixedInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
         let forceEither = """
         {
             hit.primitive_id = gid.y & 1u;
             bool flatFace = hit.primitive_id == 1u;
-            float base = flatFace ? 1.0f - 11.0f / 16384.0f : 2.0f / 3.0f;
+            float base = flatFace ? \(mixed ? "0.6f" : "1.0f - 11.0f / 16384.0f") : 2.0f / 3.0f;
             float dx = r.origin.x / (flatFace ? 2.0f : 1.0f);
             hit.triangle_barycentric_coord = 0.5f * float2(base - dx, base + dx);
             hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x == 2u ? 1u : 0u));
-            \(call)
+            \(mixed ? secondary : call)
         }
         """
-        let forced = nearEdge ? forceEither : forceSloped
+        let forced = (nearEdge || mixed) ? forceEither : forceSloped
         let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
             .replacingOccurrences(of: call, with: forced)
         XCTAssertTrue(source.contains(forced))
@@ -228,7 +271,7 @@ final class OverlappingSurfacesTests: XCTestCase {
         var result: PathTraceTile?
         _ = try tracer.renderTiles(packet: scene, settings: settings, plan: .init(width: 16, height: 16)) { result = $0 }
         let tile = try XCTUnwrap(result)
-        if nearEdge {
+        if nearEdge || mixed {
             // At x=±2^-21 the exact depth gap is 2^-25, so both round to 2.
             // Column 2 instead reports the seed one Float step closer.
             for pixel in [0, 1, 2, 16, 17, 18] {
@@ -331,6 +374,22 @@ final class OverlappingSurfacesTests: XCTestCase {
         }
         XCTAssertGreaterThan(red, 64)
         XCTAssertGreaterThan(green, 64)
+    }
+
+    func testMixedMaskPreservesStackWordsAndFindsBothSeedsAcrossWordBoundary() {
+        // Only the first two faces are coplanar. A crossing at index 32
+        // intersects the first one but misses the small second sheet.
+        var points: [SIMD3<Float>] = [[-2,-2,0], [2,-2,0], [0,3,0], [0,2,0], [-0.25,1,0], [0.25,1,0]]
+        for n in 2..<32 {
+            let x = Float(n * 4)
+            points += [[x,0,0], [x+1,0,0], [x,1,0]]
+        }
+        points += [[-1,-1,-1], [1,-1,1], [0,0.5,0]]
+        let vertices = points.map { PTVertex(positionAndU: SIMD4($0, 0), normalAndV: .zero) }
+        let indices = [UInt32(0)] + points.indices.map(UInt32.init)
+        let part = OverlappingSurfaces.Part(vertices: vertices, indices: indices.dropFirst(), placements: [matrix_identity_float4x4])
+        XCTAssertEqual(OverlappingSurfaces.marks([part]), [[3,0]])
+        XCTAssertEqual(OverlappingSurfaces.transportMarks([part]), [[3,1,0,1]])
     }
 
     func testTranslatedRimKeepsBothTriangulationsInTheSamePlane() {
