@@ -15,29 +15,85 @@ WIDTH, HEIGHT, TILE, SPP = 768, 432, 64, 4
 TOTAL, STOP = 84, 48  # 12 columns, 7 rows. Progress arrives every eight tiles.
 
 
-def launch(args, stem, action):
+def launch(args, stem, action, stop_at=STOP, reused=0):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
     env.update(MACPOLY_SIMULATE_NO_METAL="1", MACPOLY_ISOLATED_DEFAULTS="1")
     stem.with_suffix(".command.json").write_text(json.dumps(list(map(str, args))) + "\n")
     before = time.monotonic()
     sent = False
-    with stem.with_suffix(".json").open("xb") as output, stem.with_suffix(".log").open("xb") as log:
+    stop = {"stop": signal.SIGINT, "kill": signal.SIGKILL}.get(action)
+    progress = f"Tiles {stop_at}/{TOTAL}, resumed {reused}".encode()
+    # SIGKILL cannot emit a cancellation receipt. Keep its raw stdout separate.
+    stdout = stem.with_suffix(".stdout" if action == "kill" else ".json")
+    with stdout.open("xb") as output, stem.with_suffix(".log").open("xb") as log:
         with subprocess.Popen(args, stdout=output, stderr=subprocess.PIPE, env=env) as child:
             for line in child.stderr:
                 log.write(line)
-                if action == "stop" and not sent and line.strip() == f"Tiles {STOP}/{TOTAL}, resumed 0".encode():
-                    child.send_signal(signal.SIGINT)
+                if stop and not sent and line.strip() == progress:
+                    child.send_signal(stop)
                     sent = True
             code = child.wait()
     seconds = time.monotonic() - before
-    receipt = json.loads(stem.with_suffix(".json").read_bytes())
+    if action == "kill":
+        require(sent and code == -signal.SIGKILL and stdout.stat().st_size == 0,
+                f"{stem.name}: missing hard stop or unexpected publication")
+        return None, seconds
+    receipt = json.loads(stdout.read_bytes())
     require(sent == (action == "stop") and code == receipt["exitCode"] == {"stop": 130, "refuse": 5, "run": 0}[action],
             f"Unexpected response from {stem.name}, exit {code}")
     require(receipt["command"] == "render" and not receipt["warnings"], "Unexpected command or warning")
     return receipt, seconds
 
 
-def run(cli, products, out):
+def hard_stops(out, capture, prior):
+    # Use an isolated copy of an existing, visibly different export as the replacement target.
+    folder = out / "abrupt"
+    folder.mkdir()
+    path, cache = folder / "watch.png", folder / "cache"
+    previous = prior.read_bytes()
+    with path.open("xb") as copy:
+        copy.write(previous)
+
+    def stages():
+        return {p.name: p.stat().st_size for p in folder.glob(".tile-*.tmp")}
+
+    expected = [f"{y}-{x}.mptile" for y in range(0, HEIGHT, TILE) for x in range(0, WIDTH, TILE)]
+    prefix = {}
+
+    def verify_prefix():
+        files = list(cache.glob("*/*.mptile"))
+        require(len({p.parent for p in files}) == 1 and
+                {p.name for p in files} == set(expected[:len(files)]), "Incomplete checkpoint prefix")
+        for tile in files:
+            data = tile.read_bytes()
+            require(len(data) > 36 and sha(data[:-32]) == data[-32:].hex(), "Invalid checkpoint checksum")
+            require(prefix.setdefault(tile, data[-32:]) == data[-32:], "Reused checkpoint changed")
+        require(len(files) == len(prefix), "Lost an earlier checkpoint")
+        return len(files)
+
+    attempts, saved = [], 0
+    for stop in (STOP, 72):
+        require(saved < stop, "Renderer passed the next stop point before termination")
+        capture(f"kill-{stop}", cache, saved, action="kill", destination=path, stop_at=stop)
+        require(path.read_bytes() == previous, "Killed job replaced an existing export")
+        # SIGKILL can arrive after another atomic tile commit. Count the on-disk prefix, not log lines.
+        count = verify_prefix()
+        require(stop <= count < TOTAL, "Expected a partial cache after termination")
+        attempts.append(dict(requestedStop=stop, resumedBeforeStop=saved, savedTiles=count, stages=stages()))
+        saved = count
+
+    capture("kill-refused", cache, action="refuse", destination=path)
+    require(path.read_bytes() == previous, "Restart replaced an export without permission")
+    capture("kill-resume", cache, saved, destination=path, overwrite=True)
+    require(path.read_bytes() == (out / "fresh-0.png").read_bytes(), "Restart differs from fresh PNG")
+    require(verify_prefix() == TOTAL, "Missing checkpoint after successful restart")
+    remaining = stages()
+    require(remaining.items() <= attempts[-1]["stages"].items(), "Successful restart leaked a new stage")
+    return dict(attempts=attempts, checkpointsVerified=len(prefix), priorPreserved=True, orphanStages=remaining,
+                orphanBytes=sum(remaining.values()), resumedTiles=saved)
+
+
+def run(cli, products, out, abrupt=False):
     name = "CinematicWatchMacro"
     original = ROOT / "Examples" / (name + ".macpoly")
     require(original not in out.parents, "Choose an output directory outside the original document")
@@ -59,7 +115,8 @@ def run(cli, products, out):
     documents = {"56": SCENES[name]}
     rows, pictures = {}, {}
 
-    def capture(label, cache=None, reused=0, lens="56", action="run", destination=None):
+    def capture(label, cache=None, reused=0, lens="56", action="run", destination=None, *,
+                stop_at=STOP, overwrite=False):
         stem = out / label
         path = destination or stem.with_suffix(".png")
         args = [cli, "render-tiles", original if lens == "56" else edited, "--engine", "cpu", "--frame", "0",
@@ -67,10 +124,13 @@ def run(cli, products, out):
                 "--bounces", "4", "--no-denoise", "--output", path, "--json"]
         if cache:
             args.extend(["--checkpoint-dir", cache])
-        if action == "stop":
+        if action in ("stop", "kill") or overwrite:
             # Exercise cancellation of a replacement, protecting a prior, different successful export.
             args.append("--overwrite")
-        receipt, seconds = launch(args, stem, action)
+        receipt, seconds = launch(args, stem, action, stop_at, reused)
+        if action == "kill":
+            rows[label] = dict(wallSeconds=seconds, signal="SIGKILL", returnCode=-signal.SIGKILL)
+            return
         require(receipt["documentHash"] == documents.setdefault(lens, receipt["documentHash"]), "Changed document")
         row = rows[label] = dict(wallSeconds=seconds, exitCode=receipt["exitCode"])
         require(not list(out.glob(".tile-*.tmp")), "Unpublished staging file left behind")
@@ -133,11 +193,15 @@ def run(cli, products, out):
     require([payload(wrong), payload(short)] == expected, "Repair did not restore both tile payloads")
     capture("cached", cache, TOTAL, "70")
     capture("back-to-original", cache, TOTAL)
+    crash = hard_stops(out, capture, prior) if abrupt else None
     require(sha(prior.read_bytes()) == pictures["70"][0] and inventory() == before and sha(cli.read_bytes()) == binary,
             "Changed original inputs or prior export")
     result = dict(schema=1, scene=name, cliSHA256=binary, documentHashes=documents, renders=rows,
                   trials=trials, medianSavedSeconds=median(t["savedSeconds"] for t in trials),
                   medianSavedFraction=median(t["savedFraction"] for t in trials))
+    if crash:
+        result["abrupt"] = crash
+        print("abrupt", json.dumps(crash), flush=True)
     (out / "report.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(json.dumps(trials, indent=2))
 
@@ -147,5 +211,7 @@ if __name__ == "__main__":
     parser.add_argument("products", type=Path, help="Release build products with MacPoly libraries")
     parser.add_argument("out", type=Path, help="New disposable output directory")
     parser.add_argument("--cli", type=Path, help="Release macpoly executable if separate from products")
+    parser.add_argument("--abrupt", action="store_true",
+                        help="Also SIGKILL two disposable child renders and report abandoned staging files")
     args = parser.parse_args()
-    run((args.cli or args.products / "macpoly").resolve(), args.products.resolve(), args.out.resolve())
+    run((args.cli or args.products / "macpoly").resolve(), args.products.resolve(), args.out.resolve(), args.abrupt)
