@@ -230,3 +230,19 @@ In the same three-box graph, connect **Scale Instances** (0.5, 0.5, 1), **Rotate
 The last endpoint still has a box, but it now belongs to the former middle row. The host becomes active on commit. Clicking the endpoint selects the surviving row. Undo restores the original last row and its selection. The [viewport probe](../Scripts/Parity/visibility.swift) checks the projected half-width of 75 points and half-height of 15 points with clicks one point inside and outside the edges. It checks both endpoint centers to within 0.000001 model units.
 
 Before this repair, all eight combinations of display scale, depth order and reflection retained a stale selection after the reduction. All eight passed afterward, including a rejected graph edit during preview and the hidden, filtered and animated controls. A separate local check used the editor-backed MCP registry and the Python script runner on ordinary and reflected hosts. Both selected the host after the edit, restored the original copy on Undo and rejected a missing node without changing the scene, history or selection.
+
+### Keeping a copy selected across animated splines
+
+**Curve to Points** applies Count to each spline. A cube passed through **Mesh Edges to Curve** has twelve separate splines when all its edges are selected. Select **Index < Edge Limit** and animate Edge Limit from 12 on frame 0 to 1 on frame 1. With Count fixed at 2, the first frame has 24 placements and the next has two. Select the last copy on frame 0. On frame 1, set the prototype cube **Box → Size** to 1. Undo or redo the edit on frame 1, then return to frame 0. The same copy should still be selected.
+
+| Entry point | Prototype edit on frame 1 |
+| --- | --- |
+| Geometry Nodes | On the Boxes host, set the Box node to a uniform size of 1. |
+| MCP | `geo_nodes_edit_graph` with `{"object":"Boxes","steps":[{"do":"set","node":"Box","settings":{"size":1}}]}` |
+| Python with `tools.run` | `scene.tools.geo_nodes_edit_graph(object="Boxes", steps=[{"do":"set","node":"Box","settings":{"size":1}}])` |
+
+A visible batch matching Count only proves that the current frame contains one spline. The editor uses Count to repair a missing selection when the source guarantees one spline, including Curve Line, Curve Circle and Object Curve. It follows the curve through Resample Curve, Trim Curve, Set Curve Radius and Store Value on Curve. It leaves selections on mesh-derived curves alone because even an unselected edge can return on another frame.
+
+For the three-box count reduction above, try an ordinary **Transform** with a Y translation of 0.5, then try a muted **Translate Instances** with the same translation. Use the same Places count edit in the UI, MCP or Python. Both paths preserve the row IDs. After reducing Count to 2 the host should be selected, and clicking the last endpoint should select the former middle row. Only the active transform moves the endpoint.
+
+The hidden viewport check passed all eight variants at 1× and 2×, including undo, redo and a rejected prototype edit. Reflected hosts included an intermediate Resample Curve node. Separate editor-backed MCP and Python runs repeated all three edits on ordinary and reflected hosts. All 12 edits and 12 missing-node refusals passed.

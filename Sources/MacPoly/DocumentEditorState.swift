@@ -952,10 +952,10 @@ public final class DocumentEditorState {
         guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
               !emitter.muted, emitter.fields == nil,
               let output = graph.nodes.first(where: { $0.kind == .groupOutput }),
-              preservesPlacementRows(from: emitter.id, to: output.id, in: graph),
               let source = graph.links.first(where: { $0.toNodeID == emitter.id && $0.toSocket == "Points" }),
               let points = graph.nodes.first(where: { $0.id == source.fromNodeID }), points.kind == .curveToPoints,
               !points.muted, points.setting("mode") == .string("count"),
+              preservesPlacementRows(from: points.id, through: emitter.id, to: output.id, in: graph),
               // A keyed input can hide a row just for this frame.
               !graph.inputs.contains(where: { $0.targets.contains(.init(points.id, key: "count")) }),
               case .int(let count) = points.setting("count"), count > 0,
@@ -963,21 +963,31 @@ public final class DocumentEditorState {
         return batch.placements.count == count
     }
 
-    // These transforms replace matrices without removing or renumbering rows.
-    // Walk backwards from Output so unused transform branches cannot qualify.
-    private func preservesPlacementRows(from emitter: NodeID, to output: NodeID, in graph: GeometryNodeGraph) -> Bool {
+    private func preservesPlacementRows(from points: NodeID, through emitter: NodeID, to output: NodeID,
+                                        in graph: GeometryNodeGraph) -> Bool {
         var upstream: [NodeID: NodeID] = [:]
-        for link in graph.links where link.fromSocket == "Geometry" && link.toSocket == "Geometry" {
+        for link in graph.links where link.fromSocket == link.toSocket && (link.toSocket == "Geometry" || link.toSocket == "Curve") {
             guard upstream.updateValue(link.fromNodeID, forKey: link.toNodeID) == nil else { return false }
         }
-        var transforms = Set(graph.nodes.lazy.filter {
-            !$0.muted && [.translateInstances, .rotateInstances, .scaleInstances].contains($0.kind)
-        }.map(\.id))
+        var kinds = Dictionary(graph.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
+
+        // Transforms change matrices only. Muting one passes the same rows through.
         var current = output
-        while let source = upstream[current] {
-            if source == emitter { return true }
-            guard transforms.remove(source) != nil else { return false }
+        while upstream[current] != emitter {
+            guard let source = upstream[current], let kind = kinds.removeValue(forKey: source),
+                  [.transform, .translateInstances, .rotateInstances, .scaleInstances].contains(kind) else { return false }
             current = source
+        }
+
+        // Count applies per spline. Mesh Edges to Curve can temporarily produce
+        // only one spline when a field hides the edges of the others.
+        current = points
+        while let source = upstream[current], let kind = kinds.removeValue(forKey: source) {
+            switch kind {
+            case .curveLine, .curveCircle, .objectCurve: return true
+            case .trimCurve, .resampleCurve, .setCurveRadius, .storeOnCurve: current = source
+            default: return false
+            }
         }
         return false
     }

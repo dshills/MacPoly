@@ -284,6 +284,109 @@ struct Visibility {
         }
         editor.performUndo()
 
+        // On reflected hosts also check the spline source through an intermediate node.
+        func routedCurve(_ source: GeometryNodeGraph) -> GeometryNodeGraph {
+            guard reflected else { return source }
+            var result = source
+            let resample = GeometryNode(name: "Resample", kind: .resampleCurve, parameters: ["count": .int(4)])
+            result.nodes.append(resample)
+            result.links.removeAll { $0.toNodeID == points.id }
+            result.links += [
+                NodeLink(fromNodeID: line.id, fromSocket: "Curve", toNodeID: resample.id, toSocket: "Curve"),
+                NodeLink(fromNodeID: resample.id, fromSocket: "Curve", toNodeID: points.id, toSocket: "Curve")
+            ]
+            return result
+        }
+
+        // Muting an instance transform bypasses it, while Transform moves
+        // the entire geometry. Both pass every placement ID through.
+        var bypass = lift
+        bypass.muted = true
+        let moveAll = GeometryNode(name: "Move All", kind: .transform, parameters: ["translation": .vec3([0, 0.5, 0])])
+        for operation in [bypass, moveAll] {
+            var routed = routedCurve(graph)
+            routed.nodes.append(operation)
+            routed.links.removeAll { $0.toNodeID == output.id }
+            routed.links += [
+                NodeLink(fromNodeID: copies.id, fromSocket: "Geometry", toNodeID: operation.id, toSocket: "Geometry"),
+                NodeLink(fromNodeID: operation.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry")
+            ]
+            editor.setGeometryGraph(routed, for: host.id)
+            let prior = editor.committedSnapshot.semanticHash()
+            let target = NSPoint(x: endpoint.x, y: operation.muted ? 300 : 275)
+            try pointer.click(target, host.id, placement: ids[2])
+            routed.nodes[1].parameters["count"] = .int(2)
+            editor.setGeometryGraph(routed, for: host.id)
+            for redo in [false, true] {
+                if redo { editor.performRedo() }
+                let rows = try placements()
+                let y: Float = operation.muted ? 0 : 0.5
+                try require(rows.map(\.stableID) == Array(ids.prefix(2)) && rows.allSatisfy { $0.localMatrix.columns.3.y == y },
+                            "\(label) wrong rows through \(operation.name)")
+                try require(editor.selection == meshSelection && editor.canMoveSelection && editor.history.undoCount == 2,
+                            "\(label) stale copy through \(operation.name)")
+                try pointer.click(target, host.id, placement: ids[1])
+                editor.performUndo()
+                try require(editor.selection == last && editor.committedSnapshot.semanticHash() == prior,
+                            "\(label) undo lost selection through \(operation.name)")
+            }
+            editor.performUndo()
+        }
+
+        // Count is per spline. All twelve edges on a cube meet at degree-three
+        // corners, giving twelve splines. One selected edge gives just one.
+        var edges = routedCurve(shorter)
+        let cage = GeometryNode(name: "Cage", kind: .primitiveCube)
+        edges.nodes[0] = GeometryNode(id: line.id, name: "Edges", kind: .meshEdgesToCurve, fields: .init(
+            sockets: [.init(id: "limit", name: "Edge Limit", value: .int(12))], nodes: [
+                .init("row", .index), .init("limit", .input, key: "limit"),
+                .init("keep", .lessThan, inputs: ["a": "row", "b": "limit"])
+            ], outputs: ["selection": "keep"]))
+        edges.nodes.append(cage)
+        edges.links.append(NodeLink(fromNodeID: cage.id, fromSocket: "Geometry", toNodeID: line.id, toSocket: "Geometry"))
+        try edges.expose(.init(line.id, .field, key: "limit"), name: "Edge Limit")
+        let edgeClip = AnimationClip(name: "Edges", endFrame: 10)
+        let edgePath = AnimatedPath(host.id.rawValue, .geometryInput, element: edges.id.rawValue, key: "limit")
+        _ = try editor.executeCommand(.batch(commands: [
+            .setGeometryGraph(objectID: host.id, graph: edges), .createClip(clip: edgeClip),
+            .setPropertyAnimation(.init(curves: [.init(clipID: edgeClip.id, target: edgePath, keys: [
+                .init(tick: edgeClip.tick(atFrame: 0), value: .scalar(12)),
+                .init(tick: edgeClip.tick(atFrame: 1), value: .scalar(1))
+            ])]))
+        ], label: "Animate edge selection"))
+        let edgeIDs = try placements().map(\.stableID)
+        try require(edgeIDs.count == 24 && Set(edgeIDs).count == 24, "\(label) expected 24 edge placements")
+        editor.updateSelection { $0.activePlacementID = edgeIDs[23] }
+        let edgeSelection = editor.selection
+        try require(try placements().filter(\.isSelected).map(\.stableID) == [edgeIDs[23]], "\(label) wrong edge row")
+        editor.currentFrame = 1
+        try require(try placements().map(\.stableID) == Array(edgeIDs.prefix(2)) &&
+                    editor.selection == edgeSelection, "\(label) wrong one-edge frame")
+        let priorEdges = editor.committedSnapshot.semanticHash()
+        edges.nodes[2].parameters["size"] = .float(1)
+        editor.changeGeometryGraph(edges, for: host.id, moving: true)
+        var refused = edges
+        refused.links.append(refused.links[0])
+        editor.changeGeometryGraph(refused, for: host.id, moving: false)
+        try require(editor.selection == edgeSelection && !editor.hasActivePreview && editor.history.undoCount == 1 &&
+                    editor.committedSnapshot.semanticHash() == priorEdges, "\(label) refused edge edit changed selection")
+        editor.setGeometryGraph(edges, for: host.id)
+        for redo in [false, true] {
+            if redo { editor.performRedo() }
+            try require(try placements().count == 2 && editor.history.undoCount == 2, "\(label) prototype edit failed")
+            try require(editor.selection == edgeSelection && editor.history.currentSelection == edgeSelection,
+                        "\(label) dropped a temporarily absent spline")
+            editor.currentFrame = 0
+            try require(try placements().filter(\.isSelected).map(\.stableID) == [edgeIDs[23]], "\(label) spline did not return")
+            editor.currentFrame = 1
+            editor.performUndo()
+            try require(editor.selection == edgeSelection && editor.history.undoCount == 1 &&
+                        editor.committedSnapshot.semanticHash() == priorEdges, "\(label) spline undo failed")
+        }
+        editor.currentFrame = 0
+        editor.performUndo()
+        try require(editor.selection == last && editor.snapshot.semanticHash() == original, "\(label) edge setup undo failed")
+
         for reduced in [shorter, transformed] {
             // The same visible rows can result from a filter. Preserve the
             // selection when row 2 is filtered, or the entire host is hidden.
