@@ -23,14 +23,15 @@ NLA_DELTAS = {
 }
 DISABLED_STRIPS = {"MutedNothingStrip", "MutedNothingTrack"}
 DELTA_ACTIONS = ("KeyedDelta", *NLA_DELTAS)
+STRETCH = {"HalfSpeed": 200, "InexactSpeed": 300}
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
-                "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in DELTA_ACTIONS}}
-BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation", *DELTA_ACTIONS}
+                "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in (*DELTA_ACTIONS, *STRETCH)}}
+BLOCKED_GEOMETRY = {"InexactSpeed", "LinkedMesh", "LinkedParent", "DeltaRotation", *DELTA_ACTIONS}
 
 
 def blocked_code(mode):
-    return 4 if mode in DELTA_ACTIONS and mode not in DISABLED_STRIPS else 3
+    return 4 if mode == "InexactSpeed" or (mode in DELTA_ACTIONS and mode not in DISABLED_STRIPS) else 3
 
 
 def blender(mode, root):
@@ -103,7 +104,7 @@ def blender(mode, root):
         bpy.ops.mesh.primitive_cube_add(size=1)
         anchor = bpy.context.object
         anchor.name, anchor.data.name = "Anchor", "LocalShape"
-        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation") or mode in DELTA_ACTIONS
+        whole = GEOMETRY_IDS[mode] == "OBRemotePanel"
         with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
             if whole:
                 imported.objects = ["RemotePanel"]
@@ -123,6 +124,18 @@ def blender(mode, root):
         if mode in ("LinkedObject", "DeltaRotation"):
             anchor.rotation_mode = "QUATERNION" if mode == "DeltaRotation" else "XYZ"
             anchor.delta_rotation_quaternion = (0, 0, 0, 1)
+        if mode in STRETCH:
+            scene = bpy.context.scene
+            scene.name = "Parade"
+            scene.frame_start, scene.frame_end, scene.render.fps = 4, 16, 25
+            scene.render.frame_map_old, scene.render.frame_map_new = 100, STRETCH[mode]
+            for frame in (0.5, 32.5):
+                anchor.location.x = frame
+                anchor.keyframe_insert(data_path="location", frame=frame, index=0)
+            curve = anchor.animation_data.action.layers[0].strips[0].channelbags[0].fcurves[0]
+            for key in curve.keyframe_points:
+                key.interpolation = "LINEAR"
+            scene.frame_set(4, subframe=.25)
         if mode in DELTA_ACTIONS:
             anchor.rotation_mode = "QUATERNION"
             for frame, value in [(1, (1, 0, 0, 0)), (9, (0, 0, 0, 1))]:
@@ -197,7 +210,14 @@ def blender(mode, root):
                 direction = tuple(anchor.matrix_world.col[0][:3])
                 check(math.dist(direction, (math.cos(angle), math.sin(angle), 0)) < 1e-6, (frame, direction))
             scene.frame_set(1)
-        origin = (0, 0, 0)
+        if mode in STRETCH:
+            check(scene.frame_subframe == .25 and (scene.frame_start, scene.frame_end, scene.render.fps) == (4, 16, 25),
+                  "changed display clock")
+            for quarter in range(16, 65):
+                scene.frame_set(quarter // 4, subframe=(quarter % 4) / 4)
+                expected = quarter / 4 * 100 / STRETCH[mode]
+                check(abs(anchor.matrix_world.translation.x - expected) < 1e-6, (mode, quarter, expected))
+        origin = tuple(anchor.matrix_world.translation) if mode in STRETCH else (0, 0, 0)
         check(tuple(anchor.location) == origin and
               tuple(anchor.matrix_world.translation) == (offset if mode == "LinkedParent" else origin),
               "wrong world position for local child")
@@ -665,6 +685,12 @@ def geometry_refusal(mode):
 
 
 def geometry_warning(mode):
+    if mode == "HalfSpeed":
+        return ("Scene “Parade” uses Time Stretching (Old 100, New 200). Conversion retimes motion to display frames "
+                "and stops if the timing falls outside the native range or between ticks.")
+    if mode == "InexactSpeed":
+        return ("Scene “Parade” uses Time Stretching (Old 100, New 300). Conversion cannot preserve this timing. "
+                "The saved rate must match Old divided by New exactly. Bake the motion in Blender with equal Old and New values before conversion.")
     if mode in ("MutedHoldCurves", "MutedNothingCurves"):
         return ("Object “Anchor” has muted curves for delta quaternion rotation (delta_rotation_quaternion). "
                 "Remove those curves in a Blender copy to keep them disabled.")
@@ -688,9 +714,9 @@ def geometry_warning(mode):
 
 def check_geometry_losses(mode, losses):
     expected = [] if mode in DISABLED_STRIPS else [geometry_warning(mode)]
-    if mode in ("LinkedParent", "DeltaRotation") or mode in DELTA_ACTIONS:
+    if GEOMETRY_IDS[mode] == "OBRemotePanel" and mode != "LinkedObject":
         expected.append(geometry_warning("LinkedObject"))
-    if mode in DELTA_ACTIONS:
+    if mode in DELTA_ACTIONS or mode in STRETCH:
         expected.append(next(line for line in losses if line.startswith("Object transform actions ")))
     check(len(losses) == len(expected) + 1 and all(line in losses for line in expected)
           and any(line.startswith("Links remain external.") for line in losses), losses)
@@ -703,6 +729,16 @@ def geometry_objects(package, mode):
         expected["LocalStand"] = "empty"
     check(len(objects) == len(expected) and {o["name"]: o["kind"] for o in objects} == expected and
           all(bool(o.get("meshID")) == (o["name"] == "Anchor") for o in objects), objects)
+    if mode == "HalfSpeed":
+        scene = json.loads((package / "scene.json").read_text())
+        clip = json.loads(next((package / "clips").glob("*.json")).read_text())
+        check((clip["startFrame"], clip["endFrame"], clip["fps"]) == (4, 16, 25), clip)
+        curve, = scene["propertyAnimation"]["curves"]
+        check(curve["target"]["channel"] == "locationX" and
+              curve["target"]["owner"].lower() == objects[0]["id"].lower(), curve)
+        ticks = clip["ticksPerSecond"] // 25
+        check([(k["tick"], k["value"]["scalar"]["_0"], k["interpolation"]) for k in curve["keys"]]
+              == [(ticks, .5, "linear"), (65 * ticks, 32.5, "linear")], curve)
     if mode == "LinkedObject":
         anchor = next(o for o in objects if o["name"] == "Anchor")
         check(anchor["transform"]["rotation"] == [0, 0, 0, 1], "applied an inactive delta rotation")

@@ -63,6 +63,7 @@ public struct BlendProject {
         var paths = [String:Binding](), losses = Set<String>()
         var linkedObjectCounts = [String:Int]()
         var keyedDeltas = [Int:[Int:String]]()
+        var assignedMotion = false
         var owners = [Int:String]()
         var meshUsers = [UInt64:[Int]]()
         var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
@@ -215,6 +216,8 @@ public struct BlendProject {
                     try BlendLimits.check(value.layout.name == "bNodeSocketValueFloat")
                     try add(owner+"/node/"+record.string("name")+"/value",value.field("value",size:4))
                 }
+            case "AnimData" where !assignedMotion && ["OB","KE","CA","LA"].contains(String(owner.prefix(2))):
+                assignedMotion = try record.pointer("action") != 0 || record.nested("nla_tracks").pointer("first") != 0
             case "FCurve" where owner.hasPrefix("AC"):
                 guard try record.pointer("bezt") != 0 else { break }
                 let keys = try record.target("bezt"), label = try record.target("rna_path")
@@ -319,6 +322,7 @@ public struct BlendProject {
         losses.formUnion(try a.uvMapLosses(surfaces))
         losses.formUnion(try a.boneLosses())
         losses.formUnion(a.keyedDeltaLosses(keyedDeltas,owners:owners))
+        if assignedMotion, let stretch = try? a.timeStretch() { losses.insert(stretch.warning) }
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
         self.solidify = solidify
         self.bindings = paths

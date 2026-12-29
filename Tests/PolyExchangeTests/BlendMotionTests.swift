@@ -75,6 +75,75 @@ final class BlendMotionTests: XCTestCase {
         return try project.convert(acceptLosses:true)
     }
 
+    private func stretch(_ original:Data, old:Int, new:Int, start:Int = 4, rate:Double? = nil,
+                         fpsBase:Double = 1) throws -> BlendProject {
+        let archive = try BlendArchive(original)
+        let render = try XCTUnwrap(archive.sceneList()).active.nested("r")
+        var data = original
+        for (name,value) in [("framapto",old),("images",new),("sfra",start)] {
+            var bytes = Data()
+            bytes.blendInt(value,4)
+            let offset = try render.field(name,size:4)
+            data.replaceSubrange(offset..<(offset+4),with:bytes)
+        }
+        for (name,value) in [("framelen",rate ?? Double(old)/Double(new)),("frs_sec_base",fpsBase)] {
+            var bytes = Data()
+            try bytes.blendFloat(value)
+            let offset = try render.field(name,size:4)
+            data.replaceSubrange(offset..<(offset+4),with:bytes)
+        }
+        return try BlendProject(source:URL(fileURLWithPath:"Stretch.blend"),data:data)
+    }
+
+    func testSceneTimeStretchPreservesDisplayRangeAndFractionalWorldMotion() throws {
+        var (doc,clip) = source()
+        let lens = try XCTUnwrap(doc.objects.values.first { $0.name == "Lens" }?.id)
+        clip.tracks.append(.init(target:.cameraFocalLength(lens),keyframes:[
+            .init(tick:0,value:.scalar(24)),.init(tick:clip.endTick,value:.scalar(54))]))
+        doc.clips[clip.id] = clip
+        let bytes = try BlendWriter(plan:.init(doc)).encode()
+        let original = try convert(bytes)
+        for (old,new) in [(50,50),(100,200),(200,100)] {
+            let project = try stretch(bytes,old:old,new:new)
+            XCTAssertEqual(project.inventory.conversionLosses.contains { $0.contains("Time Stretching") },old != new)
+            let copy = try project.convert(acceptLosses:true)
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let clock = try XCTUnwrap(copy.clips[active])
+            XCTAssertEqual([clock.startFrame,clock.endFrame,clock.fps],[4,30,30])
+            func evaluate(_ input:DocumentSnapshot,_ frame:Double) throws -> ([String:simd_double4x4],Double) {
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:input,clipID:input.renderSettings.activeClipID,
+                    tick:TimeClock.secondsToTicks(frame/30))
+                XCTAssertFalse(result.hasErrors)
+                let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:input,pose:result.pose)
+                let camera = try XCTUnwrap(input.objects.values.first { $0.name == "Lens" }?.id)
+                let matrices = try Dictionary(uniqueKeysWithValues:input.objects.values.map { ($0.name,try XCTUnwrap(world[$0.id])) })
+                return (matrices,try XCTUnwrap(result.pose.cameraFocalLengths[camera]))
+            }
+            for frame in [4.0,5.75,6,7.25,11.875,12,12.125,14.5] {
+                let expected = try evaluate(original,frame*Double(old)/Double(new))
+                let actual = try evaluate(copy,frame)
+                XCTAssertEqual(actual.1,expected.1,accuracy:1e-5)
+                for (name,matrix) in expected.0 {
+                    let value = try XCTUnwrap(actual.0[name])
+                    for i in 0..<4 { XCTAssertLessThan(simd_distance(value[i],matrix[i]),1e-5,"\(name) at \(frame)") }
+                }
+            }
+        }
+    }
+
+    func testUnrepresentableSceneTimeIsNamedAndCannotBeApproved() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        for project in try [stretch(bytes,old:100,new:200,start:-1),stretch(bytes,old:100,new:200,fpsBase:1.001),
+                            stretch(bytes,old:100,new:300),stretch(bytes,old:100,new:200,rate:1),
+                            stretch(bytes,old:131,new:128),stretch(bytes,old:0,new:100)] {
+            let warning = try XCTUnwrap(project.inventory.conversionLosses.first { $0.contains("Time Stretching") })
+            XCTAssertTrue(warning.contains("Swing"))
+            XCTAssertThrowsError(try project.convert(acceptLosses:true)) { error in
+                XCTAssertTrue(error.localizedDescription.contains(warning),error.localizedDescription)
+            }
+        }
+    }
+
     func testRepeatUsesOneJoinKeyWithDistinctHandlesAndChargesTheBudget() throws {
         var a = BlendCurve.Key(4, 1, .cubicHermite)
         a.right = [4.25, 2]
@@ -333,6 +402,11 @@ final class BlendMotionTests: XCTestCase {
         try writer.action(name:"Turn",address:9_200_001,curves:curves,spare:true)
         var bytes = try writer.encode()
         XCTAssertNoThrow(try convert(bytes))
+        let stretched = try stretch(bytes,old:200,new:100)
+        let issue = try XCTUnwrap(stretched.inventory.conversionLosses.first { $0.contains("Nothing strips can change") })
+        XCTAssertThrowsError(try stretched.convert(acceptLosses:true)) { error in
+            XCTAssertTrue(error.localizedDescription.contains(issue))
+        }
         let archive = try BlendArchive(bytes)
         let strip = try archive.record(XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == "NlaStrip" }))
         let action = try archive.target(9_200_001,scope:-1)

@@ -2,6 +2,85 @@ import Foundation
 import PolyCore
 import simd
 
+/// Blender evaluates the scene at displayFrame * Old / New. Keep the native
+/// frame range and FPS in display time. Apply the inverse to scene-time
+/// keys and handles after expanding a single supported Hold strip.
+struct BlendTimeStretch {
+    let rate:Double
+    let fps:Int
+    let warning:String
+    let blocked:Bool
+
+    init?(scene:BlendRecord,multiple:Bool) throws {
+        let render = try scene.nested("r")
+        let old = try render.int("framapto"), new = try render.int("images")
+        let stored = try? render.float("framelen")
+        if old == new && old > 0 && stored == 1 { return nil }
+        let name = try scene.nested("id").string("name").dropFirst(2)
+        let prefix = "Scene “\(name)” uses Time Stretching (Old \(old), New \(new))."
+        let fps = try render.short("frs_sec")
+        let start = try render.int("sfra"), end = try render.int("efra")
+        self.fps = fps
+        rate = new > 0 ? Double(old)/Double(new) : 0
+        let issue:String?
+        if multiple {
+            issue = "Convert one scene at a time."
+        } else if old <= 0 || new <= 0 || stored != rate {
+            issue = "The saved rate must match Old divided by New exactly."
+        } else if !(1...120).contains(fps) || (try? render.float("frs_sec_base")) != 1 ||
+                    TimeClock.ticksPerSecond % Int64(fps) != 0 || start < 0 || end < start || end > 1_048_574 {
+            issue = "Use a whole frame rate with exact native ticks and a range within frames 0–1048574."
+        } else if scene.archive.blocks.contains(where: { block in
+            guard scene.archive.layouts[block.schema].name == "NlaStrip",
+                  scene.archive.blocks[block.scope].code == "OB" else { return false }
+            return (try? scene.archive.record(block).short("extendmode")) == 2
+        }) {
+            // A saved in-strip transform is not the rest pose to restore
+            // outside a Nothing strip. Rescaling its bounds alone loses motion.
+            issue = "Nothing strips can change the pose outside the strip."
+        } else {
+            issue = nil
+        }
+        blocked = issue != nil
+        if let issue {
+            warning = prefix+" Conversion cannot preserve this timing. "+issue+" Bake the motion in Blender with equal Old and New values before conversion."
+        } else {
+            warning = prefix+" Conversion retimes motion to display frames and stops if the timing falls outside the native range or between ticks."
+        }
+    }
+
+    func frame(_ value:Double) throws -> Double {
+        let frame = value/rate
+        let ticks = frame * Double(TimeClock.ticksPerSecond / Int64(fps))
+        guard abs(frame) <= 1_048_574, abs(ticks-ticks.rounded()) <= ticks.ulp else {
+            throw ExchangeError.unsupportedFeature(warning+" Bake the motion in Blender with equal Old and New values.")
+        }
+        return frame
+    }
+
+    func apply(to curve:inout BlendCurve) throws {
+        for i in curve.keys.indices {
+            let key = curve.keys[i]
+            var scaled = try BlendCurve.Key(frame(key.frame),key.value,key.mode)
+            scaled.left = [key.left.x/rate,key.left.y]
+            scaled.right = [key.right.x/rate,key.right.y]
+            curve.keys[i] = scaled
+        }
+        do { try curve.validate() }
+        catch { throw ExchangeError.unsupportedFeature(warning+" "+ExchangeError.plainText(error)) }
+    }
+}
+
+extension BlendArchive {
+    func timeStretch() throws -> BlendTimeStretch? {
+        let scenes = blocks.filter { $0.code == "SC" }
+        for block in scenes {
+            if let stretch = try BlendTimeStretch(scene:record(block),multiple:scenes.count > 1) { return stretch }
+        }
+        return nil
+    }
+}
+
 /// A single full-strength, untrimmed strip can use the existing editable
 /// action reader. Remap its time and handles before building native curves.
 private struct StripTime {
@@ -246,6 +325,8 @@ extension BlendArchive {
 
     func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
                        shapes:[(ObjectID,BlendRecord)], optics:[BlendOpticalAction], document:inout DocumentSnapshot) throws {
+        let stretch = try timeStretch()
+        if let stretch, stretch.blocked { throw ExchangeError.unsupportedFeature(stretch.warning) }
         let render = try scene.nested("r"), fps = try render.short("frs_sec")
         let start = try render.int("sfra"), end = try render.int("efra")
         try BlendLimits.check((1...120).contains(fps) && render.float("frs_sec_base") == 1 &&
@@ -293,7 +374,8 @@ extension BlendArchive {
             var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
                 let raw = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:object)
-                let curve = try time?.remap(raw, keysLeft:&keysLeft) ?? raw
+                var curve = try time?.remap(raw, keysLeft:&keysLeft) ?? raw
+                try stretch?.apply(to:&curve)
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
                 switch curve.path {
                 case "location","scale":
@@ -358,7 +440,8 @@ extension BlendArchive {
                 let path = try string(label.start,label.length)
                 try BlendLimits.check(!power || path != "exposure", "Bake animated light exposure into power keys first.")
                 guard path == (power ? "energy" : "lens") else { continue }
-                let curve = try channel.readCurve(keysLeft:&keysLeft)
+                var curve = try channel.readCurve(keysLeft:&keysLeft)
+                try stretch?.apply(to:&curve)
                 try BlendLimits.check(!found && curve.axis == 0, "Use one power or focal length curve per data block.")
                 if power { try curve.checkPower(factor:source.factor) }
                 else { try curve.checkLens(factor:source.factor) }
@@ -375,7 +458,8 @@ extension BlendArchive {
                 adt.float("act_influence") == 1,"Bake shape key drivers, NLA strips and blended actions before conversion.")
             for channel in try action.channelBag(handle:adt.int("slot_handle"),kind:0x454b).array("fcurve_array","FCurve",limit:curvesLeft) {
                 curvesLeft -= 1
-                let curve = try channel.readCurve(keysLeft:&keysLeft)
+                var curve = try channel.readCurve(keysLeft:&keysLeft)
+                try stretch?.apply(to:&curve)
                 guard let (name,property) = BlendAxes.element(curve.path,"key_blocks"), property == "value",
                       let shape = document.objects[id]?.kind.meshData?.shapeKeys.first(where: { $0.name == name }) else {
                     throw ExchangeError.unsupportedFeature("Bake unsupported shape key channel \(curve.path) before conversion.")

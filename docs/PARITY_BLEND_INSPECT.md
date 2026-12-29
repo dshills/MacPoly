@@ -29,6 +29,18 @@ with macpoly.script("Check linked materials", needs=["tools.run"]) as scene:
         print(warning)
 ```
 
+## Scene Time Stretching
+
+In **File → Inspect Blender Project…**, MCP `inspect_blend` or Python `scene.tools.inspect_blend`, look for the scene name and Blender’s **Old** and **New** settings in the conversion losses. The inspection controls still show the original key times for source-copy edits. The conversion routes below use the same timing rules after approval.
+
+Blender evaluates an action at the display frame multiplied by Old divided by New. Conversion moves key times and Bézier handles to display frames. The frame range and FPS stay unchanged. A scene starting at frame 4 with Old 100 and New 200 evaluates the source at frame 2. The frame range does not shift the origin. A supported Hold strip is expanded before the scene timing is applied.
+
+Time Stretching requires one scene, a saved playback rate exactly equal to Old divided by New, and an integral 1–120 fps rate with whole native ticks per frame. The display range must stay within 0–1048574. Conversion checks the actual retimed keys for range and tick precision. It refuses stretched Nothing strips because a saved pose inside the strip can persist outside its bounds. Even without stretching, verify the pose outside a Nothing strip if you saved the Blender project during the action.
+
+If timing cannot be preserved, work in a separate Blender copy. Bake the evaluated motion onto the display timeline with equal Old and New values, verify the motion at intermediate frames and inspect again. Changing Old or New without compensating the keys changes playback.
+
+The shared-slot and inspection probes use `HalfSpeed.blend` and `InexactSpeed.blend`. Both start at frame 4, end at 16 and use 25 fps. Blender reopens each at frame 4.25. The probes check 49 quarter-frame positions. Half speed moves the two keys from source frames 0.5 and 32.5 to display frames 1 and 65. The second file uses 100 divided by 300, which Blender rounds in the stored rate. Approval still returns CLI code 4 and creates no converted package.
+
 ## Delta transforms
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.
