@@ -196,11 +196,24 @@ def run(folder, output, cli, blender):
     report = dict(schema=1, documentHash=document, cliSHA256=binary, reference=identity,
                   samplesPerPixel=LEVELS, macpolySampleStarts=TRIALS["macpoly"], cyclesSeeds=TRIALS["cycles"],
                   referenceSHA256=identities[reference], comparatorSHA256=identities[COMPARE],
-                  scope="Solstice 800 × 560. First level where both trials pass all artist checks.",
+                  scope="Solstice 800 × 560. First level where both trials pass all artist checks. "
+                        "MacPoly sample counts are requested limits. Adaptive termination is possible "
+                        "above 256 samples with calibrated lighting. Cycles uses fixed sample counts.",
                   timingScope="Fresh process wall time includes startup, scene loading and EXR output. "
                               "Blender wall time also includes its PNG preview. Cycles seconds cover "
                               "render and EXR write only. MacPoly elapsed and encoding overlap by "
                               "outputSeconds. Verification and comparison are outside candidate times.")
+    audit_file = folder / "replay-audit.json"
+    if audit_file.exists():
+        audit = json.loads(audit_file.read_bytes())
+        require(audit["images"] == identity["images"] and audit["inputs"] == identity["inputs"]
+                and audit["correctedRelativeRMSE"] == identity["relativeRMSE"]
+                and [d[d["selected"]]["image"] for d in audit["decisions"]] ==
+                    [b["image"] for b in identity["batches"]], "Replay audit does not match reference")
+        identities[audit_file] = file_hash(audit_file)
+        report["replayAudit"] = dict(sha256=identities[audit_file],
+                                     originalRelativeRMSE=audit["originalRelativeRMSE"],
+                                     replayed=[d["seed"] for d in audit["decisions"] if d["selected"] != "original"])
     return benchmark(report, output / "report.json",
                      lambda *args: measure(*args, output, cli, blender, reference, identities, document))
 

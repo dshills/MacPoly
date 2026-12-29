@@ -146,6 +146,10 @@ class PairedRenderTests(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 bench.run(self.root, output, cli, blender)
             verify.assert_called_with(self.root, 32)
+            audit = self.root / "replay-audit.json"
+            audit.write_text(json.dumps(dict(images={}, inputs=identity["inputs"])))
+            with self.assertRaisesRegex(ValueError, "Replay audit"):
+                bench.run(self.root, self.root / "mismatched", cli, blender)
             self.assertEqual((output / fixture.name).read_bytes(), fixture.read_bytes())
             with self.assertRaisesRegex(ValueError, "new output"):
                 bench.run(self.root, output, cli, blender)
