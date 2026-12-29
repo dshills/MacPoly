@@ -390,6 +390,56 @@ final class TransportPassTests: XCTestCase {
         try checkWindow(tracer())
     }
 
+    func testEmbeddedAreaPanelAbsorbsOnlyTheGlassBeforeIt() throws {
+        let renderer = try tracer(), profile = try rampFilmProfile()
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        scene.filmColor = profile
+        let slab = MeshHandle.cube(size: [2, 2, 2])
+        var glass = MaterialResource(baseColorFactor: [1, 0.5, 0.25, 1], roughnessFactor: 0.02, transmissionFactor: 1, ior: 1.01)
+        glass.tintDepth = 1
+        scene.meshes[slab.meshID] = slab
+        scene.materials[glass.id] = glass
+        let window = SceneObject(name: "Glass", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 0, -1]),
+                                 kind: .mesh(.init(meshID: slab.meshID, materialSlots: [glass.id])))
+        let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                               kind: .light(.init(kind: .area(width: 0.5, height: 0.5), intensity: .pi / 8, castsShadows: true)))
+        scene.objects = [window.id: window, lamp.id: lamp]
+        scene.objectOrder = [window.id, lamp.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let camera = CameraOverride.lookAt(eye: [0, 0, 3], target: .zero, projection: .orthographic(width: 0.25), aspectRatio: 1)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
+        // Unit depth halves green and quarters blue. Behind the slab the final metre is air.
+        let cases: [(Double, SIMD3<Float>)] = [(0.5, [1, sqrt(0.5), 0.5]), (1, [1, 0.5, 0.25]), (3, [1, 0.25, 0.0625])]
+        for (distance, tint) in cases {
+            scene.objects[lamp.id]?.transform = CameraMath.cameraWorldTransform(eye: [0, 0, -distance], target: .zero)
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+            // Radiance = (π/8)/(π × 0.25). The exit interface cancels the entry's eta² only for the external panel.
+            let embedded = distance < 2
+            let expected = tint * (embedded ? 0.5 / (1.01 * 1.01) : 0.5)
+            var settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false, enableAOVExport: true, sceneGlow: false)
+            var output: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+            let tile = try XCTUnwrap(output)
+            for key in ["Beauty", "Transmission", embedded ? "Direct" : "Indirect"] {
+                let pixels = try XCTUnwrap(key == "Beauty" ? tile.beauty : tile.passes[key])
+                let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+                for c in 0..<3 {
+                    XCTAssertEqual(mean[c], expected[c], accuracy: 0.002, "\(key), panel at \(distance) m, channel \(c)")
+                }
+            }
+            // A frame without tile auditing or pass buffers can take the wavefront path.
+            settings.enableAOVExport = false
+            let frame = try renderer.renderFrame(packet: packet, width: 24, height: 24, settings: settings)
+            let reference = profile.displayRGBA8([SIMD4(expected, 1)], premultiplied: true)
+            for c in 0..<3 {
+                let sum = stride(from: c, to: frame.rgba8SRGBBytes.count, by: 4).reduce(0) { $0 + Int(frame.rgba8SRGBBytes[$1]) }
+                XCTAssertEqual(Double(sum) / (24 * 24), Double(reference[c]), accuracy: 1.5, "Frame, panel at \(distance) m, channel \(c)")
+            }
+        }
+    }
+
     func testPortableAreaRadianceSeenThroughGlass() throws {
         try checkWindow(nil)
     }
