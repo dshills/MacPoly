@@ -1130,6 +1130,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         // pay for one submission. Publication still waits for audit.finish.
         let resolveWithReplay = tile?.readback == .display && !settings.enableDenoiser &&
             packet.environment.weather == nil && !prepared.maps.hasInk && usesQuickKernels
+        // Even the earliest adaptive test needs 16 completed samples. Up to
+        // that point a plain PNG has no consumer of variance or guide planes.
+        // Keep transport, visibility history and the separate replay intact.
+        let beautyOnly = resolveWithReplay && audit != nil && spp <= 16
         var resolvedWithReplay = false
         var sampleIdx = 0
         // One batch may still be running, so the lost sample is only certain two batches later.
@@ -1157,7 +1161,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                             commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
                             accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
                             aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit,
-                            sampleCount: batchEnd - sampleIdx, sampleStep: tile?.sampleStride ?? 1
+                            sampleCount: batchEnd - sampleIdx, sampleStep: tile?.sampleStride ?? 1, beautyOnly: beautyOnly
                         )
                     } else {
                         let sharedWfBufs = (batchEnd - sampleIdx > 1 && usesQuickKernels && !asksEveryLamp
@@ -1172,7 +1176,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                                     commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
                                     accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
                                     aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit,
-                                    sharedWavefrontBuffers: sharedWfBufs
+                                    beautyOnly: beautyOnly, sharedWavefrontBuffers: sharedWfBufs
                                 )
                             }
                         } catch {
@@ -2445,7 +2449,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovDepth: any MTLTexture,
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
         audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false, counting: FirstHitCounts? = nil,
-        sampleCount: Int = 1, sampleStep: Int = 1,
+        sampleCount: Int = 1, sampleStep: Int = 1, beautyOnly: Bool = false,
         sharedWavefrontBuffers: WavefrontBuffers? = nil
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
@@ -2466,6 +2470,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             needs.insert(.envEffects)
         }
         if audit != nil { needs.insert(.audit) }
+        if beautyOnly { needs.insert(.beautyOnly) }
         if verifySamples > 0 && usesQuickKernels { needs.insert(.replay) }
 
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin

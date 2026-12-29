@@ -83,6 +83,42 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testDisplayMatchesFullGuidesAcrossAdaptiveThreshold() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        // A batched tile and one split into rows. Adaptation uses the
+        // local sample index even when the sampling sequence starts later.
+        for side in [87, 256] {
+            let plan = PathTraceTilePlan(width: side, height: side, sampleStart: 37,
+                                         transparentBackground: true, calibrated: side == 256)
+            for count in [15, 16, 17] {
+                let settings = PathTracerSettings(samplesPerPixel: count, maxBounces: 2,
+                                                  enableDenoiser: false, enableAOVExport: false)
+                func capture(full: Bool) throws -> Data {
+                    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: file) }
+                    let png = try TilePNG(url: file, width: side, height: side)
+                    let metrics: PathTraceTileMetrics
+                    if full {
+                        metrics = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                            try png.append(tile, rgba: tile.rgba8)
+                        }
+                    } else {
+                        metrics = try tracer.renderPNGTiles(packet: packet, settings: settings, plan: plan, to: png)
+                    }
+                    XCTAssertEqual(metrics.completedTiles, 1)
+                    XCTAssertEqual(metrics.retriedTiles, 0)
+                    try png.finish()
+                    return try Data(contentsOf: file)
+                }
+                XCTAssertEqual(try capture(full: false), try capture(full: true), "\(side) px, \(count) samples")
+            }
+        }
+    }
+
     func testParallelPassOrderAndEmptyInput() {
         let empty: [Data] = ParallelWork.map(count: 0) { _ in
             XCTFail("An empty map must not invoke the encoder.")

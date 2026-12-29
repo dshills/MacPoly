@@ -693,6 +693,14 @@ On the M4 Pro, ten warm Release pairs per scene compared the renderer to `67668f
 
 These are full process times. The percentage is the median of the ten individual pair reductions. Separate 1080p checks using all sampling and filter defaults matched on both scenes. An eight-sample baseline run reported a reset and one retried tile. It matched the other PNGs but was excluded from timing. The [ray controls](../Scripts/Parity/reflected_samples.py) repeated 16 disputed samples across 64 launches with all 53 EXR channels unchanged.
 
+### Low-sample display tiles
+
+For the same plain PNG path, up to 16 samples per pixel, the transport shader can skip guide texture reads and writes. The first adaptive decision needs 16 completed samples. A nonzero starting offset moves the sample sequence but leaves the number of completed samples unchanged. At 17 samples or more, and whenever filtering, extra passes or a checkpoint need guides, the tracer keeps the usual guide data. This saves GPU traffic. The textures are still allocated.
+
+The [threshold test](../Tests/PolyMetalTests/PathTraceTileTests.swift) compares PNG output to the full guide path with 15, 16 and 17 samples, starting at offset 37. It covers both a batched tile and a tile split into rows. At those same boundaries, all four scenes in the Release comparison matched the original PNG bytes and decoded pixels.
+
+Six new alternating Release pairs per scene compared **both** optimizations together to `67668fdc2` using the 4K settings above. The median process time on the M4 Pro fell from 2.048 to 1.912 seconds on Hypercar and from 1.786 to 1.659 seconds on Watch. Hypercar was faster in all six pairs and Watch in five. The median of the individual pair reductions was 7.6% and 5.2% respectively. All 24 frames completed without warnings, retries or resumed tiles and matched their scene's baseline PNG exactly. These warm measurements exclude first-use shader compilation.
+
 ### Hypercar fold at (351, 1551)
 
 At 3840 × 2160, frame 0, sample 1, the M1 Pro returned either triangle 24 or 25 on object 17 with material 6 at depth word `409e50d4`. Normal X and linear RGB varied. The triangles share an edge, yet the ray passes through the interiors of both. Their minimum barycentric weights straddle 0.001. This prevented either of the previous comparisons from handling the pair.

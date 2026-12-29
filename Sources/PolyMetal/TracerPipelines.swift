@@ -34,6 +34,8 @@ final class TracingKernel: @unchecked Sendable {
         static let aimedSky = Needs(rawValue: 1 << 11)
         /// Rain makes the ground wet.
         static let wetGround = Needs(rawValue: 1 << 12)
+        /// Only display color and visibility are needed before adaptive sampling.
+        static let beautyOnly = Needs(rawValue: 1 << 14)
     }
 
     let plain: any MTLComputePipelineState
@@ -83,6 +85,8 @@ final class TracingKernel: @unchecked Sendable {
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
         constants.setConstantValue(&replay, type: .bool, index: 21)
+        var beautyOnly = needs.contains(.beautyOnly)
+        constants.setConstantValue(&beautyOnly, type: .bool, index: 22)
         constants.setConstantValue(&patterns, type: .bool, index: 20)
         constants.setConstantValue(&wetGround, type: .bool, index: 12)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {

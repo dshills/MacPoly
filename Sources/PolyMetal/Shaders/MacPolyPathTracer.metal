@@ -3670,6 +3670,8 @@ constant bool kHasExtendedBSDF = !is_function_constant_defined(kPTExtendedBSDF) 
 constant bool kPTEnvEffects [[function_constant(9)]];
 constant bool kHasEnvEffects = !is_function_constant_defined(kPTEnvEffects) || kPTEnvEffects;
 constant bool kPTAudit [[function_constant(10)]];
+constant bool kPTBeauty [[function_constant(22)]];
+constant bool kBeautyOnly = is_function_constant_defined(kPTBeauty) && kPTBeauty;
 constant bool kPTReplay [[function_constant(21)]];
 constant bool kReplayOnly = is_function_constant_defined(kPTReplay) && kPTReplay;
 constant bool kHasAudit = !is_function_constant_defined(kPTAudit) || kPTAudit;
@@ -4921,18 +4923,20 @@ kernel void pathtrace_rows_kernel(
     float accDepth = 0.0f;
     if (!verifying && params.sampleIndex > 0u) {
         accBeauty = accumBeauty.read(gid);
-        accAlbedo = aovAlbedo.read(gid);
-        if (params.sampleIndex >= minAdaptiveSamples) {
-            // Early samples deep in a crack can all be black. Give rare light paths time to arrive.
-            float prevMeanLum = ptLuminance(accBeauty.rgb);
-            float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
-            if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
-                if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, params.sampleIndex);
-                return;
+        if (!kBeautyOnly) {
+            accAlbedo = aovAlbedo.read(gid);
+            if (params.sampleIndex >= minAdaptiveSamples) {
+                // Early samples deep in a crack can all be black. Give rare light paths time to arrive.
+                float prevMeanLum = ptLuminance(accBeauty.rgb);
+                float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
+                if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
+                    if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, params.sampleIndex);
+                    return;
+                }
             }
+            accNormal = aovNormal.read(gid);
+            accDepth = aovDepth.read(gid).r;
         }
-        accNormal = aovNormal.read(gid);
-        accDepth = aovDepth.read(gid).r;
     }
 
     const uint2 pixel = gid + params.tileInfo.xy;
@@ -4973,7 +4977,7 @@ kernel void pathtrace_rows_kernel(
         accAlbedo = ptStoredGuide(accAlbedo);
         accNormal = ptStoredGuide(accNormal);
     }
-    if (!verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
+    if (!kBeautyOnly && !verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
         if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
@@ -6529,9 +6533,11 @@ kernel void pathtrace_rows_kernel(
 
     if (wroteAny) {
         accumBeauty.write(accBeauty, gid);
-        aovAlbedo.write(accAlbedo, gid);
-        aovNormal.write(accNormal, gid);
-        aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
+        if (!kBeautyOnly) {
+            aovAlbedo.write(accAlbedo, gid);
+            aovNormal.write(accNormal, gid);
+            aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
+        }
         if (kHasAudit && visibilityMode == 1u) visibility[visibilityIndex] = pending;
     }
 }
