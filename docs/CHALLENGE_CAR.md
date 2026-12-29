@@ -100,3 +100,29 @@ The calibrated guide now accumulates sample variance using Welford's recurrence.
 At 1,024 samples on the same two starts, the new pair scored 4.506% and 4.518%. Using the same pair decomposition above, estimated single-render squared error fell 43.19%, MacPoly noise power fell 49.96% and repeatable error power fell 7.33%. With only two trials these are estimates. The two windows selected at 256 samples now contain 53.93% of the estimated repeatable difference. The front-body window at (226, 342) warrants further investigation. Its repeatable power rose 32.21% even though its first trial's total relative RMS fell from 9.02% to 7.69%. The wall window at (649, 118) lost 1.45% of its repeatable power.
 
 The front-body crop in the first trial also moved closer to the fixed four-block MacPoly image, from 5.86% to 2.38% relative RMS. Its mean remained 4.81% above the Cycles reference, while the fixed blocks were 5.73% above. This comparison does not establish which renderer's light transport is correct. Keep that investigation separate from sampling noise.
+
+## Which surfaces explain the remaining difference?
+
+The [bias probe](../Scripts/Parity/challenge_car_bias.py) compares two sets of native 1024 spp frames at starts 65536 and 73728 against the same Cycles seeds 7301 and 7302. Use the original sweep directory containing both engines and the newer delivery directory containing the two MacPoly frames. Both must contain the pinned neutral `Hypercar.json` and original receipts. Blender supplies the CPU ray intersection library. No render is launched.
+
+```sh
+BLENDER=/Applications/Blender.app/Contents
+"$BLENDER/Resources/5.3/python/bin/python3.13" -B Scripts/Parity/challenge_car_bias_tests.py
+"$BLENDER/MacOS/Blender" -b -t 2 --factory-startup --offline-mode --disable-autoexec \
+  --python-exit-code 1 --python "$PWD/Scripts/Parity/challenge_car_bias.py" -- \
+  "$SWEEP/pair-Hypercar" "$DELIVERY/Hypercar" "$PWD/.build/car-bias.json"
+```
+
+In the newer delivery, the body accounted for 81.69% of repeatable error power in the front window, and StudioWall for 99.86% in the wall window. Restricting each surface to pixels with a 5 × 5 neighborhood on that same object still accounted for 78.34% and 94.39% respectively. This points beyond silhouette alignment.
+
+The table gives mean linear RGB over those interior pixels in the central 32 × 32 patches. Origins are zero-based from the top left. The first three measurements include indirect light. The last two are independent direct-light estimates.
+
+| Origin and surface | Pixels | Cycles | Earlier MacPoly | New MacPoly | Single-scatter direct | Compensated direct |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| (274, 390) body | 426 | 0.013831 | 0.015771 | 0.016173 | 0.002087 | 0.002154 |
+| (274, 390) underside | 457 | 0.002701 | 0.003073 | 0.002988 | 0.001543 | 0.001644 |
+| (697, 166) wall | 744 | 0.034590 | 0.035764 | 0.035782 | 0.030509 | 0.031311 |
+
+The probe checks projected depths against native EXRs, retraces patch centers against the triangles, then integrates visible panel light with a GGX conductor model. The compensated estimate numerically integrates directional energy instead of reading the shader lookup table. Changing the quadrature from 8 × 8 to 16 × 16 cells per lamp changed each surface mean by less than 3.1%.
+
+On the body, the gain changes direct light by just 2.9% of the observed gap. FrontRimSoftbox dominates the direct estimate. Ideal mirror directions from those pixels hit the underside 223 times and the turntable 203 times. Check indirect reflections there. On the wall, WallWash dominates and the direct gain amounts to 67% of the gap. Test the direct response separately before changing lamp power. These are sensitivity estimates. Mirror directions omit the rough lobe, and the center-ray calculation omits pixel filtering and indirect paths. It cannot assign fault to either renderer.
