@@ -182,16 +182,34 @@ enum TileCommand {
                 }
             }
             let folder = destination.deletingLastPathComponent()
-            let stage = folder.appendingPathComponent(".tile-" + UUID().uuidString + ".tmp")
             guard options.overwrite || !FileManager.default.fileExists(atPath: destination.path) else {
                 throw PolyCoreError.invalidOperation("Output exists. Choose a different name or specify --overwrite.")
+            }
+            // An interrupted render must not leave partial frames in the artist's
+            // output folder. Request a private temporary directory on that volume
+            // so publication remains a single, exclusive rename. Volumes without
+            // replacement directories retain the sibling staging path.
+            let parent = folder.resolvingSymlinksInPath()
+            guard Darwin.access(parent.path, W_OK | X_OK) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EACCES)
+            }
+            guard try parent.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                throw POSIXError(.ENOTDIR)
+            }
+            let scratch = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                       appropriateFor: parent, create: true)
+            let stage = (scratch ?? folder).appendingPathComponent(".tile-" + UUID().uuidString + ".tmp")
+            defer {
+                // Remove only our stage and the directory if empty. Other jobs
+                // may be running in parallel or resuming the same checkpoints.
+                _ = Darwin.unlink(stage.path)
+                if let scratch { _ = Darwin.rmdir(scratch.path) }
             }
             let exr = destination.pathExtension.lowercased() == "exr"
             let metricsSource = packet.filmColor?.metadata ?? [:]
             let writer = exr ? try EXRFilmWriter(url: stage, width: plan.cropWidth,
                 height: plan.cropHeight, metadata: metricsSource) : nil
             let png = !exr ? try TilePNG(url: stage, width: plan.cropWidth, height: plan.cropHeight) : nil
-            defer { try? FileManager.default.removeItem(at: stage) }
             let mattes = options.passes ? FilmMatteManifest(packet: packet) : nil
             let cancelled: @Sendable () -> Bool = { token.isCancelled }
             func consume(_ tile: PathTraceTile) throws {
