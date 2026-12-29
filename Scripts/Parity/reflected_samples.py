@@ -1,0 +1,96 @@
+"""Repeat three 4K Hypercar reflection samples with Blender's bundled Python."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import numpy as np
+import OpenEXR
+
+from production_frames import ROOT, require, validate
+from verify import file_hash
+
+
+# Full-frame coordinates from the top left, followed by the zero-based sample index.
+SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1))
+COMPONENTS = {
+    "RGBA": "Combined CryptoObject00 CryptoMaterial00",
+    "RGB": "Albedo Direct Indirect Glossy Transmission Emission Volume Shadow Diffuse",
+    "XYZ": "Normal Position", "XYZW": "Vector", "Z": "Depth Mist",
+    ("ID",): "ObjectID MaterialID",
+}
+CHANNELS = {f"ViewLayer.{layer}.{c}" for components, layers in COMPONENTS.items()
+            for layer in layers.split() for c in components}
+
+
+def decode(path):
+    with OpenEXR.File(str(path), separate_channels=True) as image:
+        channels = image.channels()
+        require(len(image.parts) == 1 and channels.keys() == CHANNELS,
+                f"{path} unexpected EXR parts or channels {sorted(CHANNELS ^ channels.keys())}")
+        bits = {}
+        for name, channel in channels.items():
+            plane = channel.pixels
+            dtype = np.uint32 if name.endswith(".ID") else np.float32
+            require(plane.shape == (1, 1) and plane.dtype == dtype and np.isfinite(plane).all(),
+                    f"{path} invalid {name}")
+            # Comparing the decoded words also catches signed zero and one-bit ID changes.
+            bits[name] = f"{plane.view(np.uint32).item():08x}"
+        require(channels["ViewLayer.Depth.Z"].pixels.item() > 0 and
+                channels["ViewLayer.ObjectID.ID"].pixels.item() != 0, f"{path} missing surface")
+        return bits
+
+
+def capture(cli, path, x, y, sample):
+    args = [cli, "render-tiles", ROOT / "Examples/HypercarStudioReveal.macpoly",
+            "--engine", "metal", "--frame", "0", "--width", "3840", "--height", "2160",
+            "--crop", f"{x},{y},1,1", "--tile-size", "256", "--spp", "1", "--sample-start", str(sample),
+            "--bounces", "4", "--passes", "--no-denoise", "--output", path, "--json"]
+    env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "HOME") if k in os.environ}
+    with path.with_suffix(".json").open("xb") as stream, path.with_suffix(".log").open("xb") as log:
+        subprocess.run(args, env=env, stdout=stream, stderr=log, check=True)
+    receipt = json.loads(path.with_suffix(".json").read_bytes())
+    require(receipt["command"] == "render" and receipt["exitCode"] == 0 and receipt["warnings"] == []
+            and len(receipt["outputs"]) == 1 and receipt["outputs"][0]["kind"] == "exr",
+            f"{path} unexpected render receipt or warnings")
+    validate(receipt, path, (1, 1), 256, False, sample, 1)
+    return receipt["documentHash"], decode(path)
+
+
+def run(cli, out, repeats):
+    require(repeats >= 1, "At least one repeat is required")
+    out.mkdir(parents=True, exist_ok=False)
+    report = dict(cliSHA256=file_hash(cli), repeats=repeats, channels=len(CHANNELS), samples=[])
+    surfaces = set()
+    for x, y, sample in SAMPLES:
+        changes = {}
+        for index in range(repeats + 1):
+            path = out / f"{x}-{y}-s{sample}-{index}.exr"
+            document, bits = capture(cli, path, x, y, sample)
+            require(report.setdefault("documentHash", document) == document, f"{path} document changed")
+            if index == 0:
+                baseline = bits
+                surfaces.add((bits["ViewLayer.ObjectID.ID"], bits["ViewLayer.Depth.Z"]))
+                continue
+            diff = {name: word for name, word in bits.items() if word != baseline[name]}
+            if diff:
+                changes[path.name] = diff
+        passes = sorted({name.split(".")[1] for diff in changes.values() for name in diff})
+        report["samples"].append(dict(x=x, y=y, sampleStart=sample, baselineBits=baseline,
+                                      changedBits=changes, changedPasses=passes))
+        print(f"({x},{y}) sample {sample}, {len(changes)}/{repeats} repeats changed", *passes, flush=True)
+    require(len(surfaces) == len(SAMPLES), "Expected three distinct primary hits")
+    require(file_hash(cli) == report["cliSHA256"], "CLI changed")
+    (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    require(not any(row["changedBits"] for row in report["samples"]),
+            f"Nonrepeatable 4K passes, see {out / 'report.json'}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--repeats", type=int, default=7, help="Fresh launches after each initial sample")
+    args = parser.parse_args()
+    run(args.cli.resolve(), args.out.resolve(), args.repeats)

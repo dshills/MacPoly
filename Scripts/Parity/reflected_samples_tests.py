@@ -1,0 +1,123 @@
+"""Synthetic EXR and receipt controls. No GPU or renderer required."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+try:
+    import reflected_samples as probe
+    import numpy as np
+    import OpenEXR
+except ModuleNotFoundError as error:
+    if error.name not in {"numpy", "OpenEXR"}:
+        raise
+    raise unittest.SkipTest("Run with the Python interpreter bundled with Blender") from error
+
+
+class ReflectedSamples(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name) / "renders"
+        self.cli = Path(folder.name) / "macpoly"
+        self.cli.write_bytes(b"test")
+        self.calls = []
+        self.extra_metrics = {}
+
+    def render(self, args, *, stdout, check, **kwargs):
+        self.assertTrue(check)
+        self.assertTrue({"--passes", "--no-denoise", "--json"} <= set(args))
+        self.assertNotIn("--checkpoint-dir", args)
+        for key, expected in (("width", "3840"), ("height", "2160"), ("bounces", "4"), ("tile-size", "256"),
+                              ("frame", "0"), ("engine", "metal"), ("spp", "1")):
+            self.assertEqual(args[args.index("--" + key) + 1], expected)
+        crop, sample = args[args.index("--crop") + 1], int(args[args.index("--sample-start") + 1])
+        self.calls.append((crop, sample))
+        path = args[args.index("--output") + 1]
+        channels = self.planes()
+        channels["ViewLayer.Depth.Z"][:] = int(crop.split(",")[0])
+        OpenEXR.File({}, channels).write(str(path))
+        metrics = dict(completedTiles=1, totalTiles=1, resumedTiles=0, retriedTiles=0,
+                       elapsedMilliseconds=2, denoiseMilliseconds=0)
+        metrics.update(self.extra_metrics)
+        result = dict(engine="metal", width=1, height=1, sampleStart=sample, samplesPerPixel=1, metrics=metrics)
+        receipt = dict(status="ok", command="render", exitCode=0, warnings=[], errors=[], documentHash="scene",
+                       outputs=[dict(frame=0, kind="exr", path=str(path), bytes=path.stat().st_size)], result=result)
+        stdout.write(json.dumps(receipt).encode())
+
+    def planes(self):
+        return {name: np.ones((1, 1), np.uint32 if name.endswith(".ID") else np.float32)
+                for name in probe.CHANNELS}
+
+    def testFreshLaunchesForEveryCoordinateAndSample(self):
+        with patch.object(probe.subprocess, "run", side_effect=self.render):
+            probe.run(self.cli, self.out, 2)
+        self.assertEqual(self.calls, [(crop, sample) for crop, sample in (
+            ("3189,1016,1,1", 0), ("1903,2108,1,1", 0), ("2674,1020,1,1", 1)) for _ in range(3)])
+        self.assertEqual(json.loads((self.out / "report.json").read_bytes())["channels"], 53)
+
+    def testAnyChangedWordFailsAndIdentifiesItsPass(self):
+        original = self.planes
+
+        def changed():
+            planes = original()
+            planes["ViewLayer.Glossy.G"][:] = -0.0 if len(self.calls) == 2 else 0.0
+            if len(self.calls) == 2:
+                planes["ViewLayer.Indirect.B"].view(np.uint32)[:] += 1
+                planes["ViewLayer.MaterialID.ID"][:] = 7
+            return planes
+
+        with patch.object(self, "planes", changed), patch.object(probe.subprocess, "run", side_effect=self.render):
+            with self.assertRaisesRegex(ValueError, "Nonrepeatable"):
+                probe.run(self.cli, self.out, 1)
+        sample = json.loads((self.out / "report.json").read_bytes())["samples"][0]
+        self.assertEqual(sample["changedPasses"], ["Glossy", "Indirect", "MaterialID"])
+        self.assertEqual(sample["changedBits"]["3189-1016-s0-1.exr"]["ViewLayer.Glossy.G"], "80000000")
+
+    def testMissingExtraWrongTypeNonfiniteAndEmptyHitsFailEvenOnFirstCapture(self):
+        path = self.out.with_suffix(".exr")
+        for name, plane in [("Indirect.R", None), ("Extra.G", np.ones((1, 1), np.float32)),
+                            ("Direct.R", np.ones((1, 1), np.float16)),
+                            ("Position.Y", np.full((1, 1), np.nan, np.float32)),
+                            ("ObjectID.ID", np.zeros((1, 1), np.uint32))]:
+            with self.subTest(name=name):
+                channels = self.planes()
+                if plane is None:
+                    del channels["ViewLayer." + name]
+                else:
+                    channels["ViewLayer." + name] = plane
+                OpenEXR.File({}, channels).write(str(path))
+                with self.assertRaises(ValueError):
+                    probe.decode(path)
+
+    def testRetriedAndResumedTilesCannotPass(self):
+        for key in ("retriedTiles", "resumedTiles"):
+            self.extra_metrics = {key: 1}
+            with patch.object(probe.subprocess, "run", side_effect=self.render):
+                with self.assertRaisesRegex(ValueError, "tile counts"):
+                    probe.run(self.cli, self.out / key, 1)
+
+    def testChangingInputsFailEvenForMatchingPixels(self):
+        bits = {"ViewLayer.ObjectID.ID": "00000001", "ViewLayer.Depth.Z": "3f800000"}
+        with patch.object(probe, "capture", side_effect=[("before", bits), ("after", bits)]):
+            with self.assertRaisesRegex(ValueError, "document changed"):
+                probe.run(self.cli, self.out / "scene", 1)
+        with patch.object(probe.subprocess, "run", side_effect=self.render), \
+                patch.object(probe, "file_hash", side_effect=["before", "after"]):
+            with self.assertRaisesRegex(ValueError, "CLI changed"):
+                probe.run(self.cli, self.out / "cli", 1)
+
+    def testZeroRepeatsStaleFolderAndDuplicateCapturesFail(self):
+        with self.assertRaisesRegex(ValueError, "At least one"):
+            probe.run(self.cli, self.out, 0)
+        with self.assertRaises(FileExistsError):
+            probe.run(self.cli, self.out.parent, 1)
+        bits = {"ViewLayer.ObjectID.ID": "00000001", "ViewLayer.Depth.Z": "3f800000"}
+        with patch.object(probe, "capture", return_value=("scene", bits)):
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                probe.run(self.cli, self.out, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
