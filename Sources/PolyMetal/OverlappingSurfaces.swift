@@ -35,9 +35,31 @@ struct OverlappingSurfaces {
         return search(parts)
     }
 
+    /// Local to one tracer and one ordered set of immutable submesh ranges.
+    /// Retain only the previous pass. The interleaved words share storage with
+    /// the returned masks and the extra input bits are bounded by the work budget.
+    struct Refinements: Sendable {
+        fileprivate struct Result: Sendable {
+            let bits, words: [UInt32]
+            let work, planes: Int
+        }
+        fileprivate var results: [Int: Result] = [:]
+        fileprivate(set) var reused = 0
+    }
+
     /// Interleave the original overlap word with a conservative mask for crossings
     /// between marked and unmarked interiors. Either face can win the first hit.
     static func transportMarks(_ parts: [Part]) -> [[UInt32]] {
+        var none: Refinements?
+        return transportMarks(parts, refinements: &none)
+    }
+
+    /// The caller must clear refinements when the geometry or range order changes.
+    /// Recompute the world-space bits even for stationary parts. A moving neighbour
+    /// may have entered or left their plane. Only crossings() is in object space.
+    static func transportMarks(_ parts: [Part], refinements: inout Refinements?) -> [[UInt32]] {
+        let previous = refinements
+        if previous != nil { refinements = Refinements() }
         let original = marks(parts)
         var budget = 8_000_000
         // Once this optional refinement runs out, keep the broad-phase results.
@@ -45,6 +67,15 @@ struct OverlappingSurfaces {
         return parts.indices.map { index in
             let bits = original[index]
             guard !bits.isEmpty else { return [] }
+            if let result = previous?.results[index], result.bits == bits,
+               result.work <= budget, result.planes <= planeChecks {
+                // A hit must leave precisely the same budget for later parts.
+                budget -= result.work
+                planeChecks -= result.planes
+                refinements?.results[index] = result
+                refinements?.reused += 1
+                return result.words
+            }
             var words = [UInt32](repeating: 0, count: 2 * bits.count)
             for i in bits.indices { words[2*i] = bits[i] }
             let part = parts[index], count = part.indices.count / 3
@@ -52,10 +83,16 @@ struct OverlappingSurfaces {
             guard marked < count else { return words }
             // Dense or oversized parts must fall back to querying every hit,
             // never to a partial mask. Keep padding bits clear.
+            let work = budget, planes = planeChecks
             if count > 524_288 || budget < count ||
                 !crossings(part, bits, marked, &words, &budget, &planeChecks) {
                 for i in bits.indices { words[2*i+1] = .max }
                 words[words.count-1] >>= (32 - count % 32) % 32
+            } else if planeChecks > 0 {
+                // Never retain a fallback or a partially refined result that
+                // might have omitted plane tests because of an exhausted budget.
+                refinements?.results[index] = .init(bits: bits, words: words,
+                                                    work: work - budget, planes: planes - planeChecks)
             }
             return words
         }
@@ -206,7 +243,8 @@ struct OverlappingSurfaces {
                         guard abs(d) < 1e9 else { continue }
                         let facing = UInt64(UInt32(bitPattern: q.x &* 16_641 &+ q.y &* 129 &+ q.z))
                         // Two grids half a step apart, so that neighbours never fall on two sides of a line in both.
-                        for (grid, shift) in [Float(0), 0.5].enumerated() {
+                        for grid in 0..<2 {
+                            let shift: Float = grid == 0 ? 0 : 0.5
                             var key = facing << 32 ^ UInt64(UInt32(bitPattern: Int32((d + shift).rounded(.down)))) << 1 ^ UInt64(grid)
                             key = (key ^ key >> 30) &* 0xBF58476D1CE4E5B9
                             key = (key ^ key >> 27) &* 0x94D049BB133111EB
@@ -280,12 +318,13 @@ struct OverlappingSurfaces {
     /// Neighbours that only share an edge or a corner do not overlap.
     private static func overlap(_ one: Flat, _ two: Flat) -> Bool {
         let p = (one.a, one.b, one.c), q = (two.a, two.b, two.c)
-        for edge in [p.1 - p.0, p.2 - p.1, p.0 - p.2, q.1 - q.0, q.2 - q.1, q.0 - q.2] {
+        func meets(_ edge: SIMD2<Float>) -> Bool {
             let axis = SIMD2(-edge.y, edge.x)
             let u = SIMD3(simd_dot(p.0, axis), simd_dot(p.1, axis), simd_dot(p.2, axis)), v = SIMD3(simd_dot(q.0, axis), simd_dot(q.1, axis), simd_dot(q.2, axis))
             let shared = min(u.max(), v.max()) - max(u.min(), v.min())
-            if shared <= 1e-3 * min(u.max() - u.min(), v.max() - v.min()) { return false }
+            return !(shared <= 1e-3 * min(u.max() - u.min(), v.max() - v.min()))
         }
-        return true
+        return meets(p.1 - p.0) && meets(p.2 - p.1) && meets(p.0 - p.2) &&
+               meets(q.1 - q.0) && meets(q.2 - q.1) && meets(q.0 - q.2)
     }
 }

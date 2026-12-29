@@ -480,6 +480,73 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertEqual(OverlappingSurfaces.transportMarks([part]), [[3,1,0,1]])
     }
 
+    func testMovingNeighbourRefreshesBothLocalCrossingSeeds() {
+        let points: [SIMD3<Float>] = [
+            [-2,-2,0], [2,-2,0], [0,3,0], [8,-2,0], [12,-2,0], [10,3,0],
+            [-1,-1,-1], [1,-1,1], [0,0.5,0]
+        ]
+        let vertices = points.map { PTVertex(positionAndU: SIMD4($0, 0), normalAndV: .zero) }
+        let indices = [UInt32.max] + points.indices.map(UInt32.init)
+        let host = OverlappingSurfaces.Part(vertices: vertices, indices: indices.dropFirst(),
+                                             placements: [matrix_identity_float4x4])
+        var cache: OverlappingSurfaces.Refinements? = .init()
+        func check(_ x: Float, _ words: [UInt32], reused: Int = 0, line: UInt = #line) {
+            var pose = matrix_identity_float4x4
+            pose.columns.3.x = x
+            let panel = OverlappingSurfaces.Part(vertices: vertices, indices: indices[1..<4], placements: [pose])
+            let parts = [host, panel]
+            let result = OverlappingSurfaces.transportMarks(parts, refinements: &cache)
+            XCTAssertEqual(result[0], words, line: line)
+            XCTAssertEqual(result, OverlappingSurfaces.transportMarks(parts), line: line)
+            XCTAssertEqual(cache?.reused, reused, line: line)
+        }
+        check(0, [1, 5])
+        check(0.5, [1, 5], reused: 1)
+        check(10, [2, 0])  // same number of marked faces, different bits
+        check(20, [])
+        check(10, [2, 0])  // empty mask evicted the previous refinement
+        check(0, [1, 5])
+    }
+
+    func testGeometryReplacementRecomputesCrossingsWithUnchangedStackWords() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device), evaluator = SceneEvaluator()
+        var points: [SIMD3<Double>] = [
+            [-2,-2,0], [2,-2,0], [0,3,0], [0,2,0], [-0.25,1,0], [0.25,1,0],
+            [-1,-1,-1], [1,-1,1], [0,0.5,0]
+        ]
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3,3,3],
+            faceVertexIndices: points.indices.map(UInt32.init)).get().mesh
+        var doc = DocumentSnapshot.makeEmpty(name: "Crossings")
+        let host = SceneObject(name: "Panels", collectionID: doc.rootCollectionID,
+                               kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
+        func edit(_ command: DocumentCommand) throws {
+            doc = try DocumentReducer.apply(command: command, to: doc, selection: .init()).get().snapshot
+        }
+        func verify(_ expected: UInt32, line: UInt = #line) throws {
+            let packet = evaluator.evaluate(snapshot: doc, frame: 0, quality: .full, cameraOverride:
+                .lookAt(eye: [0,0,4], target: .zero, projection: .perspective(focalLengthMM: 36), aspectRatio: 1), aspectRatio: 1)
+            let scene = try tracer.prepareScene(packet: packet, forRender: true)
+            let buffer = scene.submeshBuffer
+            let offset = MemoryLayout<PTSubmeshMeta>.stride
+            guard scene.hasOverlaps, buffer.length >= offset + 8 else {
+                return XCTFail("Missing masks", line: line)
+            }
+            XCTAssertEqual(buffer.contents().load(fromByteOffset: offset, as: UInt32.self), 3, line: line)
+            XCTAssertEqual(buffer.contents().load(fromByteOffset: offset + 4, as: UInt32.self), expected, line: line)
+        }
+        try edit(.addObject(object: host, mesh: mesh))
+        try verify(5)
+        for i in 6...8 { points[i].x += 10 }
+        let moved = try mesh.rebuildingWithPositions(points).get()
+        try edit(.replaceMesh(meshID: mesh.meshID, newMesh: moved, label: "Move crossing"))
+        try verify(0)
+        try edit(.replaceMesh(meshID: mesh.meshID, newMesh: mesh, label: "Restore crossing"))
+        try verify(5)
+    }
+
     func testTranslatedRimKeepsBothTriangulationsInTheSamePlane() {
         // A single lip quad from HypercarStudioReveal, wound in opposite
         // directions with different diagonals. All four triangles overlap.
