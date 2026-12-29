@@ -391,6 +391,7 @@ final class StoredValueFlow {
         let left = Set(sets(node.id).flatMap { $0.placements.map(\.stableID) })
         var parts: [Part] = []
         if let base = mesh(link.fromNodeID), base.vertexCount > 0 { parts.append((base, result.mesh, [:])) }
+        let baseCount = parts.count
         for set in sets(link.fromNodeID) {
             let values = result.shared[ObjectIdentifier(set.prototype)]
             for placement in set.placements where !left.contains(placement.stableID) {
@@ -399,7 +400,31 @@ final class StoredValueFlow {
             }
         }
         result.mesh = matches(parts, target) ? StoredMeshValues(mesh: target, layers: try Self.combine(parts)) : nil
+        if parts.count > baseCount {
+            try Self.compact(&result.rows, keeping: left)
+        }
         return result
+    }
+
+    // A series of small realizations can keep sharing its columns until at
+    // least half the rows are stale. Preserve sparse defaults and empty types.
+    private static func compact(_ values: inout StoredRowValues, keeping left: Set<UInt64>) throws {
+        var filtered: [ObjectIdentifier: StoredRowValues.Rows] = [:]
+        func remaining(_ rows: StoredRowValues.Rows) -> StoredRowValues.Rows {
+            let key = ObjectIdentifier(rows)
+            if let known = filtered[key] { return known }
+            let ids = left.isEmpty ? [] : rows.ids.filter { left.contains($0) }
+            let kept = ids.count == rows.ids.count ? rows : StoredRowValues.Rows(ids)
+            filtered[key] = kept
+            return kept
+        }
+        for (name, layer) in values.layers {
+            let count = (layer.joinedRows ?? layer.rows).ids.count
+            guard count > 0, count >= 2 * left.count else { continue }
+            let rows = remaining(layer.rows)
+            let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)
+            values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining))
+        }
     }
 }
 

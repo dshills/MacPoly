@@ -82,6 +82,48 @@ final class GeometryStoredValueTests: XCTestCase {
         XCTAssertEqual(try chain.run().mesh.faceCount, 12)
     }
 
+    func testRealizationCompactsStoredRowsWithoutLosingFields() throws {
+        var chain = Chain()
+        let cube = chain.add(.primitiveCube, ["size": .float(1)])
+        let line = chain.add(.curveLine, ["end": .vec3([12, 0, 0])], from: [])
+        let points = chain.add(.curveToPoints, ["count": .int(7)], from: [(line, "Curve", "Curve")])
+        chain.add(.instanceOnPoints, from: [(points, "Points", "Points"), (cube, "Geometry", "Instance")])
+        chain.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")],
+                  .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+        chain.add(.storeValue, ["name": .string("Rate"), "on": .string("instance"), "value": .float(0.25)])
+        let ids = try chain.run().instanceSets.flatMap { $0.placements.map(\.stableID) }
+        var direct = chain
+        direct.add(.realizeInstances)
+        let all = try direct.run()
+
+        // Keep the backing rows for a small step, then compact once most have been consumed.
+        chain.add(.realizeInstances, ["start": .int(1), "count": .int(1)])
+        let first = try chain.run()
+        XCTAssertEqual(first.instanceSets.flatMap(\.placements).count, 6)
+        XCTAssertEqual(first.held?.rows.layers["Slot"]?.rows.ids, ids)
+        chain.add(.realizeInstances, ["start": .int(1), "count": .int(4)])
+        let split = try chain.run()
+        let remaining = split.instanceSets.flatMap { $0.placements.map(\.stableID) }
+        XCTAssertEqual(remaining, Array(ids.prefix(1) + ids.suffix(1)))
+        let layers = try XCTUnwrap(split.held?.rows.layers)
+        XCTAssertEqual(layers["Slot"]?.rows.ids, remaining)
+        XCTAssertEqual(layers["Slot"]?.column, .ints([0, 6]))
+        XCTAssertEqual(layers["Rate"]?.rows.ids, remaining)
+        XCTAssertEqual(layers["Rate"]?.column, .uniform(.float(0.25)))
+        chain.add(.realizeInstances)
+        for result in [all, try chain.run()] {
+            let stored = try XCTUnwrap(result.held)
+            XCTAssertEqual(stored.rows.layers["Slot"]?.rows.ids, [])
+            XCTAssertEqual(stored.rows.layers["Slot"]?.column, .ints([]))
+            XCTAssertEqual(stored.rows.layers["Rate"]?.rows.ids, [])
+            XCTAssertEqual(stored.rows.layers["Rate"]?.column.type, .float)
+            let vertices = result.mesh.vertices
+            XCTAssertEqual(vertices.count, 56)
+            XCTAssertEqual(stored.mesh?.layers["Slot"]?.column, .ints(vertices.map { Int(($0.position.x / 2).rounded()) }))
+            XCTAssertEqual(stored.mesh?.layers["Rate"]?.column, .floats(Array(repeating: 0.25, count: 56)))
+        }
+    }
+
     func testCopiesGiveTheirValueToTheirFaces() throws {
         var chain = Chain()
         let grid = chain.add(.primitiveGrid)
@@ -729,6 +771,14 @@ final class GeometryStoredValueTests: XCTestCase {
                 let split = try partial.run()
                 XCTAssertEqual(split.mesh.vertexCount, 16)
                 XCTAssertEqual(split.instanceSets.flatMap(\.placements).count, 2)
+                if disjoint {
+                    let right = try XCTUnwrap(split.held?.rows.layers["Right"])
+                    XCTAssertTrue(right.rows.ids.isEmpty)
+                    XCTAssertEqual(right.joinedRows?.ids, split.instanceSets.flatMap { $0.placements.map(\.stableID) })
+                    for item in split.instanceSets.flatMap(\.placements) {
+                        XCTAssertEqual(right.value(item.stableID), .float(0))
+                    }
+                }
                 let blank = split.held?.mesh?.layers["Left"]
                 XCTAssertEqual(blank?.domain, .vertex)
                 XCTAssertEqual(blank?.column, .floats(Array(repeating: 0, count: 16)))
