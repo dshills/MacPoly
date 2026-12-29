@@ -10,7 +10,7 @@ Open **File → Character Studio…** in the MacPoly window that should receive 
 2. Name the character. In **Body → Sliders**, set height in meters, head and leg shares, build and muscle definition. A share of 0.50 means half the standing height. Shape shoulders, chest, waist and hips independently. These four contour controls keep the joint centers fixed. Upper arm and forearm lengths are multipliers from 0.80 to 1.20. Knee height is the fraction of the vertical distance from ankle to hip. Changing it leaves the feet and total height in place. Both sides share the new proportions. **Medium** is a useful starting resolution. **High** rebuilds a denser surface.
 3. Select **Face → Front → Linked**. Drag the paired points on the front diagram to change width, cheeks, eyes, mouth or jaw. Drag the nose vertically for height and horizontally for size. The chin controls face length. Switch to **Profile** for a side view. Drag the nose or lips outward for nose size or lip fullness, and vertically for height. Drag the chin outward for projection and vertically for face length. Linked and Profile edit the shared base. For an individual cheek or jaw, select **Left** or **Right** on the front map. The feature selector underneath gives finer adjustments. Natural faces offer 15 settings and illustrated faces offer 29.
 4. In **Expression → Base**, set each smile corner and eyelid separately. L and R are the character's own sides. Use **Expression → Eyes** for independent squint and two-axis gaze on either face style. The brow and jaw sliders affect the whole face. Enable fitted teeth to add two arches with 28 crowns. Lower teeth share the jaw morph. **Surface** sets skin and eye colors, skin roughness and subsurface scattering. Scattering depends on the shader and lighting.
-5. In **Hair**, choose a guided cut or sculpted locks. Use **Comb** to sweep and resize groups of locks. For individual offsets, select **Guides**. Select a layer and guide, drag its tip sideways and up or down, then adjust depth. The root stays attached as the head changes. Tip offsets use head heights, with the center of the pad at the original tip. Use **Bend** to reshape the middle of a guide while keeping its root and tip in place. On mirrored layers, **Linked** moves both sides. **Left** and **Right** add separate offsets for the character’s own sides. Reset a handle to remove just that adjustment. Settings such as curl, taper and loose strands affect the selected layer. Each cut remembers its own edits. Turning off fitted hair keeps the painted scalp of the original figure.
+5. In **Hair**, choose a guided cut, sculpted locks or [windblown strands](#windblown-strands). Use **Comb** to sweep and resize groups of locks. For individual offsets, select **Guides**. Select a layer and guide, drag its tip sideways and up or down, then adjust depth. The root stays attached as the head changes. Tip offsets use head heights, with the center of the pad at the original tip. Use **Bend** to reshape the middle of a guide while keeping its root and tip in place. On mirrored layers, **Linked** moves both sides. **Left** and **Right** add separate offsets for the character’s own sides. Reset a handle to remove just that adjustment. Settings such as curl, taper and loose strands affect the selected layer. Each cut remembers its own edits. Turning off fitted hair keeps the painted scalp of the original figure.
 6. In **Wardrobe**, choose the base clothing. Add a shirt, blouse or jacket and adjust ease, sleeves and trim. Boots and gloves follow the same skeleton. Pleats use a pinned waistband and a deterministic relaxation against the hips during fitting. The skirt is a separate skinned object. For a layered skirt, adjust tiers, edging, length, fullness, flare and gathers. **Swing** adds motion through skirt bones. **Stiffness** sets how quickly it settles. Inspect motion for intersections, especially when mixing fitted layers with extreme proportions.
 7. In **Hands**, choose the character's left or right hand. Pick a gesture and adjust curl, spread and thumb. Open **Fingers** and select a digit. Edit knuckle, middle and tip bends and the side angle. For thumbs, edit opposition, movement across the palm and two bends. Static angle edits stay fixed across gestures and clips unless animated with **Keys**. Other angles still follow the gesture. **Reset finger** releases the selected digit. **From clip** follows the motion between overrides. Copy transfers the static gesture and finger edits to the other hand. **Reset hand** clears this side’s static settings. **Shape** affects both hands.
 8. In **Motion → Standing**, choose **Arms** for independent upper arm, forearm, wrist bend and roll angles. Arm angles start at zero pointing down and increase outward. **Spine** controls head turn, nod, tilt, chest turn and lean. **Legs** controls stance width and each foot's forward step, lift, ankle pitch and turn. Step and lift are fractions of leg length. The solver bends the knees to reach the feet. Wrist, head and torso angles are offsets from the starting pose. The custom pose becomes a separate **Picture Pose** clip. **Reset pose** removes it while keeping the hand gestures.
@@ -19,6 +19,32 @@ Open **File → Character Studio…** in the MacPoly window that should receive 
 **Save** writes an editable `.mpcharacter` file. **Open** restores it in Studio. **Add to Scene** creates a new figure with its own rig, meshes, materials, facial controls and animation. One undo in the scene removes the insertion. Use the normal MacPoly scene save to keep edits made there, including sculpting, rig changes, hair guides, surface work and animation. The Studio file and scene are independent. Reopening the Studio file and adding again creates another character. Hand edits to scene geometry do not flow back into the recipe.
 
 With the Studio window active, Command-O opens recipes and Command-S saves the current recipe. Use Shift-Command-S to choose a new location. Command-Z and Shift-Command-Z step through draft edits. A slider, face marker or hair guide drag occupies one history step, including any pause. Returning to its starting value keeps the redo history. Opening a recipe starts a fresh history. Switch to the scene window to save or undo scene changes.
+
+## Windblown strands
+
+Open **File → Character Studio… → Hair** and turn on **Windblown strands**. Keep fitted hair enabled. Use the hair color to tint the strands. Play the clip and orbit to see the roots and ends together.
+
+- **Length** sets the nominal free length from 10 to 78 cm. The layered tips end at different distances.
+- **Density** changes the number of strands. Use a lower density while trying different lengths.
+- **Wind response** controls how strongly the hair reacts to gusts. At zero it follows the head without wind.
+- **Scalp coverage** adjusts how far the roots spread over the scalp.
+
+Save the editable settings in a version 8 `.mpcharacter` recipe. Turn off **Windblown strands** to return to the previous cut, guide edits and locks. **Comb** and **Guides** work on layered hair. The recipe returns to the version required by the remaining settings.
+
+In MCP, call `character_studio_recipe` with `{"preset":"Theo","changes":{"strandHair":{"length":0.9,"density":0.75,"windResponse":0.8,"scalpCoverage":0.95}}}`. All four values run from 0 to 1. Pass the returned `recipe` instead of `preset` to edit just one value. An empty `strandHair` object selects the defaults on first use. Set it to `null` to restore the prior cut.
+
+The same changes work in a Python script with `tools.run` permission.
+
+```python
+draft = scene.tools.character_studio_recipe(
+    preset="Theo",
+    changes={"strandHair": {"length": 0.9, "density": 0.75,
+                            "windResponse": 0.8, "scalpCoverage": 0.95}}
+).result["recipe"]
+calm = scene.tools.character_studio_recipe(
+    recipe=draft, changes={"strandHair": {"windResponse": 0}}
+).result["recipe"]
+```
 
 ## Check movement in clothes
 
@@ -34,7 +60,7 @@ For [MCP and scripts](CHARACTER_STUDIO_MCP.md#body-dynamics-and-versioned-recipe
 
 For a natural face at medium or high detail, choose **Surface → Portrait materials**. This saves the iris detail, wet eye coating, skin maps and eligible fitted hair in the character recipe. **View → Show portrait materials** makes a temporary comparison without changing the file or what **Add to Scene** creates. Reopening restores the saved setting. Switching to a face style that cannot use these materials turns them off.
 
-The saved option requires recipe version 7. Turning it off returns to the version required by the other settings, including guide locks. Short, swept and curly single-material cuts can carry strands. Layered cuts retain their original styling. In a native project the materials, rig and strand guides are editable. GLB carries textures, animation and the skinned haircut. Individual fibers and the exact scattering and eye lighting stay in MacPoly.
+The saved option requires recipe version 7 or later. Turning it off returns to the version required by the other settings, including guide locks. Short, swept and curly single-material cuts can carry strands. Layered cuts retain their original styling. In a native project the materials, rig and strand guides are editable. GLB carries textures, animation and the skinned haircut. Individual fibers and the exact scattering and eye lighting stay in MacPoly.
 
 When Studio can fit upper lashes to both eyelids, it adds them to the animated face. They follow blinks and travel with the face in GLB. If a custom groom cannot use the fitted haircut, export names the affected object and stops. Keep the native project and remove the unsupported groom only from a separate export copy.
 

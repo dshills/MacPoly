@@ -298,6 +298,7 @@ enum MCPToolGuide {
         ("scene_auto_light", ["three", "3", "studio", "automatic"], ["lighting", "lights", "softboxes"]),
         ("camera_frame_subject", ["fit", "everything", "frame", "squeeze"], ["shot", "picture", "camera", "view", "photo"]),
         ("cad_link_studio", ["photo", "photograph", "studio", "lighting", "light"], ["assembly", "linked", "maccad", "cad"]),
+        ("character_studio_recipe", ["windblown", "windswept", "wind", "blowing", "scalp"], ["hair", "strands", "strand", "hairline"]),
         ("character_studio_inspect", ["studio", "measure", "measurements", "proportions", "height"], ["character", "body", "figure"]),
         ("character_add", ["human", "humanoid", "person"], ["figure", "character", "body"]),
         ("rig_add_human", ["rig", "rigging", "bones", "skeleton"], ["person", "human", "humanoid", "biped"]),

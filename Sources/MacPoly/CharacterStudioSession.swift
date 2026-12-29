@@ -3371,6 +3371,7 @@ private actor CharacterStudioPreview {
         var editFace: Bool
         var hidePortraitHair: Bool
         var clayFace: Bool
+        var frameStrands: Bool
         var editFigure: Bool
         var draftWidth: Bool
         var hem: StudioHemTrial?
@@ -3496,6 +3497,16 @@ private actor CharacterStudioPreview {
                     middle = (moved * rest.inverse).transformPoint(middle)
                 }
                 radius = SIMD3(0.68, 0.81, 0.4) * u
+                if view.frameStrands, let style = recipe.strandHair {
+                    // Frame the swept ends as well as the scalp when turned to profile.
+                    let reach = style.lengthMeters
+                    let side = abs(sin(Double(view.azimuth) * .pi / 180))
+                    middle.z -= 0.45 * reach * side
+                    middle.y -= 0.18 * reach * (1 - style.windResponse)
+                    radius.x += 0.63 * reach * side
+                    radius.y += (0.42 - 0.18 * style.windResponse) * reach
+                    radius.z += 0.5 * reach * (1 - side)
+                }
             }
             radius /= view.zoom
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
@@ -4725,7 +4736,7 @@ private actor CharacterStudioPreview {
             if start != recipe { remember(start) }
             // Replace even a zero-travel draft with the exact cut. A late
             // approximate frame must never supersede a released gesture.
-            if editingFigure { refresh() }
+            if editingFigure || start.strandHair != recipe.strandHair { refresh() }
         }
         lastChange = .distantPast
         continuousField = nil
@@ -4782,7 +4793,7 @@ private actor CharacterStudioPreview {
         continuousField = continuous ? key : nil
         lastChange = now
         checkTiming(value)
-        if recipe.layers != value.layers { hairLayers.removeAll() }
+        if recipe.layers != value.layers || (recipe.strandHair == nil) != (value.strandHair == nil) { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
         notice = changedCut ? "Cut changed. Review the new garment in Wardrobe."
@@ -4790,7 +4801,8 @@ private actor CharacterStudioPreview {
         playing = false
         // While dragging, finish the in-flight image and then draw the
         // newest setting. Cancelling on every event can starve the preview.
-        if dragOrigin != nil && updating { return }
+        // Rebuild the strand mesh once at release. Slider labels update throughout.
+        if dragOrigin != nil && (updating || key == \StudioCharacter.strandHair) { return }
         refresh(debounce: dragOrigin == nil && continuous)
     }
 
@@ -4825,7 +4837,7 @@ private actor CharacterStudioPreview {
         startAmount = nil
         lastChange = .distantPast
         checkTiming(value)
-        if recipe.layers != value.layers { hairLayers.removeAll() }
+        if recipe.layers != value.layers || (recipe.strandHair == nil) != (value.strandHair == nil) { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
         if editingFingers && fingerPose == nil { editFingers(false) }
@@ -4847,7 +4859,10 @@ private actor CharacterStudioPreview {
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
                                                     torso: showingDepth, focus: focus,
                                                     reviewLeftArm: portrait ? nil : armTrial?.left, editFace: portraitLocked,
-                                                    hidePortraitHair: hidePortraitHair, clayFace: clayFace && portraitLocked, editFigure: editingFigure && hemTrial == nil,
+                                                    hidePortraitHair: hidePortraitHair,
+                                                    clayFace: clayFace && portraitLocked,
+                                                    frameStrands: section == .hair && recipe.wearsHair && recipe.strandHair != nil,
+                                                    editFigure: editingFigure && hemTrial == nil,
                                                     draftWidth: editingFigure && dragOrigin != nil, hem: hemTrial)
         updating = true
         error = ""

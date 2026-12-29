@@ -177,7 +177,7 @@ public:
     mp_tool_reply character_gun(mp_tool_character_gun_settings settings) const { auto reply = mp_tool_character_gun(raw, settings); check(raw); return reply; }
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     mp_tool_reply motion_check(mp_tool_motion_check_settings settings = {}) const { auto reply = mp_tool_motion_check(raw, settings); check(raw); return reply; }
-    /// Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+    /// Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene.
     mp_tool_reply character_studio_recipe(mp_tool_character_studio_recipe_settings settings = {}) const { auto reply = mp_tool_character_studio_recipe(raw, settings); check(raw); return reply; }
     /// Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
     mp_tool_reply character_studio_open(mp_tool_character_studio_open_settings settings) const { auto reply = mp_tool_character_studio_open(raw, settings); check(raw); return reply; }
@@ -187,7 +187,7 @@ public:
     mp_tool_reply character_studio_keys(mp_tool_character_studio_keys_settings settings) const { auto reply = mp_tool_character_studio_keys(raw, settings); check(raw); return reply; }
     /// Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.
     mp_tool_reply character_studio_shape(mp_tool_character_studio_shape_settings settings) const { auto reply = mp_tool_character_studio_shape(raw, settings); check(raw); return reply; }
-    /// List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+    /// List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides.
     mp_tool_reply character_studio_groom(mp_tool_character_studio_groom_settings settings) const { auto reply = mp_tool_character_studio_groom(raw, settings); check(raw); return reply; }
     /// Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.
     mp_tool_reply character_studio_fit(mp_tool_character_studio_fit_settings settings) const { auto reply = mp_tool_character_studio_fit(raw, settings); check(raw); return reply; }

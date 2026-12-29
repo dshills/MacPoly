@@ -183,6 +183,7 @@ struct CharacterStudioView: View {
         .onAppear { if session.image == nil { session.refresh() } }
         .onChange(of: draft.face.style) { group = "Face" }
         .onChange(of: draft.layers) { session.chooseCombLayer() }
+        .onChange(of: draft.strandHair != nil) { session.combMirror = false }
         .onChange(of: draft.wearsHair) { session.combMirror = false }
         .onChange(of: hairPage) { session.combMirror = false }
         .onChange(of: session.section) { session.combMirror = false }
@@ -1365,7 +1366,7 @@ struct CharacterStudioView: View {
 
     private var inspectorPage: String {
         if session.section == .expression && eyesOpen { return eyeTiming ? "eyeKeys" : "eyes" }
-        if session.section == .hair { return "hair" + hairPage }
+        if session.section == .hair { return draft.strandHair != nil ? "strands" : "hair" + hairPage }
         if session.confirmingFit { return "confirmFit" }
         if session.activeRange != nil { return "motionRange" }
         return session.section.rawValue + (!session.reviewingFit && !session.checkingPoseClothing ? "" : ".review")
@@ -2529,7 +2530,9 @@ struct CharacterStudioView: View {
                 set: { session.savePortraitMaterials($0) }
             ))
             .accessibilityIdentifier("studio.savePortraitMaterials")
-            Text("Save detailed eyes, skin and supported hair with the character. GLB uses fitted locks instead of strands.")
+            Text(draft.wearsHair && draft.strandHair != nil
+                 ? "Save detailed eyes and skin with the character. Windblown strands are set in Hair."
+                 : "Save detailed eyes, skin and supported hair with the character. GLB uses fitted locks instead of strands.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
         }
@@ -2548,8 +2551,9 @@ struct CharacterStudioView: View {
 
     @ViewBuilder private var grooming: some View {
         Toggle("Fitted hair", isOn: session.field(\.wearsHair))
-        if hairPage != "Comb" || draft.layers == nil { tint("Hair color", \.hair) }
-        if draft.wearsHair {
+        if hairPage != "Comb" || draft.layers == nil || draft.strandHair != nil { tint("Hair color", \.hair) }
+        if draft.wearsHair { StudioStrandControls(session: session) }
+        if draft.wearsHair && draft.strandHair == nil {
             Picker("Style", selection: session.field(\.layers)) {
                 Text("Sculpted").tag(LayeredCut?.none)
                 ForEach(LayeredCut.allCases) { cut in Text(cut.title).tag(Optional(cut)) }
@@ -3385,6 +3389,68 @@ struct CharacterStudioView: View {
     }
 }
 
+
+/// The existing cut, comb edits and locks stay in the recipe while strands are active.
+struct StudioStrandControls: View {
+    let session: CharacterStudioSession
+    private typealias Strands = StudioCharacter.StrandHair
+
+    var body: some View {
+        Toggle("Windblown strands", isOn: Binding(
+            get: { session.recipe.strandHair != nil },
+            set: { enabled in
+                let field = session.field(\.strandHair)
+                field.wrappedValue = enabled ? (field.wrappedValue ?? Strands()) : nil
+            }
+        ))
+        .accessibilityIdentifier("studio.strands")
+        if let style = session.recipe.strandHair {
+            HStack {
+                Button(session.playing ? "Pause" : "Play motion",
+                       systemImage: session.playing ? "pause.fill" : "play.fill") {
+                    session.animated = true
+                    session.playing.toggle()
+                    session.refresh()
+                }
+                .accessibilityIdentifier("studio.strands.play")
+                Button("Side view") {
+                    session.angle = 90
+                    session.zoom = 1
+                    session.portrait = true
+                    session.refresh()
+                }
+                .accessibilityIdentifier("studio.strands.side")
+            }
+            control("Length", \.length, label: String(format: "%.1f cm", style.lengthMeters * 100))
+            control("Density", \.density)
+            control("Wind response", \.windResponse)
+            control("Scalp coverage", \.scalpCoverage)
+            Text("Length measures the free ends. Increase coverage to bring the hairline forward. Turn strands off to return to your cut and guides.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func control(_ title: String, _ path: WritableKeyPath<Strands, Double>, label: String? = nil) -> some View {
+        let amount = Binding<Double>(get: {
+            session.recipe.strandHair?[keyPath: path] ?? 0
+        }, set: { newValue in
+            guard var style = session.recipe.strandHair, session.recipe.wearsHair else { return }
+            style[keyPath: path] = newValue
+            session.field(\.strandHair).wrappedValue = style
+        })
+        let displayed = label ?? amount.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+        return VStack(spacing: 3) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(displayed).monospacedDigit().foregroundStyle(.tint)
+            }
+            Slider(value: amount, in: 0...1, onEditingChanged: session.editing)
+                .controlSize(.small).accessibilityLabel(title).accessibilityValue(displayed)
+                .accessibilityIdentifier("studio.control.\(title)")
+        }
+    }
+}
 
 private struct StudioBodyMap: NSViewRepresentable {
     typealias Part = StudioCharacter.BodyFeature

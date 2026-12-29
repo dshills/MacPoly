@@ -442,6 +442,10 @@ extension MCPToolRegistry {
             "right": .object(["type": nullable, "properties": .object(boneParameters),
                               "description": .string("Override settings on the right. Null links the two sides.")])
         ]
+        func strandControl(_ description: String) -> JSONValue {
+            .object(["type": .string("number"), "minimum": .int(0), "maximum": .int(1),
+                     "description": .string(description)])
+        }
         let support = S.number("Support from clothing, 0 to 1.")
         var chest = profile
         chest["shape"] = shape
@@ -476,7 +480,17 @@ extension MCPToolRegistry {
                 ]),
                 "portraitMaterials": .object([
                     "type": .array([.string("boolean"), .string("null")]),
-                    "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. Requires at least version 7. False or null restores the underlying recipe.")
+                    "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True requires version 7 or later. False or null clears this option.")
+                ]),
+                "strandHair": .object([
+                    "type": nullable, "additionalProperties": .bool(false),
+                    "description": .string("Windblown strands (version 8) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut."),
+                    "properties": .object([
+                        "length": strandControl("Free length from 10 to 78 cm before layering. Default 0.78."),
+                        "density": strandControl("Number of strands across the scalp. Default 0.65."),
+                        "windResponse": strandControl("Response to gusts. Zero keeps the hair still relative to the head. Default 0.8."),
+                        "scalpCoverage": strandControl("Extent of the hairline over the scalp. Default 0.85.")
+                    ])
                 ]),
                 "breastDynamics": .object([
                     "type": nullable, "properties": .object(chest),
@@ -519,7 +533,7 @@ extension MCPToolRegistry {
         face.removeValue(forKey: "character")
         return [
             MCPToolSchema(name: "character_studio_recipe",
-                description: "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Returns the full validated recipe without changing the scene.",
+                description: "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene.",
                 inputSchema: S.object(properties: [
                     "preset": S.string("Starting design.", enumValues: StudioCharacter.Preset.allCases.map(\.rawValue)),
                     "facePreset": S.string("Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.",
@@ -559,7 +573,7 @@ extension MCPToolRegistry {
                     "locked": S.array(items: S.string("Diagram control.", enumValues: StudioCharacter.BodyFeature.allCases.map(\.rawValue)), description: "Protected controls, skipped on reset.")
                 ], required: ["recipe"])),
             MCPToolSchema(name: "character_studio_groom",
-                description: "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.",
+                description: "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides.",
                 inputSchema: S.object(properties: [
                     "recipe": studioRecipeField,
                     "layer": S.string("Omit for the layer list. Use an exact layer name to inspect or edit."),
@@ -775,10 +789,11 @@ extension MCPToolRegistry {
                 .object(["name": .string(clip.name), "clipID": .string(clip.id.uuidString),
                          "firstFrame": .int(Int64(clip.startFrame)), "lastFrame": .int(Int64(clip.endFrame))])
             })
+            let strands = scene.strandHair(on: body.id)
             result["parts"] = .array(scene.objectOrder.compactMap { id -> JSONValue? in
                 guard id != body.id, let item = scene.objects[id], item.kind.meshData?.skinBinding?.skeletonID == rig.id else { return nil }
                 let kind: String
-                if item.hair != nil { kind = "hair" }
+                if item.hair != nil || id == strands { kind = "hair" }
                 else if item.garment != nil { kind = "garment" }
                 else if item.strap != nil { kind = "strap" }
                 else if item.ruffle != nil { kind = "ruffle" }
@@ -1181,6 +1196,20 @@ extension MCPToolRegistry {
         if let study = changes.removeValue(forKey: "portraitStudy") {
             guard study.isNull || study.boolValue != nil else { throw refused("Use true, false or null for portraitStudy.") }
             draft.portraitStudy = study.boolValue
+        }
+        // Select the native recipe version before merging partial controls.
+        // The named cut and its guide edits remain in the draft while hidden.
+        if let strands = changes["strandHair"] {
+            if strands.isNull {
+                changes.removeValue(forKey: "strandHair")
+                draft.strandHair = nil
+            } else {
+                guard strands.objectValue != nil else { throw refused("Use an object or null for strandHair.") }
+                if draft.strandHair == nil { draft.strandHair = .init() }
+            }
+        }
+        if draft.strandHair != nil && changes["grooming"] != nil {
+            throw refused("Clear strandHair before changing the layered cut's guides.")
         }
         if let choice = changes.removeValue(forKey: "portraitMaterials") {
             guard choice.isNull || choice.boolValue != nil else { throw refused("Use true, false or null for portraitMaterials.") }
@@ -1693,6 +1722,9 @@ extension MCPToolRegistry {
     private func studioGroom(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
         typealias Side = StudioCharacter.Groom.Side
         var draft = try Self.readRecipe(args["recipe"])
+        guard draft.strandHair == nil else {
+            throw Self.refused("Edit windblown strands with character_studio_recipe or clear strandHair to comb layered hair.")
+        }
         guard draft.wearsHair, let cut = draft.layers else {
             throw Self.refused("Choose layered hair before editing its guides.")
         }

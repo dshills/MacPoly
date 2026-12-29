@@ -1115,7 +1115,7 @@ class Tools:
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
     def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, face_preset: Literal["natural", "classic", "fighter", "gentle", "resolute", "defiant", "atelier"] | None = None, mask_samples: Sequence[Mapping[str, Any]] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
-        """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+        """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene.
 
         changes: Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately.
         face_preset: Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.
@@ -1163,7 +1163,7 @@ class Tools:
         return self._run('character_studio_shape', {"recipe": recipe, "locked": locked, "reset": reset, "values": values})
 
     def character_studio_groom(self, *, recipe: Mapping[str, Any], bend: Vector | None = None, clear_comb: bool | None = None, guides: Sequence[int] | None = None, layer: str | None = None, length_delta: float | None = None, locked: bool | None = None, mirror: bool | None = None, numbers: Mapping[str, Any] | None = None, reset: bool | None = None, side: Literal["left", "right", "linked"] | None = None, sweep: Vector | None = None, tip: Vector | None = None) -> Any:
-        """List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+        """List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides.
 
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         bend: Set bend offset on guides having at least three points, each component -0.5 to 0.5.

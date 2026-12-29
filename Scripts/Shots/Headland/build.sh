@@ -11,6 +11,8 @@ if [ "$#" -gt 1 ]; then
         echo "Choose a separate MACPOLY_SHOT_DIR for the new take." >&2
         exit 1
     fi
+    recipe="${3:-$(dirname "$original")/Iona.mpcharacter}"
+    recipe="$(cd "$(dirname "$recipe")" && pwd -P)/$(basename "$recipe")"
     cat Scripts/Shots/Headland/{Common,Retake,Hair,Save}.swift > "$run/main.swift"
 else
     cat Scripts/Shots/Headland/{Common,Scene,Sky,Sea,Wind,Hair,Rock,Marram,Gulls,Save}.swift > "$run/main.swift"
@@ -23,4 +25,4 @@ if [ -e Saltwind.macpoly ] || [ -e Iona.mpcharacter ] || [ -e Firelight.hdr ]; t
         if [ -e "$part" ]; then mv "$part" "$previous/"; fi
     done
 fi
-./make "${original:-}"
+./make "${original:-}" "${recipe:-}"

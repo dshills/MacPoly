@@ -9136,7 +9136,7 @@ export class Tools {
     return this.session.tool("motion_check", settings);
   }
 
-  /** Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene. */
+  /** Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene. */
   characterStudioRecipe(settings: CharacterStudioRecipeTool = {}): Promise<ToolReply> {
     return this.session.tool("character_studio_recipe", settings);
   }
@@ -9161,7 +9161,7 @@ export class Tools {
     return this.session.tool("character_studio_shape", settings);
   }
 
-  /** List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. */
+  /** List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides. */
   characterStudioGroom(settings: CharacterStudioGroomTool): Promise<ToolReply> {
     return this.session.tool("character_studio_groom", settings);
   }

@@ -2232,7 +2232,7 @@ type CharacterStudioRecipeTool struct {
 	Recipe map[string]any `json:"recipe,omitempty"`
 }
 
-// CharacterStudioRecipe: Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+// CharacterStudioRecipe: Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene.
 func (t Tools) CharacterStudioRecipe(settings CharacterStudioRecipeTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_recipe", settings)
 }
@@ -2330,7 +2330,7 @@ type CharacterStudioGroomTool struct {
 	Tip *Vector `json:"tip,omitempty"`
 }
 
-// CharacterStudioGroom: List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+// CharacterStudioGroom: List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides.
 func (t Tools) CharacterStudioGroom(settings CharacterStudioGroomTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_groom", settings)
 }

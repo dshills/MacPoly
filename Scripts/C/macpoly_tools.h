@@ -1908,7 +1908,7 @@ typedef struct {
     const char *preset; /* Starting design. One of: Mira, Theo, Aya, Kai. */
     const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
 } mp_tool_character_studio_recipe_settings;
-/* Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene. */
+/* Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene. */
 static inline mp_tool_reply mp_tool_character_studio_recipe(mp_scene *scene, mp_tool_character_studio_recipe_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "changes", settings.changes);
@@ -1994,7 +1994,7 @@ typedef struct {
     mp_vector sweep; /* Add this comb stroke across the selected guides, each component -1 to 1. */
     mp_vector tip; /* Set tip offset in head heights, each component -0.5 to 0.5. */
 } mp_tool_character_studio_groom_settings;
-/* List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. */
+/* List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides. */
 static inline mp_tool_reply mp_tool_character_studio_groom(mp_scene *scene, mp_tool_character_studio_groom_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "recipe", settings.recipe);

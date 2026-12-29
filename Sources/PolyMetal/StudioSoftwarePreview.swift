@@ -109,7 +109,8 @@ public enum StudioSoftwarePreview {
                     baseColorFactor: [0.41, 0.36, 0.32, 1], roughnessFactor: 0.74)
             }
         }
-        let omitted = hideHair ? Set(source.scene.objects.values.filter { $0.hair != nil }.map(\.id)) : []
+        var omitted = hideHair ? Set(source.scene.objects.values.filter { $0.hair != nil }.map(\.id)) : []
+        if hideHair, let strands = source.scene.strandHair(on: source.bodyID) { omitted.insert(strands) }
         return try render(scene, frame: 0, azimuth: azimuth, region: region, width: side, height: side,
                           body: source.bodyID, candidates: candidates, omitted: omitted)
     }

@@ -22,7 +22,8 @@ for (f, turn, nod) in [(0, -4.0, 3.0), (45, -9, 5), (94, -24, -3), (143, -18, -1
     q[.nod] = nod
     try hero.editPose(.add(q), region: .head, frame: f, last: 143)
 }
-try hero.encoded().write(to: file("Iona.mpcharacter"))
+// Lay in native strands after the clip has its final timing.
+hero.wearsHair = false
 let made = try hero.make()
 var doc = made.scene
 let cid = made.clipID!
@@ -133,4 +134,4 @@ light("Last light", [1, 0.141, 0.19], [1, 0.57, 0.32], 5.05, true)
 light("Sky rim", [0.92, 0.85, 0.29], [1, 0.54, 0.21], 1.17)
 light("Ocean bounce", [-0.41, 0.74, 0.4], [0.53, 0.67, 1], 1.22)
 doc.environment = EnvironmentSettings(preset: .sunset, ambientIntensity: 0.52)
-let hairID = item("Seaward", silk, .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [])))
+let bodyID = made.bodyID

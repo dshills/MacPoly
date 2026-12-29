@@ -23,6 +23,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
         if portraitStudy == true { return 9 }
+        if strandHair != nil { return 8 }
         if portraitMaterials == true { return 7 }
         if hasGuideLocks { return 6 }
         if upperBodyDynamics != nil { return 5 }
@@ -145,6 +146,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var hair = SIMD3(0.165, 0.045, 0.022), top = SIMD3(0.024, 0.275, 0.265)
     public var bottom = SIMD3(0.046, 0.062, 0.104), shoes = SIMD3(0.105, 0.058, 0.042)
     public var roughness = 0.52, scatter = 0.09
+    public var strandHair: StrandHair? {
+        didSet { version = requiredRecipeVersion }
+    }
     public var wearsHair = true
     public var layers: LayeredCut? = .layered
     public var cut = HairStyle.Cut.swept
@@ -1078,6 +1082,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
+        try strandHair?.validate()
         try breastDynamics?.validate()
         try lowerBodyDynamics?.validate()
         try upperBodyDynamics?.validate()
@@ -1608,7 +1613,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         if teeth { try apply(scene.studioDentitionCommand(for: id)) }
         if face.style == .natural { try apply(naturalEyes(in: scene, on: id)) }
         var fittedLayers = [HairLayer]()
-        if wearsHair {
+        if wearsHair && strandHair == nil {
             try Task.checkCancellation()
             var style: HairStyle
             if let layers {
@@ -1677,6 +1682,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             scene = try Preview.FrameSource(scene: scene, bodyID: id, skeletonID: rig.id,
                                             fittedLayers: fittedLayers, study: portraitStudy == true).portraitScene()
         }
+        scene = try addingStrands(to: scene, on: id, clips: madeClips.map { $0.1 })
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -2032,6 +2038,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private static func standingRecipe(for recipe: StudioCharacter, name: String) -> StudioCharacter {
             var original = recipe
             original.name = name
+            if original.strandHair != nil { original.wearsHair = false; original.strandHair = nil }
             original.portraitMaterials = nil
             original.breastDynamics = nil
             original.lowerBodyDynamics = nil
@@ -2159,7 +2166,12 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                                      fittedLayers: standing.fittedLayers, steps: steps, study: recipe.portraitStudy == true)
             try Task.checkCancellation()
             if recipe.portraitMaterials == true { output = try output.withPortraitMaterials() }
-            if recipe.hasBodyDynamics { response = (motionKey, animated, inspectLegs, output) }
+            if recipe.wearsHair, recipe.strandHair != nil {
+                let dressed = try recipe.addingStrands(to: output.scene, on: standing.bodyID, clips: clips.map { $0.1 })
+                output = FrameSource(scene: dressed, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
+                                     fittedLayers: [], steps: steps, study: recipe.portraitStudy == true)
+            }
+            if recipe.hasBodyDynamics || recipe.strandHair != nil { response = (motionKey, animated, inspectLegs, output) }
             return output
         }
     }

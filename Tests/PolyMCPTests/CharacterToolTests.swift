@@ -1273,6 +1273,74 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioStrandHairAcrossHosts() async throws {
+        XCTAssertEqual(MCPToolGuide.search("windblown hair").first?.name, "character_studio_recipe")
+
+        func edit(_ recipe: JSONValue, _ strands: JSONValue) async throws -> JSONValue {
+            let args = ["recipe": recipe, "changes": JSONValue.object(["strandHair": strands])]
+            let reply = try await studio("recipe", args)
+            XCTAssertEqual(try maskScript("recipe", args), reply)
+            return try XCTUnwrap(reply["recipe"])
+        }
+
+        var native = StudioCharacter(.mira)
+        native.face = FaceShape()
+        native.portraitMaterials = true
+        native[groom: "Side Locks"].setLocked(true, guides: [0])
+        let original = try JSONDecoder().decode(JSONValue.self, from: native.encoded())
+        XCTAssertEqual(original["version"]?.intValue, 7)
+        let enabled = try await edit(original, .object([:]))
+        native.strandHair = .init()
+        XCTAssertEqual(enabled, try JSONDecoder().decode(JSONValue.self, from: native.encoded()))
+        XCTAssertEqual(enabled["version"]?.intValue, 8)
+
+        let longer = try await edit(enabled, .object(["length": .double(0.95), "density": .double(0.75)]))
+        let still = try await edit(longer, .object(["windResponse": .int(0), "scalpCoverage": .int(1)]))
+        native.strandHair?.length = 0.95
+        native.strandHair?.density = 0.75
+        native.strandHair?.windResponse = 0
+        native.strandHair?.scalpCoverage = 1
+        XCTAssertEqual(still, try JSONDecoder().decode(JSONValue.self, from: native.encoded()))
+
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": still, "outputPath": .string(path.path)])
+        let reopened = try maskScript("open", ["inputPath": .string(path.lastPathComponent)], folder: path.deletingLastPathComponent())
+        XCTAssertEqual(reopened["recipe"], still)
+        XCTAssertEqual(try StudioCharacter.read(Data(contentsOf: path)), native)
+        // The underlying locked cut is dormant and must remain intact.
+        let comb: [String: JSONValue] = ["recipe": still, "layer": .string("Side Locks"), "guides": .array([.int(1)]),
+                                         "lengthDelta": .double(0.1)]
+        try await studio("groom", comb, fails: true)
+        XCTAssertThrowsError(try maskScript("groom", comb))
+        for bad in [JSONValue.bool(true), .object(["density": .double(1.01)]), .object(["length": .double(-0.01)]),
+                    .object(["windResponse": .bool(false)]), .object(["scalpCoverage": .string("wide")]),
+                    .object(["strength": .int(1)])] {
+            let args = ["recipe": still, "changes": JSONValue.object(["strandHair": bad])]
+            try await studio("recipe", args, fails: true)
+            XCTAssertThrowsError(try maskScript("recipe", args))
+        }
+        let restored = try await edit(still, .null)
+        XCTAssertEqual(restored, original)
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testStudioStrandHairInspectionAndUndo() async throws {
+        let start = await host.readSnapshot()
+        let draft = try await studio("recipe", ["preset": .string("Theo"), "changes": .object([
+            "strandHair": .object(["density": .double(0.1)])
+        ])])
+        let review = try await studio("review_add", ["recipe": try XCTUnwrap(draft["recipe"])])
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)])
+        let info = try await studio("inspect", ["character": .string("Theo")])
+        let parts = try XCTUnwrap(info["parts"]?.arrayValue)
+        XCTAssertEqual(parts.filter { $0["kind"] == .string("hair") }.count, 1)
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), start.semanticHash())
+    }
+
     func testStudioNaturalV1AcrossHosts() async throws {
         let preset: JSONValue = .string("natural-v1")
         let add: [String: JSONValue] = ["dynamicsPreset": preset]

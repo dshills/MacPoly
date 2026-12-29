@@ -6153,7 +6153,7 @@
                 ]
               },
               "portraitMaterials" : {
-                "description" : "Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. Requires at least version 7. False or null restores the underlying recipe.",
+                "description" : "Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True requires version 7 or later. False or null clears this option.",
                 "type" : [
                   "boolean",
                   "null"
@@ -6163,6 +6163,40 @@
                 "description" : "Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9. False or null clears the sculpt and these two depths.",
                 "type" : [
                   "boolean",
+                  "null"
+                ]
+              },
+              "strandHair" : {
+                "additionalProperties" : false,
+                "description" : "Windblown strands (version 8) use the hair color when wearsHair is true. Send {} for defaults on first use, patch individual controls, or send null to restore the previous cut.",
+                "properties" : {
+                  "density" : {
+                    "description" : "Number of strands across the scalp. Default 0.65.",
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "length" : {
+                    "description" : "Free length from 10 to 78 cm before layering. Default 0.78.",
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "scalpCoverage" : {
+                    "description" : "Extent of the hairline over the scalp. Default 0.85.",
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "windResponse" : {
+                    "description" : "Response to gusts. Zero keeps the hair still relative to the head. Default 0.8.",
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  }
+                },
+                "type" : [
+                  "object",
                   "null"
                 ]
               },
@@ -6717,7 +6751,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Returns the full validated recipe without changing the scene."
+      "summary" : "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Set changes.strandHair to an object for windblown strands or null to restore the prior cut. Returns the full validated recipe without changing the scene."
     },
     {
       "changes" : false,
@@ -7016,7 +7050,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only."
+      "summary" : "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. Clear strandHair before editing the underlying guides."
     },
     {
       "changes" : false,
