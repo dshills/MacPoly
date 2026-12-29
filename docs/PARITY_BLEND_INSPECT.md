@@ -51,6 +51,12 @@ The carriage example uses Old 100, New 200, a scale of 1.5 and three cycles of s
 
 Run `python3 -B Scripts/Parity/production_motion.py --output .build/production-motion.json` after building the Debug CLI. The probe uses a disposable Blender process and checks 333 quarter-frame positions per stage against both reopened Blender scenes and an independent rational timing model. It compares the initial conversion, saved MCP and Python edits and the editable compact round trip. It also checks fast reverse playback, 1.5× playback, an unchanged-speed control, enabled and muted groups, a scaled parent and a pair of slopes on opposite sides of the precision limit.
 
+## Muted groups on Blender NLA strips
+
+Blender 5.3 skips a muted group on an NLA strip even when each F-curve in the group is enabled. Converting **Hold** or **Nothing** strips with such curves in the assigned action slot would introduce motion. Conversion refuses these strips even with loss approval. Bake the intended motion in a Blender copy before converting. A muted group in an unused slot does not block conversion.
+
+The production motion probe above checks 49 quarter-frame positions per case for unstretched location animation. It exercises the CLI, MCP `convert_blend` and Python `scene.tools.convert_blend` and checks that refusal leaves no package. With a muted group, the two strips keep the saved location (2, −3, 4) at frame 5.25. Enabled strips reach (3.25, 6.5, −3.25). A directly assigned action still plays in Blender with the group muted and reaches (5.25, 10.5, −5.25). MacPoly preserves that direct action.
+
 ## Location outside a Nothing strip
 
 Blender 5.3 returns each keyed location axis to zero when no NLA strip contributes. Saving inside a strip stores the evaluated location on the object. Conversion restores the zero base for supported Blender object stacks with all three location axes keyed together. Static scale and rotation stay intact. Compact MacPoly files retain their authored rest transform. Bone animation is unchanged.
