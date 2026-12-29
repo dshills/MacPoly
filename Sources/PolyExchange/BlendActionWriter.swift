@@ -117,6 +117,15 @@ struct BlendActionStack {
         try writer.block("DATA","AnimData",112,["nla_tracks":try writer.list(tracks,tracks+(layers.count-1)*16),
                                                 "act_influence":.f(1)])
         func frame(_ t: Int64) -> Double { clip.frame(atTick:t) }
+        try BlendLimits.check((1...120).contains(clip.fps),"Use 1–120 fps for editable NLA.")
+        let quarters = try RationalRate(4 * clip.fps)
+        func boundary(_ t:Int64, exact:Bool) -> Double {
+            if exact {
+                let index = quarters.nearestIndex(at:t)
+                if quarters.ticks(at:index) == t { return Double(index) / 4 }
+            }
+            return frame(t)
+        }
         for (index,layer) in layers.enumerated() {
             let strips = layer.strips.sorted { $0.start < $1.start }
             var track = writer.links(index,layers.count,first:tracks,stride:16)
@@ -131,10 +140,11 @@ struct BlendActionStack {
                 let scale = Double(strip.end-strip.start)/Double(strip.sourceEnd-strip.sourceStart)/Double(strip.repeats)
                 let title = writer.plan.doc.clips[strip.clipID]?.name ?? layer.name
                 let clockFlag = strip.repeatFrameRate == nil ? 0 : BlendArchive.compactRepeatClock
+                let exact = strip.repeatFrameRate != nil || layer.preferEndingStrip == true
                 let fields: [String:BlendWriter.Value] = [
                     "act":.i(address),"action_slot_handle":.i(1),"action_slot_name":.str("OB"+slot),
                     "name":.str(BlendAxes.unique(title,&names)),"influence":.f(1),
-                    "start":.f(frame(strip.start)),"end":.f(frame(strip.end)),
+                    "start":.f(boundary(strip.start,exact:exact)),"end":.f(boundary(strip.end,exact:exact)),
                     "actstart":.f(frame(strip.sourceStart)),"actend":.f(frame(strip.sourceEnd)),
                     "repeat":.f(Double(strip.repeats)),"scale":.f(scale),
                     "blendin":.f(frame(strip.blendIn)),"blendout":.f(frame(strip.blendOut)),

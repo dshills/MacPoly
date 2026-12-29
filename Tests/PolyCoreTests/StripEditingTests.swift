@@ -221,6 +221,97 @@ final class StripEditingTests: XCTestCase {
         }
     }
 
+    func testFractionalQuarterTicksRestartAtEveryAbsoluteCycle() throws {
+        // Exact fractions of 27,720,000 ticks/s, rounded once to nearest
+        // even. The whole-frame lengths are integral at all three rates.
+        let cases: [(fps:Int, boundaries:[Int64])] = [
+            (32, [1_299_375, 3_681_562, 6_063_750, 8_445_938]), // 1.5 + k × 2.75
+            (64, [433_125, 1_949_062, 3_465_000, 4_980_938]), // 1 + k × 3.5
+            (96, [505_312, 1_155_000, 1_804_688, 2_454_375, 3_104_062, 3_753_750, 4_403_438, 5_053_125])
+        ]
+        for (fps, bounds) in cases {
+            let move = AnimationClip(name: "Walk", fps: fps, startFrame: 1, endFrame: 5)
+            for reversed in [false, true] {
+                var strip = ActionStrip(clip: move, start: bounds.first, end: bounds.last,
+                                        repeats: bounds.count-1, reversed: reversed)
+                let native = strip
+                strip.repeatFrameRate = fps
+                let clip = AnimationClip(name: "Take", fps: fps, action: .init(layers: [
+                    .init(name: "Track", strips: [strip])]))
+                try clip.validateAction()
+                for t in bounds {
+                    let expected = (t == strip.end) != reversed ? strip.sourceEnd : strip.sourceStart
+                    XCTAssertEqual(strip.sourceTick(at: t), expected)
+                    XCTAssertEqual(clip.actionSamples(at: t).map(\.tick), [expected])
+                    for adjacent in [t-1,t+1] {
+                        XCTAssertEqual(strip.sourceTick(at: adjacent), native.sourceTick(at: adjacent))
+                    }
+                }
+                XCTAssertTrue(clip.actionSamples(at: strip.start-1).isEmpty)
+                XCTAssertTrue(clip.actionSamples(at: strip.end+1).isEmpty)
+            }
+        }
+    }
+
+    func testStripRequestsUseEvenTiesOnlyAtSelectedImportedDisplayBounds() throws {
+        let motion = AnimationClip(name: "Move", fps: 96, startFrame: 1, endFrame: 5)
+        var timed = ActionStrip(clip: motion, start: 505_312, end: 5_053_125, repeats: 7)
+        let native = ActionStrip(clip: motion, start: 505_312, end: 5_053_125, repeats: 7)
+        timed.repeatFrameRate = 96
+        var take = AnimationClip(name: "Take", fps: 96, action: .init(layers: [
+            .init(name: "Imported", strips: [timed]), .init(name: "Native", strips: [native])]))
+        let selection: Set<UUID> = [timed.id]
+        // 1.75 is the strip start and 10.75 is the fourth restart.
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: selection), 505_312)
+        XCTAssertEqual(try take.ticks(inFrames: 10.75, forStrips: selection), 3_104_062)
+        XCTAssertEqual(try take.ticks(inFrames: 1.75), 505_313, "Unrelated keys keep their original clock")
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: [native.id]), 505_313)
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: []), 505_313)
+        for frame in [(1.75).nextUp, (1.75).nextDown, 2.75, 4, 90.75] {
+            XCTAssertEqual(try take.ticks(inFrames: frame, forStrips: selection), try take.ticks(inFrames: frame))
+        }
+        XCTAssertThrowsError(try take.ticks(inFrames: .infinity, forStrips: selection))
+        take.action?.frameRate = try RationalRate(96)
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: selection), 505_313)
+        take.action?.frameRate = nil
+        take.fps = 64
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: selection), try take.ticks(inFrames: 1.75))
+        take.fps = 120
+        XCTAssertEqual(try take.ticks(inFrames: 1.75, forStrips: selection), 404_250)
+    }
+
+    func testTrimmingEitherEdgeToAnImportedRestartKeepsTheAbsoluteTick() throws {
+        for edge in [StripEdge.start, .end] {
+            var scene = try Scene()
+            scene.doc.clips[scene.mix]?.fps = 96
+            var strip = try scene.strip(scene.walkID)
+            strip.start = 505_312
+            strip.end = 5_053_125
+            strip.repeats = 7
+            strip.repeatFrameRate = 96
+            _ = try scene.apply(.update(strip))
+            let at = try XCTUnwrap(scene.doc.clips[scene.mix]).ticks(inFrames: 6.25, forStrips: [strip.id])
+            XCTAssertEqual(at, 1_804_688)
+            _ = try scene.apply(.trim(strip.id, edge, to: at))
+            let after = try scene.strip(strip.id)
+            XCTAssertEqual(edge == .start ? after.start : after.end, at)
+            XCTAssertEqual(after.repeats, edge == .start ? 5 : 2)
+        }
+    }
+
+    func testImportedShortCycleTrimKeepsTheSnappedDuration() throws {
+        var scene = try Scene()
+        scene.doc.clips[scene.mix]?.fps = 96
+        var strip = try scene.strip(scene.walkID)
+        strip.start = 0
+        strip.end = 433_125 // two 0.75-frame cycles
+        strip.repeats = 2
+        strip.repeatFrameRate = 96
+        _ = try scene.apply(.update(strip))
+        _ = try scene.apply(.trim(strip.id, .end, to: 216_562))
+        XCTAssertEqual(try scene.strip(strip.id).end, 216_562)
+    }
+
     func testImportedRepeatSplitAndCopyUseTheOriginalFrameClock() throws {
         var scene = try Scene()
         func at(_ f: Int) -> Int64 { TimeClock.frameToTicks(frame: f, fps: 29) }

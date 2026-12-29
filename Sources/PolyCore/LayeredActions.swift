@@ -115,8 +115,8 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
     public var sourceStart: Int64
     public var sourceEnd: Int64
     public var repeats: Int
-    /// Original Blender display clock for quarter-frame repeats whose frame
-    /// length is fractional in native ticks. Native strips omit this.
+    /// Original Blender display clock for repeats whose quarter-frame
+    /// boundaries can fall between native ticks. Native strips omit this.
     public var repeatFrameRate: Int?
     public var reversed: Bool
     public var mix: ActionMix
@@ -420,7 +420,7 @@ public extension AnimationClip {
                       [strip.start, strip.end, strip.sourceStart, strip.sourceEnd].allSatisfy({ $0.magnitude <= maxTick }),
                       strip.start < strip.end, strip.sourceStart <= strip.sourceEnd,
                       (1...4096).contains(strip.repeats), (0...1).contains(strip.influence),
-                      strip.repeatFrameRate.map({ (1...120).contains($0) && !TimeClock.ticksPerSecond.isMultiple(of: Int64($0)) }) ?? true,
+                      strip.repeatFrameRate.map({ (1...120).contains($0) && !TimeClock.ticksPerSecond.isMultiple(of: Int64($0) * 4) }) ?? true,
                       strip.blendIn >= 0, strip.blendOut >= 0,
                       strip.blendIn <= strip.end - strip.start, strip.blendOut <= strip.end - strip.start,
                       strip.influenceKeys.count <= 4096 else {
