@@ -161,6 +161,52 @@ struct Visibility {
         scene.collections[group.id]?.objectIDs = [host.id]
         scene.collections[sibling.id] = sibling
         let camera = EditorCameraState(yaw: 0, pitch: 0, distance: 8, isOrthographic: true, orthoWidth: 8)
+        // The selection belongs to Reader. Editing only Boxes can change
+        // which row Reader realizes. Object Info brings mesh before copies.
+        do {
+            var linked = scene
+            linked.objects[host.id]?.viewportVisible = false
+            let read = GeometryNode(name: "Read Boxes", kind: .objectInfo, parameters: [
+                "object": .string(host.id.uuidString), "space": .string("original"), "asInstance": .bool(true)])
+            let sink = GeometryNode(name: "Output", kind: .groupOutput)
+            var nested = GeometryNodeGraph(nodes: [read, sink], links: [
+                NodeLink(fromNodeID: read.id, fromSocket: "Geometry", toNodeID: sink.id, toSocket: "Geometry")
+            ], formatVersion: 2)
+            try nested.insertRealization(start: 1, count: 1, depth: 2)
+            let reader = SceneObject(name: "Reader", collectionID: root, transform: host.transform,
+                                     kind: .mesh(.init(meshID: cube.meshID, geometryGraph: nested)))
+            linked.objects[reader.id] = reader
+            linked.objectOrder.append(reader.id)
+            linked.collections[root]?.objectIDs = [reader.id]
+            let pointer = try await Pointer(scene: linked, camera: camera, scale: scale, label: label)
+            let editor = pointer.editor
+            defer { editor.closeEvaluation() }
+            let rows = editor.currentPacket?.instanceBatches.filter { $0.prototype.objectID == reader.id }
+                .flatMap(\.placements) ?? []
+            try require(rows.count == 2 && editor.currentPacket?.realizedSources[reader.id]?.count == 1,
+                        "\(label) expected A and C shared with B realized")
+            try pointer.click(NSPoint(x: 400 - sign * 150, y: 300), reader.id, placement: rows[0].stableID)
+            let first = editor.selection
+            var whole = first
+            whole.activePlacementID = nil
+            var changed = graph
+            try changed.insertRealization(start: 2, count: 1)
+            // C now precedes A and B. Reader still realizes row 1, now A.
+            let result = try editor.executeCommand(.setGeometryGraph(objectID: host.id, graph: changed))
+            try require(result.selection == whole, "\(label) stale referenced copy in response")
+            editor.setSelectionDirectly(first)
+            for redo in [false, true] {
+                if redo { editor.performRedo() }
+                try require(editor.currentPacket?.realizedSources[reader.id]?.map(\.stableID) == [rows[0].stableID],
+                            "\(label) Reader did not realize A")
+                try require(editor.selection == whole && editor.canMoveSelection && editor.history.undoCount == 1,
+                            "\(label) stale referenced copy")
+                editor.performUndo()
+                try require(editor.selection == first && editor.committedSnapshot.semanticHash() == linked.semanticHash(),
+                            "\(label) undo lost referenced copy")
+            }
+        }
+
         let pointer = try await Pointer(scene: scene, camera: camera, scale: scale, label: label)
         let editor = pointer.editor
         defer { editor.closeEvaluation() }

@@ -282,3 +282,13 @@ For MCP, call `automation_run` with `request` set to the JSON string `{"version"
 Renaming Display, changing render inclusion or showing a sibling collection leaves selection alone. A row hidden by a keyed Count keeps its selection when the collection returns. In documents with an explicit scene layout, hiding the collection already drops the selection. Showing it again keeps that selection empty.
 
 The [probe](../Scripts/Parity/visibility.swift) found a stale selected row after all 32 collection reveals and redos before the fix. It also found eight cases where excluding the host from rendering cleared a client-restored row. All passed after the fix at 1× and 2×. Local editor-backed MCP and Python checks each repeated eight reveals with undo and redo and confirmed that a missing collection ID left the document, selection and history unchanged.
+
+### A referenced object changes which copy becomes mesh
+
+Let A, B and C denote the three copies on Boxes in their original order. On a second object, Reader, use **Object Info** to read Boxes as an instance. Add **Realize Instances** with **First Copy** 1, **Copies** 1 and **Levels** 2. Reader turns B into mesh. Select A on Reader.
+
+In **Geometry Nodes** on Boxes, realize C alone with **First Copy** 2 and **Copies** 1. The MCP call is `geo_nodes_realize` with `{"object":"Boxes","start":2,"count":1}`. In Python with `tools.run`, use `scene.tools.geo_nodes_realize(object="Boxes", start=2, count=1)`.
+
+Object Info places the mesh from C before the shared copies A and B. Reader still realizes the second row, which now holds A. The editor selects Reader as a whole. Undo restores the selection of A and redo selects Reader again. The [viewport probe](../Scripts/Parity/visibility.swift) verifies A's stable ID in the realized rows even though Reader's own graph is unchanged.
+
+Before the correction all eight viewport cases retained the stale selection. All eight passed afterward, including reflection, both depth orders and both display scales. Separate editor-backed MCP and Python checks on ordinary and reflected hosts rejected an out-of-range index without changing selection or history, then realized C and verified undo and redo.

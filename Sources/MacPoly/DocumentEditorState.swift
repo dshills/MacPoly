@@ -935,20 +935,21 @@ public final class DocumentEditorState {
 
     private func placementWasRemoved(_ id: UInt64, on host: ObjectID, in packet: RenderPacket) -> Bool {
         let scene = committedSnapshot
-        guard let changes = history.lastChanges, changes.toRevision == scene.revision,
-              let object = scene.objects[host], let mesh = object.kind.meshData,
-              scene.effectiveViewportVisible(objectID: host) else { return false }
+        guard scene.effectiveViewportVisible(objectID: host) else { return false }
+        // A referenced graph can change which copy became mesh even
+        // when the host itself did not change. Prefer a surviving ID.
+        let batches = packet.instanceBatches.filter { $0.prototype.objectID == host }
+        if batches.contains(where: { $0.placements.contains { $0.stableID == id } }) { return false }
+        if packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true { return true }
 
-        // Only this host's graph or a reveal along its own collection chain
-        // can justify repairing its selection after a committed edit.
+        // Inferring a deletion from a missing row needs a host edit or reveal.
+        guard let changes = history.lastChanges, changes.toRevision == scene.revision,
+              let object = scene.objects[host], let mesh = object.kind.meshData else { return false }
         let graphEdit = PropertyReference(documentID: scene.documentID, kind: .object, entityID: host.rawValue, property: .modifiers)
         guard changes.properties.contains(graphEdit) || changes.revealedObjects.contains(host) ||
               changes.revealedCollections.contains(where: { scene.isCollection(object.collectionID, inside: $0) })
         else { return false }
 
-        let batches = packet.instanceBatches.filter { $0.prototype.objectID == host }
-        if batches.contains(where: { $0.placements.contains { $0.stableID == id } }) { return false }
-        if packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true { return true }
         guard let graph = mesh.geometryGraph else {
             return packet.instances.contains { $0.objectID == host && $0.viewportVisible }
         }
