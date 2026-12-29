@@ -281,6 +281,10 @@ For MCP, call `automation_run` with `request` set to the JSON string `{"version"
 
 Renaming Display, changing render inclusion or showing a sibling collection leaves selection alone. A row hidden by a keyed Count keeps its selection when the collection returns. In documents with an explicit scene layout, hiding the collection already drops the selection. Showing it again keeps that selection empty.
 
+If a client restores the third row while a view layer hides Boxes, reduce Count to 2 or clear the graph using the same editor, MCP or Python commands above. In **Scene and layer settings**, turn **Visible in viewport** back on for the hidden ancestor and choose **Apply**. If a sibling was isolated, choose **Exit Local View** instead. Both reveals select Boxes when the row was deleted. A filtered row keeps its selection. Undo restores the hidden state and the selected row. Leaving local view while Boxes was already visible leaves its selection alone.
+
+The layer reveal itself is a native step. The MCP and Python collection commands above change the collection's own visibility and cannot remove a view layer restriction.
+
 The [probe](../Scripts/Parity/visibility.swift) found a stale selected row after all 32 collection reveals and redos before the fix. It also found eight cases where excluding the host from rendering cleared a client-restored row. All passed after the fix at 1× and 2×. Local editor-backed MCP and Python checks each repeated eight reveals with undo and redo and confirmed that a missing collection ID left the document, selection and history unchanged.
 
 ### A referenced object changes which copy becomes mesh
