@@ -136,7 +136,7 @@ final class StripEditingTests: XCTestCase {
     }
 
     func testSplittingPlaysTheSame() throws {
-        for (reversed, repeats) in [(false, 1), (true, 1), (false, 2)] {
+        for (reversed, repeats) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
             var scene = try Scene()
             var strip = try scene.strip(scene.walkID)
             strip.reversed = reversed
@@ -150,6 +150,52 @@ final class StripEditingTests: XCTestCase {
             XCTAssertEqual(scene.layers[0].strips.count, 2)
             XCTAssertEqual(right, [scene.layers[0].strips[1].id])
             assertClose(scene.played(0...30), before)
+        }
+    }
+
+    func testBlenderRepeatSplitRefusesTheWholeSelectionAtTheSnappedSeam() throws {
+        for reversed in [false, true] {
+            var scene = try Scene()
+            var strip = try scene.strip(scene.waveID)
+            strip.repeats = 2
+            strip.reversed = reversed
+            _ = try scene.apply(.update(strip))
+            scene.doc.clips[scene.mix]?.action?.layers[1].preferEndingStrip = true
+            let following = ActionStrip(clip: scene.walk, start: strip.end)
+            scene.doc.clips[scene.mix]?.action?.layers[1].strips.append(following)
+            let before = scene.doc
+            let samples = scene.played(9...23)
+            // The requested frame 15 snaps to 16, where the second cycle
+            // restarts. A new ending strip would play the opposite endpoint.
+            XCTAssertEqual(strip.sourceTick(at: tick(16)), reversed ? strip.sourceEnd : strip.sourceStart)
+            let single = StripEdit.split([strip.id], at: tick(16))
+            XCTAssertThrowsError(try scene.apply(single)) {
+                XCTAssertTrue($0.localizedDescription.contains("repeat"))
+            }
+            let both = StripEdit.split([scene.walkID, strip.id], at: tick(15))
+            XCTAssertThrowsError(try scene.doc.command(for: both, clipID: scene.mix))
+            XCTAssertThrowsError(try scene.apply(both))
+            XCTAssertEqual(scene.doc, before)
+            XCTAssertEqual(scene.played(9...23), samples)
+        }
+    }
+
+    func testBlenderSplitAllowsAnUnchangedSourceTime() throws {
+        for reversed in [false, true] {
+            for repeats in [1, 2] {
+                var scene = try Scene()
+                var strip = try scene.strip(scene.walkID)
+                strip.reversed = reversed
+                strip.repeats = repeats
+                if repeats > 1 { strip.sourceEnd = strip.sourceStart }
+                _ = try scene.apply(.update(strip))
+                scene.doc.clips[scene.mix]?.action?.layers[0].preferEndingStrip = true
+                let before = scene.played(0...24)
+                let ids = try scene.apply(.split([strip.id], at: tick(11)))
+                XCTAssertEqual(scene.layers[0].strips.count, 2)
+                XCTAssertEqual(ids, [scene.layers[0].strips[1].id])
+                XCTAssertEqual(scene.played(0...24), before)
+            }
         }
     }
 
