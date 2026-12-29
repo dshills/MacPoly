@@ -2,6 +2,42 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## Stage startup and Mira shading investigation
+
+The local renderer at `9505b80cc` compiles the ordinary scene shaders first for offscreen use. A viewport requests stage lighting in its background preparation, including when a thumbnail has populated the catalog already. The viewport checks readiness without waiting for the stage lock. An initial viewport load submits both sets concurrently. Subsequent callers share the resulting pipeline objects.
+
+In eight M4 Pro trials with fresh mesh and fragment function names, median catalog setup was 1843 ms with both sets requested concurrently and 1721 ms with only the ordinary set. The library itself was compiled before timing. Adding stage lighting after ordinary compilation took a further 1656 ms at the median. Deferring it to the first interactive draw would be a poor trade for the editor.
+
+The signed M4 Pro Release CLI `9c5894ebe478` and prior `6a604f8e2511` ran ten launches per project per build in four blocks of five, updated, prior, prior, updated. These are fresh process medians in milliseconds with existing system caches.
+
+| Project | First progress, prior | First progress, updated | Exit, prior | Exit, updated |
+| --- | ---: | ---: | ---: | ---: |
+| Watch | 70.9 | 69.6 | 147.4 | 126.9 |
+| Lounge | 68.3 | 66.6 | 130.7 | 130.2 |
+| Hypercar | 64.3 | 62.2 | 133.1 | 126.3 |
+| Autumn Island | 66.5 | 65.8 | 107.8 | 100.0 |
+| Mira | 124.6 | 124.3 | 189.3 | 188.4 |
+
+First progress was earlier in 33 of 50 pairs. The first updated Watch export still took 1867 ms, with 1266 ms before first progress. The maximum prior Watch time was 1327 ms. The first-use stall remains open. All 100 ordinary exports and 36 further Mira launches matched the references. The five four-sample traced outputs also matched. The mini has not run this executable.
+
+The moving-camera stage comparison with the previous shader matched all 26,438,400 compared RGB channels. Median GPU times were 4.07 and 4.08 ms.
+
+### What is fixed in the ink pass
+
+The guide now preserves the backs of open sheets visible in the main pass. The contact filter follows the display scale of a unit-weight line, independently of the thickest outline in the scene. Previously a 768 × 432 render with all lines disabled used a contact radius of two guide pixels instead of four and one quarter of the filter weight. Editing an off-camera material could therefore change on-camera shading. The earlier line-off experiment changed both effects. A regression checks a visible groove while varying an off-camera line weight between 0, 1 and 4. A separate control removes contact to verify that the groove responds. Raster and traced jobs reject earlier frames on resume.
+
+### What still varies
+
+Two of 48 M4 Pro Release diagnostic iterations differed from the verified frame by one green level at (261,106), both with fresh renderers. All other planes compared exactly. The test retained both frames and returned failure. Separate renders for each diagnostic plane cannot locate a transient within one submission.
+
+The M1 mini reproduced two earlier outliers in 40 ordinary launches of `e7aca6ba8309`. Forty interleaved launches with Metal validation enabled produced no mismatches and no API errors. Scratch instrumentation then used older retained H libraries with the matching raster shader. The reference frame matched the retained CLI. This measures a mechanism on the mini, with a different Swift build from the current renderer.
+
+- In 128 fresh processes with fixed Swift hashing, the 1536 × 864 ink guide and edge texture were byte-identical in every submission. Seven pre-ink HDR images already differed. No new changed locations appeared during ink compositing. The largest final difference was 19 channel levels.
+- In another 128 launches, the first scene draw differed alone nine times, the reflection redraw alone five times and both twice. All 256 full-resolution depth images were identical. The redraw HDR always matched the pre-ink input. The recurring contour at (505,155)–(507,159) appeared independently in both passes.
+- Restricting the surface fragment to safe math still gave seven final outliers in 97 launches. Zeroing only the normal-width argument to the drawn shader gave two outliers with peak delta one in 97, but changed 9683 reference pixels with a peak delta of 70. Neither experiment is a production fix.
+
+On M4 Pro the shader diagnostic below produced 0/200 mismatches displaying interpolated normals and 12/200 displaying their screen-space width. A separate direct interpolation experiment repeated its width image 256 times, but changed 1218 pixels of the finished reference, with a peak delta of 54. Explicit quad exchange preserved the reference yet produced seven finished-frame outliers in 256 trials. These controls implicate derivative-sensitive shading. They do not prove a single cause for all outliers. Production retains the original normal-width calculation and exact image checks.
+
 ## Where startup time goes
 
 The previous Release CLI was `acb3c1e8b997` at application revision `ab465d9b8`. The new reader may extend one small batch for previously budgeted JSON and mesh members. It keeps the same worker count and publishes results in manifest order. The wider batch is limited to 16 MiB of declared file sizes and one eighth of the working budget. These are byte estimates, not measurements of resident memory. Writers and serial reads retain their existing windows.
@@ -430,6 +466,12 @@ xcrun swiftc -parse-as-library -swift-version 6 -O -target arm64-apple-macos15.0
   Scripts/Parity/workflow_mira_planes.swift -o "$out/planes"
 rgba=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["anchors"]["Mira"]["rgba"])' "$out/launch/launch.json")
 "$out/planes" "$out/framed/Source.macpoly" "$out/planes-run" "$rgba" 16
+```
+
+For the derivative control use a fresh output folder and the same verified reference. The optional mode creates two local diagnostic shader bundles from the linked renderer, then requires that Metal loaded each bundle's source. It displays interpolated world normals in the first series and the drawn shader's normal width in the second. Each render uses a fresh renderer with the same scene packet and catalog for its series. The count is renders per series, including the first reference. Output is raw 768 × 432 RGBA8. Every differing frame is retained with its zero-based index and any mismatch fails the command. Compare each series with its own first image. The diagnostic colors are intentionally different from the finished image.
+
+```sh
+"$out/planes" "$out/framed/Source.macpoly" "$out/shading-run" "$rgba" 200 --shading
 ```
 
 For the Blender numeric controls, create only disposable conversion files and record the explicit lighting and material losses.

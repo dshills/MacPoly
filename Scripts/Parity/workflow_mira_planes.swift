@@ -20,9 +20,10 @@ import PolyStorage
 
     static func run() throws {
         let args = CommandLine.arguments
-        guard args.count == 5, let cycles = Int(args[4]), cycles > 0, cycles <= Int.max / 3,
+        let shading = args.count == 6 && args[5] == "--shading"
+        guard args.count == 5 || shading, let cycles = Int(args[4]), cycles >= (shading ? 2 : 1), cycles <= Int.max / 3,
               args[3].count == 64, args[3].allSatisfy(\.isHexDigit) else {
-            throw Failure(reason: "Expected Source.macpoly, new directory, verified RGBA SHA-256, cycles")
+            throw Failure(reason: "Expected Source.macpoly, new directory, verified RGBA SHA-256, cycles [--shading]")
         }
         let snapshot = try PackageReader().read(at: URL(fileURLWithPath: args[1])).snapshot
         guard let clip = snapshot.renderSettings.activeClipID, snapshot.clips[clip]?.name == "Mira Wave",
@@ -39,6 +40,9 @@ import PolyStorage
         }
         let frozen = evaluate()
         let renderer = try OffscreenRenderer()
+        if shading {
+            return try checkShading(frozen, renderer: renderer, output: out, reference: args[3], cycles: cycles)
+        }
         var saved = [String: Data](), failures = 0
         func check<T>(_ name: String, _ values: [T], _ run: String, finite: Bool = true) throws {
             let bytes = values.withUnsafeBytes { Data($0) }
@@ -76,5 +80,56 @@ import PolyStorage
         }
         print(cycles * 3, "iterations,", failures, "plane mismatches")
         if failures != 0 { exit(1) }
+    }
+
+    /// Change the diagnostic output only. Each variant still goes through the normal render and ink passes.
+    static func checkShading(_ packet: RenderPacket, renderer: OffscreenRenderer, output: URL,
+                             reference: String, cycles: Int) throws {
+        let stock = try renderer.renderRGBA8SRGB(packet: packet, width: 768, height: 432)
+        try Data(stock).write(to: output.appendingPathComponent("stock"))
+        let hash = SHA256.hash(data: stock).map { String(format: "%02x", $0) }.joined()
+        guard hash == reference.lowercased() else { throw Failure(reason: "Invalid baseline for rgba") }
+
+        let source = ShaderSources.macPolyShadersMSL
+        let marker = "float3 color = animeSurface(look, baseColor.rgb"
+        guard source.components(separatedBy: marker).count == 2 else {
+            throw Failure(reason: "Expected one drawn surface shading call")
+        }
+        var failures = 0
+        for (name, expression) in [("normal", "in.worldNormal * 0.5f + 0.5f"),
+                                   ("width", "float3(length(fwidth(n)))")] {
+            let folder = output.appendingPathComponent(name + ".bundle")
+            let resources = folder.appendingPathComponent("Contents/Resources")
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            let info = ["CFBundleIdentifier": "local.macpoly.probe." + UUID().uuidString, "CFBundlePackageType": "BNDL"]
+            try PropertyListEncoder().encode(info).write(to: folder.appendingPathComponent("Contents/Info.plist"))
+            let variant = source.replacingOccurrences(of: marker, with: "return float4(\(expression), 1.0f);\n        " + marker)
+            try variant.write(to: resources.appendingPathComponent("MacPolyShaders.metal"), atomically: true, encoding: .utf8)
+            guard let bundle = Bundle(url: folder) else { throw Failure(reason: "Missing diagnostic bundle") }
+            let pipelines = try PipelineCatalog(device: renderer.device, bundle: bundle)
+            guard pipelines.libraryOrigin == .bundleMetalSource else {
+                throw Failure(reason: "Diagnostic shader did not load for \(name)")
+            }
+            var first = Data(), changed = 0
+            for i in 0..<cycles {
+                try autoreleasepool {
+                    let fresh = try OffscreenRenderer(device: renderer.device, pipelines: pipelines)
+                    let pixels = try fresh.renderRGBA8SRGB(packet: packet, width: 768, height: 432)
+                    guard pixels.count == stock.count else { throw Failure(reason: "Wrong frame length") }
+                    let bytes = Data(pixels)
+                    if i == 0 {
+                        guard pixels != stock else { throw Failure(reason: "No diagnostic effect for \(name)") }
+                        first = bytes
+                        try first.write(to: output.appendingPathComponent(name))
+                    } else if first != bytes {
+                        changed += 1
+                        try bytes.write(to: output.appendingPathComponent("\(name)-\(i)"))
+                    }
+                }
+            }
+            print(name, cycles, "renders,", changed, "mismatches")
+            failures += changed
+        }
+        if failures > 0 { exit(1) }
     }
 }
