@@ -17,6 +17,7 @@ import sys
 import zlib
 
 from workflow_replay_analysis import changed, decode, require
+from production_frames import decode as decode_draft
 
 SCENES = ("CinematicWatchMacro", "MidCenturyLounge", "Hypercar", "Autumn", "Mira")
 
@@ -36,7 +37,10 @@ def phases(raw, folder):
     # neither proof of a cache miss nor a zero-time readiness observation.
     require((observed is None or duration(observed) and observed <= draft)
             and raw["rasterReadyAtPanel"] == (observed == 0), f"Invalid raster observation in {folder}")
-    return dict(entryToPanel=setup, panelToDraft=draft, entryToDraft=setup + draft,
+    read, editor = raw.get("packageRead"), raw.get("editorInit")
+    if "packageRead" in raw or "editorInit" in raw:
+        require(duration(read) and duration(editor) and read + editor <= setup, f"Invalid setup times in {folder}")
+    return dict(packageRead=read, editorInit=editor, entryToPanel=setup, panelToDraft=draft, entryToDraft=setup + draft,
                 panelToRasterObservation=observed, observationToDraft=None if observed is None else draft - observed,
                 largestDraftPollGap=gap, draftToRefined=ready - draft, entryToRefined=setup + ready)
 
@@ -72,6 +76,17 @@ def project(name, reference, anchor, runs):
     require(anchor["scene"] == name and anchor["samples"][0]["action"] == "open"
             and anchor["rgba"][0] == digest, f"Reference disagrees with replay.json for {name}")
     records = [capture(folder / name, image) for folder in runs]
+    # Older captures have only the refined image. A partially missing set
+    # must never downgrade a draft comparison to a refined-only check.
+    drafts = [folder / name / "draft.png" for folder in runs]
+    verify_drafts = any(p.exists() for p in drafts) or any("editorInit" in r["raw"] for r in records)
+    if verify_drafts:
+        baseline = decode_draft(drafts[0], 768, 432)
+        require(any(baseline[i:i+4] != baseline[:4] for i in range(4, len(baseline), 4)), "Blank draft")
+        for path, record in zip(drafts, records):
+            pixels = baseline if path == drafts[0] else decode_draft(path, 768, 432)
+            record["draftSHA256"] = sha256(pixels).hexdigest()
+            record["draftDifferentPixels"] = len(changed(baseline, pixels))
     pairs = []
     for left, right in zip(records[::2], records[1::2]):
         delta = {}
@@ -84,7 +99,8 @@ def project(name, reference, anchor, runs):
         stats[k] = dict(baseline=summary([p["baseline"]["phasesMS"][k] for p in pairs]),
                         candidate=summary([p["candidate"]["phasesMS"][k] for p in pairs]),
                         pairedDelta=summary([p["deltaMS"][k] for p in pairs]))
-    return dict(referenceSHA256=digest, exact=all(r["differentPixels"] == 0 for r in records),
+    return dict(referenceSHA256=digest, draftsChecked=verify_drafts,
+                exact=all(r["differentPixels"] == 0 and not r.get("draftDifferentPixels") for r in records),
                 pairs=pairs, summaryMS=stats)
 
 
@@ -107,7 +123,7 @@ def analyze(reference, runs, scenes=SCENES):
                 notes=[
                     "Raw seconds from benchmark entry and panel open. Deltas are candidate minus baseline.",
                     "Raster observation checks shared availability. It cannot time shader compilation or scene-specific work.",
-                    "Draft and refinement are polled. Only the refined open.png is checked for exact RGBA.",
+                    "Draft and refinement are polled. Refinements use the replay anchor. Captured drafts use the first baseline draft.",
                     "Slow outliers exceed Q3 + 1.5 IQR with at least five observations. Pair IDs start at 1. No trimming."
                 ])
 

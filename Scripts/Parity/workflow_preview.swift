@@ -24,6 +24,8 @@ struct PreviewWorkflow {
         let scene: String
         let shaderPreparation: Bool
         let untilPanel: Double
+        let packageRead: Double
+        let editorInit: Double
         let rasterReadyAtPanel: Bool
         let firstRasterObservation: Double?
         let largestDraftPollGap: Double
@@ -183,6 +185,7 @@ struct PreviewWorkflow {
             if action == "edit" { command = try makeCommand() }
             let prior = session.image
             let t = now()
+            var firstDraft: NSImage?
             var lastPoll = t
             if action == "open" {
                 window.contentView = root
@@ -212,7 +215,10 @@ struct PreviewWorkflow {
                 }
                 if let image = session.image, image !== prior {
                     if session.result != nil && !session.rendering { break }
-                    if draft == nil && session.result == nil { draft = now() - t }
+                    if draft == nil && session.result == nil {
+                        draft = now() - t
+                        if startupOnly { firstDraft = image }
+                    }
                 }
                 try await Task.sleep(for: .milliseconds(5))
             }
@@ -235,8 +241,15 @@ struct PreviewWorkflow {
             }
             try png.write(to: out.appendingPathComponent(action + ".png"), options: .withoutOverwriting)
             if startupOnly {
-                guard let draft else { throw PolyCoreError.invalidOperation("No first draft observed") }
+                // Encode only after the refinement timer stops. Retaining the
+                // draft is enough to check what the panel actually received.
+                guard let draft, let bitmap = firstDraft?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                      bitmap.width == 768, bitmap.height == 432,
+                      let data = NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:])
+                else { throw PolyCoreError.invalidOperation("Missing or malformed first draft") }
+                try data.write(to: out.appendingPathComponent("draft.png"), options: .withoutOverwriting)
                 let record = Startup(scene: name, shaderPreparation: prepare, untilPanel: untilPanel,
+                                     packageRead: read, editorInit: setup,
                                      rasterReadyAtPanel: rasterReady, firstRasterObservation: rasterTime,
                                      largestDraftPollGap: largestGap, draft: draft, ready: elapsed)
                 try JSONEncoder().encode(record).write(to: out.appendingPathComponent("startup.json"),
