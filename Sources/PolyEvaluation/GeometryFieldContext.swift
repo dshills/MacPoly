@@ -123,17 +123,20 @@ final class GeometryFieldContext {
         return result
     }
 
-    private func adaptUniform(_ value: Double, from: Domain, to: Domain, mesh: MeshHandle,
+    private func adaptUniform(_ value: NodeValue, from: Domain, to: Domain, mesh: MeshHandle,
                               targets: [UInt64]) throws -> FieldColumn {
-        let original = FieldColumn.uniform(.float(value))
-        guard value != 0, !targets.isEmpty else { return original }
+        let original = FieldColumn.uniform(value)
+        guard let type = value.fieldType, !targets.isEmpty else { return original }
+        // Match the dense incidence sum with no contributors, including alpha.
+        let zero: NodeValue = type == .color ? .color(.zero) : .nothing(type)
+        guard value != zero else { return original }
         let source: Domain
         switch (from, to) {
         case (.edge, .vertex): source = .edge
         case (.face, .vertex), (.corner, .vertex), (.face, .edge), (.corner, .edge): source = .face
         default: return original // Every target necessarily has a contributor.
         }
-        guard (source == .edge ? mesh.edgeCount : mesh.cornerCount) > 0 else { return .uniform(.float(0)) }
+        guard (source == .edge ? mesh.edgeCount : mesh.cornerCount) > 0 else { return .uniform(zero) }
         let missing: Set<UInt64>
         if let cached = unsupported[source]?[to] {
             missing = cached
@@ -158,9 +161,9 @@ final class GeometryFieldContext {
             unsupported[source, default: [:]][to] = missing
         }
         guard !missing.isEmpty else { return original }
-        try reserve(targets.count)
-        return try .make(.float, count: targets.count) { i in
-            .float(missing.contains(targets[i]) ? 0 : value)
+        try reserve(targets.count, stride: type == .vec3 || type == .color ? 32 : 8)
+        return try .make(type, count: targets.count) { i in
+            missing.contains(targets[i]) ? zero : value
         }
     }
 
@@ -171,10 +174,9 @@ final class GeometryFieldContext {
         if from == to { return values }
         let targets = try ids(to)
         guard let mesh else { return values }
-        if case .uniform(.float(let value)) = values {
+        if case .uniform(let value) = values {
             return try adaptUniform(value, from: from, to: to, mesh: mesh, targets: targets)
         }
-        if values.isUniform { return values }
         let n = targets.count
         guard let type = values.type else { throw PolyCoreError.invalidOperation("Missing field type.") }
         try reserve(n, stride: 72)

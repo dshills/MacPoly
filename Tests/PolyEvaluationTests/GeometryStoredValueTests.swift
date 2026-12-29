@@ -209,6 +209,40 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testJoiningAndRealizingFaceColorsSkipsIsolatedVertices() throws {
+        let input = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [4, 0, 0]],
+                                                faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let face = SIMD4<Double>(2, -1, 0.5, 0.625), vertex = SIMD4<Double>(0.5, 0.25, 0.125, 1)
+        for copies in [false, true] {
+            for reverse in [false, true] {
+                var chain = Chain()
+                let source = chain.add(.groupInput)
+                let line = chain.add(.curveLine, ["end": .vec3([1, 0, 0])], from: [])
+                let origin = chain.add(.curveToPoints, ["count": .int(1)], from: [(line, "Curve", "Curve")])
+                func branch(_ domain: String, _ color: SIMD4<Double>, _ shift: Double) -> NodeID {
+                    chain.add(.transform, ["translation": .vec3([shift, 0, 0])], from: [(source, "Geometry", "Geometry")])
+                    let tagged = chain.add(.storeValue, ["name": .string("Tint"), "on": .string(domain)],
+                                           .init(nodes: [.init("c", .constant, value: .color(color))], outputs: ["value": "c"]))
+                    if !copies { return tagged }
+                    return chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                     from: [(origin, "Points", "Points"), (tagged, "Geometry", "Instance")])
+                }
+                let a = branch("face", face, 0), b = branch("vertex", vertex, 10)
+                chain.add(.joinGeometry, from: [(reverse ? b : a, "Geometry", "GeometryA"), (reverse ? a : b, "Geometry", "GeometryB")])
+                if copies { chain.add(.realizeInstances) }
+                chain.add(.groupOutput)
+                let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2)
+                try graph.validateForEvaluation()
+                let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+                let x = result.mesh.vertices.map { $0.position.x }
+                XCTAssertEqual(x.sorted(), [0, 0, 1, 4, 10, 10, 11, 14])
+                let layer = try XCTUnwrap(result.held?.mesh?.layers["Tint"])
+                XCTAssertEqual(layer.domain, .vertex)
+                XCTAssertEqual(layer.column, .colors(x.map { $0 >= 10 ? vertex : $0 == 4 ? .zero : face }))
+            }
+        }
+    }
+
     func testStoresOnOneCubeKeepSeparateValuesWhenJoinedAndRealized() throws {
         for copyA in [false, true] {
             for copyB in [false, true] {
