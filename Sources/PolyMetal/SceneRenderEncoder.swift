@@ -1025,24 +1025,29 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
                                               cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
             : smoke?.pipelines.stage ?? pipelines.stagePipelines
-        // The same for soft edges, plain materials included.
         let soft = maps.hasSoftEdges && !studio
-        if soft, let softer = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, soft: true) {
-            surface = softer
-        }
-        // Only scenes with the anime look use shaders that know it. Materials without extras keep their fast ones.
-        if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
-            surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
-        }
         let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
         // Lamps throw shadows only in the light of the project itself.
         let castLamps = stage == nil && !studio && frame.diagnosticMode == 0 ? lampShadows : nil
         let lights = castLamps?.mark(lights) ?? lights
-        // The same for sunlight under water and for ground wet with rain. If that fails, the light falls evenly and the ground stays dry.
         let rippled = !studio && frame.waterLight.w > 0
         let wet = !studio && falling?.isWet == true
-        if rippled || wet || softSun || castLamps != nil, let made = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
+        let variants = smoke?.pipelines.pointColors ?? pipelines.pointColors
+        // The combined variant supplies all four surfaces. Avoid compiling
+        // soft edges and ink separately when those results would be discarded.
+        if rippled || wet || softSun || castLamps != nil,
+           let made = try? variants.pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft,
+                                              rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
             surface = made
+        } else {
+            // Also the fallback if the combined shader fails. Ink keeps the
+            // plain material from the soft-edge variant or the original set.
+            if soft, let softer = try? variants.pipelines(stage: stage != nil, colors: false, soft: true) {
+                surface = softer
+            }
+            if maps.hasInk, let drawn = try? variants.pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
+                surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
+            }
         }
         // And for copies that differ. If that fails, they look alike.
         let varied = studio || !maps.hasVariedCopies ? nil
