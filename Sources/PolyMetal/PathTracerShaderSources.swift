@@ -3780,6 +3780,8 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     // Track only an isolated pair. Keep the exact-depth search independent
     // of traversal order and retain its answer for more complex crossings.
     uint originalGeometry = hit.geometry_id, originalPrimitive = hit.primitive_id;
+    uint originalPart = part;
+    float2 originalUV = hit.triangle_barycentric_coord;
     bool observed = false;
     uint alternatives = 0u;
     uint2 alternate = uint2(0xffffffffu);
@@ -3797,8 +3799,22 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
         // outside it. Compare these only at identical depth in one slot.
         // Leave true seams and pairs inside the band to ptResolveEdge.
         float otherWeight = ptEdgeWeight(q.get_candidate_triangle_barycentric_coord());
-        if (min(weight, otherWeight) <= 0.001f &&
-            (geometry != originalGeometry || otherWeight <= 1e-6f || max(weight, otherWeight) <= 0.001f)) continue;
+        if (min(weight, otherWeight) <= 0.001f) {
+            if (geometry != originalGeometry || otherWeight <= 1e-6f) continue;
+            if (max(weight, otherWeight) <= 0.001f) {
+                // Two layers can start at the same directed edge and extend
+                // to the same side. Compare their interior depths. A manifold
+                // seam has reversed endpoints and stays with ptResolveEdge.
+                uint k = ptOppositeCorner(originalUV);
+                uint l = ptOppositeCorner(q.get_candidate_triangle_barycentric_coord());
+                uint i = submeshes[originalPart].indexOffset + 3u * originalPrimitive;
+                uint j = submeshes[originalPart].indexOffset + 3u * id;
+                if (any(verts[submeshes[originalPart].vertexOffset + indices[i + (k + 1u) % 3u]].positionAndU.xyz !=
+                        verts[submeshes[originalPart].vertexOffset + indices[j + (l + 1u) % 3u]].positionAndU.xyz) ||
+                    any(verts[submeshes[originalPart].vertexOffset + indices[i + (k + 2u) % 3u]].positionAndU.xyz !=
+                        verts[submeshes[originalPart].vertexOffset + indices[j + (l + 2u) % 3u]].positionAndU.xyz)) continue;
+            }
+        }
         // Primitive indices start again at zero in each material slot.
         // Do not displace a masked or blended layer before alpha testing.
         uint candidate = inst.submeshBaseIndex + geometry;

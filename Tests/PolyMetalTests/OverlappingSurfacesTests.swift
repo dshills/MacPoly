@@ -73,6 +73,60 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
     }
 
+    func testCameraLayersSharingADirectedEdgeResolveBothStartingFaces() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        // An angled spine and its cover both start on the same vertical line.
+        // At x=2^-21 both interiors cover the ray. The angled face is nearer
+        // by 2^-25 but both depths round to 2. The weights are 2^-12 and 2^-11.
+        let a = SIMD3<Double>(0, -1, -2), b = SIMD3<Double>(0, 1, -2)
+        let vertices: [SIMD3<Double>] = [a, [1.0/512, 1, -2 + 1.0/8192], b, a, [1.0/1024, 1, -2], b]
+        let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
+                                               faceVertexIndices: [0, 1, 2, 3, 4, 5]).get().mesh
+        var doc = DocumentSnapshot.makeEmpty(name: "Layers")
+        let material = MaterialResource(name: "Cloth")
+        let object = SceneObject(name: "Book", collectionID: doc.rootCollectionID,
+                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material),
+            .addObject(object: object, mesh: mesh)], label: "Book"), to: doc, selection: .init()).get().snapshot
+        let scene = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
+            cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+        let marker = "if (!kSettleTies && !kHasAlphaShadow) {"
+        let setup = """
+        \(marker)
+            r.origin = float3(0x1p-21f, 0.0f, 0.0f);
+            r.direction = float3(0, 0, -1);
+        """
+        let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
+        let forced = """
+        {
+            hit.primitive_id = gid.y & 1u;
+            float w = hit.primitive_id == 0u ? 0x1p-12f : 0x1p-11f;
+            hit.triangle_barycentric_coord = float2(w, 0.5f - w);
+            hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x & 1u));
+            \(call)
+        }
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
+            .replacingOccurrences(of: call, with: forced)
+        XCTAssertTrue(source.contains(forced))
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let tracer = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var result: PathTraceTile?
+        _ = try tracer.renderTiles(packet: scene, settings: settings, plan: .init(width: 16, height: 16)) { result = $0 }
+        let tile = try XCTUnwrap(result)
+        for i in [0, 1, 16, 17] {
+            // The second column gives the first hit a distinct depth. Preserve it.
+            let normal = i == 17 ? SIMD3<Float>(0, 0, 1) : simd_normalize(SIMD3<Float>(-1, 0, 16))
+            XCTAssertLessThan(simd_distance(tile.normal[i], SIMD4(normal, 1)), 0.001, "pixel \(i)")
+            XCTAssertEqual(tile.depth[i], i % 2 == 0 ? 2 : Float(2).nextDown)
+        }
+    }
+
     func testCrossingCameraHitsUseTheNearerPlaneOnlyAtEqualDepth() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
