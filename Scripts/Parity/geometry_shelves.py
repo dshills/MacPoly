@@ -11,7 +11,7 @@ from motion import mcp
 
 
 LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
-          "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"]}
+          "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"]}
 CASES = list(product(LABELS, (False, True), (False, True)))
 
 
@@ -48,6 +48,8 @@ def graph(layout, reverse, staged):
         else:
             if layout == "color":
                 add("storeValue", branch, on="instance", name="Tint")
+            elif layout == "mixed":
+                add("storeValue", branch, on="instance", name="Level", value=5.25)
             else:
                 add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
             wire("Move " + branch, branch)
@@ -65,7 +67,7 @@ def graph(layout, reverse, staged):
         outer = "Outer Tint"
         add("storeOnPoints", outer, name="Tint")
         wire("Banks", outer, "Points")
-    elif layout != "paired":
+    elif layout in ("single", "disjoint"):
         for name, value in (("Left", 99.5), ("Right", 44.5)):
             add("storeOnPoints", "Outer " + name, name=name, value=value)
             wire(outer, "Outer " + name, "Points")
@@ -88,7 +90,7 @@ def edits(steps):
     calls = [("geo_nodes_edit_graph", dict(object="Cube", steps=steps))]
     for step in steps:
         name = step.get("name")
-        if name in ("Slots", "Banks"):
+        if name in ("Slots", "Banks") or (name == "Left" and step["settings"]["name"] == "Level"):
             field = dict(id="i", op="index", inputs={}, muted=False)
         elif step.get("settings", {}).get("name") == "Tint":
             rgba = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
@@ -141,6 +143,8 @@ def check(cases, route):
             right = 44.5 if layout == "single" else (5 if x > 0 else 0)
             if layout == "color":
                 tags = [0.25, 0.5, 0.75, 0.625, bank] if x < 0 else [0, 0, 0, 0, bank]
+            elif layout == "mixed":
+                tags = [slot if x < 0 else 5.25, bank]
             else:
                 tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
             for dx, y, z in product((-0.5, 0.5), repeat=3):

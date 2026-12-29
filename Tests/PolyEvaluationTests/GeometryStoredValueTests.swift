@@ -418,6 +418,69 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testJoiningIndexAndFractionKeepsBothAcrossRealization() throws {
+        for reverse in [false, true] {
+            var chain = Chain()
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            let line = chain.add(.curveLine, ["end": .vec3([3, 0, 0])], from: [])
+            let sites = chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+            let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                 from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+            chain.add(.transform, ["translation": .vec3([-6, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+            let left = chain.add(.storeValue, ["name": .string("Level"), "on": .string("instance")],
+                                 .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+            chain.add(.transform, ["translation": .vec3([6, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+            let right = chain.add(.storeValue, ["name": .string("Level"), "on": .string("instance"), "value": .float(5.25)])
+            chain.add(.joinGeometry, from: [(reverse ? left : right, "Geometry", "GeometryB"),
+                                           (reverse ? right : left, "Geometry", "GeometryA")])
+            let joined = try chain.run()
+            let tags = try XCTUnwrap(joined.held?.rows.layers["Level"])
+            XCTAssertEqual(tags.column, .floats(reverse ? [5.25, 5.25, 0, 1] : [0, 1, 5.25, 5.25]))
+            for staged in [false, true] {
+                var output = chain
+                if staged { output.add(.realizeInstances, ["start": .int(1), "count": .int(2)]) }
+                output.add(.realizeInstances)
+                let result = try output.run()
+                let layer = try XCTUnwrap(result.held?.mesh?.layers["Level"])
+                XCTAssertEqual(result.mesh.vertexCount, 32)
+                let expected = result.mesh.vertices.map { v -> Double in
+                    v.position.x < -4.5 ? 0 : (v.position.x < 0 ? 1 : 5.25)
+                }
+                XCTAssertEqual(layer.column, .floats(expected))
+            }
+        }
+    }
+
+    func testJoiningScalarLayersChoosesTypeAndDomainIndependently() throws {
+        let cube = MeshHandle.cube(), other = MeshHandle.cube()
+        // The more precise type and the more detailed domain may come from opposite inputs.
+        let inputs: [(NodeValue, NodeValue, NodeValue, NodeValue)] = [
+            (.bool(true), .int(7), .int(1), .int(7)),
+            (.bool(false), .float(0.25), .float(0), .float(0.25)),
+            (.int(-2), .float(5.25), .float(-2), .float(5.25)),
+            (.float(5.25), .int(-2), .float(5.25), .float(-2)),
+            (.int(-2), .int(7), .int(-2), .int(7)),
+            (.bool(true), .bool(false), .bool(true), .bool(false))
+        ]
+        for (face, vertex, expectedFace, expectedVertex) in inputs {
+            let a = StoredMeshValues(mesh: cube, layers: ["Tag": .init(domain: .face, column: .uniform(face))])
+            let b = StoredMeshValues(mesh: other, layers: ["Tag": .init(domain: .vertex, column: .uniform(vertex))])
+            // An instance tag should give the same result as a tag on all its vertices.
+            for part in [(other, b, [:]), (other, nil, ["Tag": vertex])] as [StoredValueFlow.Part] {
+                for reverse in [false, true] {
+                    let parts: [StoredValueFlow.Part] = [(cube, a, [:]), part]
+                    let values = try StoredValueFlow.combine(reverse ? parts.reversed() : parts)
+                    let layer = try XCTUnwrap(values["Tag"])
+                    XCTAssertEqual(layer.domain, .vertex)
+                    let expected = (reverse ? [expectedVertex, expectedFace] : [expectedFace, expectedVertex])
+                        .flatMap { Array(repeating: $0, count: 8) }
+                    let count = try XCTUnwrap(layer.column.count)
+                    XCTAssertEqual((0..<count).map { layer.column[$0] }, expected)
+                }
+            }
+        }
+    }
+
     func testMissingInstanceValuesStayZeroThroughNestedAndPartialRealization() throws {
         for reverse in [false, true] {
             for disjoint in [false, true] {

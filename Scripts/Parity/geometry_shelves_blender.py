@@ -56,6 +56,8 @@ def capture(layout, reverse, staged):
         branch = move.outputs["Geometry"]
         if layout == "paired":
             branch = store(branch, "Side", value)
+        elif layout == "mixed":
+            branch = store(branch, "Level", None if x < 0 else 5.25)
         elif layout == "color":
             if x < 0:
                 branch = store(branch, "Tint", (0.25, 0.5, 0.75, 0.625))
@@ -65,7 +67,7 @@ def capture(layout, reverse, staged):
     outer = store(line(24), "Bank", domain="POINT")
     if layout == "color":
         outer = store(outer, "Tint", (1, 1, 1, 1), domain="POINT")
-    elif layout != "paired":
+    elif layout in ("single", "disjoint"):
         outer = store(outer, "Left", 99.5, domain="POINT")
         outer = store(outer, "Right", 44.5, domain="POINT")
     source = place(join.outputs["Geometry"], outer)
@@ -82,6 +84,10 @@ def capture(layout, reverse, staged):
     names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
     if layout == "color":
         names = ("Tint", "Bank")
+    elif layout == "mixed":
+        names = ("Level", "Bank")
+        if mesh.attributes["Level"].data_type != "FLOAT":
+            raise ValueError("Expected a floating-point Level attribute")
     labels = [mesh.attributes[k] for k in names]
     if any(attr.domain != "POINT" for attr in labels):
         raise ValueError("Expected vertex tags")
@@ -96,6 +102,6 @@ def capture(layout, reverse, staged):
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

@@ -205,11 +205,18 @@ final class StoredValueFlow {
 
     typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
-    // Higher-priority domains retain more detail when the same float name
-    // reaches a join on two domains. The order of the inputs must not decide.
-    private static let floatPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
+    // Pick the domain and scalar type independently. A whole-number tag on
+    // the first input must not round away a fraction on the other input.
+    private static let domainPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
 
-    /// Append mesh values in geometry order, keeping the first mesh type for each name.
+    private static func joinedScalar(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType? {
+        guard a.numeric || a == .bool, b.numeric || b == .bool else { return nil }
+        if a == .float || b == .float { return .float }
+        if a == .int || b == .int { return .int }
+        return .bool
+    }
+
+    /// Append mesh values in geometry order. Vector and color conflicts keep the first mesh type.
     static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
         var kinds: [String: (domain: GeometryFieldDomain, type: GeometryFieldType)] = [:]
         func include(_ name: String, _ domain: GeometryFieldDomain, _ type: GeometryFieldType) {
@@ -218,11 +225,12 @@ final class StoredValueFlow {
                 kinds[name] = (target, type)
                 return
             }
-            // Preserve the existing face-to-vertex rule for non-float copies.
-            let promoteCopy = domain == .instance && first.domain == .face
-            let promoteFloat = first.type == .float && type == .float
-                && floatPriority[target, default: 0] > floatPriority[first.domain, default: 0]
-            if promoteCopy || promoteFloat { kinds[name] = (target, first.type) }
+            if let scalar = joinedScalar(first.type, type) {
+                let promote = domainPriority[target, default: 0] > domainPriority[first.domain, default: 0]
+                kinds[name] = (promote ? target : first.domain, scalar)
+            } else if domain == .instance && first.domain == .face {
+                kinds[name] = (target, first.type)
+            }
         }
         for part in parts {
             for (name, layer) in part.values?.layers ?? [:] { include(name, layer.domain, layer.column.type ?? .float) }
@@ -279,9 +287,12 @@ final class StoredValueFlow {
                     layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column)
                 }
                 guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
-                let type = first.column.type ?? .float, ids = first.rows.ids + layer.rows.ids
+                let initial = first.column.type ?? .float
+                let type = Self.joinedScalar(initial, layer.column.type ?? .float) ?? initial
+                let ids = first.rows.ids + layer.rows.ids
                 result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
-                    i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count].converted(to: type) ?? .nothing(type)
+                    let value = i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count]
+                    return value.converted(to: type) ?? .nothing(type)
                 })
             }
             if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }

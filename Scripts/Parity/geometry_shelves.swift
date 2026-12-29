@@ -46,6 +46,9 @@ struct ShelvesProbe {
                   layer.column.count == mesh.vertexCount else {
                 throw PolyCoreError.invalidOperation("Missing vertex values for \(name)")
             }
+            if name == "Level" && layer.column.type != .float {
+                throw PolyCoreError.invalidOperation("Expected a floating-point Level attribute")
+            }
             return layer.column
         }
         let rows = try mesh.vertices.enumerated().map { i, v in
