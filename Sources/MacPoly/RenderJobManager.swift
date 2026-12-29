@@ -238,6 +238,8 @@ public final class RenderJobManager {
 
     public func cancelAll() {
         deliveries.cancelAll()
+        // Encoding can outlive the frame job, even after its row was cleared.
+        for task in movieExportTasks.values { task.cancel() }
         Task {
             await queue.cancelAll()
         }
@@ -371,12 +373,11 @@ public final class RenderJobManager {
     }
 
     public func cancelMovieExport(id: UUID) {
-        if let idx = movieExports.firstIndex(where: { $0.id == id }),
-           let rID = movieExports[idx].renderJobID {
-            cancel(jobID: rID)
-        }
+        guard let export = movieExports.first(where: { $0.id == id }), !export.isTerminal else { return }
+        if let renderJobID = export.renderJobID { cancel(jobID: renderJobID) }
+        // The worker owns the terminal result. Keep the export visible and
+        // the quit guard active until it stops or reports a committed movie.
         movieExportTasks[id]?.cancel()
-        updateMovieExportPhase(id: id, phase: .cancelled)
     }
 
     public func clearFinishedMovieExports() {
