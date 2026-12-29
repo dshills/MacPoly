@@ -376,6 +376,30 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertGreaterThan(green, 64)
     }
 
+    func testCoplanarMaskDropsOnlySeparatedInteriorsWithRoomForRounding() {
+        // A duplicated triangle touches its unmarked neighbour on the
+        // diagonal. Their boxes overlap even after the barycentric inset.
+        for axis in 0..<3 {
+            for reverse in [false, true] {
+                func mask(_ side: Float, lift: Float = 0) -> [UInt32] {
+                    let points: [SIMD3<Float>] = [[0,0,0], [side,0,0], [0,side,0], [side,side,lift]]
+                    let vertices = points.map { p in
+                        let value = SIMD3(p[axis], p[(axis+1)%3], p[(axis+2)%3])
+                        return PTVertex(positionAndU: SIMD4(value, 0), normalAndV: .zero)
+                    }
+                    let ids: [UInt32] = reverse ? [2,1,0, 2,1,0, 2,3,1] : [0,1,2, 0,1,2, 1,3,2]
+                    let indices = [UInt32.max] + ids
+                    let part = OverlappingSurfaces.Part(vertices: vertices, indices: indices.dropFirst(),
+                                                        placements: [matrix_identity_float4x4])
+                    return OverlappingSurfaces.transportMarks([part])[0]
+                }
+                XCTAssertEqual(mask(4), [3, 0])
+                XCTAssertEqual(mask(1), [3, 7])  // inside the conservative margin
+                XCTAssertEqual(mask(4, lift: 0.001), [3, 7])  // tilted neighbour
+            }
+        }
+    }
+
     func testMixedMaskPreservesStackWordsAndFindsBothSeedsAcrossWordBoundary() {
         // Only the first two faces are coplanar. A crossing at index 32
         // intersects the first one but misses the small second sheet.
