@@ -121,6 +121,7 @@ extension PackageCodec {
             "passes": .bool(settings.enableAOVExport),
             "shutter": .double(settings.motionBlurShutter)
         ]
+        if !settings.sceneGlow { stored["sceneGlow"] = .bool(false) }
         if settings.bounceLimit > 0 { stored["bounceLimit"] = .double(settings.bounceLimit) }
         return .object(stored)
     }
@@ -136,6 +137,9 @@ extension PackageCodec {
               let shutter = value["shutter"]?.doubleValue, (0...1).contains(shutter) else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid Realistic settings.")
         }
+        if let glow = value["sceneGlow"], glow.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid Realistic scene glow.")
+        }
         var limit = 0.0
         if let stored = value["bounceLimit"] {
             guard let number = stored.doubleValue, (0...PathTracerSettings.maxBounceLimit).contains(number) else {
@@ -145,6 +149,7 @@ extension PackageCodec {
         }
         return PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: denoise,
                                   apertureFStop: fStop, focusDistance: distance, enableAOVExport: passes,
-                                  motionBlurShutter: shutter, bounceLimit: limit)
+                                  motionBlurShutter: shutter, sceneGlow: value["sceneGlow"]?.boolValue ?? true,
+                                  bounceLimit: limit)
     }
 }

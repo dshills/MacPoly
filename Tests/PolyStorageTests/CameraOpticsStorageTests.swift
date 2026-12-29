@@ -69,6 +69,53 @@ final class CameraOpticsStorageTests: XCTestCase {
         XCTAssertTrue(manifest.requiredFeatures.contains("camera-optics.v1"))
     }
 
+    func testDisabledSceneGlowSurvivesSaveAndImportPublication() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        var settings = PathTracerSettings(apertureFStop: 4, focusDistance: 2.5, bounceLimit: 1.25)
+        scene.renderSettings.realistic = settings
+        let original = scene.semanticHash()
+        settings.sceneGlow = false
+        scene.renderSettings.realistic = settings
+        XCTAssertNotEqual(scene.semanticHash(), original)
+
+        let (_, saved, files) = try write(scene)
+        let render = String(decoding: try XCTUnwrap(files["render.json"]), as: UTF8.self)
+        XCTAssertTrue(render.contains("\"sceneGlow\":false"))
+        XCTAssertEqual(saved.renderSettings.realistic, settings)
+        XCTAssertEqual(saved.semanticHash(), scene.semanticHash())
+        XCTAssertFalse(saved.renderSettings.pathTracing().sceneGlow)
+        let override = saved.renderSettings.pathTracing(fStop: 8, focusDistance: 3, glow: true)
+        XCTAssertTrue(override.sceneGlow && override.overridesCameraFStop && override.overridesCameraFocusDistance)
+        XCTAssertEqual(saved.renderSettings.realistic, settings)
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        try PackageWriter().publishImport(scene, to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let imported = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(imported.renderSettings.realistic, settings)
+        XCTAssertEqual(imported.semanticHash(), scene.semanticHash())
+    }
+
+    func testLegacyRealisticSettingsDefaultToGlowAndRejectInvalidFlags() throws {
+        var legacy: [String: CanonicalJSONValue] = [
+            "samples": .int64(32), "bounces": .int64(6), "denoise": .bool(true),
+            "fStop": .double(0), "focusDistance": .double(6), "passes": .bool(false), "shutter": .double(0)
+        ]
+        XCTAssertEqual(PackageCodec.encodeRealistic(PathTracerSettings()), .object(legacy))
+        XCTAssertEqual(try PackageCodec.decodeRealistic(.object(legacy), member: "render.json"), PathTracerSettings())
+        legacy["sceneGlow"] = .bool(true)
+        XCTAssertEqual(try PackageCodec.decodeRealistic(.object(legacy), member: "render.json"), PathTracerSettings())
+        for invalid in [CanonicalJSONValue.null, .int64(0), .double(1), .string("false"), .array([]), .object([:])] {
+            legacy["sceneGlow"] = invalid
+            XCTAssertThrowsError(try PackageCodec.decodeRealistic(.object(legacy), member: "render.json")) { error in
+                guard case StorageError.schemaValidationFailed(let member, _) = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+                XCTAssertEqual(member, "render.json")
+            }
+        }
+    }
+
     func testProjectsWithoutLensesAreWrittenAsBefore() throws {
         let (manifest, reopened, files) = try write(.makeDefault())
         XCTAssertFalse(manifest.requiredFeatures.contains { $0.hasPrefix("camera-optics") || $0.hasPrefix("realistic") })
