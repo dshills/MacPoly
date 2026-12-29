@@ -146,7 +146,10 @@ public struct BlendProject {
                     try add(prefix+"/scale."+axis,record.field("size",size:12)+4*index,.scale)
                 }
                 if type == "Object" {
-                    if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
+                    if block.code == "OB", record.layout.fields["parent"] != nil,
+                       let reason = try a.linkedParentRefusal(owner:String(owner.dropFirst(2)),parent:record.pointer("parent")) {
+                        losses.insert(reason)
+                    } else if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
                         losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
                     }
                     if block.code == "OB", record.layout.fields["transflag"] != nil,
@@ -385,6 +388,24 @@ public struct BlendProject {
 }
 
 extension BlendArchive {
+    // A library grant can supply armature rest data but never creates the
+    // linked object needed by the local child's transform hierarchy.
+    func linkedParentRefusal(owner:String, parent:UInt64) throws -> String? {
+        guard parent != 0, let block = try? target(parent,scope:-1) else { return nil }
+        let id: BlendRecord
+        switch block.code {
+        case "ID": id = try record(block)
+        case "OB":
+            id = try record(block).nested("id")
+            guard try id.pointer("lib") != 0 else { return nil }
+        default: return nil
+        }
+        guard id.layout.name == "ID" else { return nil }
+        let name = try id.string("name")
+        guard name.hasPrefix("OB") else { return nil }
+        return "Object “\(owner)” has linked parent \(id.linkedLabel(name)). Conversion cannot import linked parents, even with library access. Make the parent local in Blender first."
+    }
+
     // Blender 5.3 instance_type COLLECTION sets bit 8 of Object.transflag.
     // The saved object may retain dup_group even when instancing is off.
     func linkedCollectionLoss(owner:String, flags:Int, collection:UInt64) throws -> String? {

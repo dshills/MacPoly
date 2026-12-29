@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from keyboard import ROOT, build_probe
-from blend_shared_slots import GEOMETRY_IDS, geometry_objects, geometry_warning
+from blend_shared_slots import BLOCKED_GEOMETRY, GEOMETRY_IDS, check_geometry_losses, geometry_objects, geometry_warning
 
 
 def require(ok, message):
@@ -130,14 +130,14 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     require("tools.run" in python("no-tools", allow=False), "Missing conversion permission refusal")
     require(not any(work.rglob("*.macpoly")), "Conversion refusal created a package")
 
-    if source.stem == "LinkedMesh":
-        # Loss approval and folder access cannot provide a local mesh.
+    if source.stem in BLOCKED_GEOMETRY:
+        # Loss approval and folder access cannot provide a local mesh or parent.
         call(probe, source, targets["Native"], code=1)
         call(cli, "blend", "convert", source, targets["CLI"], *flags, code=3)
         blocked, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
         require(blocked["isError"] and geometry_warning(source.stem) in blocked["content"][0]["text"], blocked)
         python("blocked")
-        require(not any(work.rglob("*.macpoly")), "Created a package for an unavailable mesh")
+        require(not any(work.rglob("*.macpoly")), "Created a package for an unavailable mesh or parent")
         return dict(refused=list(targets), offlineRefused=True, previewRefused=True)
 
     native = json.loads(call(probe, source, targets["Native"]))
@@ -215,7 +215,7 @@ def check_fixture(cli, probe, blender, work, mode):
     losses = inventory["conversionLosses"]
     if mode in GEOMETRY_IDS:
         linked_ids = (GEOMETRY_IDS[mode],)
-        require(len(losses) == 2 and geometry_warning(mode) in losses, losses)
+        check_geometry_losses(mode, losses)
     elif mode == "Hidden":
         linked_ids = ("MAGreen",)
         require(len(losses) == 2 and any(line.startswith("Mesh Mask ") and "hidden" in line

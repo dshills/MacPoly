@@ -111,6 +111,45 @@ final class BlendProjectTests: XCTestCase {
         }
     }
 
+    func testLinkedParentBlocksConversionOnlyForAnActualObjectReference() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let plan = BlendSavePlan(doc), source = URL(fileURLWithPath:"Parent.blend")
+        let writer = BlendWriter(plan:plan)
+        let parent = 9_200_001, mesh = 9_200_002, linkedObject = 9_200_003
+        try writer.block("ID","ID",parent,["name":.str("OBRemote"),"lib":.i(42)])
+        try writer.block("ID","ID",mesh,["name":.str("MERemote"),"lib":.i(42)])
+        let remoteID = try writer.schema.record("ID",["name":.str("OBFull"),"lib":.i(42)])
+        try writer.block("OB","Object",linkedObject,["id":.raw(remoteID)])
+        let original = try writer.encode(), archive = try BlendArchive(original)
+        let block = try archive.target(UInt64(XCTUnwrap(plan.addresses[cube.id])),scope:-1)
+        let offset = try archive.record(block).field("parent",size:8)
+        func project(parentAddress:Int) throws -> BlendProject {
+            var data = original, ref = Data()
+            ref.blendInt(parentAddress,8)
+            data.replaceSubrange(offset..<(offset+8),with:ref)
+            return try BlendProject(source:source,data:data)
+        }
+        for address in [0,42,mesh] {
+            let control = try project(parentAddress:address)
+            XCTAssertFalse(control.inventory.conversionLosses.contains { $0.contains("linked parent") })
+            if address == 0 { XCTAssertNoThrow(try control.convert(acceptLosses:true)) }
+            else { XCTAssertThrowsError(try control.convert(acceptLosses:true)) }
+        }
+        for (address,name) in [(parent,"Remote"),(linkedObject,"Full")] {
+            let blocked = try project(parentAddress:address)
+            let reason = try XCTUnwrap(blocked.inventory.conversionLosses.first { $0.contains("linked parent") })
+            XCTAssertTrue(reason.hasPrefix("Object “\(cube.name)” has linked parent “\(name)”."))
+            XCTAssertThrowsError(try blocked.convert())
+            for root in [nil,source.deletingLastPathComponent()] {
+                XCTAssertThrowsError(try blocked.convert(acceptLosses:true,libraryRoot:root)) { error in
+                    guard case ExchangeError.invalidInput(let detail, _) = error else { return XCTFail("Expected parent refusal") }
+                    XCTAssertEqual(detail,reason)
+                }
+            }
+        }
+    }
+
     func testLinkedObjectReviewCountsEquivalentAndUnnamedLibraryLabels() throws {
         let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
         for (index,name) in ["Pine\u{301}.blend", "Piné.blend", "Other.blend"].enumerated() {

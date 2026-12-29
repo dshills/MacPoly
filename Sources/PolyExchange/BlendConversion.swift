@@ -100,7 +100,10 @@ extension BlendProject {
             guard let id = objects[b.address] else { continue }
             let r = try a.record(b), parent = try r.pointer("parent")
             let label = String(try r.nested("id").string("name").dropFirst(2))
-            try BlendLimits.check(parent == 0 || objects[parent] != nil,"Missing or linked parent of \(label).")
+            if parent != 0, objects[parent] == nil {
+                let reason = try a.linkedParentRefusal(owner:label,parent:parent)
+                throw ExchangeError.invalidInput(reason ?? "Missing or linked parent of \(label).")
+            }
             var kind = ObjectKind.empty
             let optical = opticalAxes.contains(b.address)
             if optical {
