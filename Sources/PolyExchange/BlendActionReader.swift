@@ -595,6 +595,16 @@ extension BlendArchive {
         return cycle > 0 && start * 4 == (start * 4).rounded() &&
             cycle * 4 == (cycle * 4).rounded() && end - start == cycle * count
     }
+
+    /// With integer ticks per frame, only fractional starts or periods
+    /// that fall between ticks need a repeat clock (32, 64 and 96 fps).
+    static func needsRepeatClock(fps:Int, start:Double, end:Double, count:Double) -> Bool {
+        let ticks = TimeClock.ticksPerSecond
+        guard ticks.isMultiple(of:Int64(fps)) else { return true }
+        let perFrame = Double(ticks / Int64(fps))
+        let first = start * perFrame, period = (end - start) / count * perFrame
+        return first != first.rounded() || period != period.rounded()
+    }
 }
 
 private extension BlendArchive {
@@ -606,8 +616,12 @@ private extension BlendArchive {
         var curvesLeft = BlendMotion.curveLimit, keysLeft = BlendMotion.keyLimit, budget = 1_000_000
         var layers = [ActionLayer](), stripsLeft = 4096
         var sources = [UInt64:(slot:Int,clip:ClipID)]()
-        func tick(_ frame: Double) throws -> Int64 {
+        let quarters = try RationalRate(4 * fps)
+        func tick(_ frame: Double, displayBound:Bool = false) throws -> Int64 {
             try BlendLimits.check((0...1_048_574).contains(frame),"Invalid NLA frame.")
+            // At 96 fps, dividing 1.75 by fps before converting to ticks
+            // rounds the halfway value up instead of to the even tick.
+            if displayBound, let quarter = Int64(exactly:frame * 4) { return quarters.ticks(at:quarter) }
             return TimeClock.secondsToTicks(frame / Double(fps))
         }
         for (_,track) in tracks {
@@ -629,7 +643,14 @@ private extension BlendArchive {
                 let first = try s.float("actstart"), last = try s.float("actend")
                 let start = try s.float("start"), end = try s.float("end"), scale = try s.float("scale")
                 let sourceStart = try tick(first), sourceEnd = try tick(last)
-                let from = try tick(start), to = try tick(end)
+                let repeatClock = upstream
+                    ? count > 1 && Self.matchesRepeatGrid(start:start,end:end,first:first,last:last,scale:scale,count:count)
+                        && Self.needsRepeatClock(fps:fps,start:start,end:end,count:count)
+                    : flags & Self.compactRepeatClock != 0
+                // A non-repeating neighbour must round the shared boundary
+                // the same way, even when only one strip repeats.
+                let displayBound = upstream || repeatClock || layer.preferEndingStrip == true
+                let from = try tick(start,displayBound:displayBound), to = try tick(end,displayBound:displayBound)
                 let fadeIn = try tick(s.float("blendin")), fadeOut = try tick(s.float("blendout"))
                 try BlendLimits.check(sourceStart < sourceEnd && from < to && (layer.strips.last?.end ?? 0) <= from &&
                     fadeIn+fadeOut <= to-from && scale > 0 && abs(end-start-(last-first)*scale*count) <= max(1e-5,Double(Float(end).ulp)*2),
@@ -690,14 +711,7 @@ private extension BlendArchive {
                 document.clips[source.id] = source
                 var strip = ActionStrip(clip:source,start:from,end:to,repeats:Int(count),reversed:flags & 2048 != 0,
                                         mix:mixes[mode],blendIn:fadeIn,blendOut:fadeOut)
-                if upstream {
-                    if count > 1, !TimeClock.ticksPerSecond.isMultiple(of: Int64(fps)),
-                       Self.matchesRepeatGrid(start:start,end:end,first:first,last:last,scale:scale,count:count) {
-                        strip.repeatFrameRate = fps
-                    }
-                } else if flags & Self.compactRepeatClock != 0 {
-                    strip.repeatFrameRate = fps
-                }
+                if repeatClock { strip.repeatFrameRate = fps }
                 strip.sourceStart = sourceStart
                 strip.sourceEnd = sourceEnd
                 if upstream && layer.strips.last?.end == from { layer.preferEndingStrip = true }
