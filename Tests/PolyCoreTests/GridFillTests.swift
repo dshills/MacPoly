@@ -173,8 +173,83 @@ final class GridFillTests: XCTestCase {
             let z = 0.16 * sin(2 * a) + 0.045 * cos(3 * a)
             contour.append([x, y, z])
         }
-        let (mesh, edges) = try rim(contour: contour, depth: 2 * side)
-        return (mesh, Set(edges))
+        let (base, edges) = try rim(contour: contour, depth: 2 * side)
+        // Offset -3 starts the perimeter at vertex index 3. Walk a unit
+        // rectangle starting at its lower left, independent of the 3D rim.
+        let rows = n / 2 - 10
+        var perimeter = [SIMD2<Float>]()
+        for i in 0..<rows { perimeter.append([0, 1 - Float(i) / Float(rows)]) }
+        for i in 0..<10 { perimeter.append([Float(i) / 10, 0]) }
+        for i in 0..<rows { perimeter.append([1, Float(i) / Float(rows)]) }
+        for i in 0..<10 { perimeter.append([1 - Float(i) / 10, 1]) }
+        let uv = Array(perimeter.suffix(3)) + perimeter.dropLast(3)
+        // At each wall seam the two samples disagree. Only the outgoing
+        // corner supplies the patch, never its neighbor or their average.
+        let samples = uv.flatMap { [$0, SIMD2<Float>(2, 3), [4, 5], [6, 7]] }
+        let bake = samples.map { SIMD2<Float>(1 - $0.y, $0.x) }
+        var colors = Array(repeating: SIMD4<Float>(1, 0, 0, 0), count: base.cornerCount)
+        for (i, p) in uv.enumerated() { colors[4 * i] = [p.x, p.y, p.x * p.y, 1 - p.x * p.y] }
+        let seam = Array(edges.sorted().prefix(2))
+        let marked = try base.setEdgeFlags(edgeIDs: seam, setFlags: UInt32(PG_EDGE_SEAM.rawValue)).get().mesh
+            .settingCreases(edgeIDs: seam, weights: [0.25, 0.75])
+            .settingBevelWeights(edgeIDs: seam, weights: [0.5, 0.875])
+            .setFaceAttributes(faceIDs: [base.faces[3].id], smooth: true, materialSlot: 2).get().mesh
+        let mapped = try marked.replacingUVLayer(0, coordinates: samples)
+            .uvSetPins(cornerIDs: [base.corners[12].id], pinned: true).get().mesh
+            .addingUVLayer(name: "Bake", coordinates: bake).activatingUVLayer(1)
+            .uvSetPins(cornerIDs: [base.corners[16].id], pinned: true).get().mesh
+            .settingRenderUVLayer(0).addingColorLayer(name: "Tint", colors: colors)
+        let masks = uv.map { $0.x * $0.y } + Array(repeating: Float(0.5), count: n)
+        return (try XCTUnwrap(mapped.withMask(masks)), Set(edges))
+    }
+
+    private func checkDuctAttributes(_ mesh: MeshHandle, original: MeshHandle, rows: Int) throws {
+        XCTAssertEqual(mesh.uvLayers, original.uvLayers)
+        XCTAssertEqual(mesh.colorLayers, original.colorLayers)
+        XCTAssertEqual(mesh.activeUVLayerID, 1)
+        XCTAssertEqual(mesh.renderUVLayerID, 0)
+        XCTAssertEqual(mesh.vertices.prefix(original.vertexCount).map(\.mask), original.vertices.map(\.mask))
+        XCTAssertEqual(mesh.edges.prefix(original.edgeCount).map(\.id), original.edges.map(\.id))
+        XCTAssertEqual(mesh.edges.prefix(original.edgeCount).map(\.flags), original.edges.map(\.flags))
+        XCTAssertTrue(mesh.edges.dropFirst(original.edgeCount).allSatisfy { $0.flags == 0 })
+        let seams = mesh.edges.filter { $0.flags & UInt32(PG_EDGE_SEAM.rawValue) != 0 }.sorted { $0.id < $1.id }
+        XCTAssertEqual(seams.map { pg_edge_crease_weight($0.flags) }, [0.25, 0.75])
+        XCTAssertEqual(seams.map { pg_edge_bevel_weight($0.flags) }, [0.5, 0.875])
+        for (i, face) in original.faces.enumerated() {
+            XCTAssertEqual(mesh.faces[i].materialSlot, face.materialSlot)
+            XCTAssertEqual(mesh.faces[i].flags, face.flags)
+        }
+        let count = original.cornerCount
+        XCTAssertEqual(mesh.corners.prefix(count).map(\.id), original.corners.map(\.id))
+        XCTAssertEqual(mesh.corners.prefix(count).map(\.flags), original.corners.map(\.flags))
+        for (layer, pin) in [(UInt32(0), 12), (1, 16)] {
+            let active = try mesh.activatingUVLayer(layer)
+            let pins = active.corners.indices.filter { active.corners[$0].flags & UInt32(PG_CORNER_UV_PINNED.rawValue) != 0 }
+            XCTAssertEqual(pins, [pin])
+            XCTAssertEqual(Array(try XCTUnwrap(mesh.uvCoordinates(layerID: layer)).prefix(count)),
+                           original.uvCoordinates(layerID: layer))
+        }
+        let colors = try XCTUnwrap(mesh.cornerColors())
+        XCTAssertEqual(Array(colors.prefix(count)), original.cornerColors())
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: 0))
+        let bake = try XCTUnwrap(mesh.uvCoordinates(layerID: 1))
+        let masks = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, $0.mask) })
+        // Both opposite rail interpolants reproduce bilinear data, so no
+        // implementation weights or smooth 3D positions enter the oracle.
+        let offsets = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        for (i, face) in mesh.faces.dropFirst(original.faceCount).enumerated() {
+            XCTAssertEqual(face.materialSlot, 2)
+            XCTAssertEqual(face.flags, UInt32(PG_FACE_SMOOTH.rawValue))
+            for (k, offset) in offsets.enumerated() {
+                let u = Float(i % 10 + offset.0) / 10
+                let v = Float(i / 10 + offset.1) / Float(rows)
+                let j = Int(face.cornerStart) + k
+                XCTAssertLessThan(simd_distance(uv[j], [u, v]), 1e-6)
+                XCTAssertLessThan(simd_distance(bake[j], [1 - v, u]), 1e-6)
+                XCTAssertLessThan(simd_distance(colors[j], [u, v, u * v, 1 - u * v]), 1e-6)
+                XCTAssertEqual(try XCTUnwrap(masks[mesh.corners[j].vertexID]), u * v, accuracy: 1e-6)
+            }
+        }
     }
 
     private func checkCap(_ mesh: MeshHandle, original: MeshHandle, selection: MeshComponentSelection,
@@ -216,6 +291,9 @@ final class GridFillTests: XCTestCase {
             XCTAssertFalse(directions.contains([j, i]))
         }
         for edge in directions { XCTAssertTrue(directions.contains([edge.y, edge.x])) }
+        try checkDuctAttributes(mesh, original: original, rows: rows)
+        let decoded = try MeshHandle.decodeMPMesh(data: mesh.encodeMPMesh().get()).get().mesh
+        try checkDuctAttributes(decoded, original: original, rows: rows)
         if let reference {
             XCTAssertEqual(quads, reference.quads)
             let added = positions.dropFirst(original.vertexCount)
@@ -259,6 +337,7 @@ final class GridFillTests: XCTestCase {
         let result = try operation.prepare(label: "Fill ducts", snapshot: scene, selection: selection)
         XCTAssertTrue(history.commit(command: result.command).isCommitted)
         let filled = history.committedSnapshot
+        let filledBytes = try filled.meshes.mapValues { try $0.encodeMPMesh().get() }
         XCTAssertEqual(history.currentSelection.domain, .face)
         XCTAssertEqual(history.currentSelection.totalComponentCount, 280)
         for (i, id) in scene.objectOrder.enumerated() {
@@ -299,6 +378,7 @@ final class GridFillTests: XCTestCase {
         }
         XCTAssertEqual(try history.redo().get(), "Fill ducts")
         XCTAssertEqual(history.committedSnapshot, filled)
+        XCTAssertEqual(try history.committedSnapshot.meshes.mapValues { try $0.encodeMPMesh().get() }, filledBytes)
         XCTAssertEqual(history.currentSelection, result.selection)
     }
 

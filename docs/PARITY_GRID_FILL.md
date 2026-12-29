@@ -64,6 +64,10 @@ The [paired duct comparison](../Scripts/Parity/production_model_grid.py) creates
 
 The [native test](../Tests/PolyCoreTests/GridFillTests.swift) checks the expected vertex, edge and face counts without a reference file. It reconstructs directed edges from the new face corners. Each rim edge must oppose the adjacent wall, each interior edge must occur once in each direction and every quad must have positive signed area when viewed from outside its duct. Original vertex IDs and positions must stay fixed.
 
+The two ducts also check how Grid Fill carries attributes across a seam. The test assigns a unit rectangle to the outgoing rim samples and deliberately different values to the other side. At normalized grid coordinates (u, v), the render UV must be (u, v), the active Bake UV (1 − v, u), the linear color (u, v, uv, 1 − uv) and the sculpt mask uv. Interpolation along either row or column gives these same values, so the test can check all 1,120 new corners without copying the kernel’s blending formula.
+
+Only the wall beside the offset starting edge uses material slot 2 and smooth shading. Every new face inherits both. Each UV layer keeps its own original pin and gains none. Two marked rim edges retain their distinct crease and bevel weights. The test repeats the checks after native mesh encoding and decoding, then compares the encoded meshes before undo and after redo. These are MacPoly attribute checks. The Blender comparison covers geometry.
+
 To include a fresh Blender comparison, run from the repository root on an Apple silicon Mac.
 
 ```sh
