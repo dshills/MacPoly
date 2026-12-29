@@ -10,7 +10,9 @@ from keyboard import ROOT, build_probe
 from motion import mcp
 
 
-CASES = list(product(("paired", "single", "disjoint"), (False, True), (False, True)))
+LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
+          "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"]}
+CASES = list(product(LABELS, (False, True), (False, True)))
 
 
 def graph(layout, reverse, staged):
@@ -41,10 +43,13 @@ def graph(layout, reverse, staged):
     for branch, x, side in [("Left", -6, 2), ("Right", 6, 5)]:
         add("transform", "Move " + branch, translation=[x, 0, 0])
         wire(shared, "Move " + branch)
-        if layout == "single" and branch == "Right":
+        if layout in ("single", "color") and branch == "Right":
             branches.append("Move Right")
         else:
-            add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
+            if layout == "color":
+                add("storeValue", branch, on="instance", name="Tint")
+            else:
+                add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
             wire("Move " + branch, branch)
             branches.append(branch)
     add("joinGeometry", "Join")
@@ -56,7 +61,11 @@ def graph(layout, reverse, staged):
     add("storeOnPoints", "Banks", name="Bank")
     wire("Rows", "Banks", "Points")
     outer = "Banks"
-    if layout != "paired":
+    if layout == "color":
+        outer = "Outer Tint"
+        add("storeOnPoints", outer, name="Tint")
+        wire("Banks", outer, "Points")
+    elif layout != "paired":
         for name, value in (("Left", 99.5), ("Right", 44.5)):
             add("storeOnPoints", "Outer " + name, name=name, value=value)
             wire(outer, "Outer " + name, "Points")
@@ -76,11 +85,19 @@ def graph(layout, reverse, staged):
 
 
 def edits(steps):
-    index = dict(version=1, groups=[], sockets=[], nodes=[dict(id="i", op="index", inputs={}, muted=False)],
-                 outputs=dict(value="i"))
-    return [("geo_nodes_edit_graph", dict(object="Cube", steps=steps))] + [
-        ("geo_nodes_edit_fields", dict(object="Cube", node=name, programJSON=json.dumps(index)))
-        for name in ("Slots", "Banks") if any(step.get("name") == name for step in steps)]
+    calls = [("geo_nodes_edit_graph", dict(object="Cube", steps=steps))]
+    for step in steps:
+        name = step.get("name")
+        if name in ("Slots", "Banks"):
+            field = dict(id="i", op="index", inputs={}, muted=False)
+        elif step.get("settings", {}).get("name") == "Tint":
+            rgba = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
+            field = dict(id="i", op="constant", inputs={}, muted=False, value={"color": {"_0": rgba}})
+        else:
+            continue
+        program = dict(version=1, groups=[], sockets=[], nodes=[field], outputs=dict(value="i"))
+        calls.append(("geo_nodes_edit_fields", dict(object="Cube", node=name, programJSON=json.dumps(program))))
+    return calls
 
 
 def script_run(work, cli, project, calls, output):
@@ -122,7 +139,10 @@ def check(cases, route):
             # The outer points supply Right only if neither inner branch authored it.
             left = 2 if x < 0 else 0
             right = 44.5 if layout == "single" else (5 if x > 0 else 0)
-            tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
+            if layout == "color":
+                tags = [0.25, 0.5, 0.75, 0.625, bank] if x < 0 else [0, 0, 0, 0, bank]
+            else:
+                tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
             for dx, y, z in product((-0.5, 0.5), repeat=3):
                 expected.append([24*bank + x + 3*slot + dx, y, z, *tags])
         expected.sort()
@@ -135,7 +155,7 @@ def run(work, derived, blender):
     exe = build_probe(derived, work, Path(__file__).with_suffix(".swift"))
     env = dict(os.environ, MACPOLY_ISOLATED_DEFAULTS="1", MACPOLY_RECOVERY_DIR=str(work / "recovery"))
     subprocess.run([exe, work, "source"], check=True, env=env, timeout=60)
-    labels = [["Slot", "Side", "Bank"] if layout == "paired" else ["Left", "Right", "Bank"] for layout, _, _ in CASES]
+    labels = [LABELS[layout] for layout, _, _ in CASES]
     (work / "labels.json").write_text(json.dumps(labels))
     generate(work, derived / "Build/Products/Debug/macpoly")
     subprocess.run([exe, work, "check"], check=True, env=env, timeout=60)

@@ -32,7 +32,7 @@ def capture(layout, reverse, staged):
     def store(source, name, value=None, domain="INSTANCE"):
         tag = new("GeometryNodeStoreNamedAttribute")
         tag.domain = domain
-        tag.data_type = "INT" if value is None else "FLOAT"
+        tag.data_type = "FLOAT_COLOR" if name == "Tint" else ("INT" if value is None else "FLOAT")
         tag.inputs["Name"].default_value = name
         link(source, tag.inputs["Geometry"])
         if value is None:
@@ -56,11 +56,16 @@ def capture(layout, reverse, staged):
         branch = move.outputs["Geometry"]
         if layout == "paired":
             branch = store(branch, "Side", value)
+        elif layout == "color":
+            if x < 0:
+                branch = store(branch, "Tint", (0.25, 0.5, 0.75, 0.625))
         elif x < 0 or layout == "disjoint":
             branch = store(branch, "Left" if x < 0 else "Right", value)
         link(branch, join.inputs["Geometry"])
     outer = store(line(24), "Bank", domain="POINT")
-    if layout != "paired":
+    if layout == "color":
+        outer = store(outer, "Tint", (1, 1, 1, 1), domain="POINT")
+    elif layout != "paired":
         outer = store(outer, "Left", 99.5, domain="POINT")
         outer = store(outer, "Right", 44.5, domain="POINT")
     source = place(join.outputs["Geometry"], outer)
@@ -75,14 +80,22 @@ def capture(layout, reverse, staged):
     bpy.context.view_layer.update()
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
+    if layout == "color":
+        names = ("Tint", "Bank")
     labels = [mesh.attributes[k] for k in names]
     if any(attr.domain != "POINT" for attr in labels):
         raise ValueError("Expected vertex tags")
-    return dict(edges=len(mesh.edges), faces=len(mesh.polygons),
-                rows=[[*v.co, *(attr.data[v.index].value for attr in labels)] for v in mesh.vertices])
+    rows = []
+    for v in mesh.vertices:
+        row = list(v.co)
+        for attr in labels:
+            item = attr.data[v.index]
+            row.extend(item.color if attr.data_type == "FLOAT_COLOR" else [item.value])
+        rows.append(row)
+    return dict(edges=len(mesh.edges), faces=len(mesh.polygons), rows=rows)
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

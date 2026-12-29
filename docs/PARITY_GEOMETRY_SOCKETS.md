@@ -258,7 +258,7 @@ SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" python3 -B Scripts/Parity/geomet
 
 The editor controller applies each serialized MCP graph to a fresh document and checks undo. The probe reopens editor, MCP and Python projects and rejects an empty attribute name through both automation routes. The controller check does not exercise pointer interaction.
 
-For each socket order and realization mode, the [Blender graph](../Scripts/Parity/geometry_shelves_blender.py) and MacPoly must satisfy the same independent calculation. Each box center is at `24 × Bank + translation + 3 × Slot` on X. All eight corners are half a unit from the center on each axis. The expected output has 64 distinct corners with three tags each, 96 edges and 48 faces. The CPU test also realizes just copies 1 and 2, verifies the other six remain shared and checks the final result after a second pass.
+For each socket order and realization mode, the [Blender graph](../Scripts/Parity/geometry_shelves_blender.py) and MacPoly must satisfy the same independent calculation. Each box center is at `24 × Bank + translation + 3 × Slot` on X. All eight corners are half a unit from the center on each axis. The expected output has 64 distinct corners, 96 edges and 48 faces. Each corner carries its box’s tags. The CPU test also realizes just copies 1 and 2, verifies the other six remain shared and checks the final result after a second pass.
 
 ### When only one branch stores a name
 
@@ -273,4 +273,6 @@ In the shelves example, skip **Slots** and put **Store Value** on the left copie
 
 These eight additional graphs cover both socket orders, full realization and two passes by depth. Before the fix, blank cells on the missing branch could inherit 99.5 or 44.5 from the outer points. The [CPU regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) also inspects the four joined spreadsheet rows and realizes just the two right copies. Their 16 vertices must carry `Left` as zero while both left copies stay shared.
 
-A missing color on a joined instance branch gets transparent black, RGBA (0, 0, 0, 0). Authored alpha survives realization. The CPU test checks (0.25, 0.5, 0.75, 0.625) on left copies and zero on the right, including when only the right copies are realized. A separate Blender 5.3.0 comparison confirmed all four channels. This rule applies only to missing rows of named instance attributes after a join. Other color defaults, including a mesh missing a color layer, still use opaque black.
+For a color example, store `Tint` only on the left copies. In **Store Value** use a constant color field with RGBA (0.25, 0.5, 0.75, 0.625). On the outer points set `Tint` to opaque white. The same MCP and Python calls above set both color fields through `geo_nodes_edit_fields`.
+
+The shelf probe adds four color graphs for both socket orders and both realization modes. It checks position, `Bank` and all four channels at each vertex through the editor controller, MCP, Python and Blender. Each graph must keep the authored color on 32 left vertices and give the 32 right vertices transparent black, RGBA (0, 0, 0, 0). The CPU test also realizes just the right copies. Transparent black applies only to missing rows of named instance attributes after a join. Other color defaults, including a mesh missing a color layer, still use opaque black.

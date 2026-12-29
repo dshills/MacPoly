@@ -48,8 +48,14 @@ struct ShelvesProbe {
             }
             return layer.column
         }
-        let rows = mesh.vertices.enumerated().map { i, v in
-            [v.position.x, v.position.y, v.position.z] + labels.compactMap { $0[i].floatValue }
+        let rows = try mesh.vertices.enumerated().map { i, v in
+            var row = [v.position.x, v.position.y, v.position.z]
+            for label in labels {
+                if let c = label[i].colorValue { row += [c.x, c.y, c.z, c.w] }
+                else if let value = label[i].floatValue { row.append(value) }
+                else { throw PolyCoreError.invalidOperation("Expected a numeric or color shelf tag") }
+            }
+            return row
         }
         return Capture(edges: mesh.edgeCount, faces: mesh.faceCount, rows: rows)
     }
