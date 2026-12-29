@@ -65,7 +65,7 @@ public extension MetalPathTracer {
         parts.light.withUnsafeBytes { light.replace(region: all, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: parts.width * 16) }
         guard let commands = commandQueue.makeCommandBuffer() else { throw PolyMetalError.commandQueueCreationFailed }
         let look = packet.environment.postProcess
-        encodeResolveSRGB(commandBuffer: commands, linearBeauty: light, outputSRGB: picture, exposureStops: packet.environment.exposureStops,
+        try encodeResolveSRGB(commandBuffer: commands, linearBeauty: light, outputSRGB: picture, exposureStops: packet.environment.exposureStops,
                           transparentBackground: packet.environment.preset == .transparent, applyToneMap: true, encodeSRGB: true,
                           toneMapper: look.toneMapper, anamorphicGlare: look.anamorphicGlare, chromaticAberration: look.chromaticAberration,
                           vignetteIntensity: look.vignetteIntensity, colorLook: look.colorLook, filmGrain: look.filmGrain)

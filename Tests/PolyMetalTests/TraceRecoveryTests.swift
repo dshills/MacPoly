@@ -64,6 +64,36 @@ final class TraceRecoveryTests: XCTestCase {
                       name, line: line)
     }
 
+    func testMissingPostEncoderCannotPublishOrCheckpointUnwrittenPixels() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
+        }
+        let packet = packet()
+        let plan = PathTraceTilePlan(width: 32, height: 24)
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 2, enableDenoiser: true, enableAOVExport: false)
+        for failed in ["MacPoly.PT.AtrousDenoise.Step1", "MacPoly.PT.AtrousDenoise.Step16", "MacPoly.PT.ResolveSRGB"] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let broken = try MetalPathTracer(device: device, library: nil, makePostEncoder: { commands, label in
+                label == failed ? nil : commands.makeComputeCommandEncoder()
+            })
+            XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                        checkpointDirectory: folder) { _ in
+                XCTFail("Delivered an unwritten tile")
+            }) { error in
+                guard case PolyMetalError.commandExecutionFailed(let detail) = error else { return XCTFail("Unexpected error: \(error)") }
+                XCTAssertTrue(detail.contains(failed))
+            }
+            let healthy = try MetalPathTracer(device: device)
+            let result = try healthy.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                 checkpointDirectory: folder) { tile in
+                XCTAssertEqual(tile.rgba8.count, 32 * 24 * 4)
+            }
+            XCTAssertEqual(result.completedTiles, 1)
+            XCTAssertEqual(result.resumedTiles, 0)
+        }
+    }
+
     func testAPictureIsTheSameAfterResetsInEveryStep() throws {
         let clean = Faults(), quiet = try tracer(clean)
         quiet.checkpointInterval = .infinity

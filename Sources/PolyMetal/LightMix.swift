@@ -225,7 +225,7 @@ extension MetalPathTracer {
         commands.label = "MacPoly.Finish"
         if !isPart { linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands) }
         let effects = packet.environment.postProcess
-        encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
+        try encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
                           anamorphicGlare: isPart ? 0 : effects.anamorphicGlare, chromaticAberration: isPart ? 0 : effects.chromaticAberration,
                           vignetteIntensity: isPart ? 0 : effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: isPart ? 0 : effects.filmGrain)
