@@ -113,6 +113,8 @@ def analyze(reference, runs, scenes=SCENES):
     samples = [pair[side] for project in projects.values() for pair in project["pairs"]
                for side in ("baseline", "candidate")]
     require(len({s["raw"]["shaderPreparation"] for s in samples}) == 1, "Mixed shader preparation modes")
+    require(len({p["draftsChecked"] for p in projects.values()}) == 1, "Mixed draft coverage across projects")
+    require(len({"editorInit" in s["raw"] for s in samples}) == 1, "Mixed setup timing coverage")
     slowest = {}
     for k in ("entryToDraft", "panelToDraft", "entryToRefined", "largestDraftPollGap"):
         sample = max(samples, key=lambda s: s["phasesMS"][k])

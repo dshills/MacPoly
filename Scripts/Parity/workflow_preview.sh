@@ -24,11 +24,18 @@ if [[ $# == 0 ]]; then
   run_shot CinematicWatchMacro
   run_shot MidCenturyLounge
 else
-  # Additional triplets are a project label and matching original/revised packages.
+  # Keep the requested launch order for matched forward and reverse runs.
+  # Watch and Lounge use bundled originals. The other scenes need a saved edit.
   while [[ $# -gt 0 ]]; do
-    [[ $# -ge 3 ]] || exit 2
-    case "$1" in Hypercar|Autumn|Mira) ;; *) exit 2 ;; esac
-    run_shot "$1" "$2" "$3"
-    shift 3
+    case "$1" in
+      CinematicWatchMacro|MidCenturyLounge)
+        run_shot "$1"
+        shift ;;
+      Hypercar|Autumn|Mira)
+        [[ $# -ge 3 ]] || exit 2
+        run_shot "$1" "$2" "$3"
+        shift 3 ;;
+      *) exit 2 ;;
+    esac
   done
 fi
