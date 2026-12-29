@@ -13,7 +13,8 @@ from motion import mcp
 LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
           "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"],
           "scalarVector": ["Axis", "Bank"], "vectorColor": ["Coat", "Bank"],
-          "nested": ["Level", "Axis", "Coat", "Tint", "Bank"], "empty": ["Level", "Bank"]}
+          "nested": ["Level", "Axis", "Coat", "Tint", "Bank"], "empty": ["Level", "Bank"],
+          "sparse": ["Slot", "Side", "Bank"]}
 CASES = list(product(LABELS, (False, True), (False, True)))
 
 
@@ -26,9 +27,9 @@ def graph(layout, reverse, staged):
     def wire(source, target, port="Geometry"):
         steps.append({"do": "connect", "from": source, "to": target, "toSocket": port})
 
-    def points(name, step):
-        add("curveLine", name + " line", end=[step, 0, 0])
-        add("curveToPoints", name, count=2)
+    def points(name, step, count=2):
+        add("curveLine", name + " line", end=[step * (count - 1), 0, 0])
+        add("curveToPoints", name, count=count)
         wire(name + " line", name, "Curve")
 
     add("primitiveCube", "Unit", size=1)
@@ -37,7 +38,7 @@ def graph(layout, reverse, staged):
     wire("Unit", "Pair", "Instance")
     wire("Sites", "Pair", "Points")
     shared = "Pair"
-    if layout == "paired":
+    if layout in ("paired", "sparse"):
         shared = "Slots"
         add("storeValue", shared, on="instance", name="Slot")
         wire("Pair", shared)
@@ -84,7 +85,7 @@ def graph(layout, reverse, staged):
             elif layout in ("scalarVector", "vectorColor"):
                 add("storeValue", branch, on="instance", name=LABELS[layout][0])
             else:
-                add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
+                add("storeValue", branch, on="instance", name="Side" if layout in ("paired", "sparse") else branch, value=side)
             wire("Move " + branch, branch)
             branches.append(branch)
     add("joinGeometry", "Join")
@@ -92,7 +93,7 @@ def graph(layout, reverse, staged):
         branches.reverse()
     wire(branches[1], "Join", "GeometryB")
     wire(branches[0], "Join", "GeometryA")
-    points("Rows", 24)
+    points("Rows", 24, 65 if layout == "sparse" else 2)
     add("storeOnPoints", "Banks", name="Bank")
     wire("Rows", "Banks", "Points")
     outer = "Banks"
@@ -114,10 +115,10 @@ def graph(layout, reverse, staged):
             add("storeOnPoints", "Outer " + name, name=name, value=value)
             wire(outer, "Outer " + name, "Points")
             outer = "Outer " + name
-    add("instanceOnPoints", "Shelves", alignNormal=False)
-    wire("Join", "Shelves", "Instance")
-    wire(outer, "Shelves", "Points")
-    last = "Shelves"
+    last = "Sparse Shelves" if layout == "sparse" else "Shelves"
+    add("instanceOnPoints", last, alignNormal=False)
+    wire("Join", last, "Instance")
+    wire(outer, last, "Points")
     if staged:
         add("realizeInstances", "Outer", depth=1)
         wire(last, "Outer")
@@ -133,6 +134,13 @@ def edits(steps):
     for step in steps:
         name = step.get("name")
         label = step.get("settings", {}).get("name")
+        if name == "Sparse Shelves":
+            nodes = [dict(id="i", op="index", inputs={}, muted=False),
+                     dict(id="cut", op="constant", inputs={}, muted=False, value={"int": {"_0": 62}}),
+                     dict(id="keep", op="greaterThan", inputs={"a": "i", "b": "cut"}, muted=False)]
+            program = dict(version=1, groups=[], sockets=[], nodes=nodes, outputs=dict(selection="keep"))
+            calls.append(("geo_nodes_edit_fields", dict(object="Cube", node=name, programJSON=json.dumps(program))))
+            continue
         if name in ("Slots", "Banks", "Inner Level") or (name == "Left" and label in ("Level", "Axis")):
             field = dict(id="i", op="index", inputs={}, muted=False)
         elif name in ("Empty", "Filtered Flag"):
@@ -189,7 +197,8 @@ def check(cases, route):
         raise ValueError(f"{route} missing cases")
     for i, (case, (layout, _, _)) in enumerate(zip(cases, CASES)):
         expected = []
-        for bank, (x, side), slot in product(range(2), [(-6, 2), (6, 5)], range(2)):
+        banks = (63, 64) if layout == "sparse" else (0, 1)
+        for bank, (x, side), slot in product(banks, [(-6, 2), (6, 5)], range(2)):
             # The outer points supply Right only if neither inner branch authored it.
             left = 2 if x < 0 else 0
             right = 44.5 if layout == "single" else (5 if x > 0 else 0)
@@ -209,7 +218,7 @@ def check(cases, route):
             elif layout == "vectorColor":
                 tags = [0.25, 0.5, 0.75, 1, bank] if x < 0 else [0.875, 0.25, 0.5, 0.625, bank]
             else:
-                tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
+                tags = [slot, side, bank] if layout in ("paired", "sparse") else [left, right, bank]
             for dx, y, z in product((-0.5, 0.5), repeat=3):
                 expected.append([24*bank + x + 3*slot + dx, y, z, *tags])
         expected.sort()

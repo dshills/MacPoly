@@ -541,6 +541,53 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testSparseOuterSelectionKeepsNestedSlotsAndOriginalPointIndices() throws {
+        let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
+        let sparse = GeometryFieldProgram(nodes: [
+            .init("i", .index), .init("step", .constant, value: .int(512)), .init("one", .constant, value: .int(1)),
+            .init("r", .modulo, inputs: ["a": "i", "b": "step"]), .init("take", .lessThan, inputs: ["a": "r", "b": "one"])
+        ], outputs: ["selection": "take"])
+        let none = GeometryFieldProgram(nodes: [.init("off", .constant, value: .bool(false))], outputs: ["selection": "off"])
+        for direct in [false, true] {
+            var chain = Chain()
+            func points(_ count: Int, _ end: SIMD3<Double>) -> NodeID {
+                let line = chain.add(.curveLine, ["end": .vec3(end)], from: [])
+                return chain.add(.curveToPoints, ["count": .int(count)], from: [(line, "Curve", "Curve")])
+            }
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            let sites = points(513, [1024, 0, 0])
+            chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                      from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+            var source = chain.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")], index)
+            if direct {
+                let box = chain.add(.transform, ["translation": .vec3([-2, 0, 0])], from: [(cube, "Geometry", "Geometry")])
+                source = chain.add(.joinGeometry, from: [(box, "Geometry", "GeometryA"), (source, "Geometry", "GeometryB")])
+            }
+            let rows = points(1025, [0, 4096, 0])
+            let bank = chain.add(.storeOnPoints, ["name": .string("Bank")], index, from: [(rows, "Points", "Points")])
+            for (field, selected) in [(sparse, 3), (none, 0)] {
+                var graph = chain
+                graph.add(.instanceOnPoints, ["alignNormal": .bool(false)], field,
+                          from: [(bank, "Points", "Points"), (source, "Geometry", "Instance")])
+                let result = try graph.run()
+                let copies = result.instanceSets.flatMap(\.placements)
+                XCTAssertEqual(copies.count, selected * (direct ? 514 : 513))
+                let tags = try XCTUnwrap(result.held?.rows.layers)
+                let banks = try XCTUnwrap(tags["Bank"]), slots = try XCTUnwrap(tags["Slot"])
+                XCTAssertEqual(banks.column.count, copies.count)
+                XCTAssertEqual(slots.column.count, copies.count)
+                XCTAssertEqual(slots.column.type, .int)
+                XCTAssertEqual(Set(banks.rows.ids), Set(copies.map(\.stableID)))
+                for copy in copies {
+                    let p = copy.localMatrix.columns.3
+                    XCTAssertTrue([0, 2048, 4096].contains(p.y))
+                    XCTAssertEqual(banks.value(copy.stableID), .int(Int(p.y) / 4))
+                    XCTAssertEqual(slots.value(copy.stableID), .int(max(0, Int(p.x) / 2)))
+                }
+            }
+        }
+    }
+
     func testEmptyCopyBranchDoesNotSupplyNamesOrMaskOuterValues() throws {
         let color = SIMD4<Double>(1.25, 0.125, 0.75, 0.375)
         for reverse in [false, true] {

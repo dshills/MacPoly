@@ -328,19 +328,40 @@ final class StoredValueFlow {
         guard let link = links[node.id]?.first(where: { $0.toSocket == "Points" }) else { return result }
         if let source = links[node.id]?.first(where: { $0.toSocket == "Instance" }) {
             if let values = inner.mesh, let mesh = mesh(source.fromNodeID) { result.shared[ObjectIdentifier(mesh)] = values }
-            let namespace = RenderPlacement.namespace(node.id), nested = sets(source.fromNodeID).flatMap { $0.placements.map(\.stableID) }
+            let names = Set(onPoints.layers.keys).union(inner.rows.layers.keys)
+            guard !names.isEmpty else { return result }
+
             var ids: [UInt64] = [], outer: [UInt64] = [], within: [UInt64?] = []
             let made = Set(sets(node.id).flatMap { $0.placements.map(\.stableID) })
-            for point in points(link.fromNodeID) {
-                let copy = RenderPlacement.child(point.stableID, of: namespace)
-                for (id, old) in [(copy, nil)] + nested.map({ (RenderPlacement.child($0, of: copy), Optional($0)) }) where made.contains(id) {
-                    ids.append(id)
-                    outer.append(point.stableID)
-                    within.append(old)
+            if !made.isEmpty {
+                let namespace = RenderPlacement.namespace(node.id)
+                let nested = sets(source.fromNodeID).flatMap { $0.placements.map(\.stableID) }
+                ids.reserveCapacity(made.count)
+                outer.reserveCapacity(made.count)
+                within.reserveCapacity(made.count)
+                for (i, point) in points(link.fromNodeID).enumerated() {
+                    if i & 4095 == 0 { try Task.checkCancellation() }
+                    let copy = RenderPlacement.child(point.stableID, of: namespace)
+                    if made.contains(copy) {
+                        ids.append(copy)
+                        outer.append(point.stableID)
+                        within.append(nil)
+                    }
+                    // makePlacements selects whole points before expanding their
+                    // children. One child identifies a selected point even if
+                    // the prototype contains only nested copies and no mesh.
+                    guard let first = nested.first, made.contains(RenderPlacement.child(first, of: copy)) else { continue }
+                    for old in nested {
+                        if ids.count & 4095 == 0 { try Task.checkCancellation() }
+                        ids.append(RenderPlacement.child(old, of: copy))
+                        outer.append(point.stableID)
+                        within.append(old)
+                    }
                 }
             }
+            // Preserve typed zero-row columns when selection removed every point.
             let rows = StoredRowValues.Rows(ids)
-            for name in Set(onPoints.layers.keys).union(inner.rows.layers.keys) {
+            for name in names {
                 let a = inner.rows.layers[name], b = onPoints.layers[name]
                 // The inner value wins on nested copies, but both layers determine
                 // the type. Direct mesh copies still need the outer point's value.

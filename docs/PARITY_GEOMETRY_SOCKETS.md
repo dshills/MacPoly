@@ -322,3 +322,29 @@ The [shelf probe](../Scripts/Parity/geometry_shelves.py) builds this layout with
 In the shelf assembly, send the first two sites through **Store Value on Points** twice. Set `Level` to a color and `Orphan` to true. On this branch, instance the unit box with **Selection** set to false. Join that empty result to the original untagged pair before sending the pair to the two **Transform** nodes. On the two outer points, store `Level` as −5.625 alongside the `Bank` index.
 
 Use MCP `geo_nodes_edit_graph` and `geo_nodes_edit_fields`, or Python `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. The [shelf probe](../Scripts/Parity/geometry_shelves.py) sets `selection` to a constant false field. Its four cases test both socket orders and both realization modes. After reopening, all 64 vertices should have a numeric `Level` of −5.625. None should have `Orphan`. A branch with actual copies still contributes its attributes, including when their values are zero.
+
+### Keeping a few banks from a long row
+
+Start with the paired shelf assembly that stores `Slot`, `Side` and `Bank`. For the outer row use **Curve Line** from X = 0 to 1536 and **Curve to Points** with Count 65. On the outer **Instance on Points**, connect **Index → Greater Than 62** to **Selection**. The two remaining banks keep their original indices of 63 and 64. Their boxes are centered at `24 × Bank ± 6 + 3 × Slot`. Each bank still has four boxes.
+
+The [shelf probe](../Scripts/Parity/geometry_shelves.py) creates this selection using MCP `geo_nodes_edit_graph` and `geo_nodes_edit_fields` or Python `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. Four graphs check both join orders and realization in one or two passes. The [CPU tests](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) also select points 0, 512 and 1024 from 1025, with and without a direct mesh in the prototype. Selecting no points keeps the empty stored columns available for inspection.
+
+#### Measuring sparse selection
+
+After running the shelf probe, use its executable to measure graph evaluation without realization or drawing. Replace the path with your probe output directory.
+
+```sh
+.build/parity/shelves/geometry_shelves --measure-sparse
+```
+
+The benchmark places N shared boxes two units apart on X, then places that row at N sites four units apart on Y. It stores the inner and outer indices as `Slot` and `Bank`. Selecting only the last bank should produce N copies at (2 × Slot, 4 × (N − 1), 0). Selecting none should produce zero copies. The probe checks the positions and both attributes outside the timed interval.
+
+Previously the evaluator computed every nested copy ID even for rejected points. It now checks one child to identify a selected point before expanding its row. When no copies survive, it skips the row traversal entirely.
+
+| N | Keep none, before | Keep none, after | Keep last, before | Keep last, after |
+| --- | ---: | ---: | ---: | ---: |
+| 128 | 3.11 ms | 1.41 ms | 4.05 ms | 1.97 ms |
+| 512 | 30.75 ms | 4.11 ms | 37.17 ms | 6.45 ms |
+| 1024 | 113.01 ms | 7.65 ms | 137.70 ms | 12.48 ms |
+
+These are local Debug evaluator measurements against `5e0d71086`. The runs alternated before, after, after, before, with one warm-up and five measured evaluations per run. Each table entry is the median of ten measurements. A separate Blender 5.3.0 `02f0899d78e3` check realized the six outputs and matched all 13,312 expected vertex positions and tags. The timing comparison covers MacPoly only.

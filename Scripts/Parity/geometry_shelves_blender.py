@@ -17,15 +17,18 @@ def capture(layout, reverse, staged):
     obj.modifiers.new("Shelves", type="NODES").node_group = tree
     new, link = tree.nodes.new, tree.links.new
 
-    def line(step):
+    def line(step, count=2):
         points = new("GeometryNodeMeshLine")
-        points.inputs["Count"].default_value = 2
+        points.inputs["Count"].default_value = count
         points.inputs["Offset"].default_value = (step, 0, 0)
         return points.outputs["Mesh"]
 
     def place(source, points, selected=True):
         inst = new("GeometryNodeInstanceOnPoints")
-        inst.inputs["Selection"].default_value = selected
+        if isinstance(selected, bool):
+            inst.inputs["Selection"].default_value = selected
+        else:
+            link(selected, inst.inputs["Selection"])
         link(source, inst.inputs["Instance"])
         link(points, inst.inputs["Points"])
         return inst.outputs["Instances"]
@@ -51,7 +54,7 @@ def capture(layout, reverse, staged):
     cube.inputs["Size"].default_value = (1, 1, 1)
     sites = line(3)
     pair = place(cube.outputs["Mesh"], sites)
-    if layout == "paired":
+    if layout in ("paired", "sparse"):
         pair = store(pair, "Slot")
     elif layout == "empty":
         filtered = store(sites, "Level", (0.25, 0.5, 0.75, 0.625), domain="POINT")
@@ -78,7 +81,7 @@ def capture(layout, reverse, staged):
         move.inputs["Translation"].default_value = (x, 0, 0)
         link(pair, move.inputs["Geometry"])
         branch = move.outputs["Geometry"]
-        if layout == "paired":
+        if layout in ("paired", "sparse"):
             branch = store(branch, "Side", value)
         elif layout == "nested":
             branch = store(branch, "Level")
@@ -97,7 +100,7 @@ def capture(layout, reverse, staged):
         elif layout != "empty" and (x < 0 or layout == "disjoint"):
             branch = store(branch, "Left" if x < 0 else "Right", value)
         link(branch, join.inputs["Geometry"])
-    outer = store(line(24), "Bank", domain="POINT")
+    outer = store(line(24, 65 if layout == "sparse" else 2), "Bank", domain="POINT")
     if layout == "nested":
         outer = store(outer, "Level", 5.25, domain="POINT")
         outer = store(outer, "Axis", 2.5, domain="POINT")
@@ -109,7 +112,16 @@ def capture(layout, reverse, staged):
     elif layout in ("single", "disjoint"):
         outer = store(outer, "Left", 99.5, domain="POINT")
         outer = store(outer, "Right", 44.5, domain="POINT")
-    source = place(join.outputs["Geometry"], outer)
+    selection = True
+    if layout == "sparse":
+        compare = new("FunctionNodeCompare")
+        compare.data_type = "INT"
+        compare.operation = "GREATER_THAN"
+        a, b = (socket for socket in compare.inputs if socket.enabled and socket.name in ("A", "B"))
+        link(new("GeometryNodeInputIndex").outputs["Index"], a)
+        b.default_value = 62
+        selection = compare.outputs["Result"]
+    source = place(join.outputs["Geometry"], outer, selected=selection)
     for full in ([False, True] if staged else [True]):
         realize = new("GeometryNodeRealizeInstances")
         if not full:
@@ -120,7 +132,7 @@ def capture(layout, reverse, staged):
     link(source, new("NodeGroupOutput").inputs["Geometry"])
     bpy.context.view_layer.update()
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-    names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
+    names = ("Slot", "Side", "Bank") if layout in ("paired", "sparse") else ("Left", "Right", "Bank")
     if layout == "nested":
         names = ("Level", "Axis", "Coat", "Tint", "Bank")
         if [mesh.attributes[k].data_type for k in names] != ["FLOAT", "FLOAT_VECTOR", "FLOAT_COLOR", "FLOAT_COLOR", "INT"]:
@@ -160,6 +172,6 @@ def capture(layout, reverse, staged):
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor", "nested", "empty")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor", "nested", "empty", "sparse")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

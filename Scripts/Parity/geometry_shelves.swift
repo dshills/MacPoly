@@ -74,7 +74,65 @@ struct ShelvesProbe {
         return Capture(sources: sources, edges: mesh.edgeCount, faces: mesh.faceCount, rows: rows)
     }
 
+    /// Measure evaluation alone. Realization would hide the cost of rejecting whole banks.
+    static func measureSparseBanks(count: Int, kept: Int) throws {
+        let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
+        let selection = GeometryFieldProgram(nodes: [
+            .init("i", .index), .init("cut", .constant, value: .int(count - 1 - kept)),
+            .init("take", .greaterThan, inputs: ["a": "i", "b": "cut"])
+        ], outputs: ["selection": "take"])
+        let span = Double(count - 1)
+        let line = GeometryNode(name: "Line", kind: .curveLine, parameters: ["end": .vec3([2 * span, 0, 0])])
+        let sites = GeometryNode(name: "Sites", kind: .curveToPoints, parameters: ["count": .int(count)])
+        let cube = GeometryNode(name: "Unit", kind: .primitiveCube, parameters: ["size": .float(1)])
+        let inner = GeometryNode(name: "Inner", kind: .instanceOnPoints, parameters: ["alignNormal": .bool(false)])
+        let slot = GeometryNode(name: "Slot", kind: .storeValue,
+                                parameters: ["on": .string("instance"), "name": .string("Slot")], fields: index)
+        let path = GeometryNode(name: "Path", kind: .curveLine, parameters: ["end": .vec3([0, 4 * span, 0])])
+        let rows = GeometryNode(name: "Rows", kind: .curveToPoints, parameters: ["count": .int(count)])
+        let bank = GeometryNode(name: "Bank", kind: .storeOnPoints, parameters: ["name": .string("Bank")], fields: index)
+        let outer = GeometryNode(name: "Outer", kind: .instanceOnPoints,
+                                 parameters: ["alignNormal": .bool(false)], fields: selection)
+        let output = GeometryNode(name: "Output", kind: .groupOutput)
+        func link(_ a: GeometryNode, _ b: GeometryNode, _ port: String, _ from: String = "Geometry") -> NodeLink {
+            NodeLink(fromNodeID: a.id, fromSocket: from, toNodeID: b.id, toSocket: port)
+        }
+        let graph = GeometryNodeGraph(nodes: [line, sites, cube, inner, slot, path, rows, bank, outer, output], links: [
+            link(line, sites, "Curve", "Curve"), link(sites, inner, "Points", "Points"), link(cube, inner, "Instance"),
+            link(inner, slot, "Geometry"), link(path, rows, "Curve", "Curve"), link(rows, bank, "Points", "Points"),
+            link(slot, outer, "Instance"), link(bank, outer, "Points", "Points"), link(outer, output, "Geometry")
+        ], formatVersion: 2)
+        try graph.validateForEvaluation()
+        let host = MeshHandle.plane(width: 1, depth: 1)
+        var times: [Double] = []
+        for iteration in 0...5 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: host).get()
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+            if iteration > 0 { times.append(elapsed) }
+            let copies = result.instanceSets.flatMap(\.placements)
+            guard copies.count == count * kept, let tags = result.held?.rows.layers,
+                  tags["Bank"]?.column.count == copies.count, tags["Slot"]?.column.count == copies.count else {
+                throw PolyCoreError.invalidOperation("Unexpected sparse bank sizes")
+            }
+            for (i, copy) in copies.enumerated() {
+                let p = copy.localMatrix.columns.3
+                guard p.x == Float(2 * i), p.y == Float(4 * (count - 1)), p.z == 0,
+                      tags["Slot"]?.value(copy.stableID) == .int(i), tags["Bank"]?.value(copy.stableID) == .int(count - 1) else {
+                    throw PolyCoreError.invalidOperation("Unexpected sparse bank position or tag")
+                }
+            }
+        }
+        print("Slots and banks", count, "banks kept", kept, "median ms", times.sorted()[2], times)
+    }
+
     static func main() throws {
+        if CommandLine.arguments[1] == "--measure-sparse" {
+            for count in [128, 512, 1024] {
+                for kept in [0, 1] { try measureSparseBanks(count: count, kept: kept) }
+            }
+            return
+        }
         let folder = URL(fileURLWithPath: CommandLine.arguments[1])
         let scene = DocumentSnapshot.makeDefault()
         if CommandLine.arguments[2] == "source" {
