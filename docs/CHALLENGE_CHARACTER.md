@@ -39,6 +39,31 @@ The [return probe](../Scripts/Parity/challenge_character_return.swift) reads bot
 
 The first Blender 5.3.0 return moved finger joints by up to 27.925 mm. The worst discrepancy was 0.000987 mm over 153 edited positions and 0.001512 mm over 8,625 unchanged positions. The unedited control missed the turn by 27.924 mm. Both actions kept their names and timing. All 55,262 returned vertices had normalized weights. The largest measured weight drift was 0.00001338 on the skirt in both exports, with a residual below 0.00000003 after accounting for Blender’s cutoff. The importer emitted no warnings. Blender renamed the body object to `Mira.001` while retaining the mesh name `Mira`.
 
+## Foot contact through the wrist edit
+
+Run the [shoe contact check](../Scripts/Parity/challenge_character_contact.py) on the evidence folder printed by the character challenge. Replace the example path below and choose a fresh JSON output. The three input GLBs stay read-only.
+
+```sh
+evidence=.build/character.XXXXXX
+OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" \
+  -b -t 2 --factory-startup --offline-mode --disable-autoexec --python-exit-code 1 \
+  --python Scripts/Parity/challenge_character_contact.py -- "$evidence" .build/contact.json
+```
+
+The check assumes the Idle and Wave poses should keep both feet planted on the flat Z=0 plane in Blender. It uses the evaluated shoe surfaces. At bind time it identifies sole vertices within 0.1 mm of the floor, requiring both heel and toe coverage. It follows those same points relative to frame zero at whole and half frames, including terminal keys. This catches sliding even if a different point becomes the lowest. It also measures the lowest point of each entire shoe. Between files it matches sole points by bind position in both directions within 0.01 mm. Horizontal slip, vertical drift, absolute floor distance of the lowest point and between-file sole displacement must each stay within 0.1 mm.
+
+Blender 5.3.0 evaluated 145 Idle poses and 161 Wave poses per file, 918 across the original and both returns. Each foot supplied 119 sole points. The first run gave these maxima across both feet and all three GLBs.
+
+| Action | Horizontal slip | Below floor at whole frames | Below floor including half frames | Original to edited sole distance |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0.000287 mm | 0.000505 mm | 0.001012 mm | 0.000397 mm |
+| Wave | 0.003958 mm | 0.000649 mm | 0.024588 mm | 0.000480 mm |
+
+The deepest floor crossing occurred at Wave frame 2.5, before the wrist edit. It measured 0.024568 mm in the original and 0.024588 mm in both returns. The edited and control soles matched exactly at the sampled times while the right fingertip changed by 9.035 mm at frame 40. A temporary 10 mm lateral translation of the left foot at that frame failed the contact criterion as intended, measuring 10.00014 mm of slip with the right foot still planted. A separate trial substituting the control export for the edited file failed the wrist check.
+
+These two generated standing clips cover neither walking nor captured motion. The check measures GLB playback in Blender. It leaves MacPoly’s returned shoe deformation, continuous time between samples, contact forces and uneven ground unverified.
+
 ## Remaining production work
 
 The delivery report flags loss of editable rig controls, skin scattering, studio environment lighting and stylized shading. Motion travels as sampled keys. This fixture uses modeled hair. Final strand appearance, facial motion, cloth collisions, bone twist about the joint axis, full surface coverage and return edits beyond this wrist turn remain unverified. This CPU handoff does not test an artist session, MCP, scripting or a rendered sequence.
