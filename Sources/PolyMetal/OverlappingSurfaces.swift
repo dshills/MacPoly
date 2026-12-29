@@ -35,6 +35,87 @@ struct OverlappingSurfaces {
         return search(parts)
     }
 
+    /// Interleave the original overlap word with a conservative mask for crossings
+    /// between marked and unmarked interiors. Either face can win the first hit.
+    static func transportMarks(_ parts: [Part]) -> [[UInt32]] {
+        let original = marks(parts)
+        var budget = 8_000_000
+        return parts.indices.map { index in
+            let bits = original[index]
+            guard !bits.isEmpty else { return [] }
+            var words = [UInt32](repeating: 0, count: 2 * bits.count)
+            for i in bits.indices { words[2*i] = bits[i] }
+            let part = parts[index], count = part.indices.count / 3
+            let marked = bits.reduce(0) { $0 + $1.nonzeroBitCount }
+            guard marked < count else { return words }
+            // Dense or oversized parts must fall back to querying every hit,
+            // never to a partial mask. Keep padding bits clear.
+            if count > 524_288 || budget < count ||
+                !crossings(part, bits, marked, &words, &budget) {
+                for i in bits.indices { words[2*i+1] = .max }
+                words[words.count-1] >>= (32 - count % 32) % 32
+            }
+            return words
+        }
+    }
+
+    private struct Box {
+        let low, high: SIMD3<Float>
+        let triangle: Int
+    }
+
+    private static func crossings(_ part: Part, _ bits: [UInt32], _ marked: Int,
+                                  _ words: inout [UInt32], _ budget: inout Int) -> Bool {
+        let count = part.indices.count / 3
+        budget -= count
+        var on: [Box] = [], off: [Box] = []
+        on.reserveCapacity(marked)
+        off.reserveCapacity(count - marked)
+        var minimum = SIMD3<Float>(repeating: .infinity), maximum = -minimum
+        for t in 0..<count {
+            let start = part.indices.startIndex + 3*t
+            func vertex(_ i: Int) -> SIMD3<Float> {
+                let p = part.vertices[Int(part.indices[start+i])].positionAndU
+                return [p.x, p.y, p.z]
+            }
+            let a = vertex(0), b = vertex(1), c = vertex(2)
+            let lo = simd_min(a, simd_min(b, c)), hi = simd_max(a, simd_max(b, c))
+            // Each extremum moves toward the centroid. Keep weights >= 0.00025
+            // (the shader needs > 0.001), expanding outward for float rounding.
+            let pad = simd_max(abs(lo), abs(hi)) * (16 * Float.ulpOfOne) + SIMD3<Float>(repeating: 1e-6)
+            let low = lo + ((a-lo) + (b-lo) + (c-lo)) * 0.00025 - pad
+            let high = hi - ((hi-a) + (hi-b) + (hi-c)) * 0.00025 + pad
+            guard all(low .<= high), all(abs(low) .<= Float.greatestFiniteMagnitude),
+                  all(abs(high) .<= Float.greatestFiniteMagnitude) else { return false }
+            let box = Box(low: low, high: high, triangle: t)
+            if bits[t >> 5] & (1 << (t & 31)) != 0 { on.append(box) } else { off.append(box) }
+            minimum = simd_min(minimum, low)
+            maximum = simd_max(maximum, high)
+        }
+        let span = maximum - minimum
+        let axis = span.x >= max(span.y, span.z) ? 0 : span.y >= span.z ? 1 : 2
+        on.sort { $0.low[axis] < $1.low[axis] }
+        off.sort { $0.low[axis] < $1.low[axis] }
+        // Visit each opposite-class pair once, from the earlier lower bound.
+        var i = 0, j = 0
+        while i < on.count && j < off.count {
+            let first = on[i].low[axis] <= off[j].low[axis]
+            let a = first ? on[i] : off[j]
+            let others = first ? off[j...] : on[i...]
+            if first { i += 1 } else { j += 1 }
+            for b in others {
+                if b.low[axis] > a.high[axis] { break }
+                guard budget > 0 else { return false }
+                budget -= 1
+                if all(a.low .<= b.high) && all(b.low .<= a.high) {
+                    words[2 * (a.triangle >> 5) + 1] |= 1 << (a.triangle & 31)
+                    words[2 * (b.triangle >> 5) + 1] |= 1 << (b.triangle & 31)
+                }
+            }
+        }
+        return true
+    }
+
     private static func search(_ parts: [Part]) -> [[UInt32]] {
         let total = parts.reduce(0) { $0 + $1.indices.count / 3 * $1.placements.count }
         guard total > 1, total <= limit else { return parts.map { _ in [] } }
