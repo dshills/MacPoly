@@ -1475,10 +1475,19 @@ inline float3 sampleGGXVNDF(float3 Ve, float alpha, float u1, float u2) {
     float phi = 2.0f * kPTPi * u2;
     float t1 = r * cos(phi);
     float t2 = r * sin(phi);
-    float s = 0.5f * (1.0f + Vh.z);
-    t2 = (1.0f - s) * sqrt(max(1.0f - t1 * t1, 0.0f)) + s * t2;
+    // Evaluate (1 - Vh.z) / 2 without losing the tilt of a polished lobe.
+    float e = 0.5f * lensq / (1.0f + Vh.z);
+    float s = 1.0f - e;
+    // Preserve the sampled disk radius instead of subtracting two rounded
+    // squares from one. With h^2 = 1 - t1^2, h^2 - (e*h + s*t2)^2
+    // equals s * (1 - u1 + e * (h - t2)^2).
+    float d = 1.0f - saturate(u1);
+    float h = sqrt(d + t2 * t2);
+    float gap = h - t2;
+    float z2 = s * (d + e * gap * gap);
+    t2 = e * h + s * t2;
 
-    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0f, 1.0f - t1 * t1 - t2 * t2)) * Vh;
+    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0f, z2)) * Vh;
     return ptSafeNormalize(float3(alpha * Nh.x, alpha * Nh.y, max(0.0f, Nh.z)), float3(0.0f, 0.0f, 1.0f));
 }
 

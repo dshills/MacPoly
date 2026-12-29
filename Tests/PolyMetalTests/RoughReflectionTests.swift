@@ -307,6 +307,64 @@ final class RoughReflectionTests: XCTestCase {
         for (dim, bright) in zip(row, row.dropFirst()) { XCTAssertGreaterThan(bright, dim - 3) }
     }
 
+    /// A tiny change in a sampled microfacet can send a reflected ray past a wheel rim.
+    /// Check the actual tracer function against the conventional disk lift in Double.
+    func testGGXVisibleNormalsNearDiskRim() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        func reference(_ view: SIMD4<Float>, _ draw: SIMD2<Float>) -> SIMD3<Double> {
+            let alpha = Double(view.w)
+            let v = simd_normalize(SIMD3(alpha * Double(view.x), alpha * Double(view.y), Double(view.z)))
+            let tangent = v.z == 1 ? SIMD3<Double>(1, 0, 0) : simd_normalize(SIMD3(-v.y, v.x, 0))
+            let radius = sqrt(Double(draw.x)), phi = 2 * Double.pi * Double(draw.y)
+            let x = radius * cos(phi), y = radius * sin(phi)
+            let height = y + (1 - v.z) * 0.5 * (sqrt(max(0, 1 - x * x)) - y)
+            let z = sqrt(max(0, 1 - x * x - height * height))
+            let n = x * tangent + height * simd_cross(v, tangent) + z * v
+            return simd_normalize(SIMD3(alpha * n.x, alpha * n.y, max(0, n.z)))
+        }
+
+        // First case approximates the Hypercar 4K brake reflection at (1880, 1439).
+        let camera = SIMD4<Float>(0.62017102, 0.21088694, 0.75558891, 0.09)
+        var cases: [(SIMD4<Float>, SIMD2<Float>)] = [(camera, [0.98260647, 0.42830348])]
+        // The clearcoat floor can lose the tilt even when the sampled reflection exits.
+        let coat = SIMD4<Float>(camera.x, camera.y, camera.z, 0.0025)
+        cases.append((coat, [0.9999847412109375, 0.7497938871383667]))
+        let views: [SIMD4<Float>] = [[0, 0, 1, 0.09], camera, coat, [-0.59997, 0.79996, 0.01, 0.25]]
+        for view in views {
+            for u in [0, 0.5, 0.9999, Float(1).nextDown] {
+                for i in 0..<8 { cases.append((view, [u, Float(i) / 8])) }
+            }
+        }
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        options.languageVersion = .version3_1
+        let library = try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL + """
+
+        kernel void probeGGX(constant float4* views [[buffer(0)]], constant float2* draws [[buffer(1)]],
+                             device float3* normals [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+            normals[i] = sampleGGXVNDF(views[i].xyz, views[i].w, draws[i].x, draws[i].y);
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "probeGGX")))
+        let output = try XCTUnwrap(device.makeBuffer(length: cases.count * MemoryLayout<SIMD3<Float>>.stride, options: .storageModeShared))
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        cases.map(\.0).withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+        cases.map(\.1).withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 1) }
+        encoder.setBuffer(output, offset: 0, index: 2)
+        encoder.dispatchThreads(MTLSize(width: cases.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { return XCTFail("GGX probe failed: \(String(describing: command.error))") }
+        let normals = output.contents().bindMemory(to: SIMD3<Float>.self, capacity: cases.count)
+        for (i, (view, draw)) in cases.enumerated() {
+            let error = simd_distance(SIMD3<Double>(normals[i]), reference(view, draw))
+            XCTAssertLessThan(error, i == 0 ? 1e-6 : 1e-5, "View and alpha \(view), draw \(draw)")
+        }
+    }
+
     /// The cap on the sky share alone cannot correct a poor fit. The traced lobe uses
     /// the reciprocal too, so integrate the light that actually gets through both layers.
     func testClothBalanceAgainstHemisphere() throws {
