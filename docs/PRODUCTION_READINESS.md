@@ -14,7 +14,7 @@ The four workstreams now share these shots. Rendering checks quality and repeata
 
 ## Evidence boundaries
 
-The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
+The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The Watch receipt correction on `02eb59db8` passed all four focused camera tests. The five before/after PNG pairs were byte-identical and the saved-camera receipt now agrees with the explicit settings. The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
 
 One M4 Pro Release library run measured 7.97 ms to evaluate 100,000 nested instances, 8.30 ms to edit the crown and 1.95 ms for bark. One million took 61.56 ms with 351,584,256 peak resident bytes for the process. This is a CPU evaluation measurement. It excludes drawing, interactive latency and export.
 
@@ -50,9 +50,11 @@ The comparison divides the RMS difference between mean linear RGB frames by the 
 
 ## First M4 Pro results
 
+**Timing excluded from performance comparisons.** The full suite on `67668fdc2` was running PolyMetalTests during these M4 renders. GPU contention can affect both engines and the observations below cannot rank them. Repeat the timed renders with the GPU reserved for this test. The counts, decoded image comparisons and camera regression checks remain useful.
+
 Both full renders and the crop matched exactly on all three original shots. The unfiltered Lounge rerun also matched. Each pair ran in fresh processes. The elapsed times in the CLI receipts were 1.78 and 1.71 seconds for Watch, 1.77 and 2.01 for Hypercar, and 6.52 and 2.71 for Lounge. The first interior was much slower, so retain both observations. Peak tile storage was 58,253,568 bytes. Pixel hashes differ between the M1 and M4 for each scene. No cross-device pixel count is inferred from hashes.
 
-The neutral M4 Pro controls produced these two-run medians. MacPoly time includes trace and EXR encoding with overlapping writes counted once. Blender time covers the Cycles render call including the still write. Other CPU work was active. These timings are diagnostic and exclude application launch.
+The neutral M4 Pro controls produced these two-run medians. MacPoly time includes trace and EXR encoding with overlapping writes counted once. Blender time covers the Cycles render call including the still write. The recorded timings exclude application launch.
 
 | Control | MacPoly | Cycles 5.3 | Relative RMS between means | Signed brightness bias | MacPoly pair difference | Cycles pair difference |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
