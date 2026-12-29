@@ -67,6 +67,8 @@ Whole frames fit the native clock at 32, 64 and 96 fps, but a quarter frame can 
 
 The Strips panel, MCP `animation_strips` and Python `scene.tools.animation_strips` use the imported timing for the selected strip. When positioning a cut or edge exactly on an imported boundary, specify its absolute frame. This rule leaves durations, unrelated keys, source clip settings and custom frame rates unchanged.
 
+Trim snaps a repeating strip to whole cycles on its original clock, including when you extend it. For example, trimming the start of `Repeat64` to frame 4 snaps to frame 4.5 and keeps the restart at frame 8.
+
 ## Delta transforms
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.
