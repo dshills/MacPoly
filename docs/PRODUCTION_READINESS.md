@@ -34,6 +34,25 @@ The M1 mini repeated the original Watch and Hypercar exactly at 1600 × 900, fra
 
 The camera hit fix in `99d21904d` passed 24 of 24 book captures on the mini. Two more intermittent paths were found at (850, 660) in Glossy and (840, 615) in Transmission. An experimental change corrected the first reflected hit but added 21.8% to warm raw wall time and left full-frame variability. It is excluded from main. The narrower transmission fix stabilized the wine-glass path at a 1.96% mean wall cost. See the [Lounge evidence](CHALLENGE_LOUNGE.md) for the isolated samples and the comparison order.
 
+## Restarting an interrupted CPU preview
+
+The [restart check](../Scripts/Parity/production_checkpoints_restart.py) uses the original Cinematic Watch Macro package, Release products and FFmpeg. Give it a new output directory. Use `--cli` to select a separate Release executable.
+
+```sh
+python3 -B Scripts/Parity/production_checkpoints_restart.py \
+  .build/DerivedData/Build/Products/Release .build/watch-restart
+```
+
+The [camera edit](../Scripts/Parity/production_checkpoints_restart.swift) saves a disposable 70 mm version of the 56 mm shot with the same document and camera IDs. The preview uses frame 0 at 768 × 432 with 64-pixel tiles, four samples, four bounces and no denoising. Every render launches a fresh CLI process. Timings run from process launch through exit, including scene loading, checkpoint I/O and image writing. They exclude verification and any time spent away from the workstation.
+
+The check sends SIGINT to its own render process after tile 48 of 84. It verifies exit 130, an empty output receipt, no staged file and an unchanged prior export even when replacement was requested. A separate attempt without replacement permission must refuse the existing file. The restart and uninterrupted control both write checkpoints and must match in PNG bytes and decoded RGBA. Their order alternates across three comparisons.
+
+On the M4 Pro, the Release CLI with SHA-256 prefix `348a57baa0f7` reused exactly 48 tiles in all six comparisons across two runs. Fresh launches took 1.041–1.445 s and restarts took 0.370–0.433 s. The median saving after interruption was 0.665 s, or 62.3% of the paired fresh launch time. This measures remaining wait time. Including the work done before interruption, the two processes together took 1.016–1.180 s. Other work on the Mac continued during measurement.
+
+Changing the camera reused zero tiles from the old view. The check then substitutes a valid tile from the previous view and truncates another. The next run must reuse exactly 82 tiles and restore both payloads. Subsequent renders resumed all 84 tiles for each view. The check preserves the original project and prior export. Only the disposable cache is damaged. See `report.json` for the timings, input fingerprints, tile counts and image digests.
+
+This tests graceful CLI cancellation on a CPU preview. Sudden power loss, GPU recovery and interactive cancellation remain separate checks.
+
 ## Neutral lighting controls
 
 Use Blender 5.3 with Metal. Build MacPolyCLI in Release first. The script requires fresh directories and checks the source fingerprints, evaluated geometry, camera, panels, reopened package, reference JSON, receipts, EXR channels and the sample schedules.
