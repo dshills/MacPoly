@@ -376,6 +376,129 @@ final class StripEditingTests: XCTestCase {
         }
     }
 
+    func testTrimAndSplitChooseTheEvenCycleAtImportedMidpoints() throws {
+        // Four three-frame cycles from 1.5 through 13.5. Frame 6 is
+        // exactly 1.5 cycles in, despite rounding the start up half a tick.
+        for reversed in [false, true] {
+            var scene = try Scene()
+            scene.doc.clips[scene.mix]?.fps = 64
+            var strip = try scene.strip(scene.walkID)
+            strip.start = 649_688
+            strip.end = 5_847_188
+            strip.repeats = 4
+            strip.repeatFrameRate = 64
+            strip.reversed = reversed
+            _ = try scene.apply(.update(strip))
+            let bounds: [Int64] = [strip.start, 1_949_062, 3_248_438, 4_547_812, strip.end]
+            for (frame, lower) in [(6, 1), (9, 2)] {
+                let middle = TimeClock.frameToTicks(frame: frame, fps: 64)
+                for delta in -1...1 {
+                    let request = middle + Int64(delta)
+                    let cut = delta == 0 ? 2 : lower + (delta < 0 ? 0 : 1)
+                    for edge in [StripEdge.start, .end] {
+                        var trimmed = scene
+                        _ = try trimmed.apply(.trim(strip.id, edge, to: request))
+                        let result = try trimmed.strip(strip.id)
+                        XCTAssertEqual(result.repeats, edge == .end ? cut : 4 - cut)
+                        XCTAssertEqual(edge == .end ? result.end : result.start, bounds[cut])
+                    }
+                    var split = scene
+                    let right = try XCTUnwrap(split.apply(.split([strip.id], at: request)).first)
+                    XCTAssertEqual(try split.strip(strip.id).repeats, cut)
+                    XCTAssertEqual(try split.strip(right).start, bounds[cut])
+                    XCTAssertEqual(try split.strip(right).sourceTick(at: bounds[cut]), reversed ? strip.sourceEnd : strip.sourceStart)
+                }
+            }
+            scene.doc.clips[scene.mix]?.action?.layers[0].preferEndingStrip = true
+            let before = scene.doc
+            XCTAssertThrowsError(try scene.apply(.split([strip.id], at: 2_598_750))) {
+                XCTAssertTrue($0.localizedDescription.contains("change the pose"))
+            }
+            XCTAssertEqual(scene.doc, before)
+        }
+    }
+
+    func testImportedMidpointsRoundOnceEvenBeyondTheLastCycle() throws {
+        // Exact frame fractions rounded once on the 27,720,000 Hz clock.
+        let cases: [(fps: Int, start: Int64, end: Int64, request: Int64, lower: Int, expected: Int64)] = [
+            (29, 955_862, 12_426_207, 6_691_034, 1, 8_602_759),   // frame 7
+            (29, 955_862, 12_426_207, 10_514_483, 2, 8_602_759),  // frame 11
+            (96, 360_938, 2_743_125, 1_552_031, 1, 1_949_062),   // frame 5.375
+            (64, 433_125, 4_980_938, 8_770_781, 5, 9_528_750)    // extend to six cycles at 20.25
+        ]
+        for c in cases {
+            var scene = try Scene()
+            scene.doc.clips[scene.mix]?.fps = c.fps
+            var strip = try scene.strip(scene.walkID)
+            strip.start = c.start
+            strip.end = c.end
+            strip.repeats = 3
+            strip.repeatFrameRate = c.fps
+            _ = try scene.apply(.update(strip))
+            for delta in -1...1 {
+                var edited = scene
+                _ = try edited.apply(.trim(strip.id, .end, to: c.request + Int64(delta)))
+                let trimmed = try edited.strip(strip.id)
+                if delta == 0 {
+                    XCTAssertEqual(trimmed.end, c.expected)
+                    XCTAssertTrue(trimmed.repeats.isMultiple(of: 2))
+                } else {
+                    XCTAssertEqual(trimmed.repeats, c.lower + (delta < 0 ? 0 : 1))
+                }
+            }
+        }
+    }
+
+    func testSelectedImportedHalfCycleKeepsTheEvenTickOnlyAtTheExactFrame() throws {
+        // The request is 2.5 two-frame cycles from the start. Each exact
+        // midpoint is halfway between two ticks and rounds to the lower one.
+        let cases: [(fps: Int, start: Int64, end: Int64, frame: Double, tick: Int64)] = [
+            (32, 1_082_812, 8_012_812, 6.25, 5_414_062),
+            (64, 649_688, 4_114_688, 6.5, 2_815_312),
+            (96, 505_312, 2_815_312, 6.75, 1_949_062)
+        ]
+        for c in cases {
+            let source = AnimationClip(name: "Walk", fps: c.fps)
+            var strip = ActionStrip(clip: source, start: c.start, end: c.end, repeats: 4)
+            strip.repeatFrameRate = c.fps
+            var take = AnimationClip(name: "Take", fps: c.fps, action: .init(layers: [
+                .init(name: "Travel", strips: [strip])]))
+            let ids: Set<UUID> = [strip.id]
+            XCTAssertEqual(try take.ticks(inFrames: c.frame), c.tick + 1)
+            XCTAssertEqual(try take.ticks(inFrames: c.frame, forStrips: ids), c.tick)
+            XCTAssertEqual(try take.ticks(inFrames: c.frame, forStrips: []), c.tick + 1)
+            for delta: Int64 in [-1, 1] {
+                let frame = take.frame(atTick: c.tick + delta)
+                XCTAssertEqual(try take.ticks(inFrames: frame, forStrips: ids), c.tick + delta)
+            }
+            for frame in [c.frame.nextUp, c.frame.nextDown, c.frame + 0.5] {
+                XCTAssertEqual(try take.ticks(inFrames: frame, forStrips: ids), try take.ticks(inFrames: frame))
+            }
+            take.action?.frameRate = try RationalRate(c.fps)
+            XCTAssertEqual(try take.ticks(inFrames: c.frame, forStrips: ids), c.tick + 1)
+            take.action?.frameRate = nil
+            take.action?.layers[0].strips[0].start += 1
+            XCTAssertEqual(try take.ticks(inFrames: c.frame, forStrips: ids), c.tick + 1)
+        }
+    }
+
+    func testNativeAndOffGridMidpointsStillChooseCyclesInTicks() throws {
+        for offGrid in [false, true] {
+            var scene = try Scene()
+            var strip = try scene.strip(scene.walkID)
+            strip.start = offGrid ? 649_689 : 649_688
+            strip.end = 5_847_188
+            strip.repeats = 4
+            strip.repeatFrameRate = offGrid ? 64 : nil
+            _ = try scene.apply(.update(strip))
+            for edit in [StripEdit.trim(strip.id, .end, to: 2_598_750), .split([strip.id], at: 2_598_750)] {
+                var edited = scene
+                _ = try edited.apply(edit)
+                XCTAssertEqual(try edited.strip(strip.id).repeats, 1)
+            }
+        }
+    }
+
     func testImportedShortCycleTrimKeepsTheSnappedDuration() throws {
         var scene = try Scene()
         scene.doc.clips[scene.mix]?.fps = 96
