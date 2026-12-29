@@ -2,7 +2,7 @@
   "schema": 1,
   "base": "0163cc0dc79ff068b03a8e3e649bac965b6f2c05",
   "next": {
-    "Rendering": "Reduce indirect light loss on brass and glass. Verify the Hypercar path at (236,1353) and the Watch plate across devices.",
+    "Rendering": "Repeat the full quality sweep under stable load with the integrated Release CLI. Investigate residual glass error and the open Hypercar and Watch paths.",
     "Modeling": "Check the visible Grid Fill dialog and undo on the asymmetric tubes.",
     "Geometry Nodes": "Measure packet assembly and presented frame latency after shared-page reuse.",
     "Blender exchange": "Compare visible layered motion import and cover editable shared actions that mix positions and factors."
@@ -827,6 +827,70 @@
       "evidence": "Solstice transport passes · independent CPU crop · PARITY_TRANSPORT.md",
       "status": "failed",
       "detail": "At 4,096 requested samples with clamp 10, mean indirect red across 80 pixels fell 58.9% and 59.6% versus unclamped on M1 mini. M1 Pro matched the first range. Cycles CPU at 16,384 samples was stable across both clamp settings."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · MacPoly Metal",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_cycles.py · paired trials vs audited reference",
+      "status": "failed",
+      "detail": "Quality target missed through 4096 requested samples. Relative RGB RMS 3.06% and 3.06%. Median 185.146 s for render and EXR output. Both trials must pass the same full-frame, region, display and alpha thresholds.",
+      "reportSHA256": "4b59a0bace240893a78e061e02d25a9ba3553d625ad9d43eda607a7a82b1f8fd"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · Cycles Metal",
+      "revision": "75e9aa40a601c11ba9277614d8017001a88a2bd2",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_cycles.py · paired trials vs audited reference",
+      "status": "passed",
+      "detail": "First passing sample setting 1024. Relative RGB RMS 1.67% and 1.65%. Median 22.263 s for render and EXR output. Both trials must pass the same full-frame, region, display and alpha thresholds.",
+      "reportSHA256": "4b59a0bace240893a78e061e02d25a9ba3553d625ad9d43eda607a7a82b1f8fd"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Unit panel · clamped secondary reflection",
+      "revision": "b1effbc4ef9bbb56dc3dd77f8fcf964e88a393ca",
+      "machine": "Apple M4 Pro",
+      "evidence": "TransportPassTests · two-conductor reference",
+      "status": "passed",
+      "detail": "The previous Metal build returned 0.34044 for an independently estimated 0.99. The corrected build passed the 0.94–1.03 range on Beauty, Glossy and Indirect, with zero direct light. A separate low cap still limits the estimates."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · targeted shader at 1,024 samples",
+      "revision": "b1effbc4ef9bbb56dc3dd77f8fcf964e88a393ca",
+      "machine": "Apple M4 Pro",
+      "evidence": "Paired EXRs · same Release host · PARITY_TRANSPORT.md",
+      "status": "failed",
+      "detail": "Cap error fell from 8.49% and 8.47% to 3.35% and 3.37%. Full frame passed at 2.50% and 2.53%. Glass missed at 5.46% and 5.64%. Both independent cap crops matched the full frames exactly.",
+      "reportSHA256": "e79f1ecc20c2515efb12cb4cd9535c580761a0fe9771cc4285279e46bc6fdff0"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Solstice · targeted shader at 2,048 samples",
+      "revision": "b1effbc4ef9bbb56dc3dd77f8fcf964e88a393ca",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_cycles.measure · verified Cycles reference",
+      "status": "passed",
+      "detail": "Both sample ranges, offsets 0 and 8,192. Worst relative RMS 2.31% for frame, 2.57% for cap and 4.96% for glass. Median render and EXR time 60.409 s. Same frozen 75e9aa40a Release executable with the new shader. Variable CPU load.",
+      "reportSHA256": "e79f1ecc20c2515efb12cb4cd9535c580761a0fe9771cc4285279e46bc6fdff0"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "4K controls without explicit clamp",
+      "revision": "b1effbc4ef9bbb56dc3dd77f8fcf964e88a393ca",
+      "machine": "M1 mini · M1 Pro",
+      "evidence": "Hypercar on M1 Pro · Watch on M1 mini",
+      "status": "passed",
+      "detail": "The targeted sampler left every RGB and alpha byte unchanged from the precise-camera baseline on the respective device. The outstanding cross-device differences remain."
     }
   ]
 }

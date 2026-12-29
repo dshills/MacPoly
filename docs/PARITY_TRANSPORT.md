@@ -899,3 +899,47 @@ Mean linear red over the four columns, 80 pixels. MacPoly uses the same isolated
 | Cycles CPU · 9021 | Off | 0.56819 | 1.29435 | 1.86254 |
 
 The CPU crop at clamp 10 differs from the verified Metal reference by 1.47% relative RGB RMS on the right half. Maximum decoded normal error on the 8,640 brass corners was 0.000325 in vector length. On M1 Pro, indirect red fell by more than 0.01 in all 80 pixels at clamp 10 compared with the same range unclamped. Direct lighting stayed stable. The production clamp removes a substantial share of real reflected light in these columns. The unclamped estimate overshoots the reference. This test alone cannot settle absolute brightness or explain the separate glass result.
+
+### M4 Pro Release measurements at `75e9aa40a`
+
+Metal discarded a Cycles command buffer during the first 1,024-sample attempt. A new sweep also failed validation because MacPoly retried one tile. The two 1,024-sample EXRs on that rerun were byte-identical to the original pair. No timing from that rerun is used. To continue the first sweep, the coordinator rechecked the reference, input hashes, recorded commands, EXR and receipt hashes, settings and scores for each completed pair. Both Cycles 1,024 trials and all later pairs used a fresh folder with the same inputs. All timings below require zero tile retries. The machine also ran background CPU tests. Wall times varied substantially. Renderer times include EXR writing, counting overlapping output only once for MacPoly. Process wall time also includes startup and Blender's PNG preview. Both times are medians of two. Each error is the worse of the two trials and SSIM is the lower value. Alpha and silhouette matched throughout.
+
+| Engine | Samples | Frame | Cap | Glass | Shadow | SSIM | Renderer | Wall | Both pass |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| MacPoly | 256 | 4.25% | 9.98% | 9.26% | 2.96% | 0.96786 | 8.490 s | 9.106 s | No |
+| MacPoly | 512 | 3.61% | 9.01% | 7.69% | 2.40% | 0.98132 | 16.769 s | 16.855 s | No |
+| MacPoly | 1,024 | 3.29% | 8.49% | 6.85% | 2.14% | 0.98860 | 30.878 s | 30.957 s | No |
+| MacPoly | 2,048 | 3.13% | 8.20% | 6.31% | 2.03% | 0.99175 | 105.154 s | 105.652 s | No |
+| MacPoly | 4,096 | 3.06% | 8.03% | 6.08% | 2.00% | 0.99285 | 185.146 s | 185.347 s | No |
+| Cycles | 256 | 3.35% | 6.77% | 8.31% | 2.33% | 0.97007 | 3.103 s | 4.111 s | No |
+| Cycles | 512 | 2.35% | 4.70% | 6.01% | 1.62% | 0.98455 | 5.751 s | 6.663 s | No |
+| Cycles | 1,024 | 1.67% | 3.43% | 4.25% | 1.14% | 0.99204 | 22.263 s | 23.445 s | Yes |
+
+There is no measured equal-quality speed ratio at these settings.
+
+### Indirect panel sampling
+
+For a rough conductor reflecting another conductor, a uniform panel draw can give a rare direction hundreds of times its expected radiance. Dividing a selected lamp's contribution by a small selection probability can amplify the problem. Clipping those estimates makes ordinary broad highlights too dim even with many samples.
+
+The focused change keeps the current list of lights at eligible indirect hits instead of reducing it to one. For ordinary isotropic materials it pairs the panel sample with a GGX visible-normal sample, using the same multiple importance weights as at the first hit. The branch requires a positive indirect limit, calibrated shading, no transmission, roughness below 0.32 after path widening and no alpha masks. The indirect limit still applies to each estimate. Existing light links, light clustering and material restrictions for paired samples remain in effect.
+
+In a separate 4,096-sample M1 mini diagnostic, the four columns had mean indirect red 0.555 with the earlier camera shader at sample start 0. Extending only glossy panel sampling on M1 Pro recovered part of the loss. On the mini, retaining all selected lights alone gave 1.001 and both changes together gave 1.349. With the narrower branch the mini measured 1.348 and 1.354 across two independent ranges. Direct red stayed at 0.570. At 512 samples the cap took 4.670 s versus 4.315 s in warm ABBA runs. At 256 samples over the full frame on M1 Pro, three warm trials per shader took median 34.123 s versus 33.250 s. These trials used an equivalent experimental override on the archived CLI. All three new warm EXRs matched exactly. One earlier-shader run and a new-shader warmup each showed a one-pixel fluctuation below 0.000402 linear RGB relative to their respective repeats.
+
+Without an explicit indirect limit, each new 4K PNG matched its own earlier precise-camera baseline, across every pixel and channel, on M1 Pro for Hypercar and on M1 mini for Watch. This preserves the Watch difference at (1266,591).
+
+The wavefront path can issue two shadow rays per lamp. With 32,768 paths, a 131,072-entry queue and 16 lamps, each strip can hold at most 4,096 paths. At 4,097 pixels across, even a single row can overflow. Dispatch falls back to tracing the row directly when needed. The boundary test checks the capacity calculation. It does not measure a full 16-light production frame.
+
+The analytic regression in `TransportPassTests/testSecondaryMetalPanelRetainsIndirectEnergyAtClampTen` uses a unit-radiance rectangle reflected between two white conductors. At normal incidence the second rough reflection should retain about 0.99. The old renderer returned 0.34044. The revised renderer passed the 0.94–1.03 interval, the direct and indirect pass checks, and a second control with limit 0.1.
+
+### Paired check with the new sampler
+
+To isolate the shader in `b1effbc4e`, use the same frozen Release CLI from `75e9aa40a` in an empty directory. Copy the new `Sources/PolyMetal/Shaders/MacPolyPathTracer.metal` alongside the executable. Its SHA-256 is `96b39d7699d777e5f090c508435b950baa253fb3ffb92ced5ff69aaf36d54aae`. This comparison tests the shader in the existing host. The new dispatch fallback and checkpoint revisions are covered separately. Start at 1,024 requested samples with offsets 0 and 8,192. Keep the same settings, EXR checks and audited reference as above. The two 160 × 88 cap crops matched the corresponding full-frame pixels exactly with both shaders.
+
+| Samples | Start | Frame | Cap | Glass | Shadow | SSIM | Render and EXR | Pass |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1,024 | 0 | 2.50% | 3.35% | 5.46% | 2.15% | 0.98891 | 31.127 s | No |
+| 1,024 | 8,192 | 2.53% | 3.37% | 5.64% | 2.14% | 0.98898 | 78.428 s | No |
+| 2,048 | 0 | 2.30% | 2.57% | 4.86% | 2.05% | 0.99204 | 60.649 s | Yes |
+| 2,048 | 8,192 | 2.31% | 2.56% | 4.96% | 2.04% | 0.99201 | 60.170 s | Yes |
+
+The original 20 × 20 brass patch fell from 31.81% and 31.40% to 5.65% and 6.01% relative RMS at 1,024 samples. The fixed cap passed in both trials. Glass still missed the target at that setting. Under varying background load, elapsed times varied too widely to infer a reliable speed ratio. The two checks at 1,024 samples also leave lower sample settings unmeasured for the new shader.
