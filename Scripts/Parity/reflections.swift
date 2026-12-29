@@ -316,3 +316,43 @@ do {
     precondition((2.938e-7...2.941e-7).contains(far.distance - near.distance))
     print("Lounge 840,615 sample 10, primitive 6 before 28 by", far.distance - near.distance, "m")
 }
+
+// Lounge (1114,795), sample 8. A diffuse path reaches two interiors
+// sharing the same directed edge. Neither primitive is a stack member.
+do {
+    let origin = Vector(SIMD3<Float>(1.4829256534576416, -1.4044647216796875, -4.657510280609131))
+    let direction = Vector(SIMD3<Float>(-0.42769429087638855, 0.3665542006492615, -0.8262660503387451))
+    let translation = Vector(SIMD3<Float>(0.41999998688697815, -0.5450000166893005, -7.03000020980835))
+    let a = Vector(SIMD3<Float>(-0.12091424316167831, 0, 0.08541949093341827))
+    let b = Vector(SIMD3<Float>(-0.12091424316167831, 0.2148551046848297, 0.08541949093341827))
+    let front = Face(id: 6, vertices: [Vector(SIMD3<Float>(-0.13053253293037415, 0, 0.08966212719678879)), a, b])
+    let back = Face(id: 28, vertices: [Vector(SIMD3<Float>(-0.12341424077749252, 0, 0.08541949093341827)), a, b])
+    let near = front.intersectPlane(origin: origin - translation, direction: direction)
+    let far = back.intersectPlane(origin: origin - translation, direction: direction)
+    precondition([near, far].allSatisfy { (1e-6...0.001).contains($0.leastWeight) })
+    precondition((1.277e-7...1.278e-7).contains(far.distance - near.distance))
+    print("Lounge 1114,795 sample 8, primitive 6 before 28 by", far.distance - near.distance, "m")
+}
+
+// Lounge (1301,215), sample 3. The unmarked primitive is nearer,
+// the opposite of the other captured mixed pair (850,660).
+do {
+    let origin = Vector(SIMD3<Float>(2.5917506217956543, 2.17900013923645, -4.629064083099365))
+    let direction = Vector(SIMD3<Float>(-0.7496268153190613, -0.6609324812889099, 0.03504141420125961))
+    let translation = Vector(SIMD3<Float>(-0.46000000834465027, -0.7310000061988831, -4.519999980926514))
+    let points: [SIMD3<Float>] = [
+        [0.02822750061750412, 0.23447999358177185, 0.03682618960738182],
+        [0.019212914630770683, 0.24566371738910675, 0.025052836164832115],
+        [0.017014723271131516, 0.24566371738910675, 0.027776427567005157],
+        [0.02813509851694107, 0.23447999358177185, 0.036931365728378296],
+        [0.01908883824944496, 0.24392278492450714, 0.028797363862395287],
+        [0.01677878201007843, 0.24392278492450714, 0.03142674267292023]
+    ]
+    let back = Face(id: 1451, vertices: points.prefix(3).map { Vector($0) })
+    let front = Face(id: 1473, vertices: points.suffix(3).map { Vector($0) })
+    let near = front.intersectPlane(origin: origin - translation, direction: direction)
+    let far = back.intersectPlane(origin: origin - translation, direction: direction)
+    precondition(min(near.leastWeight, far.leastWeight) > 0.02)
+    precondition((3.790e-7...3.791e-7).contains(far.distance - near.distance))
+    print("Lounge 1301,215 sample 3, primitive 1473 before 1451 by", far.distance - near.distance, "m")
+}

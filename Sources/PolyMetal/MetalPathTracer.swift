@@ -2026,7 +2026,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             if cachedMarks.count == surfaces.count && !surfaces.isEmpty {
                 computedMarks = cachedMarks
             } else {
-                computedMarks = OverlappingSurfaces.marks(surfaces)
+                computedMarks = OverlappingSurfaces.transportMarks(surfaces)
                 overlapCache.withLock { state in
                     state.key = cacheKey
                     state.marks = computedMarks

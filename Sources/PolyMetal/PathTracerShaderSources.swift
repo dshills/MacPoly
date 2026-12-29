@@ -3725,7 +3725,13 @@ inline bool ptBefore(uint4 a, uint4 b) {
 }
 
 inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshMeta* submeshes) {
-    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
+    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + 2u * (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
+}
+
+// Interleaved with the coplanar stack marks. Only the latter participate
+// in alpha stack ordering. Either member of a mixed pair needs replay.
+inline bool ptMixedCandidate(PTSubmeshMeta sm, uint primitive, device const PTSubmeshMeta* submeshes) {
+    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + 2u * (primitive >> 5u) + 1u] >> (primitive & 31u)) & 1u) != 0u;
 }
 
 // At a sharp edge a camera or reflected ray can hit both faces at the
@@ -3853,10 +3859,10 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     }
 }
 
-// A transmitted ray may still carry the within flag when it reaches a
+// A secondary ray may still carry the within flag when it reaches a
 // different object. Only compare interiors sharing the same directed edge.
 // Reversed edges describe a seam and must keep the original exit choice.
-inline void ptTransmittedLayers(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+inline void ptDirectedLayers(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
                                 PTSubmeshMeta sm, device const PTMaterial* materials, device const PTVertex* verts,
                                 device const uint* indices, device const PTSubmeshMeta* submeshes,
                                 thread intersector<triangle_data, instancing>::result_type& hit) {
@@ -3892,6 +3898,44 @@ inline void ptTransmittedLayers(ray r, instance_acceleration_structure tlas, dev
             hit.primitive_id = id;
             hit.triangle_barycentric_coord = other;
         }
+    }
+}
+
+// A primitive marked for coplanar stacks can intersect an unmarked face
+// elsewhere. On a reflected ray the traversal can return either at the same
+// Float depth. Resolve only an isolated interior pair before processing the
+// stack. The normal stack rules still own same-plane hits and transparency.
+inline void ptMixedInterior(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+                            PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
+                            device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
+    if (!ptMixedCandidate(sm, hit.primitive_id, submeshes)) return;
+    uint depth = as_type<uint>(hit.distance);
+    r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
+    r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> q;
+    q.reset(r, tlas, 0xFFu, rules);
+    uint other = 0xffffffffu;
+    float2 uv = 0;
+    bool observed = false;
+    while (q.next()) {
+        if (q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
+            as_type<uint>(q.get_candidate_triangle_distance()) != depth) continue;
+        uint id = q.get_candidate_primitive_id();
+        if (id == hit.primitive_id) { observed = true; continue; }
+        if (other != 0xffffffffu) return;
+        other = id;
+        uv = q.get_candidate_triangle_barycentric_coord();
+    }
+    if (!observed || other == 0xffffffffu || ptEdgeWeight(uv) <= 0.001f ||
+        ptOverlaps(sm, other, submeshes) == ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+    float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
+    float there = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, other);
+    if (there < here || (there == here && isfinite(there) && other < hit.primitive_id)) {
+        hit.primitive_id = other;
+        hit.triangle_barycentric_coord = uv;
     }
 }
 
@@ -5226,8 +5270,10 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f)
+                            ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     } else if (within && crossings == 0u) {
-                        ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
+                        ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
@@ -5253,8 +5299,14 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) > 0.001f) {
+                            if (kSettleTies && (materials[submeshes[hitSubmeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
+                                ptMixedInterior(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        } else if (bounce > 0u && ptEdgeWeight(hit.triangle_barycentric_coord) > 1e-6f) {
+                            ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
+                        }
                     } else if (within && crossings == 0u && maskStep == 0u) {
-                        ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
+                        ptDirectedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
@@ -8175,7 +8227,8 @@ kernel void wf_intersect(
                 outHit.bx = hit.triangle_barycentric_coord.x;
                 outHit.by = hit.triangle_barycentric_coord.y;
                 if (ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f ||
-                    (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes))) {
+                    (kSettleTies && (ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes) ||
+                                     ptMixedCandidate(submeshes[submeshIdx], hit.primitive_id, submeshes)))) {
                     uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
                     queueB[tIdx] = slot;
                 }
@@ -8193,7 +8246,8 @@ kernel void wf_intersect(
                 uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                 uint submeshIdx = instRef.submeshBaseIndex + geomIdx;
                 if ((maskStep == 0u && ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f) ||
-                    (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes))) {
+                    (kSettleTies && (ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes) ||
+                                     ptMixedCandidate(submeshes[submeshIdx], hit.primitive_id, submeshes)))) {
                     uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
                     queueB[tIdx] = slot;
                     queuedTie = true;
@@ -8317,8 +8371,14 @@ kernel void wf_settle_ties(
         // Within rays use the narrower directed-layer rule.
         if (maskStep == 0u && (pathRng[pathId].w & (kWFFlagWithin | (15u << 13u))) == 0u) {
             ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
+            if (ptEdgeWeight(hit.triangle_barycentric_coord) > 0.001f) {
+                if (kSettleTies && (materials[submeshes[submeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
+                    ptMixedInterior(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
+            } else if (ptEdgeWeight(hit.triangle_barycentric_coord) > 1e-6f) {
+                ptDirectedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
+            }
         } else if (maskStep == 0u && (pathRng[pathId].w & (15u << 13u)) == 0u) {
-            ptTransmittedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
+            ptDirectedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
         }
         if (!passed && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
         if (tie > 0.0f) {
