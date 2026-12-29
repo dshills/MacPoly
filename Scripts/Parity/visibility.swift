@@ -69,8 +69,6 @@ struct Visibility {
         let editor = pointer.editor
         defer { editor.closeEvaluation() }
         let mouse = pointer.mouse
-        let view = pointer.view
-        let window = pointer.window
         guard let packet = editor.currentPacket else { throw PolyCoreError.invalidOperation("Missing packet") }
         let copies = packet.instanceBatches.filter { $0.prototype.objectID == host.id }.flatMap(\.placements)
         try require(copies.count == (realize ? 0 : 1), "Unexpected copy count")
@@ -101,12 +99,7 @@ struct Visibility {
                             editor.committedSnapshot.semanticHash() == original && editor.history.undoCount == 0,
                             "\(label) wrong preview at step \(step): \(String(describing: live))")
             }
-            if cancel {
-                guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                    isARepeat: false, keyCode: 53) else { throw PolyCoreError.invalidOperation("Missing key event") }
-                view.keyDown(with: escape)
-            }
+            if cancel { try pointer.escape() }
             try mouse(.leftMouseUp, NSPoint(x: 535, y: 165))
             try require(!editor.hasActivePreview && editor.history.undoCount == (cancel ? 0 : 1), "\(label) wrong history")
             if cancel {
@@ -180,6 +173,13 @@ struct Visibility {
             case .leftMouseDragged: view.mouseDragged(with: event)
             default: view.mouseUp(with: event)
             }
+        }
+
+        func escape() throws {
+            guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53) else { throw PolyCoreError.invalidOperation("Missing key event") }
+            view.keyDown(with: escape)
         }
 
         func click(_ point: NSPoint, _ expected: ObjectID?, placement: UInt64? = nil) throws {
@@ -287,31 +287,62 @@ struct Visibility {
                 try pointer.click(point, id)
             }
         }
+        func drag(fraction: Double, cancel: Bool, redoCount: Int) throws {
+            let selected = editor.selection
+            let baseline = editor.committedSnapshot
+            let hash = baseline.semanticHash()
+            let wasDirty = editor.isDirty
+            try require(selected.activeObjectID == wheel.id && editor.history.undoCount == 0 &&
+                        editor.history.redoCount == redoCount, "\(label) wrong drag starting state")
+            editor.setActiveGizmoTool(.translate)
+            let start = NSPoint(x: 365, y: 265)
+            let end = NSPoint(x: start.x + 222 * fraction, y: start.y - 132 * fraction)
+            try pointer.mouse(.leftMouseDown, start)
+            try require(editor.activeGizmoDrag?.handle == .yzPlane, "\(label) missed YZ handle")
+            try pointer.mouse(.leftMouseDragged, end)
+            try require(editor.snapshot.objects[wheel.id].map {
+                simd_distance($0.transform.translation, pivot + delta * fraction) < 1e-6
+            } == true && editor.hasActivePreview && editor.committedSnapshot.semanticHash() == hash &&
+                        editor.history.undoCount == 0 && editor.history.redoCount == redoCount,
+                        "\(label) incorrect preview")
+            func checkRollback(_ event: String) throws {
+                try require(!editor.hasActivePreview && editor.selection == selected && editor.isDirty == wasDirty &&
+                            editor.snapshot.semanticHash() == hash && editor.committedSnapshot.semanticHash() == hash &&
+                            editor.committedSnapshot.revision == baseline.revision &&
+                            editor.history.undoCount == 0 && editor.history.redoCount == redoCount,
+                            "\(label) \(event) changed the scene, selection or history")
+            }
+            if cancel {
+                try pointer.escape()
+                try checkRollback("Escape")
+            }
+            try pointer.mouse(.leftMouseUp, end)
+            if cancel {
+                try checkRollback("mouse-up after Escape")
+                try verifyPicks(moved: false)
+            }
+        }
+
         try verifyPicks(moved: false)
-        editor.setActiveGizmoTool(.translate)
-        let start = NSPoint(x: 365, y: 265)
-        let end = NSPoint(x: start.x + 222, y: start.y - 132)
-        try pointer.mouse(.leftMouseDown, start)
-        try require(editor.activeGizmoDrag?.handle == .yzPlane, "\(label) missed YZ handle")
-        try pointer.mouse(.leftMouseDragged, end)
-        try require(editor.snapshot.objects[wheel.id].map {
-            simd_distance($0.transform.translation, pivot + delta) < 1e-6
-        } == true && editor.committedSnapshot.semanticHash() == original.semanticHash(),
-                    "\(label) incorrect preview")
-        try pointer.mouse(.leftMouseUp, end)
+        try drag(fraction: 1, cancel: true, redoCount: 0)
+        try drag(fraction: 1, cancel: false, redoCount: 0)
         let moved = editor.committedSnapshot
         guard let result = moved.objects[wheel.id] else { throw PolyCoreError.invalidOperation("Missing wheel") }
         var expected = original
         expected.objects[wheel.id]?.transform.translation = result.transform.translation
         try require(simd_distance(result.transform.translation, pivot + delta) < 1e-6 &&
-                    moved.semanticHash() == expected.semanticHash() && editor.history.undoCount == 1,
+                    moved.semanticHash() == expected.semanticHash() && editor.history.undoCount == 1 &&
+                    editor.history.redoCount == 0 && !editor.hasActivePreview,
                     "\(label) incorrect wheel transform or extra edits")
         try verifyPicks(moved: true)
         editor.performUndo()
         try require(editor.committedSnapshot.semanticHash() == original.semanticHash(), "\(label) undo changed scene")
         try verifyPicks(moved: false)
+        // Cancel a different edit with the full move still on the redo stack.
+        try drag(fraction: 0.5, cancel: true, redoCount: 1)
         editor.performRedo()
-        try require(editor.committedSnapshot.semanticHash() == moved.semanticHash(), "\(label) redo changed scene")
+        try require(editor.history.undoCount == 1 && editor.history.redoCount == 0 &&
+                    editor.committedSnapshot.semanticHash() == moved.semanticHash(), "\(label) redo changed scene")
         try verifyPicks(moved: true)
         print("PASS \(label)")
     }

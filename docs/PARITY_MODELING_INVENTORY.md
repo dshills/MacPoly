@@ -177,13 +177,17 @@ The same [pointer probe](../Scripts/Parity/visibility.swift) opens the tracked [
 
 For each click at (x, y), the probe casts a ray from (2.85, 0.49, −1.32) along (−1, (300 − y) / 600, (400 − x) / 600) against the saved mesh positions. It independently computes the nearest triangle before and after the prescribed translation. The expected picks are fixed as a second check on the scene and the ray calculation.
 
-| Logical point | Before and after undo | After the drag and redo |
+| Logical point | Before, after Escape or after undo | After the drag and redo |
 | --- | --- | --- |
 | (405, 296) | Rear-left wheel | Rear-left brake |
 | (622, 168) | Car body | Rear-left wheel |
 | (744, 158) | Studio wall | Rear-left tire |
 | (760, 158) | Studio wall | Studio wall |
 
-Perspective brings the near side of the tire into the third ray, beyond the wheel’s radius projected at the pivot depth. The fourth ray clears the tire throughout. The check compares the live preview, committed document, history count, undo and redo, repeating all four picks in each committed state. It uses the native viewport mouse handlers and a hidden window with the same limitations as the reflected-copy check.
+Perspective brings the near side of the tire into the third ray, beyond the wheel’s radius projected at the pivot depth. The fourth ray clears the tire throughout.
 
-Both display scales passed on the M4 Pro, including 32 production-scene picks across the two scales. The eight reflected-copy cases also passed in the same run.
+The probe first presses Escape during a full YZ drag. It checks the scene contents, document revision, saved or unsaved state, wheel selection and both history counts immediately, then checks them again after mouse-up. Both checks require the preview to have ended. All four original picks must still work.
+
+The probe then commits the full move and undoes it. With one redo entry pending, it cancels a half-distance drag (111 points right and 66 up). Redo must still restore the full move. The probe repeats the four picks at each step using the native viewport handlers in a hidden window, with the same limitations as the reflected-copy check.
+
+Both display scales passed on the M4 Pro, including 48 production-scene picks across the two scales. The eight reflected-copy cases also passed in the same run.
