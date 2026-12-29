@@ -378,6 +378,50 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testRepeatGridUsesBlenderScalePrecisionWithoutSnappingNearMisses() {
+        func matches(_ scale:Float, start:Double = 1, end:Double = 9) -> Bool {
+            BlendArchive.matchesRepeatGrid(start:start,end:end,first:1,last:6,scale:Double(scale),count:2)
+        }
+        let scale:Float = 0.8
+        XCTAssertNotEqual(Double(scale)*5,4)
+        XCTAssertTrue(matches(scale))
+        XCTAssertTrue(matches(0.75,start:1.25,end:8.75))
+        XCTAssertFalse(matches(scale.nextDown))
+        XCTAssertFalse(matches(scale.nextUp))
+        XCTAssertFalse(matches(scale,end:Double(Float(9).nextUp)))
+        XCTAssertFalse(matches(scale,start:1.125,end:9.125))
+        XCTAssertFalse(matches(0.775,start:1.25,end:9))
+    }
+
+    func testQuarterFrameRepeatSurvivesCompactExportAndReopening() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Quarter")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func at(_ frame:Double) -> Int64 { TimeClock.secondsToTicks(frame/29) }
+        let motion = AnimationClip(name:"Move",fps:29,startFrame:1,endFrame:6,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:at(1),value:.vec3([1,0,0])),.init(tick:at(6),value:.vec3([6,0,0]))])])
+        for reversed in [false,true] {
+            var strip = ActionStrip(clip:motion,start:at(1.25),end:at(8.75),repeats:2,reversed:reversed)
+            strip.repeatFrameRate = 29
+            let take = AnimationClip(name:"Take",fps:29,endFrame:12,action:.init(layers:[
+                .init(name:"Travel",strips:[strip])]))
+            doc.clips = [motion.id:motion,take.id:take]
+            doc.renderSettings.activeClipID = take.id
+            let plan = BlendSavePlan(doc,editableMotion:true)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+            let copy = try convert(BlendWriter(plan:plan).encode())
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let reopened = try XCTUnwrap(copy.clips[active])
+            XCTAssertEqual(reopened.actionSamples(at:at(5)).map(\.tick),[reversed ? at(6) : at(1)])
+            for t in [strip.start,at(5)-1,at(5)+1,strip.end] {
+                XCTAssertEqual(reopened.actionSamples(at:t).map(\.tick),[strip.sourceTick(at:t)])
+            }
+        }
+    }
+
     func testCompactRepeatClockSurvivesEditableRoundTripOnlyWhenAuthored() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Repeat")
         let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)

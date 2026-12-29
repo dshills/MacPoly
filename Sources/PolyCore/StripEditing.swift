@@ -260,19 +260,19 @@ public extension ActionStrip {
     }
 
     /// Rounding the two bounds before dividing a repeat can put its
-    /// restart a tick late. Round the absolute frame once. If an edit moved
-    /// either bound or a cycle off the imported frame grid, use native ticks.
+    /// restart a tick late. Recover exact quarter-frame indices, then round
+    /// the absolute restart once. An off-grid edit uses native ticks.
     private func repeatBoundary(after cycle: Int) -> Int64? {
         guard let fps = repeatFrameRate, (1...120).contains(fps),
               cycle > 0, cycle < repeats, start < end else { return nil }
-        let clock = Int128(TimeClock.ticksPerSecond), rate = Int128(fps)
+        let clock = Int128(TimeClock.ticksPerSecond), rate = Int128(fps) * 4
         let first = Int128(roundedQuotient(Int128(start) * rate, clock))
         let last = Int128(roundedQuotient(Int128(end) * rate, clock))
         guard roundedQuotient(first * clock, rate) == start,
               roundedQuotient(last * clock, rate) == end,
               (last - first).isMultiple(of: Int128(repeats)) else { return nil }
-        let frame = first + (last - first) / Int128(repeats) * Int128(cycle)
-        return roundedQuotient(frame * clock, rate)
+        let quarter = first + (last - first) / Int128(repeats) * Int128(cycle)
+        return roundedQuotient(quarter * clock, rate)
     }
 
     /// The first time that a source time plays, inside the strip.

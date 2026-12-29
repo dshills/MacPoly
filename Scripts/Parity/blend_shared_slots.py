@@ -25,9 +25,14 @@ DISABLED_STRIPS = {"MutedNothingStrip", "MutedNothingTrack"}
 DELTA_ACTIONS = ("KeyedDelta", *NLA_DELTAS)
 STRETCH = {"HalfSpeed": 200, "InexactSpeed": 300}
 JOINS = ("JoinReplace", "JoinAdd", "JoinFade")
-REPEAT_FPS = {"Repeat29": 29, "Repeat29Reverse": 29, "Repeat24": 24}
+# fps, last action frame, first display frame, display frames per cycle, reverse
+REPEATS = {
+    "Repeat29": (29, 5, 1, 4, False), "Repeat29Reverse": (29, 5, 1, 4, True),
+    "Repeat24": (24, 5, 1, 4, False), "Scale29": (29, 6, 1, 4, False),
+    "Quarter29Reverse": (29, 6, 1.25, 3.75, True),
+}
 REST_FRAMES = {"RestInside": 4.25, "RestOutside": 1.25, "RestAdd": 4.25, "RestPartial": 4.25,
-               **dict.fromkeys(JOINS, 11), **dict.fromkeys(REPEAT_FPS, 5)}
+               **dict.fromkeys(JOINS, 11), **dict.fromkeys(REPEATS, 5)}
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
                 "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in (*DELTA_ACTIONS, *STRETCH, *REST_FRAMES)}}
@@ -131,7 +136,8 @@ def blender(mode, root):
         if mode in REST_FRAMES:
             anchor.scale = (1.5, 2, 3)
             anchor.rotation_euler.z = math.pi / 2
-            for frame in (1, 5 if mode in REPEAT_FPS else 9):
+            fps, last, start, span, reverse = REPEATS.get(mode, (24, 9, 3, 8 if mode in JOINS else 12, False))
+            for frame in (1, last):
                 anchor.location = (frame, 2 * frame, -frame)
                 anchor.keyframe_insert(data_path="location", frame=frame, index=0 if mode == "RestPartial" else -1)
             animation = anchor.animation_data
@@ -142,13 +148,15 @@ def blender(mode, root):
             animation.action = None
             anchor.location = (7.25, 9, -4)
             track = animation.nla_tracks.new()
-            strip = track.strips.new("Travel", 1 if mode in REPEAT_FPS else 3, action)
-            if mode in REPEAT_FPS:
-                bpy.context.scene.render.fps = REPEAT_FPS[mode]
+            strip = track.strips.new("Travel", int(start), action)
+            strip.scale = span / (last - 1)
+            if mode in REPEATS:
+                bpy.context.scene.render.fps = fps
                 strip.repeat = 2
-                strip.use_reverse = mode == "Repeat29Reverse"
-            else:
-                strip.scale = 1 if mode in JOINS else 1.5
+                strip.use_reverse = reverse
+                if start != int(start):
+                    strip.frame_start_raw = start
+                    strip.frame_end_raw = start + 2 * span
             strip.extrapolation = "NOTHING"
             strip.blend_type = "ADD" if mode == "RestAdd" else "REPLACE"
             if mode in JOINS:
@@ -263,10 +271,13 @@ def blender(mode, root):
                     x = frame - 2 if 3 <= frame <= 11 else frame - 10 if 11 < frame <= 19 else 0
                     if mode == "JoinFade" and 11 < frame < 12:
                         x *= frame - 11
-                if mode in REPEAT_FPS:
-                    phase = (frame - 1) % 4 if frame < 9 else 4
-                    x = 5 - phase if mode == "Repeat29Reverse" else 1 + phase
-                    if frame > 9:
+                if mode in REPEATS:
+                    # Compute the exact phase from authored display bounds,
+                    # independently of the saved float scale or native ticks.
+                    end = start + 2 * span
+                    phase = (frame - start) % span / span if frame < end else 1
+                    x = 1 + (last - 1) * (1 - phase if reverse else phase)
+                    if not start <= frame <= end:
                         x = 0
                 expected = (x, 9, -4) if mode == "RestPartial" else (x, 2 * x, -x)
                 check(math.dist(anchor.matrix_world.translation, expected) < 2e-6, (mode, frame, expected))
@@ -796,18 +807,17 @@ def geometry_objects(package, mode):
         layer, = active["action"]["layers"]
         strip, *others = layer["strips"]
         source, = [clip for clip in clips if clip["id"].lower() == strip["clipID"].lower()]
-        fps = REPEAT_FPS.get(mode, 24)
+        fps, last, start, span, reverse = REPEATS.get(mode, (24, 9, 3, 8 if mode in JOINS else 12, False))
         check(active["fps"] == source["fps"] == fps, mode)
         def at(frame):
             return round(frame * active["ticksPerSecond"] / fps)
-        last = 5 if mode in REPEAT_FPS else 9
-        bounds = (1, 9) if mode in REPEAT_FPS else (3, 11 if mode in JOINS else 15)
+        bounds = (start, start + (2 if mode in REPEATS else 1) * span)
         check([strip[field] for field in ("start", "end", "sourceStart", "sourceEnd")] ==
               [at(f) for f in (*bounds, 1, last)] and
               strip["mix"] == ("add" if mode == "RestAdd" else "replace"), strip)
         check(strip.get("repeatFrameRate") == (29 if fps == 29 else None), strip)
-        if mode in REPEAT_FPS:
-            check(strip["repeats"] == 2 and strip["reversed"] == (mode == "Repeat29Reverse"), strip)
+        if mode in REPEATS:
+            check(strip["repeats"] == 2 and strip["reversed"] == reverse, strip)
         if mode in JOINS:
             incoming, = others
             check(layer["preferEndingStrip"] is True and incoming["clipID"] == strip["clipID"] and
