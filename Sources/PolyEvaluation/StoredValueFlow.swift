@@ -304,19 +304,43 @@ final class StoredValueFlow {
                 for set in copies { live.formUnion(set.placements.lazy.map(\.stableID)) }
                 try Self.compact(&rows, keeping: live)
             }
+            // Several sparse layers can share the same membership. Remap
+            // and combine each list only once, without expanding zero rows.
+            typealias Rows = StoredRowValues.Rows
+            var renamed: [ObjectIdentifier: Rows] = [:]
+            func remap(_ rows: Rows) -> Rows {
+                guard let replacements else { return rows }
+                let key = ObjectIdentifier(rows)
+                if let found = renamed[key] { return found }
+                let updated = Rows(rows.ids.map { replacements[$0] ?? $0 })
+                renamed[key] = updated
+                return updated
+            }
+            struct Pair: Hashable { let a, b: ObjectIdentifier }
+            var combined: [Pair: Rows] = [:]
+            func append(_ a: Rows?, _ b: Rows?) -> Rows? {
+                guard let a, let b else { return a ?? b }
+                let key = Pair(a: ObjectIdentifier(a), b: ObjectIdentifier(b))
+                if let found = combined[key] { return found }
+                let both = Rows(a.ids + b.ids)
+                combined[key] = both
+                return both
+            }
             for (name, original) in rows.layers where count > 0 {
                 var layer = original
                 if let replacements {
-                    layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column)
+                    layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column,
+                                  opaqueZeroRows: original.opaqueZeroRows.map(remap))
                 }
                 guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
                 let initial = first.column.type ?? .float
                 let type = Self.joinedType(initial, layer.column.type ?? .float)
                 let ids = first.rows.ids + layer.rows.ids
+                let opaque = append(first.opaqueZeros(afterJoiningAs: type), original.opaqueZeros(afterJoiningAs: type).map(remap))
                 result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
                     let value = i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count]
                     return Self.joinedValue(value, as: type)
-                })
+                }, opaqueZeroRows: opaque)
             }
             if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
         }
@@ -439,7 +463,8 @@ final class StoredValueFlow {
             guard count > 0, count >= minimumCount else { continue }
             let rows = remaining(layer.rows)
             let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)
-            values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining))
+            values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining),
+                                        opaqueZeroRows: layer.opaqueZeroRows.map(remaining))
         }
     }
 }
