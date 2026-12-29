@@ -460,6 +460,18 @@ struct Visibility {
         editor.performUndo()
         try require(editor.selection == last && editor.snapshot.semanticHash() == original, "\(label) edge setup undo failed")
 
+        func checkRemoval(_ event: String, previous: String, cleared: Bool = false) throws {
+            for redo in [false, true] {
+                if redo { editor.performRedo() }
+                let visible = try placements()
+                try require(visible.map(\.stableID) == (cleared ? [] : Array(ids.prefix(2))) && visible.allSatisfy(\.isSelected) &&
+                            editor.selection == meshSelection && editor.history.currentSelection == meshSelection &&
+                            editor.canMoveSelection && editor.history.undoCount == 2, "\(label) stale copy after \(event)")
+                editor.performUndo()
+                try require(editor.selection == last && editor.committedSnapshot.semanticHash() == previous,
+                            "\(label) undo lost selection after \(event)")
+            }
+        }
         for reduced in [shorter, transformed] {
             // The same visible rows can result from a filter. Preserve the
             // selection when row 2 is filtered, or the entire host is hidden.
@@ -472,14 +484,37 @@ struct Visibility {
             editor.setGeometryGraph(filtered, for: host.id)
             try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
                         "\(label) filter lost a selected copy")
+            _ = try editor.executeCommand(.setVisibility(objectIDs: [host.id], viewportVisible: false))
+            _ = try editor.executeCommand(.setVisibility(objectIDs: [host.id], viewportVisible: true))
+            try require(editor.selection == last, "\(label) revealing a filtered host lost selection")
             editor.performUndo()
-            _ = try editor.executeCommand(.batch(commands: [
-                .setVisibility(objectIDs: [host.id], viewportVisible: false),
-                .setGeometryGraph(objectID: host.id, graph: reduced)
-            ], label: "Hide and shorten"))
-            try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
-                        "\(label) hidden host lost selection")
             editor.performUndo()
+            // Same visible IDs, but reducing Count now deletes the filtered row.
+            let filteredBefore = editor.committedSnapshot.semanticHash()
+            let fewer = filtered.setting(.int(2), for: .init(points.id, key: "count"))
+            editor.changeGeometryGraph(fewer, for: host.id, moving: true)
+            var invalid = fewer
+            invalid.links.append(invalid.links[0])
+            editor.changeGeometryGraph(invalid, for: host.id, moving: false)
+            try require(!editor.hasActivePreview && editor.selection == last && editor.history.undoCount == 1 &&
+                        editor.committedSnapshot.semanticHash() == filteredBefore, "\(label) rejected filter edit")
+            editor.setGeometryGraph(fewer, for: host.id)
+            try checkRemoval("filtered reduction", previous: filteredBefore)
+            editor.performUndo()
+
+            for clear in [false, true] {
+                _ = try editor.executeCommand(.batch(commands: [
+                    .setVisibility(objectIDs: [host.id], viewportVisible: false),
+                    .setGeometryGraph(objectID: host.id, graph: clear ? nil : reduced)
+                ], label: "Hide and edit"))
+                try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                            "\(label) hidden host lost selection")
+                let hiddenBefore = editor.committedSnapshot.semanticHash()
+                let shown = try editor.executeCommand(.setVisibility(objectIDs: [host.id], viewportVisible: true))
+                try require(shown.selection == meshSelection, "\(label) stale selection in show response")
+                try checkRemoval("reveal", previous: hiddenBefore, cleared: clear)
+                editor.performUndo()
+            }
 
             // An exposed count may match the stored node setting on just one
             // frame. Editing the prototype there must preserve the missing row.

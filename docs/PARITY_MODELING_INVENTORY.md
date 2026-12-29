@@ -217,7 +217,7 @@ Start with the three boxes above, before realization. Name the **Curve to Points
 
 The endpoints stay fixed when count drops to two. The middle copy keeps its identity and moves to the last endpoint. A field selecting only indices below two produces the same two remaining IDs but keeps the underlying third row. Its selection must survive. The [probe](../Scripts/Parity/visibility.swift) also checks hidden hosts, slider preview, automation restoring the previous selection, undo and redo.
 
-The count check covers one unfiltered **Instance on Points** connected to the output directly or through **Scale Instances**, **Rotate Instances** and **Translate Instances**. The visible batch must match the count on a single spline. The probe checks explicit and default Count mode, including a reduction to one copy. Missing picks in nested, joined or filtered graphs remain ambiguous.
+The count check covers one **Instance on Points** connected to the output directly or through **Scale Instances**, **Rotate Instances** and **Translate Instances**. The visible batch must match the count on a single spline. The probe checks explicit and default Count mode, including a reduction to one copy. Missing picks in nested or joined graphs, or when the filter still hides rows, remain ambiguous.
 
 When an object input supplies Count, a copy may disappear for only one frame. The editor preserves its selection. The probe keys three copies on frame 0 and two on frame 1. On frame 1 it changes the prototype box size. Returning to frame 0 must restore the third copy with its selection. Separate editor-backed MCP and Python checks repeated this change on ordinary and reflected hosts.
 
@@ -262,3 +262,13 @@ The host becomes selected and **Move to Collection** is available. Undo restores
 The [probe](../Scripts/Parity/visibility.swift) reverses the stored node and link order and applies equal and opposite translations. It checks the two surviving IDs, scale, net displacement, endpoint pick, a rejected graph edit, undo and redo.
 
 Before the fix, all 24 count reductions across the three cases left a stale copy selected. Afterward, all 24 passed at 1× and 2×, including filtered and rejected edits with a redo step available. Local editor-backed MCP and Python checks repeated the three cases on ordinary and reflected hosts. All 12 edits and 12 missing-node refusals passed.
+
+### Deleting a copy while it is hidden
+
+Select the third box and apply **Index < 2** as above. The two visible boxes have the same IDs before and after reducing **Places → Count** to 2. Only the reduction removes the third row. At that point the two visible IDs account for every point on the single spline, so the editor selects Boxes. Undo restores the hidden row's selection.
+
+Alternatively, hide Boxes with its eye button, reduce Count or clear the graph, then choose **Show while working**. The selection stays in place while the host is hidden. Showing the host selects Boxes if the row was removed. If the row is still filtered, showing the host preserves the row selection.
+
+Use the reduction and clear commands above. To show Boxes through MCP, use `scene_batch_set_visibility` with `{"objects":["Boxes"],"visible":true}`. In Python with `tools.run`, use `scene.tools.scene_batch_set_visibility(objects=["Boxes"], visible=True)`. Both automation calls also enable rendering for Boxes. The eye button affects only the viewport.
+
+Before the fix, the [viewport probe](../Scripts/Parity/visibility.swift) retained a deleted row in all 16 filtered reductions and all 16 reveals after a hidden reduction. The same cases passed at 1× and 2× after the fix, along with 16 reveals after clearing the graph. The probe covers both depth orders, reflections, direct and transformed copies, rejected edits, undo and redo. Separate local editor-backed MCP and Python checks each passed four filtered reductions and eight reveals, with a missing target refused before every edit.

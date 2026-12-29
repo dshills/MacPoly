@@ -934,23 +934,26 @@ public final class DocumentEditorState {
     }
 
     private func placementWasRemoved(_ id: UInt64, on host: ObjectID, in packet: RenderPacket) -> Bool {
+        guard committedSnapshot.effectiveViewportVisible(objectID: host) else { return false }
         let batches = packet.instanceBatches.filter { $0.prototype.objectID == host }
         if batches.contains(where: { $0.placements.contains { $0.stableID == id } }) { return false }
         if packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true { return true }
 
         guard let changes = history.lastChanges, changes.toRevision == committedSnapshot.revision,
-              changes.properties.contains(where: { $0.kind == .object && $0.entityID == host.rawValue && $0.property == .modifiers }),
+              changes.properties.contains(where: {
+                  $0.kind == .object && $0.entityID == host.rawValue && ($0.property == .modifiers || $0.property == .visibility)
+              }),
               let mesh = committedSnapshot.objects[host]?.kind.meshData else { return false }
         guard let graph = mesh.geometryGraph else {
             return packet.instances.contains { $0.objectID == host && $0.viewportVisible }
         }
 
-        // Missing from a draw list alone is ambiguous. For an unfiltered, single
-        // emitter, require the entire authored count in one visible batch.
+        // A selection field can only omit points here. When the single
+        // visible batch accounts for every authored point, none are hidden.
         // Branches and nested emitters can still have selectable spreadsheet rows.
         let emitters = graph.nodes.filter { [.instanceOnPoints, .objectInfo, .collectionInfo, .group].contains($0.kind) }
         guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
-              !emitter.muted, emitter.fields?.outputs["selection"] == nil,
+              !emitter.muted,
               batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible,
               let output = graph.nodes.first(where: { $0.kind == .groupOutput }) else { return false }
         return authoredPlacementCount(through: emitter.id, to: output.id, in: graph) == batch.placements.count
@@ -1436,7 +1439,9 @@ public final class DocumentEditorState {
     }
 
     func showCommittedScene() {
-        refreshScene(deferred: false, checkPlacement: history.lastChanges?.domains.contains(.modifiers) == true)
+        // Revealing a host can expose a deletion made while it was hidden.
+        let checkPlacement = history.lastChanges?.domains.isDisjoint(with: [.modifiers, .visibility]) == false
+        refreshScene(deferred: false, checkPlacement: checkPlacement)
         onCommittedRevisionChanged?(history.committedSnapshot)
         onDirtyStateChanged?(history.isDirty)
     }
