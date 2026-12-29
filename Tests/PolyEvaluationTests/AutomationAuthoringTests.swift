@@ -172,9 +172,32 @@ final class AutomationAuthoringTests: XCTestCase {
                 XCTAssertTrue(error.localizedDescription.contains(name), error.localizedDescription)
             }
         }
-        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "inset", "weld",
+        XCTAssertEqual(refused, ["bridge", "dissolve", "dissolveVertices", "extrude", "fill", "gridFill", "inset", "weld",
                                  // A cube has no triangles, flat areas, subdivision or crossing faces, and all of it cannot shrink to a point or be deleted.
                                  "collapse", "deleteLoop", "dissolveFlat", "intersect", "reduceSubdivision", "rip", "trianglesToQuads"])
+    }
+
+    func testGridFillValidatesSettingsAndBoundaryBeforeCommit() throws {
+        func fill(_ settings: Command, _ edges: [Int] = [0,1,2,3]) -> Command {
+            ["op": "mesh.edit", "id": cube.uuidString, "operation": "gridFill", "edges": edges, "settings": settings]
+        }
+        assertRefused([fill([:])], "opening")
+        for (settings, reason) in [(["span": -1], "whole number"), (["span": 1.5], "whole number"),
+                                   (["span": 2], "less than half"), (["offset": 2147483648], "whole number"),
+                                   (["simple": 1], "true or false"), (["smooth": true], "unknown setting")] as [(Command, String)] {
+            assertRefused([fill(settings)], reason)
+        }
+        // A tube has an actual opening. Filling the perimeter of a single
+        // quad would duplicate the face and must be rejected.
+        assertRefused([quad("mesh.replace"), fill([:])], "same vertices")
+        let tube = quad("mesh.replace", [
+            "positions": blob([Double]([-1,-1,1, 1,-1,1, 1,1,1, -1,1,1, -1,-1,-1, 1,-1,-1, 1,1,-1, -1,1,-1])),
+            "counts": blob([UInt32](repeating: 4, count: 4)),
+            "indices": blob([UInt32]([0,4,5,1, 1,5,6,2, 2,6,7,3, 3,7,4,0]))])
+        let automatic = try commit([tube, fill([:], [3,6,9,11])])
+        XCTAssertEqual(automatic.meshes.values.first?.faceCount, 5)
+        let explicit = try commit([tube, fill(["offset": Int32.min, "simple": true, "span": 1], [11,9,6,3])])
+        XCTAssertEqual(automatic.meshes, explicit.meshes)
     }
 
     func testTransformsUseWorldSpaceAroundTheObjectOrigin() throws {
@@ -199,6 +222,22 @@ final class AutomationAuthoringTests: XCTestCase {
     }
 
     func testGrowthIsBoundedBeforeWorkStarts() throws {
+        // A 3,000-edge border could add 562,500 quads, even on a thin strip.
+        let strip = MeshHandle.plane(segX: 1499)
+        let sheet = SceneObject(name: "Strip", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: strip.meshID)))
+        let base = try DocumentReducer.apply(command: .addObject(object: sheet, mesh: strip), to: scene, selection: .init()).get().snapshot
+        let positions = Dictionary(uniqueKeysWithValues: strip.vertices.map { ($0.id, $0.position) })
+        let boundary = strip.edges.enumerated().compactMap { index, edge -> Int? in
+            guard let a = positions[edge.v0], let b = positions[edge.v1] else { return nil }
+            return a.z == b.z || abs(a.x) == 1 ? index : nil
+        }
+        XCTAssertEqual(boundary.count, 3000)
+        for span in [0, 750] {
+            XCTAssertThrowsError(try plan([["op": "mesh.edit", "id": sheet.id.uuidString, "operation": "gridFill",
+                                            "edges": boundary, "settings": ["span": span]]], base)) {
+                XCTAssertEqual(($0 as? AutomationError)?.code, .limit)
+            }
+        }
         let dense = MeshHandle.plane(id: MeshID(), segX: 300, segZ: 300)
         let object = SceneObject(name: "Dense", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: dense.meshID)))
         let large = try DocumentReducer.apply(command: .addObject(object: object, mesh: dense), to: scene, selection: .init()).get().snapshot

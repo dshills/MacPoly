@@ -398,6 +398,7 @@ public enum ScriptingAPI {
         .init("extrude", on: "face", "Pulls faces out or pushes them in.", "distance:number! individual:flag"),
         .init("fill", on: "edge", "Closes an open border with a face."),
         .init("flipNormals", on: "face", "Turns faces inside out."),
+        .init("gridFill", on: "edge", "Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend.", "span:integer offset:integer simple:flag"),
         .init("inset", on: "face", "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.", "thickness:number! depth:number individual:flag"),
         .init("loopCut", on: "edge", "Adds rings of edges across a strip of faces.", "count:integer slide:number"),
         .init("markSeam", on: "edge", "Marks edges as seams for unwrapping."),

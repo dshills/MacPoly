@@ -11796,6 +11796,28 @@
       "summary" : "Turns faces inside out."
     },
     {
+      "name" : "gridFill",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "span",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "simple",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend."
+    },
+    {
       "name" : "inset",
       "on" : "face",
       "settings" : [

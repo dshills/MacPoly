@@ -315,6 +315,8 @@ public:
     void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
     /// Turns faces inside out.
     void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
+    /// Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend.
+    void grid_fill(mp_parts parts, mp_grid_fill_settings settings = {}) const { mp_grid_fill(raw, parts, settings); check(raw.scene); }
     /// Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
     void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
     /// Adds rings of edges across a strip of faces.

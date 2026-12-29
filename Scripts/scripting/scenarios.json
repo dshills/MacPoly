@@ -96,6 +96,17 @@
       {"on": "scene", "call": "addMaterial", "with": {"name": "No", "settings": {}}, "error": "not_permitted"}
     ]
   },
+  "duct": {
+    "about": "Close one end of a duct and use only the resulting faces.",
+    "needs": ["mesh.edit", "mesh.read"],
+    "steps": [
+      {"on": "scene", "call": "addMesh", "with": {"name": "Duct", "geometry": {"points": [[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1],[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1]], "faces": [[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]}}, "as": "tube"},
+      {"on": "tube.mesh", "call": "gridFill", "parts": {"edges": [3,6,9,11]}, "settings": {"span": 2}, "error": "invalid_command"},
+      {"on": "tube.mesh", "call": "gridFill", "parts": {"edges": [3,6,9,11]}, "settings": {"span": 1, "offset": -1, "simple": false}},
+      {"on": "tube.mesh", "call": "poke", "parts": "result", "settings": {"offset": 0}},
+      {"on": "tube.mesh", "call": "read"}
+    ]
+  },
   "geometry": {
     "about": "Large geometry goes both ways without a difference.",
     "needs": "all",

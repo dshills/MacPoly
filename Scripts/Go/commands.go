@@ -2938,6 +2938,18 @@ func (m Mesh) FlipNormals(parts Parts) error {
 	return m.edit(parts, "flipNormals", nil)
 }
 
+// GridFillSettings are for Mesh.GridFill.
+type GridFillSettings struct {
+	Span   *int  `json:"span,omitempty"`
+	Offset *int  `json:"offset,omitempty"`
+	Simple *bool `json:"simple,omitempty"`
+}
+
+// GridFill: Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend.
+func (m Mesh) GridFill(parts Parts, settings GridFillSettings) error {
+	return m.edit(parts, "gridFill", settings)
+}
+
 // InsetSettings are for Mesh.Inset.
 type InsetSettings struct {
 	Thickness  float64  `json:"thickness"`

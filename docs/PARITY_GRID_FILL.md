@@ -87,4 +87,46 @@ On Blender 5.3.0 (`02f0899d78e3`), all 280 ordered quads matched, including wind
 
 For the refusal check, undo the successful fill and deselect two neighboring edges of the larger rim. Its 54 remaining edges satisfy the count and span limits but form an open chain. Blender reported `FINISHED` and added 100 faces to the first duct and zero to the second. MacPoly rejected the edit as invalid topology. Both original meshes were byte-identical after the refusal. The edge selection and pending redo survived, and redo restored both complete patches.
 
-This comparison exercises the shared modeling operation and edit history. The native dialog, MCP and Python entry points were outside the test.
+### Running the edit through MCP or a Python script
+
+The editor’s **Mesh → Grid Fill…**, MCP and scripting share the same modeling operation. For MCP, call `automation_run` with a version 1 JSON request encoded as a string in `request`. Send one `mesh.edit` command per object in the same request. Each command takes that object's UUID and zero-based edge indices from `mesh.read` with `include: ["edges"]`. For a four-edge opening, a request before string encoding looks like this.
+
+```json
+{
+  "version": 1,
+  "label": "Cap duct",
+  "commands": [
+    {"op": "mesh.edit", "operation": "gridFill", "id": "00000000-0000-0000-0000-000000000001",
+     "edges": [3, 6, 9, 11], "settings": {"span": 1, "offset": -1, "simple": false}}
+  ]
+}
+```
+
+MCP also supports `build_steps` with a label and the same commands in `steps`. That tool accepts unique object names as IDs, such as `Duct 40` and `Duct 56`. Call `build_commands` with `{"names":["gridFill"]}` for the current settings.
+
+For the paired ducts, use the two index lists in one Python script session. The session needs `document.read` to look up objects by name and `mesh.edit` to change geometry.
+
+```python
+import macpoly
+
+with macpoly.script("Fill ducts", needs=["document.read", "mesh.edit"]) as scene:
+    for name, rim in [("Duct 40", edges40), ("Duct 56", edges56)]:
+        duct = scene.find(name)
+        result = duct.mesh.grid_fill(edges=rim, span=10, offset=-3, simple=False)
+        print(result["resultCount"])
+```
+
+The settings default to automatic span, offset zero and simple interpolation. Automation accepts spans from 0 through 4095, subject to the rim size, and signed 32-bit offsets. Requests must fit the scripting limits of 500,000 vertices and 2,000,000 corners per mesh. Automatic span uses a balanced rectangle to bound the allocation. An explicit span can fit a narrower patch under those limits.
+
+The editor selects the new faces. Automation preserves object selection and makes the new faces available as `target: "result"` on each object in the transaction or script. The paired edit returns 100 and 180 faces. Run both commands in one MCP transaction or let a Python refusal end the script so a broken second rim leaves neither patch committed. To catch an error and continue the script, submit both commands in one `scene.run(steps)` batch. The [Python check](../Scripts/Parity/production_model_routes_client.py) verifies that this rolls back the two meshes and object selection before retrying.
+
+The [route check](../Scripts/Parity/production_model_routes.py) links the Debug editor controller. It checks refusal when the graphics device is unavailable, simulates a restored device notification, then calls the fill action directly. It runs without a viewport, GPU rendering or a modal dialog. It reads the client rims, checks missing permission and the broken second rim, exercises editor and MCP undo and redo, and compares both saved mesh files byte for byte. A second pass marks only the target faces with smooth shading and compares the files again. The [editor check](../Scripts/Parity/production_model_routes.swift) verifies the marked face IDs against the difference between the original and filled meshes.
+
+```sh
+xcodebuild build -project MacPoly.xcodeproj -scheme MacPoly-CPU \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath "$PWD/.build/DerivedData" -jobs 2
+python3 -B Scripts/Parity/production_model_routes.py .build/parity/duct-routes
+```
+
+Choose a fresh output directory for each run.
