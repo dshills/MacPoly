@@ -22,6 +22,70 @@ final class OverlappingSurfacesTests: XCTestCase {
 
     private func count(_ marks: [UInt32]) -> Int { marks.reduce(0) { $0 + $1.nonzeroBitCount } }
 
+    func testLightingAndLensReuseOnlyUnchangedOverlapInputs() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device), evaluator = SceneEvaluator()
+        // Two overlapping triangles and a third one far away. Reassigning the
+        // middle triangle changes the mask layout without changing the part count.
+        var positions: [SIMD3<Double>] = [
+            [-1,-1,-2], [1,-1,-2], [0,1,-2], [-0.5,-0.5,-2], [0.5,-0.5,-2], [0,0.5,-2],
+            [4,-1,-2], [6,-1,-2], [5,1,-2]
+        ]
+        func panels(_ slots: [UInt32]) throws -> MeshHandle {
+            try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: [3,3,3],
+                faceVertexIndices: positions.indices.map(UInt32.init), faceMaterialSlots: slots).get().mesh
+        }
+        var doc = DocumentSnapshot.makeEmpty(name: "Overlaps")
+        let a = MaterialResource(name: "A"), b = MaterialResource(name: "B")
+        let mesh = try panels([0,0,1])
+        let host = SceneObject(name: "Panels", collectionID: doc.rootCollectionID,
+                               kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [a.id, b.id])))
+        var light = LightData(kind: .point, color: [1,1,1], intensity: 20)
+        let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, kind: .light(light))
+        func edit(_ command: DocumentCommand) throws {
+            doc = try DocumentReducer.apply(command: command, to: doc, selection: .init()).get().snapshot
+        }
+        try edit(.batch(commands: [.createMaterial(material: a), .createMaterial(material: b),
+                                   .addObject(object: host, mesh: mesh), .addObject(object: lamp, mesh: nil)], label: "Setup"))
+        func packet(_ lens: Double = 36, eye: SIMD3<Double> = .zero) -> RenderPacket {
+            evaluator.evaluate(snapshot: doc, frame: 0, quality: .full, cameraOverride:
+                .lookAt(eye: eye, target: [0,0,-1], projection: .perspective(focalLengthMM: lens), aspectRatio: 1), aspectRatio: 1)
+        }
+        func verify(_ p: RenderPacket, _ searches: Int, overlaps: Bool = true, line: UInt = #line) throws {
+            let scene = try tracer.prepareScene(packet: p, forRender: true)
+            XCTAssertEqual(scene.hasOverlaps, overlaps, line: line)
+            XCTAssertEqual(tracer.overlapSearchCount, searches, line: line)
+        }
+
+        let first = packet()
+        try verify(first, 1)
+        light.intensity = 200
+        try edit(.updateLight(objectID: lamp.id, light: light))
+        let brighter = packet()
+        XCTAssertNotEqual(first.sceneIdentity, brighter.sceneIdentity)
+        try verify(brighter, 1)
+        let longer = packet(70)
+        try verify(longer, 1)
+        let eye: SIMD3<Double> = [0,0,1]
+        let translated = evaluator.reproject(longer, cameraOverride:
+            .lookAt(eye: eye, target: [0,0,-1], projection: .perspective(focalLengthMM: 70), aspectRatio: 1))
+        XCTAssertEqual(longer.sceneIdentity, translated.sceneIdentity)
+        try verify(translated, 2)
+        let split = try panels([0,1,1])
+        try edit(.replaceMesh(meshID: mesh.meshID, newMesh: split, label: "Change material split"))
+        try verify(packet(70, eye: eye), 3)
+        for i in 3...5 { positions[i].z -= 1 }
+        try edit(.replaceMesh(meshID: mesh.meshID, newMesh: split.rebuildingWithPositions(positions).get(), label: "Separate"))
+        try verify(packet(70, eye: eye), 4, overlaps: false)
+        let copy = SceneObject(name: "Linked", collectionID: doc.rootCollectionID, kind: host.kind)
+        try edit(.addObject(object: copy, mesh: nil))
+        try verify(packet(70, eye: eye), 5)
+        try edit(.transformObjects(transforms: [copy.id: Transform(translation: [10,0,0])]))
+        try verify(packet(70, eye: eye), 6, overlaps: false)
+    }
+
     func testGrazingCameraHitPrefersEnteringFaceOnlyAtEqualDepth() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
