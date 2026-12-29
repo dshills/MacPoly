@@ -285,6 +285,12 @@ The [CPU regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift
 
 The same rule applies when **Delete Geometry** removes a copy and **Every Face** adds new copies before the branches meet. In the second regression, the left row has slot numbers 0, 1 and 2. Delete slot 1 and place untagged boxes on one or two grid faces. Rejoining the untagged sibling row must leave slot 2 on its eight original corners and zero everywhere else. The test covers both socket orders with 72 and 80 vertices. Matching row and copy counts alone cannot identify which copy was removed.
 
+### Placing a box on a tagged face
+
+**Every Face** can place a box on a grid while existing copies pass through. When a face and the existing copies store the same name, the boxes keep the more precise type. Missing values from an earlier **Join Geometry** still count as zero.
+
+The [mapped-value regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) places a box with a face value of 5.625 between two pairs of boxes. The left pair stores indices 0 and 1 and a tint. The right pair is either tagged separately or left blank. Copy this assembly onto two points with conflicting values of 99.5 and opaque white, then realize it in stages. In either join order, all 16 vertices of the two center boxes keep 5.625. The 32 vertices of the blank right pairs keep zero and transparent black. Tagging the right pairs preserves their own indices and tint.
+
 ### Joining whole numbers and fractions
 
 When two inputs store the same scalar name, **Join Geometry** and **Realize Instances** now preserve fractions in either socket order. A number takes precedence over a whole number, and either takes precedence over a yes/no value. Yes becomes 1 and no becomes 0. On meshes the output domain is chosen separately, in order of priority from face corners to vertices, edges and faces. A realized instance contributes a vertex value.

@@ -190,6 +190,37 @@ final class StripEditingTests: XCTestCase {
         }
     }
 
+    func testQuarterFrameRepeatRequiresExactBoundsAndExactCycles() throws {
+        func at(_ frame: Double) -> Int64 { TimeClock.secondsToTicks(frame / 29) }
+        let motion = AnimationClip(name: "Walk", fps: 29, startFrame: 1, endFrame: 5)
+        for (start, end, seam) in [(1.25,8.75,5.0), (1.5,9.5,5.5)] {
+            for reversed in [true, false] {
+                let native = ActionStrip(clip: motion, start: at(start), end: at(end), repeats: 2, reversed: reversed)
+                var strip = native
+                strip.repeatFrameRate = 29
+                XCTAssertNotEqual(native.sourceTick(at: at(seam)), strip.sourceTick(at: at(seam)))
+                XCTAssertEqual(strip.sourceTick(at: at(seam)), reversed ? motion.endTick : motion.startTick)
+                for t in [strip.start, at(seam)-1, at(seam)+1, strip.end] {
+                    XCTAssertEqual(strip.sourceTick(at: t), native.sourceTick(at: t))
+                }
+                // A one-tick edit of either bound must not be rounded back
+                // onto the grid. Two exact bounds can also give eighths.
+                for (a,b) in [(strip.start+1,strip.end), (strip.start,strip.end+1),
+                              (at(1.25),at(9)), (at(1.125),at(8.875))] {
+                    var edited = strip
+                    edited.start = a
+                    edited.end = b
+                    var plain = edited
+                    plain.repeatFrameRate = nil
+                    let middle = a + (b-a)/2
+                    for t in middle-1...middle+1 {
+                        XCTAssertEqual(edited.sourceTick(at: t), plain.sourceTick(at: t))
+                    }
+                }
+            }
+        }
+    }
+
     func testImportedRepeatSplitAndCopyUseTheOriginalFrameClock() throws {
         var scene = try Scene()
         func at(_ f: Int) -> Int64 { TimeClock.frameToTicks(frame: f, fps: 29) }

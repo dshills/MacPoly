@@ -211,7 +211,7 @@ final class StoredValueFlow {
     // Pick the domain and type independently to preserve detail from either input.
     private static let domainPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
 
-    private static func joinedType(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType {
+    static func joinedType(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType {
         if a == .color || b == .color { return .color }
         if a == .vec3 || b == .vec3 { return .vec3 }
         if a == .float || b == .float { return .float }
@@ -220,7 +220,7 @@ final class StoredValueFlow {
     }
 
     // Widen only while combining layers. Typed field reads still require a compatible source.
-    private static func joinedValue(_ value: NodeValue, as type: GeometryFieldType) -> NodeValue {
+    static func joinedValue(_ value: NodeValue, as type: GeometryFieldType) -> NodeValue {
         if value.fieldType == type { return value }
         if type == .color { return .color(value.pointColor) }
         if type == .vec3, let scalar = value.converted(to: .float)?.floatValue {
@@ -434,7 +434,8 @@ final class StoredValueFlow {
             return kept
         }
         for (name, layer) in values.layers {
-            let count = (layer.joinedRows ?? layer.rows).ids.count
+            // A part can append explicit IDs outside the original sparse join.
+            let count = max(layer.rows.ids.count, layer.joinedRows?.ids.count ?? 0)
             guard count > 0, count >= minimumCount else { continue }
             let rows = remaining(layer.rows)
             let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)

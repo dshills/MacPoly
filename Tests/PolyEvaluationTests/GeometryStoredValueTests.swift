@@ -23,10 +23,10 @@ final class GeometryStoredValueTests: XCTestCase {
             return node.id
         }
 
-        func run() throws -> GeometryGraphEvaluationResult {
+        func run(groups: [GeometryNodeGroup] = []) throws -> GeometryGraphEvaluationResult {
             var copy = self
             copy.add(.groupOutput)
-            let graph = GeometryNodeGraph(name: "Test", nodes: copy.nodes, links: copy.links, formatVersion: 2)
+            let graph = GeometryNodeGraph(name: "Test", nodes: copy.nodes, links: copy.links, formatVersion: 2, groups: groups)
             try graph.validateForEvaluation()
             return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0))).get()
         }
@@ -779,13 +779,92 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
-    func testRejoiningAfterReplacingDeletedCopiesWithUntaggedFacePlacements() throws {
+    private func boxGroup() -> GeometryNodeGroup {
         let box = GeometryNode.fresh(.primitiveCube)
         var out = GeometryNode(name: "Out", kind: .groupOutput)
         out.ports = [.init(id: "out", name: "Out", type: .geometry)]
-        let group = GeometryNodeGroup(name: "Box", nodes: [box, out], links: [
+        return GeometryNodeGroup(name: "Box", nodes: [box, out], links: [
             .init(fromNodeID: box.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "out")
         ])
+    }
+
+    func testFacePlacementsKeepMappedValuesAndSparseDefaultsThroughNesting() throws {
+        let leftTint = SIMD4<Double>(0.2, 0.4, 0.6, 0.25), rightTint = SIMD4<Double>(0.4, 0.2, 0.8, 0.75)
+        let faceTint = SIMD4<Double>(0.8, 0.6, 0.4, 0.5)
+        func constant(_ value: NodeValue) -> GeometryFieldProgram {
+            .init(nodes: [.init("v", .constant, value: value)], outputs: ["value": "v"])
+        }
+        for reverse in [false, true] {
+            for dense in [false, true] {
+                var chain = Chain()
+                func points(_ end: Double) -> NodeID {
+                    let line = chain.add(.curveLine, ["end": .vec3([end, 0, 0])], from: [])
+                    return chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+                }
+                let cube = chain.add(.primitiveCube, ["size": .float(1)])
+                let sites = points(3)
+                let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                     from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+                func side(_ offset: Double, tint: SIMD4<Double>?) -> NodeID {
+                    let moved = chain.add(.transform, ["translation": .vec3([offset, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                    guard let tint else { return moved }
+                    chain.add(.storeValue, ["name": .string("Level"), "on": .string("instance")],
+                              .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+                    return chain.add(.storeValue, ["name": .string("Tint"), "on": .string("instance")], constant(.color(tint)))
+                }
+                let left = side(-12, tint: leftTint), right = side(9, tint: dense ? rightTint : nil)
+                let row = chain.add(.joinGeometry, from: [(reverse ? right : left, "Geometry", "GeometryA"),
+                                                         (reverse ? left : right, "Geometry", "GeometryB")])
+                chain.add(.primitiveGrid, ["segX": .int(1), "segZ": .int(1)], from: [])
+                chain.add(.storeValue, ["name": .string("Level"), "on": .string("face"), "value": .float(5.625)])
+                let grid = chain.add(.storeValue, ["name": .string("Tint"), "on": .string("face")], constant(.color(faceTint)))
+                let joined = chain.add(.joinGeometry, from: [(row, "Geometry", "GeometryA"), (grid, "Geometry", "GeometryB")])
+                let group = boxGroup()
+                var part = GeometryNode(name: group.name, kind: .group, group: group.id)
+                part.each = .init(.face, placed: true)
+                chain.nodes.append(part)
+                chain.links.append(.init(fromNodeID: joined, fromSocket: "Geometry", toNodeID: part.id, toSocket: "Parts"))
+
+                // Realize the original four first. Only the mapped face remains,
+                // with an explicit row outside the original joined IDs.
+                var staged = chain
+                staged.add(.realizeInstances, ["count": .int(4)], from: [(part.id, "out", "Geometry")])
+                let partial = try staged.run(groups: [group])
+                let remaining = partial.instanceSets.flatMap(\.placements)
+                XCTAssertEqual(remaining.count, 1)
+                for item in remaining {
+                    XCTAssertEqual(partial.held?.rows.layers["Level"]?.value(item.stableID), .float(5.625))
+                    XCTAssertEqual(partial.held?.rows.layers["Tint"]?.value(item.stableID), .color(faceTint))
+                }
+                staged.add(.realizeInstances)
+                let finished = try staged.run(groups: [group])
+                XCTAssertEqual(finished.held?.rows.layers["Level"]?.rows.ids, [])
+                XCTAssertEqual(finished.held?.rows.layers["Tint"]?.rows.ids, [])
+
+                // Conflicting outer values must not leak onto the untagged pair.
+                let banks = points(36)
+                let levels = chain.add(.storeOnPoints, ["name": .string("Level"), "value": .float(99.5)], from: [(banks, "Points", "Points")])
+                let tints = chain.add(.storeOnPoints, ["name": .string("Tint")], constant(.color(.one)), from: [(levels, "Points", "Points")])
+                chain.add(.instanceOnPoints, ["alignNormal": .bool(false)], from: [(tints, "Points", "Points"), (part.id, "out", "Instance")])
+                chain.add(.realizeInstances, ["start": .int(1), "count": .int(5)])
+                chain.add(.realizeInstances)
+                let output = try chain.run(groups: [group])
+                let x = output.mesh.vertices.map { $0.position.x > 18 ? $0.position.x - 36 : $0.position.x }
+                XCTAssertEqual(x.count, 80)
+                let layers = try XCTUnwrap(output.held?.mesh?.layers)
+                let levelsByX: [Double] = x.map { x in
+                    if x < -6 { return x < -10.5 ? 0 : 1 }
+                    if x > 6 { return dense && x > 10.5 ? 1 : 0 }
+                    return 5.625
+                }
+                XCTAssertEqual(layers["Level"]?.column, .floats(levelsByX))
+                XCTAssertEqual(layers["Tint"]?.column, .colors(x.map { $0 < -6 ? leftTint : $0 > 6 ? (dense ? rightTint : .zero) : faceTint }))
+            }
+        }
+    }
+
+    func testRejoiningAfterReplacingDeletedCopiesWithUntaggedFacePlacements() throws {
+        let group = boxGroup()
         for faces in [1, 2] {
             for reverse in [false, true] {
                 var chain = Chain()
@@ -814,10 +893,7 @@ final class GeometryStoredValueTests: XCTestCase {
                 chain.add(.joinGeometry, from: [(part.id, "out", reverse ? "GeometryB" : "GeometryA"),
                                                (right, "Geometry", reverse ? "GeometryA" : "GeometryB")])
                 chain.add(.realizeInstances)
-                chain.add(.groupOutput)
-                let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2, groups: [group])
-                try graph.validateForEvaluation()
-                let output = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube()).get()
+                let output = try chain.run(groups: [group])
                 let x = output.mesh.vertices.map { $0.position.x }
                 XCTAssertEqual(x.count, (8 + faces) * 8)
                 // Slot 1 was deleted. Only the cube centered at -6 has a nonzero tag.
