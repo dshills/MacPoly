@@ -378,6 +378,33 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testCompactRepeatClockSurvivesEditableRoundTripOnlyWhenAuthored() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Repeat")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func at(_ frame:Int) -> Int64 { TimeClock.frameToTicks(frame:frame,fps:29) }
+        let motion = AnimationClip(name:"Move",fps:29,startFrame:1,endFrame:5,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:at(1),value:.vec3([1,0,0])),.init(tick:at(5),value:.vec3([5,0,0]))])])
+        var strip = ActionStrip(clip:motion,start:at(1),end:at(9),repeats:2)
+        for imported in [false,true] {
+            strip.repeatFrameRate = imported ? 29 : nil
+            let take = AnimationClip(name:"Take",fps:29,endFrame:12,action:.init(layers:[
+                .init(name:"Travel",strips:[strip])]))
+            doc.clips = [motion.id:motion,take.id:take]
+            doc.renderSettings.activeClipID = take.id
+            let plan = BlendSavePlan(doc,editableMotion:true)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+            let copy = try convert(BlendWriter(plan:plan).encode())
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let reopened = try XCTUnwrap(copy.clips[active])
+            XCTAssertEqual(reopened.action?.layers.first?.strips.first?.repeatFrameRate,strip.repeatFrameRate)
+            XCTAssertEqual(reopened.actionSamples(at:at(5)).map(\.tick),[imported ? at(1) : at(5)])
+        }
+    }
+
     func testTouchingNLAStripsPreserveTheLayerEndpointRule() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Join")
         let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)

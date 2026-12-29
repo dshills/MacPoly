@@ -242,7 +242,8 @@ private extension BlendRecord {
 
     func plainNothingStrip() throws -> Bool {
         let count = try float("repeat")
-        return try int("flag") & ~(1 | 2 | 512 | 2048) == 0 && short("type") == 0 &&
+        let clockFlag = archive.layoutDigest == BlendArchive.approvedLayout ? 0 : BlendArchive.compactRepeatClock
+        return try int("flag") & ~(1 | 2 | 512 | 2048 | clockFlag) == 0 && short("type") == 0 &&
             short("extendmode") == 2 && (1...4096).contains(count) && count.rounded() == count &&
             nested("fcurves").pointer("first") == 0 && nested("modifiers").pointer("first") == 0 &&
             nested("strips").pointer("first") == 0
@@ -582,6 +583,8 @@ extension BlendArchive {
     // Compact NlaTrack only. Older readers reject unknown flags instead of
     // silently assigning a shared endpoint to the wrong strip.
     static let compactPreferEndingStrip = 1 << 30
+    // Compact NlaStrip only. The rate itself is the saved scene rate.
+    static let compactRepeatClock = 1 << 30
 }
 
 private extension BlendArchive {
@@ -677,6 +680,18 @@ private extension BlendArchive {
                 document.clips[source.id] = source
                 var strip = ActionStrip(clip:source,start:from,end:to,repeats:Int(count),reversed:flags & 2048 != 0,
                                         mix:mixes[mode],blendIn:fadeIn,blendOut:fadeOut)
+                if upstream {
+                    // Do not infer an integer cycle from a rounded subframe
+                    // or an imprecise scale that only passed timing tolerance.
+                    if count > 1, !TimeClock.ticksPerSecond.isMultiple(of: Int64(fps)),
+                       start == start.rounded(), end == end.rounded(),
+                       (end-start).truncatingRemainder(dividingBy:count) == 0,
+                       end-start == (last-first)*scale*count {
+                        strip.repeatFrameRate = fps
+                    }
+                } else if flags & Self.compactRepeatClock != 0 {
+                    strip.repeatFrameRate = fps
+                }
                 strip.sourceStart = sourceStart
                 strip.sourceEnd = sourceEnd
                 if upstream && layer.strips.last?.end == from { layer.preferEndingStrip = true }

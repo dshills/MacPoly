@@ -55,6 +55,12 @@ The `JoinReplace`, `JoinAdd` and `JoinFade` probes use the same linear action tw
 
 **Split at Playhead** snaps a repeating strip to a cycle boundary. If the ending strip would play a different source time at that boundary, MacPoly refuses the whole selection. Leave the repeat intact or bake the motion first. The same check applies to MCP `animation_strips` with operation `split` and Python `scene.tools.animation_strips(operation="split", strips=ids, frame=frame)`.
 
+## When a repeat restarts
+
+A repeat inside a single Nothing strip restarts at the first source pose. Its final frame keeps the last pose. For example, `Repeat29` plays frames 1–5 twice over 1–9 at 29 fps. X at frames 1, 5 and 9 is 1, 1 and 5. In `Repeat29Reverse` the values are 5, 5 and 1. The `Repeat24` control uses the same forward motion at 24 fps.
+
+For rates with fractional ticks per frame, conversion saves the original frame rate on repeating strips with whole display-frame bounds, whole frames per cycle and exact scale timing. MacPoly rounds each restart once on that clock. A change to the scene rate leaves these absolute times intact. Moving an edge or a cycle off the original frame grid uses the usual tick timing. Restore the original frame rate or bake before exporting editable strips at another rate. Reconvert older projects from Blender to recover the original repeat clock.
+
 ## Delta transforms
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.
