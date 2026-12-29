@@ -47,7 +47,7 @@ typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTL
 
 /// Screen reflections only shade solid and alpha-tested surfaces.
 typealias SolidSurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
-                             cutout: any MTLRenderPipelineState)
+                                      cutout: any MTLRenderPipelineState)
 
 /// The surface shaders compiled with point colors, the anime look, copies that differ, light under water, wet ground, or several of these, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
@@ -99,7 +99,7 @@ final class PointColorPipelines: @unchecked Sendable {
     }
 
     private func start(_ kind: Kind, mirrors: Bool) throws -> Pending {
-        func functions(cutout: Bool, plain: Bool = false) throws -> Functions {
+        func functions(cutout: Bool, plain: Bool = false) -> () throws -> Functions {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = kind.stage, colors = kind.colors, drawn = kind.drawn && !plain
             var soft = kind.soft, varied = kind.varied, rippled = kind.rippled, plain = plain
@@ -117,15 +117,19 @@ final class PointColorPipelines: @unchecked Sendable {
             constants.setConstantValue(&rippled, type: .bool, index: 12)
             constants.setConstantValue(&wet, type: .bool, index: 13)
             let label = drawn ? "MacPoly.PBR.Anime" : varied && !colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
-            return (label, try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants),
-                    try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants))
+            let vertex = PendingFunction(library, "mesh_vertex_instanced", constants)
+            let fragment = PendingFunction(library, "pbr_fragment_instanced", constants)
+            return { (label, try vertex.value(), try fragment.value()) }
         }
-        let opaque = try pipeline(functions(cutout: false))
-        let mask = try functions(cutout: true)
-        let cutout = pipeline(mask)
-        // Keep the fast opaque path for simple materials in scenes that specialize all surfaces.
+        let base = functions(cutout: false)
+        let masked = functions(cutout: true)
         let simple = (kind.soft || kind.rippled || kind.wet || kind.softSun || kind.lamps) && !kind.colors
-        let plain = simple ? try pipeline(functions(cutout: false, plain: true)) : nil
+        let fast = simple ? functions(cutout: false, plain: true) : nil
+
+        let opaque = try pipeline(base())
+        let mask = try masked()
+        let cutout = pipeline(mask)
+        let plain = try fast.map { try pipeline($0()) }
         return Pending(opaque: opaque, plain: plain, cutout: cutout, mask: mask)
     }
 

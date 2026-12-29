@@ -190,24 +190,29 @@ public final class PipelineCatalog: @unchecked Sendable {
         var plain = false
         let meshConstants = MTLFunctionConstantValues()
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
-        let meshV = try loaded.library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
+        let meshVertex = PendingFunction(loaded.library, "mesh_vertex_instanced", meshConstants)
         pointColors = PointColorPipelines(library: loaded.library)
         glass = LiveGlass(library: loaded.library)
         clearShadows = ClearShadows(library: loaded.library)
         ink = InkPipelines(library: loaded.library)
         softShade = SoftShade(library: loaded.library)
         lightShafts = LightShafts(library: loaded.library)
-        func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLFunction {
+        func surfaceFunction(cutout: Bool, stage: Bool = false, simple: Bool = false) -> PendingFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&plain, type: .bool, index: 2)
             constants.setConstantValue(&simple, type: .bool, index: 4)
-            return try loaded.library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
+            return PendingFunction(loaded.library, "pbr_fragment_instanced", constants)
         }
-        let pbrF = try surfaceFunction(cutout: true)
-        let pbrOpaqueF = try surfaceFunction(cutout: false)
+        // Queue all six specializations before looking up the fixed shaders.
+        let opaque = surfaceFunction(cutout: false)
+        let simple = surfaceFunction(cutout: false, simple: true)
+        let mask = surfaceFunction(cutout: true)
+        let stageBase = surfaceFunction(cutout: false, stage: true)
+        let stageSimple = surfaceFunction(cutout: false, stage: true, simple: true)
+        let stageMask = surfaceFunction(cutout: true, stage: true)
         let wireV = try requireFunction("wireframe_vertex_instanced")
         let wireF = try requireFunction("wireframe_fragment")
         let sculptTintV = try requireFunction("sculpt_tint_vertex")
@@ -223,6 +228,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         let accumF = try requireFunction("accumulate_linear_fragment")
         let resolveF = try requireFunction("resolve_linear_to_srgb_fragment")
 
+        let meshV = try meshVertex.value()
         func surfacePipeline(_ label: String, _ fragment: any MTLFunction, blended: Bool = false) -> PendingPipeline {
             let desc = MTLRenderPipelineDescriptor()
             desc.label = label
@@ -244,13 +250,14 @@ public final class PipelineCatalog: @unchecked Sendable {
         }
         // PBR linear HDR pipelines: opaque, cut-out, and blended for X-ray and see-through materials. All start here and are collected
         // at the end, because they take far longer than everything in between.
-        let pbrOpaque = surfacePipeline("MacPoly.PBR.Opaque", pbrOpaqueF)
-        let pbrPlain = try surfacePipeline("MacPoly.PBR.Plain", surfaceFunction(cutout: false, simple: true))
+        let pbrOpaque = try surfacePipeline("MacPoly.PBR.Opaque", opaque.value())
+        let pbrPlain = try surfacePipeline("MacPoly.PBR.Plain", simple.value())
+        let pbrF = try mask.value()
         let pbrCutout = surfacePipeline("MacPoly.PBR.Cutout", pbrF)
         let pbrXRay = surfacePipeline("MacPoly.PBR.XRay", pbrF, blended: true)
-        let stageF = try surfaceFunction(cutout: true, stage: true)
-        let stageOpaque = try surfacePipeline("MacPoly.Stage.Opaque", surfaceFunction(cutout: false, stage: true))
-        let stagePlain = try surfacePipeline("MacPoly.Stage.Plain", surfaceFunction(cutout: false, stage: true, simple: true))
+        let stageOpaque = try surfacePipeline("MacPoly.Stage.Opaque", stageBase.value())
+        let stagePlain = try surfacePipeline("MacPoly.Stage.Plain", stageSimple.value())
+        let stageF = try stageMask.value()
         let stageCutout = surfacePipeline("MacPoly.Stage.Cutout", stageF)
         let stageBlended = surfacePipeline("MacPoly.Stage.Blended", stageF, blended: true)
 
