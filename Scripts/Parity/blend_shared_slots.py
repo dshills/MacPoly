@@ -18,8 +18,8 @@ def check(ok, detail):
 
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
-                "DeltaRotation": "OBRemotePanel"}
-BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation"}
+                "DeltaRotation": "OBRemotePanel", "KeyedDelta": "OBRemotePanel"}
+BLOCKED_GEOMETRY = {"LinkedMesh", "LinkedParent", "DeltaRotation", "KeyedDelta"}
 
 
 def blender(mode, root):
@@ -92,7 +92,7 @@ def blender(mode, root):
         bpy.ops.mesh.primitive_cube_add(size=1)
         anchor = bpy.context.object
         anchor.name, anchor.data.name = "Anchor", "LocalShape"
-        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation")
+        whole = mode in ("LinkedObject", "LinkedParent", "DeltaRotation", "KeyedDelta")
         with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
             if whole:
                 imported.objects = ["RemotePanel"]
@@ -112,6 +112,22 @@ def blender(mode, root):
         if mode in ("LinkedObject", "DeltaRotation"):
             anchor.rotation_mode = "QUATERNION" if mode == "DeltaRotation" else "XYZ"
             anchor.delta_rotation_quaternion = (0, 0, 0, 1)
+        if mode == "KeyedDelta":
+            anchor.rotation_mode = "QUATERNION"
+            for frame, value in [(1, (1, 0, 0, 0)), (9, (0, 0, 0, 1))]:
+                anchor.delta_rotation_quaternion = value
+                anchor.keyframe_insert(data_path="delta_rotation_quaternion", frame=frame)
+            bag = anchor.animation_data.action.layers[0].strips[0].channelbags[0]
+            for curve in bag.fcurves:
+                for point in curve.keyframe_points:
+                    point.interpolation = "LINEAR"
+            # A second slot in the very same action must not warn for Anchor.
+            animation = anchor.animation_data
+            assigned = animation.action_slot
+            animation.action_slot = animation.action.slots.new("OBJECT", "Unused")
+            anchor.keyframe_insert(data_path="delta_scale", index=0, frame=1)
+            animation.action_slot = assigned
+            bpy.context.scene.frame_set(1)
         save(mode)
         scene = load(mode)
         name = "LocalStand" if instance else ("RemotePanel" if whole else "LocalPanel")
@@ -128,6 +144,21 @@ def blender(mode, root):
             check(tuple(anchor.delta_rotation_quaternion) == (0, 0, 0, 1) and
                   direction == ((-1, 0, 0) if mode == "DeltaRotation" else (1, 0, 0)),
                   ("unexpected direction for local X", direction))
+        if mode == "KeyedDelta":
+            animation = anchor.animation_data
+            bags = animation.action.layers[0].strips[0].channelbags
+            check(len(bags) == 2 and bags[1].slot != animation.action_slot and
+                  bags[1].fcurves[0].data_path == "delta_scale", "missing unused delta scale control")
+            check(scene.frame_current == 1 and tuple(anchor.delta_rotation_quaternion) == (1, 0, 0, 0),
+                  "saved frame must be neutral")
+            # Normalizing the linearly interpolated (w, 0, 0, z) gives a
+            # Z rotation by twice atan2(z, w). Measure its effect on +X.
+            for frame in range(1, 10):
+                scene.frame_set(frame)
+                angle = 2 * math.atan2(frame - 1, 9 - frame)
+                direction = tuple(anchor.matrix_world.col[0][:3])
+                check(math.dist(direction, (math.cos(angle), math.sin(angle), 0)) < 1e-6, (frame, direction))
+            scene.frame_set(1)
         origin = (0, 0, 0)
         check(tuple(anchor.location) == origin and
               tuple(anchor.matrix_world.translation) == (offset if mode == "LinkedParent" else origin),
@@ -588,6 +619,9 @@ def check_library(reference, native, root):
 
 
 def geometry_warning(mode):
+    if mode == "KeyedDelta":
+        return ("Object “Anchor” has keyed delta quaternion rotation (delta_rotation_quaternion). "
+                "Bake delta transforms in Blender before conversion.")
     if mode == "DeltaRotation":
         return "Object “Anchor” uses delta quaternion rotation. Bake delta transforms in Blender before conversion."
     if mode == "LinkedParent":
@@ -605,8 +639,10 @@ def geometry_warning(mode):
 
 def check_geometry_losses(mode, losses):
     expected = [geometry_warning(mode)]
-    if mode in ("LinkedParent", "DeltaRotation"):
+    if mode in ("LinkedParent", "DeltaRotation", "KeyedDelta"):
         expected.append(geometry_warning("LinkedObject"))
+    if mode == "KeyedDelta":
+        expected.append(next(line for line in losses if line.startswith("Object transform actions ")))
     check(len(losses) == len(expected) + 1 and all(line in losses for line in expected)
           and any(line.startswith("Links remain external.") for line in losses), losses)
 
@@ -652,7 +688,7 @@ def check_geometry(reference, native, root):
                 check(read == inventory, "inventory changed after conversion")
                 converted = geometry_objects(package, mode)
             else:
-                native("convert", source, package, "--accept-losses", *options, code=3)
+                native("convert", source, package, "--accept-losses", *options, code=4 if mode == "KeyedDelta" else 3)
                 check(not package.exists(), f"published a broken {mode} project")
         check(source.read_bytes() == source_bytes and offline.read_bytes() == library_bytes and not library.exists(),
               "linked inputs changed")

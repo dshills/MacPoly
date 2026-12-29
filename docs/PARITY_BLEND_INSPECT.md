@@ -33,7 +33,9 @@ with macpoly.script("Check linked materials", needs=["tools.run"]) as scene:
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.
 
-The rotation mode determines which stored delta matters. For example, a half turn about Z stored as a delta quaternion reverses the local X axis in Quaternion mode. The same value has no effect in XYZ Euler mode. The inspector ignores dormant rotation channels.
+The rotation mode determines which stored delta matters. For example, a half turn about Z stored as a delta quaternion reverses the local X axis in Quaternion mode. The same value has no effect in XYZ Euler mode. The inspector ignores dormant static rotation channels.
+
+An assigned action can contain delta keys even when the saved frame looks neutral. For direct object actions and supported single Hold strips, the review names the object and the keyed property, such as `delta_rotation_quaternion`. An unused slot in the same action does not count. The converter rejects keyed deltas even if the current rotation mode ignores them. Bake active motion and remove unused delta curves from the assigned slot in your Blender copy. The named review covers actions with a single keyframe data block. Actions with multiple keyframe data blocks and layered NLA retain the general animation warning.
 
 ## Recovering linked materials
 
@@ -84,6 +86,7 @@ The [linked geometry cases](PARITY_BLEND.md#linked-objects-and-meshes) use a loc
 
 - In `LinkedObject.blend`, the source names RemotePanel from Palette.blend. With approval, the converted package contains only Anchor. This holds with and without library access.
 - In `DeltaRotation.blend`, the local Anchor uses the same saved delta quaternion as in `LinkedObject.blend`. Only the rotation mode changes. Blender reopens Anchor with its X axis pointing along −X instead of +X. Conversion stops and requests a bake for Anchor even with library access and loss approval.
+- In `KeyedDelta.blend`, Anchor starts at identity on frame 1. Its X axis points along +Y on frame 5 and −X on frame 9. The probe checks all nine directions against the angle `2 × atan2(frame − 1, 9 − frame)` for the linearly keyed quaternion. The review must identify Anchor’s keyed quaternion once and omit the delta scale in a separate unused slot. The approved CLI conversion still exits with code 4 for unsupported animation.
 - In `LinkedParent.blend`, the same Anchor is a child of RemotePanel. Its local origin is (0, 0, 0), but its world position in Blender is (1.25, −0.75, 2). Dropping the parent would move the cube. Inspection names both objects and Palette.blend and explains why conversion stops even with folder access. Make the parent local in Blender, save a new file and inspect it before converting.
 - In `LinkedCollection.blend`, LocalStand displays RemoteSet from Palette.blend. Blender’s evaluated scene shows RemotePanel as an instance, even though only the collection is listed as a linked resource in the file. The review names LocalStand, RemoteSet and Palette.blend. Approved conversion keeps Anchor and the empty LocalStand. The triangle and its custom normals stay in Blender.
 - In `LinkedMesh.blend`, the local object LocalPanel uses RemoteShape from Palette.blend. Approval and library access still leave conversion blocked. The message directs the user to make the mesh local in Blender.

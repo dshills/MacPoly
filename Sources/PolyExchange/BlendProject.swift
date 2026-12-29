@@ -62,6 +62,7 @@ public struct BlendProject {
         var resources = [BlendInventory.Resource](), tables = [String:Int]()
         var paths = [String:Binding](), losses = Set<String>()
         var linkedObjectCounts = [String:Int]()
+        var keyedDeltas = [Int:[Int:String]]()
         var owners = [Int:String]()
         var meshUsers = [UInt64:[Int]]()
         var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
@@ -219,6 +220,9 @@ public struct BlendProject {
                 let keys = try record.target("bezt"), label = try record.target("rna_path")
                 try BlendLimits.check(keys.count == record.int("totvert") && a.layouts[keys.schema].name == "BezTriple")
                 let channel = try a.string(label.start,label.length)
+                if BlendRecord.deltaChannels[channel] != nil {
+                    keyedDeltas[block.scope,default:[:]][record.offset] = channel
+                }
                 let axis = try record.int("array_index")
                 if let (bone,property) = BlendAxes.element(channel,"pose.bones") {
                     let plain = ["location","rotation_quaternion","rotation_euler","rotation_axis_angle"].contains(property)
@@ -314,6 +318,7 @@ public struct BlendProject {
         self.ramps = ramps
         losses.formUnion(try a.uvMapLosses(surfaces))
         losses.formUnion(try a.boneLosses())
+        losses.formUnion(a.keyedDeltaLosses(keyedDeltas,owners:owners))
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
         self.solidify = solidify
         self.bindings = paths

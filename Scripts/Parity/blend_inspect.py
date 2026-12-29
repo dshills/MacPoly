@@ -133,7 +133,7 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     if source.stem in BLOCKED_GEOMETRY:
         # Approval and folder access cannot localize geometry or bake transforms.
         call(probe, source, targets["Native"], code=1)
-        call(cli, "blend", "convert", source, targets["CLI"], *flags, code=3)
+        call(cli, "blend", "convert", source, targets["CLI"], *flags, code=4 if source.stem == "KeyedDelta" else 3)
         blocked, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
         require(blocked["isError"] and geometry_warning(source.stem) in blocked["content"][0]["text"], blocked)
         python("blocked")

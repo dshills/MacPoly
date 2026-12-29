@@ -169,7 +169,52 @@ struct BlendOpticalAction {
     let power: Bool
 }
 
+extension BlendRecord {
+    static let deltaChannels = ["delta_location":"location", "delta_scale":"scale",
+                                "delta_rotation_euler":"Euler rotation", "delta_rotation_quaternion":"quaternion rotation"]
+
+    func keyedDeltaRefusal(_ path:String) throws -> String? {
+        guard let channel = Self.deltaChannels[path] else { return nil }
+        let name = try nested("id").string("name").dropFirst(2)
+        return "Object “\(name)” has keyed delta \(channel) (\(path)). Bake delta transforms in Blender before conversion."
+    }
+}
+
 extension BlendArchive {
+    // An action can have unused slots and multiple users. Index each candidate
+    // once, then match only the slot actually bound to the local object.
+    // Leave unsupported action layouts inspectable for the generic review.
+    func keyedDeltaLosses(_ paths:[Int:[Int:String]], owners:[Int:String]) -> Set<String> {
+        guard !paths.isEmpty else { return [] }
+        var channels = [UInt64:[Int:Set<String>]]()
+        for (scope,curves) in paths where blocks.indices.contains(scope) {
+            let block = blocks[scope]
+            guard block.code == "AC", let action = try? record(block),
+                  let data = try? action.array("strip_keyframe_data_array","ActionStripKeyframeData").first,
+                  let bags = try? data.array("channelbag_array","ActionChannelBag",limit:4096) else { continue }
+            var remaining = BlendMotion.curveLimit, seen = Set<Int>()
+            for bag in bags {
+                // channelBag(handle:) uses the first matching slot. Charge
+                // the budget before following any potentially invalid pointers.
+                guard let slot = try? bag.int("slot_handle"), seen.insert(slot).inserted,
+                      let count = try? bag.int("fcurve_array_num"), count > 0, count <= remaining else { continue }
+                remaining -= count
+                guard let items = try? bag.array("fcurve_array","FCurve",limit:count) else { continue }
+                let found = Set(items.compactMap { curves[$0.offset] })
+                if !found.isEmpty { channels[block.address,default:[:]][slot] = found }
+            }
+        }
+        var losses = Set<String>()
+        for block in blocks where block.code == "OB" && owners[block.scope] != nil {
+            guard let object = try? record(block), let adt = try? record(object.target("adt")),
+                  let source = try? adt.objectAction(), let paths = channels[source.address]?[source.slot] else { continue }
+            for path in paths {
+                if let warning = try? object.keyedDeltaRefusal(path) { losses.insert(warning) }
+            }
+        }
+        return losses
+    }
+
     func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
                        shapes:[(ObjectID,BlendRecord)], optics:[BlendOpticalAction], document:inout DocumentSnapshot) throws {
         let render = try scene.nested("r"), fps = try render.short("frs_sec")
@@ -251,6 +296,9 @@ extension BlendArchive {
                         }
                         properties.curves.append(curve.property(clip:clip,path:.init(id.rawValue,.constraintInfluence,element:item.id),sign:1))
                         continue
+                    }
+                    if let reason = try object.keyedDeltaRefusal(curve.path) {
+                        throw ExchangeError.unsupportedFeature(reason)
                     }
                     throw ExchangeError.unsupportedFeature("Bake unsupported object action channel \(curve.path) before conversion.")
                 }

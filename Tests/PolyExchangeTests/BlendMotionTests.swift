@@ -263,6 +263,52 @@ final class BlendMotionTests: XCTestCase {
         clip.name = "unused"
     }
 
+    func testKeyedDeltasIdentifyOnlyAssignedObjectChannelsAtANeutralFrame() throws {
+        let plan = BlendSavePlan(source().0)
+        for (path,label) in [("delta_location","location"),("delta_scale","scale"),
+                             ("delta_rotation_euler","Euler rotation"),("delta_rotation_quaternion","quaternion rotation")] {
+            let writer = BlendWriter(plan:plan)
+            let neutral = path == "delta_scale" ? 1.0 : 0.0
+            let curve = BlendCurve(path:path,axis:1,keys:[.init(0,neutral,.linear),.init(30,2,.linear)])
+            // Every action in the compact writer reuses the same DATA addresses.
+            // Nothing about this spare action should affect another slot.
+            try writer.action(name:"Unused",address:9_200_001,curves:[curve],spare:true)
+            let bytes = try writer.encode()
+            let source = URL(fileURLWithPath:"Swing.blend")
+            let spare = try BlendProject(source:source,data:bytes)
+            XCTAssertFalse(spare.inventory.conversionLosses.contains { $0.contains("keyed delta") })
+            XCTAssertNoThrow(try spare.convert(acceptLosses:true))
+
+            let archive = spare.archive
+            let block = try XCTUnwrap(archive.blocks.first { block in
+                block.code == "OB" && (try? archive.record(block).nested("id").string("name")) == "OBChild"
+            })
+            let animation = try archive.record(archive.record(block).target("adt"))
+            let start = try animation.field("action",size:8)
+            var assigned = bytes, address = Data()
+            address.blendInt(9_200_001,8)
+            assigned.replaceSubrange(start..<(start+8),with:address)
+            let project = try BlendProject(source:source,data:assigned)
+            let warning = "Object “Child” has keyed delta \(label) (\(path)). Bake delta transforms in Blender before conversion."
+            XCTAssertEqual(project.inventory.conversionLosses.filter { $0.contains("keyed delta") },[warning])
+            // Unsupported multi-strip layouts remain inspectable without
+            // attributing any one strip's keys to this object.
+            let action = try archive.record(archive.target(9_200_001,scope:-1))
+            var unsupported = assigned
+            unsupported[try action.field("strip_keyframe_data_array_num")] = 2
+            let multi = try BlendProject(source:source,data:unsupported)
+            XCTAssertFalse(multi.inventory.conversionLosses.contains { $0.contains("keyed delta") })
+            XCTAssertTrue(multi.inventory.conversionLosses.contains { $0.contains("Object transform actions") })
+            XCTAssertThrowsError(try multi.convert(acceptLosses:true))
+
+            XCTAssertThrowsError(try project.convert()) { XCTAssertTrue($0.localizedDescription.contains(warning)) }
+            XCTAssertThrowsError(try project.convert(acceptLosses:true)) { error in
+                guard case ExchangeError.unsupportedFeature(let reason) = error else { return XCTFail("Expected bake refusal") }
+                XCTAssertEqual(reason,warning)
+            }
+        }
+    }
+
     func testDamagedActionArraysAndUnsupportedEffectsAreRefused() throws {
         let bytes = try BlendWriter(plan:.init(source().0)).encode()
         let archive = try BlendArchive(bytes)
