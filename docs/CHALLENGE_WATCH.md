@@ -35,3 +35,28 @@ Swapping the near and far images in disposable copies while matching the byte co
 Add `--saved-camera` to both the render and replay commands for a five-frame check. The probe saves a disposable copy via `camera_edit` and `scene_save` with the same f/2.8 and 4.9 m settings as the central dial test. A fresh MCP session opens the copy and calls `render_frame` with neither lens override. Its reported lens must match the camera and its decoded pixels must match the explicit override exactly. The regular path-traced frame receipt uses the evaluated camera, preserving each per-picture override independently.
 
 On the M1 mini before the correction, a separate 640 × 360 test using the recipe's precise 4.907331250282581 m focus reproduced the override image byte for byte while reporting a pinhole and 6 m. The tracked source example remains unchanged.
+
+## Neutral metal comparison with Cycles
+
+This separate control uses a sharp camera, neutral metal across the scene and a black world. Keep the original `pair-Watch` directory produced by [challenge_controls.py](../Scripts/Parity/challenge_controls.py). The [surface analysis](../Scripts/Parity/challenge_watch_regions.py) reads its four existing linear EXRs, receipts and geometry. Run it with Blender’s bundled Python and NumPy. It never launches Blender or renders a frame.
+
+```sh
+python=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$python" -B Scripts/Parity/challenge_watch_regions.py /path/to/pair-Watch > .build/watch-regions.json
+```
+
+On the isolated M4 Pro run, each engine produced two 800 × 560 frames at 256 samples per pixel. Cycles used seeds 6041 and 6042. MacPoly used sample starts 0 and 8192. Relative RMS between the pair means was 2.838%. The estimated repeatable component was **1.116% relative RMS**, or **15.47% of the squared gap**. The MacPoly mean exceeded Cycles by 0.835%.
+
+For each channel, subtract one quarter of the sum of the two within-engine squared differences from the squared difference of the engine means. This equals the average product of the two MacPoly-minus-Cycles differences over both pairings. The estimate assumes independent errors between runs. Correlated sampling can skew it. Two pairs cannot establish convergence. Retain negative regional estimates when summing. Each split bias below divides the mean linear RGB difference by the region’s mean across both Cycles samples.
+
+| Visible surface | Pixels | Split 1 bias | Split 2 bias | Share of repeatable squared gap |
+| --- | ---: | ---: | ---: | ---: |
+| Chapter ring | 32,771 | +2.32% | +2.36% | 23.17% |
+| Titanium bezel | 99,546 | +0.59% | +0.57% | 19.98% |
+| Studio backdrop | 155,875 | +0.43% | +0.45% | 19.43% |
+| Loupe | 17,896 | +2.61% | +2.53% | 10.80% |
+| Winding crown | 5,636 | −1.26% | −1.62% | 2.12% |
+
+The probe projects 119,423 triangles to pixel centers with perspective-correct depth. Median distance error against both MacPoly depth passes was below 0.000022 m. Silhouettes can mix surfaces within one pixel. Even keeping only pixels whose 5 × 5 neighborhood belongs to the chapter ring, the mean difference is +2.12%. Opposite signs on the ring and crown argue against a uniform exposure correction.
+
+**Next measurement.** Both splits independently ranked the 32 × 32 patch starting at (576, 192) highest by absolute mean RGB difference. Coordinates start at the top left. Ranking uses only complete grid cells, excluding the bottom 16 rows. The patch contains 729 chapter ring and 246 bezel pixels. Split biases are +9.27% and +8.52%. No ideal mirror direction there intersects a facing area light rectangle. This check uses interpolated normals and ignores occlusion. Rough reflections can still reach the lights. Compare direct-only and full transport on this patch at higher samples before changing shading. These controls do not establish which engine is correct or measure the original materials, focus blur or denoiser.
