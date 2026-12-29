@@ -15,15 +15,19 @@ extension BlendRecord {
         return result
     }
 
+    func hasStaticInputs() throws -> Bool {
+        try layout.fields["adt"] == nil || pointer("adt") == 0
+    }
+
     /// Only the linked material output is considered. Retain direct numeric
     /// inputs and one-level reusable scalar groups on the Principled surface.
-    func surface() throws -> ShaderNodeGraph? {
+    func surface() throws -> (graph: ShaderNodeGraph, scalars: [UInt64:Double])? {
         guard try pointer("nodetree") != 0 else { return nil }
         let tree = try archive.record(target("nodetree"))
-        guard tree.layout.name == "bNodeTree" else { return nil }
+        guard tree.layout.name == "bNodeTree", try hasStaticInputs(), try tree.hasStaticInputs() else { return nil }
         let links = try tree.list("links",expected:"bNodeLink")
         var root: BlendRecord?, destination: UInt64?
-        for (_,link) in links {
+        for (_,link) in links where try link.int("flag") & 16 == 0 {
             let to = try archive.record(link.target("tonode"))
             guard try to.string("idname") == "ShaderNodeOutputMaterial",
                   try archive.record(link.target("tosock")).string("name") == "Surface" else { continue }
@@ -34,28 +38,35 @@ extension BlendRecord {
         }
         guard let root, let destination else { return nil }
         var bindings = [UInt64:BlendRecord]()
-        for (_,link) in links where try link.pointer("tonode") == destination {
+        for (_,link) in links where try link.int("flag") & 16 == 0 && link.pointer("tonode") == destination {
             bindings[try link.pointer("tosock")] = link
         }
         let known = ["Base Color":"color","Roughness":"roughness","Metallic":"metallic","Alpha":"opacity"]
-        var nodes = [MaterialNode](), groups = [MaterialGroup]()
+        var nodes = [MaterialNode](), groups = [MaterialGroup](), scalars = [UInt64:Double]()
         for (address,socket) in try root.list("inputs",expected:"bNodeSocket") {
             guard let key = known[try socket.string("name")] else { continue }
             if let link = bindings[address] {
                 let group = try archive.record(link.target("fromnode"))
-                guard key != "color", try group.string("idname") == "ShaderNodeGroup" else { return nil }
+                guard key != "color", try group.string("idname") == "ShaderNodeGroup",
+                      try group.int("flag") & 512 == 0 else { return nil }
                 let ref = try group.pointer("id")
                 guard let idx = archive.addresses[.init(scope:-1,address:ref)] else { return nil }
                 let definition = try archive.record(archive.blocks[idx])
-                guard definition.layout.name == "bNodeTree" else { return nil }
+                guard definition.layout.name == "bNodeTree", try definition.hasStaticInputs(),
+                      try definition.nested("id").pointer("lib") == 0,
+                      try definition.nested("id").pointer("override_library") == 0 else { return nil }
                 let groupLinks = try definition.list("links",expected:"bNodeLink")
                 guard groupLinks.count == 1, let edge = groupLinks.first?.1 else { return nil }
                 let valueNode = try archive.record(edge.target("fromnode"))
                 let outputNode = try archive.record(edge.target("tonode"))
-                guard try outputNode.string("idname") == "NodeGroupOutput",
+                guard try edge.int("flag") & 16 == 0, try valueNode.int("flag") & 512 == 0,
+                      try outputNode.string("idname") == "NodeGroupOutput", try outputNode.int("flag") & 64 != 0,
+                      try archive.record(edge.target("tosock")).string("identifier") ==
+                          archive.record(link.target("fromsock")).string("identifier"),
                       try valueNode.string("idname") == "ShaderNodeValue" else { return nil }
                 let source = try archive.record(edge.target("fromsock"))
                 let value = try archive.record(source.target("default_value")).float("value")
+                scalars[address] = value
                 let label = String(try definition.nested("id").string("name").dropFirst(2))
                 let id = "group-\(idx)"
                 if !groups.contains(where: { $0.id == id }) {
@@ -67,17 +78,18 @@ extension BlendRecord {
                 let value = try archive.record(socket.target("default_value"))
                 if key == "color" {
                     let start = try value.field("value",size:16)
-                    let c = try SIMD4(archive.float(start),archive.float(start+4),archive.float(start+8),archive.float(start+12))
+                    // The separate Alpha socket alone controls Principled coverage.
+                    let c = try SIMD4(archive.float(start),archive.float(start+4),archive.float(start+8),1)
                     nodes.append(.init(key,.constant,value:.color(c)))
                 } else { nodes.append(try .init(key,.constant,value:.float(value.float("value")))) }
             }
         }
-        guard nodes.count == known.count else { return nil }
+        guard nodes.count == known.count, !groups.isEmpty else { return nil }
         nodes.append(.init("surface",.principled,inputs:["color":"color","metallic":"metallic",
                                                         "roughness":"roughness","opacity":"opacity"]))
         let program = MaterialProgram(nodes:nodes,groups:groups,output:"surface")
         _ = try program.lower()
-        return try .init(name:String(nested("id").string("name").dropFirst(2)),program:program)
+        return try (.init(name:String(nested("id").string("name").dropFirst(2)),program:program),scalars)
     }
 }
 

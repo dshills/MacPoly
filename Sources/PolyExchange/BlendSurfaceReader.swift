@@ -27,13 +27,10 @@ extension BlendRecord {
         let unsupported = ExchangeError.unsupportedFeature(
             "Linked material \(name) requires static factors or a single constant Principled surface.")
         // Compact libraries written by MacPoly omit animation fields.
-        func isStatic(_ record: BlendRecord) throws -> Bool {
-            try record.layout.fields["adt"] == nil || record.pointer("adt") == 0
-        }
-        guard layout.name == "Material", try isStatic(self) else { throw unsupported }
+        guard layout.name == "Material", try hasStaticInputs() else { throw unsupported }
         if try pointer("nodetree") != 0 {
             let tree = try archive.record(target("nodetree"))
-            guard tree.layout.name == "bNodeTree", try isStatic(tree),
+            guard tree.layout.name == "bNodeTree", try tree.hasStaticInputs(),
                   try tree.list("links",expected:"bNodeLink").count == 1 else { throw unsupported }
         }
         let surface = try BlendSurfaceRecord(self)
@@ -74,12 +71,22 @@ struct BlendSurfaceRecord {
             losses.append("Material \(material.name): its output is not a single Principled BSDF. Viewport factors transfer.")
             return
         }
-        if try root.usesGroups(), let program = try record.surface() {
-            material.shaderGraph = program
+        let grouped = try root.usesGroups() ? record.surface() : nil
+        graph.scalarGroups = grouped?.scalars ?? [:]
+        try read(root,graph,blended:blended)
+        if let grouped { retainGroupIfEquivalent(grouped.graph) }
+        planPacking(record.archive)
+    }
+
+    // MaterialIR resolves the four-input Principled program over the stored
+    // factors, resetting these other terms to its closure defaults.
+    mutating func retainGroupIfEquivalent(_ program: ShaderNodeGraph) {
+        guard material.transmissionFactor == 0, material.ior == 1.5, material.emissiveFactor == .zero,
+              emission == nil, material.anisotropy == 0, material.subsurfaceFactor == 0 else {
+            lose("Scalar groups become constant values to preserve the other Principled inputs.")
             return
         }
-        try read(root,graph,blended:blended)
-        planPacking(record.archive)
+        material.shaderGraph = program
     }
 
     private mutating func lose(_ text: String) { losses.append("Material \(material.name): \(text)") }
@@ -294,6 +301,7 @@ extension BlendSurfaceRecord {
         private var links = [UInt64:BlendRecord]()
         private var outputs = [BlendRecord]()
         var notes = [String:String]()
+        var scalarGroups = [UInt64:Double]()
 
         init(_ tree: BlendRecord) throws {
             archive = tree.archive
@@ -404,6 +412,9 @@ extension BlendSurfaceRecord {
             guard let (node,output) = socket.source else { return (nil,try socket.float()) }
             try usable(node)
             switch node.idname {
+            case "ShaderNodeGroup":
+                guard let value = scalarGroups[socket.address] else { throw node.unsupported() }
+                return (nil,value)
             case "ShaderNodeMath":
                 guard try node.record.short("custom1") == BlendMathNode.multiply.rawValue, try node.record.short("custom2") & 1 == 0,
                       let (rest,factor) = try constantMath(node) else { throw node.unsupported() }
