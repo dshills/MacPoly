@@ -5,7 +5,7 @@ A shot is ready when it survives editing, reopen, rendering and delivery for its
 | Challenge | Reproduced | Next acceptance test |
 | --- | --- | --- |
 | [Hypercar in motion](CHALLENGE_CAR.md) | Blender 5.3 received all 39 meshes. All 200 wheel and brake transforms per reader matched the analytic motion. GLB now requires approval to drop the carbon weave and intake pattern. | Bake every affected part, check the delivered reflections in motion and compare a revised shot after a return trip. |
-| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The saved-camera receipt was corrected on M4. Recheck the fix on M1, then verify the other clients and an animated transition. |
+| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The saved-camera receipt passed on M4 and M1. Verify the native UI, scripting and an animated transition. |
 | [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | Resolve repeatability below, then compare converged daylight and lamp-only renders with matched scene materials. |
 | [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the independent terrain test. Growth, partial realization and undo survived the workflow. Release evaluated one million nested placements and refused 1,001,000. | Measure interactive frame times and peak GPU memory while editing and scrubbing, then deliver a real scene to a second application. |
 | [Mira character motion](CHALLENGE_CHARACTER.md) | After Blender save and reopen, 8,778 joint positions and 3,144 sampled hair and skirt points stayed within 0.001 mm of the source. A deliberate 10 mm error failed. | Review deformations over time, contacts, shading and an edited return trip. This generated fixture uses mesh hair. |
@@ -14,7 +14,9 @@ The four workstreams now share these shots. Rendering checks quality and repeata
 
 ## Evidence boundaries
 
-The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The Watch receipt correction on `02eb59db8` passed all four focused camera tests. The five before/after PNG pairs were byte-identical and the saved-camera receipt now agrees with the explicit settings. The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
+The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The Watch receipt correction on `02eb59db8` passed all four focused camera tests. The five before/after PNG pairs were byte-identical and the saved-camera receipt now agrees with the explicit settings. The M1 mini Release retest on `3c862665e` confirmed f/2.8 at 4.907331250282581 m after reopen. Its saved-camera, explicit-override and pre-fix 640 × 360 PNGs were byte-identical. The original package was unchanged.
+
+The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
 
 One M4 Pro Release library run measured 7.97 ms to evaluate 100,000 nested instances, 8.30 ms to edit the crown and 1.95 ms for bark. One million took 61.56 ms with 351,584,256 peak resident bytes for the process. This is a CPU evaluation measurement. It excludes drawing, interactive latency and export.
 
