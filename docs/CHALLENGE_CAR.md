@@ -45,4 +45,22 @@ The [offline reader](../Scripts/Parity/challenge_car_bake_blender.py) matches th
 
 On `558da3c45`, Debug on M4 Pro took 8.52 s to unwrap, bake and save, then 2.10 s to reopen and export. Blender 5.3.0 took 0.72 s to import the 8,247,952-byte GLB. A second run took 10.36 s, 0.86 s and 0.21 s respectively and produced a byte-identical GLB. Both runs used the same CLI under varying background load. All 39 mesh objects arrived. Three texture sets carried eight images, six at 1024 × 1024 and two at 128 × 128. The 10,220 patterned triangles sampled 51 to 66 distinct RGB values per part and source material.
 
-This delivery retains motion and varied surface textures at the tested scale. The five area lights and environment still need reconstruction. Scaling the baked parts stretches their patterns. The probe does not establish equivalent shading under relighting or judge the weave at close range.
+This delivery retains motion and varied surface textures at the tested scale. The GLB alone still omits the five area lights and environment. Scaling the baked parts stretches their patterns. The probe does not establish equivalent shading under relighting or judge the weave at close range.
+
+## Lit Blender delivery
+
+The [lighting driver](../Scripts/Parity/challenge_car_lights.py) combines the baked car with the light and world settings from the tracked Hypercar example. Run it after the full-car delivery with a fresh output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_car_lights.py .build/car-bake/Roll.glb .build/car-lit
+```
+
+Open `Roll.blend` for the editable five-panel setup with eight packed textures and frames 0–24 at 24 fps. The [Blender script](../Scripts/Parity/challenge_car_lights_blender.py) reopens it offline in a fresh process, checks all light transforms, camera pose and framing, mesh count and quarter turns on the four wheels. It renders `Preview.png` at 640 × 360 with 24 CPU Cycles samples and CPU denoising. Those preview settings apply only after reopening. The saved project remains 1920 × 1080.
+
+This particular package uses the [CPU tracer’s](../Sources/PolyMetal/CPUPathTracer.swift) uncalibrated light units. Each panel emits the authored intensity per square meter. Normalized rectangular lights in Blender use power equal to π × width × height × intensity. The uniform studio world has no HDR image to rotate. Camera rays see the full background color and indirect rays see one tenth.
+
+The independent check isolates a copy of each reopened lamp above a white diffuse card at 5 m. It compares scene-linear RGB against intensity times the projected solid angle of the rectangle divided by π. Each measurement averages a 4 × 4 EXR at 1024 samples per pixel without denoising. The maximum permitted channel error is 0.5%. Camera and mirror probes check the world separately within 0.1%.
+
+On `9382d5690` with Blender 5.3.0, the largest light transform column error was 5.59 × 10⁻⁷. The worst panel channel differed by 0.085%. Using the overhead intensity directly as watts in a negative control underlit the card by 95.79%. The run took 1.12 s to create the file and 9.89 s to reopen, preview and verify, including process starts. See `report.json` for measurements and input hashes.
+
+This reconstructs one known setup using the native source. A standalone GLB has insufficient data to recover these lights. Native postprocessing such as bloom and vignette is not reproduced. The measurements do not establish agreement for the full rendered image or for calibrated light units.
