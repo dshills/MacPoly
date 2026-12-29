@@ -275,7 +275,14 @@ public final class MetalPathTracer: @unchecked Sendable {
     private let dummyBLAS: any MTLAccelerationStructure
     private let dummyTLAS: any MTLAccelerationStructure
 
+    // Retain the identity of exactly one immutable set of positions, indices
+    // and submesh ranges without pinning its BLAS or buffers after eviction.
+    private final class OverlapGeometry: Sendable, Equatable {
+        static func == (lhs: OverlapGeometry, rhs: OverlapGeometry) -> Bool { lhs === rhs }
+    }
+
     private struct CachedBLASEntry: @unchecked Sendable {
+        let geometry = OverlapGeometry()
         let blas: any MTLAccelerationStructure
         let submeshes: [GPUSubmeshRange]
         let vertices: [PTVertex]
@@ -303,16 +310,22 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
     private let packedGeometry = OSAllocatedUnfairLock<PackedGeometry?>(initialState: nil)
 
-    private struct OverlapCacheKey: Equatable, Sendable {
-        let sceneIdentity: UUID
-        let forRender: Bool
-        let submeshCount: Int
+    private struct OverlapHost: Equatable, Sendable {
+        let geometry: OverlapGeometry
+        let ranges: [GPUSubmeshRange]
+        let placements: [simd_float4x4]
+    }
+    private enum OverlapCacheKey: Equatable, Sendable {
+        case spatial([OverlapHost])
+        case packet(UUID)
     }
     private struct OverlapCacheState: Sendable {
         var key: OverlapCacheKey?
         var marks: [[UInt32]] = []
+        var searches = 0
     }
     private let overlapCache = OSAllocatedUnfairLock(initialState: OverlapCacheState())
+    var overlapSearchCount: Int { overlapCache.withLock { $0.searches } }
 
     private struct CachedSceneKey: Equatable, Sendable {
         let packetIdentity: UUID
@@ -1894,9 +1907,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
 
         var pendingBLAS: [(key: String, entry: CachedBLASEntry, descriptor: MTLPrimitiveAccelerationStructureDescriptor, scratch: any MTLBuffer)] = []
+        // One ordered entry per visible host. Bound retained placement matrices
+        // to 1 MiB and use only packet-local reuse for crowds and incomplete input.
+        var overlapHosts: [OverlapHost]? = forRender && capacity <= 16_384 ? [] : nil
         for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
-            guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
-            guard let blasEntry = try cachedOrPrepareBLAS(for: evalMesh, pending: &pendingBLAS) else { continue }
+            guard let evalMesh = packet.meshes[instance.contentKey],
+                  let blasEntry = try cachedOrPrepareBLAS(for: evalMesh, pending: &pendingBLAS) else {
+                overlapHosts = nil
+                continue
+            }
 
             let meshHash = evalMesh.renderCacheKey
             let blasIndex: Int
@@ -1920,6 +1939,28 @@ public final class MetalPathTracer: @unchecked Sendable {
                 meshOffsetsByHash[meshHash] = meshOffsets
             }
 
+            // The search bins depend on camera-relative Float coordinates, even
+            // when reprojection preserves sceneIdentity. Share the exact same
+            // products between the key and every material range of this host.
+            var models: [simd_float4x4] = []
+            if forRender {
+                models = placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]
+                if overlapHosts != nil {
+                    if isParticles || meshOffsets.submeshes.isEmpty ||
+                        flatSubmeshes.count + meshOffsets.submeshes.count > 4096 ||
+                        !models.allSatisfy({ m in
+                            (0..<4).allSatisfy { all(abs(m[$0]) .<= Float.greatestFiniteMagnitude) }
+                        }) || !meshOffsets.submeshes.allSatisfy({ range in
+                            range.indexOffset >= 0 && range.indexCount > 0 && range.indexCount.isMultiple(of: 3) &&
+                            range.indexOffset <= blasEntry.indices.count - range.indexCount
+                        }) {
+                        overlapHosts = nil
+                    } else {
+                        overlapHosts?.append(OverlapHost(geometry: blasEntry.geometry, ranges: meshOffsets.submeshes,
+                                                         placements: models))
+                    }
+                }
+            }
             let submeshBaseIndex = UInt32(flatSubmeshes.count)
             for sm in meshOffsets.submeshes {
                 let matIdx = materialIndex(for: instance, slot: sm.materialSlot, mesh: blasEntry)
@@ -1934,7 +1975,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
                     surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
-                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
+                                          placements: models, isCrowd: isParticles))
                 }
             }
 
@@ -2012,7 +2053,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
 
         if forRender {
-            let cacheKey = OverlapCacheKey(sceneIdentity: packet.sceneIdentity, forRender: forRender, submeshCount: flatSubmeshes.count)
+            let cacheKey = overlapHosts.map(OverlapCacheKey.spatial) ?? .packet(packet.packetIdentity)
             let cachedMarks: [[UInt32]] = overlapCache.withLock { state in
                 if state.key == cacheKey { return state.marks }
                 return []
@@ -2023,6 +2064,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             } else {
                 computedMarks = OverlappingSurfaces.transportMarks(surfaces)
                 overlapCache.withLock { state in
+                    state.searches += 1
                     state.key = cacheKey
                     state.marks = computedMarks
                 }
