@@ -2,6 +2,50 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## Geometry reuse and exact replay
+
+The M4 Pro native Quick Render panel at `bbedff33b` ran two passes in opposite orders with app shader preparation enabled. The references are the prepared runs in [Integrated panel and pose checks](#integrated-panel-and-pose-checks). Each median covers 14 settled commands. First drafts are two individual panel openings. All durations are in milliseconds. The test polls for available images every 5 ms.
+
+| Project | First drafts | Command | Edit to draft | Edit to refined, previous | Edit to refined, current | Overlap searches in six states |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Watch | 466 / 442 | 2.6 | 66.8 | 1955.6 | 1083.8 | 1 |
+| Lounge | 1741 / 1098 | 2.7 | 70.4 | 2831.5 | 1129.6 | 1 |
+| Hypercar | 358 / 322 | 1.8 | 65.3 | 1765.6 | 1750.7 | 6 |
+| Autumn Island | 544 / 418 | 3.0 | 40.6 | 425.6 | 449.4 | 6 |
+| Mira | 7510 / 1518 | 13.9 | 73.4 | 317.4 | 327.5 | 6 |
+
+Lighting and focal length changes can reuse the spatial overlap search. The renderer checks ordered mesh identities, submesh ranges and camera-relative transforms. Translation that changes those transforms, geometry changes and crowds still require new searches on fresh packets. After the initial load, alternating Watch and Lounge states took 2.3–4.5 ms for Watch and 4.3–8.0 ms for Lounge to prepare geometry and other scene data in the isolated probe. This excludes evaluation and drawing. Timings include uncontrolled shader cache and machine load effects. Autumn and Mira were slightly slower to refine. These runs do not establish a general speedup.
+
+A repeated-packet check isolated variation in the wavefront rendering path. Before the correction, repeated renders produced two different Watch images, four Lounge images and seven Hypercar images. Shadow contributions for each path now accumulate in emission order. The shadow entry remains 48 bytes. Scene preparation also avoids caching partially packed geometry after a refused upload.
+
+A disposable ten-light Lounge stress case split each window source into four quarter-power copies with 0.25-unit spacing along X. The older Debug host ran the old, current, current and old Metal sources in order. The old shader produced six images in 16 attempts. The current shader produced one in 16 and every pixel value appeared at that location in an older image. Across six warm same-packet renders per shader, medians were 868.5 and 875.5 ms respectively. This 0.8% difference is smaller than within-run variation. Larger workloads still need measurement.
+
+All 90 native frames had identical decoded RGBA within their ten scene states across both runs. Undo and redo failures fell from 20/60 to 0/60. Each of ten 21-command bursts settled on the correct original, compared with 6/10 previously. An independent comparison found every new RGBA value at the same pixel in a prior image of that state. Hypercar combined previously observed values into a new whole image. These tests establish repeatability on this workload. They do not establish physical accuracy or agreement with Blender.
+
+A third pass on `e6213b462` after the denoised checkpoint change brought the total to 135/135 exact captures in ten states. All 15 rapid sequences ended correctly after 315 commands. The third pass took 1152 ms to refine Watch and 1165 ms for Lounge at the median. Three repeats per mode on the original Watch, Lounge and Hypercar shots gave 27 exact hardware renders. The reused and fresh packets shared one reference per scene. The row control used its own reference.
+
+### First draft and refinement
+
+The first raster pass now requests the combined lighting variant before building fallback variants. A separate startup-only probe at `e6213b462` found the shared raster catalog ready before panel open on 9 of 10 runs. Across those nine, panel-to-draft time ranged from 185 to 937 ms. Mira took 883 and 937 ms after spending another 1035 and 1053 ms before panel open. A Debug control delayed shared shaders 1.5 s. The first readiness observation was 1.56 s after benchmark entry. All 11 refined frames matched the native references. Shared catalog readiness excludes specialized pipelines and scene setup. The 7.51 s Mira outlier above remains unexplained.
+
+An isolated timing copy of the draft worker reproduced the real worker's decoded draft for every project. In one fresh Mira process evaluation used 206.4 ms, backend setup 1.2 ms and the render call 1592.2 ms. The same request with the same worker then spent 2.5, 0.0 and 53.9 ms respectively. The render call includes scene-specific shader work, uploads, drawing and encoding. It is the next place to isolate startup costs.
+
+### Recovery and independent controls
+
+The render revision changed for sequence and EXR recovery. The denoised tile suffix also advanced to `-film-v3` because the small calibration render can use wavefront tracing. This prevents a restart from combining tiles calibrated under different accumulation orders. Direct Metal and temporal checkpoint rejection tests cover older filtered tiles.
+
+The M4 Pro Release CLI at `e6213b462` (SHA-256 prefix `4ad0e7bbc30a`) decoded identically to the earlier Release results for all 35 PNGs. All five revisions rejected stale tiles, and each restart used six tiles. Timings below are launch to exit for the edited 768 × 432 preview with four samples, four bounces and default denoising. The first three launches use no checkpoints. Each takes place after an original render. The Lounge spread remains substantial.
+
+| Project | Three launches (ms) | Median (ms) | Cached restart (ms) |
+| --- | ---: | ---: | ---: |
+| Watch | 386 / 494 / 339 | 386 | 139 |
+| Lounge | 6956 / 1088 / 374 | 1088 | 130 |
+| Hypercar | 403 / 534 / 329 | 403 | 138 |
+| Autumn Island | 400 / 376 / 352 | 376 | 110 |
+| Mira | 996 / 307 / 291 | 307 | 265 |
+
+The M1 mini stayed on retained Release `f86d61e6…`. Three original → edited → original cycles per project gave 18/18 exact Watch and Lounge references. First tiles took 262–298 ms and 322–329 ms respectively. Edited previews finished in median times of 1424 and 1807 ms. Both invalid edit values were refused and all 136 original package file hashes survived. This exercises a different revision on the mini.
+
 ## Results from the first five projects
 
 The M4 Pro used application code at `ec4dcd8d5`, the Release CLI with SHA-256 prefix `32bb8036cc8b` and shader `40632cbc59c0`. The native host used the Debug app library built with the same editor and rendering code before the CLI-only staging change. The native [Quick Render test](../Scripts/Parity/workflow_preview.swift) uses a nonactivating SwiftUI panel. It sends real editor commands, polls every 5 ms for a replacement draft and a completed refined image, writes a disposable copy and checks the reopened semantic hash. The panel keeps the scene open. API automation and a Release CLI process have different costs.
@@ -16,7 +60,7 @@ The M4 Pro used application code at `ec4dcd8d5`, the Release CLI with SHA-256 pr
 
 Native times are medians of 14 changes per project. Each session opens a separate host process, applies one prepared revision and runs three undo/redo pairs. Two runs reverse the order within the Watch/Lounge and Hypercar/Autumn/Mira groups. Durations start just before the command. They include the command in both preview columns. Draft availability excludes the initial load. The first Watch draft took 6.328 s and 0.458 s in the two sessions. The first Mira draft took 5.418 s and 0.624 s. These are observed startups, without forced cache eviction. The app's refinement delay is included. Mira command medians were 137.8 and 138.5 ms. Profile its editor work and the first preview separately in an optimized app before changing renderer settings.
 
-The native [independent replay check](../Scripts/Parity/workflow_replay.py) failed exact decoded RGBA comparison on 18 of 60 undo/redo frames. Hypercar differed by up to three pixels and Lounge by up to two, each with a maximum one-level channel change. The worst Watch result differed on 32 of 331,776 pixels with a maximum 12-level change. Keep this check red until resolved. All native undo/redo scene hashes and reopened copies matched. The test records any differing images before returning a failure.
+The native [independent replay check](../Scripts/Parity/workflow_replay.py) failed exact decoded RGBA comparison on 18 of 60 undo/redo frames. Hypercar differed by up to three pixels and Lounge by up to two, each with a maximum one-level channel change. The worst Watch result differed on 32 of 331,776 pixels with a maximum 12-level change. The later [geometry reuse and exact replay](#geometry-reuse-and-exact-replay) checks address these failures. All native undo/redo scene hashes and reopened copies matched. The test records any differing images before returning a failure.
 
 The [Release delivery test](../Scripts/Parity/workflow_delivery.py) uses 768 × 432 Metal previews with 256-pixel tiles, four samples, four bounces and default denoising. Frame 10 is used for Autumn Island, frame 40 of Wave for Mira, and frame 0 for the other three. The revised PNG column is the median of three launches without checkpoints, through process exit. Mira's three launches took 3.354, 0.359 and 0.337 s. The restart column is one launch with a full cache. Each seven-run sequence includes an original, three revised previews, a new cache for the original, an edit using that cache and a restart of the edit. All 35 files decoded. Repeats matched within their scene and edit state, each revision visibly changed the image, no stale tiles were reused, and each restart reused all six. This is a preview workload. It does not estimate the time for a finished movie.
 
@@ -163,6 +207,23 @@ python3 -B Scripts/Parity/workflow_delivery.py "$cli" "$out/framed/Source.macpol
 bash Scripts/Parity/workflow_preview.sh "$out/shots"
 python3 -B Scripts/Parity/workflow_shots.py "$cli" "$out/shots" "$out/shot-results"
 ```
+
+After the native `shots` and `panel` runs above, these focused checks use the testable Debug products. The geometry check alternates original and saved scenes six times. The transport check keeps the packet fixed, then reevaluates it, and optionally tests the row renderer against its own reference. The probe verifies Metal ray tracing and availability of wavefront pipelines. It does not identify the dispatch for each sample.
+
+```sh
+debug="$PWD/.build/DerivedData/Build/Products/Debug"
+xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 \
+  -module-cache-path "$out/debug-modules" -I "$debug" -I Sources/PolyGeometry/include -L "$debug" \
+  -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
+  Scripts/Parity/workflow_geometry.swift -o "$out/geometry"
+"$out/geometry" "$out/shots" "$out/panel" "$out/framed/Source.macpoly"
+python3 -B Scripts/Parity/workflow_replay.py "$out/shots"
+python3 -B Scripts/Parity/workflow_replay_analysis.py "$out/shots" "$out/panel" > "$out/exact.json"
+REPEATS=3 ROW_CONTROL=1 bash Scripts/Parity/workflow_transport_replay.sh "$out/transport"
+MACPOLY_BENCH_PREPARE=1 MACPOLY_BENCH_STARTUP=1 bash Scripts/Parity/workflow_preview.sh "$out/startup"
+```
+
+Pass additional replay directories with distinct names to compare across runs. Startup-only mode records the open image and `startup.json` without running edits. The first raster observation is zero when already ready at panel open. Otherwise it records elapsed seconds from panel open to the first positive observation. A missing value means readiness was never observed by the first draft. Use `MACPOLY_SLOW_SHADERS=1.5` only for the Debug delay control.
 
 For the Blender numeric controls, create only disposable conversion files and record the explicit lighting and material losses.
 
