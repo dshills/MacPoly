@@ -9,6 +9,62 @@ import XCTest
 
 /// Clean tones and ink lines. MACPOLY_ANIME_PICTURES keeps pictures of a small scene in that folder, and MACPOLY_ANIME_TRACE=1 also traces it.
 final class AnimeLookTests: XCTestCase {
+    func testOffscreenCatalogCanBeWarmedForTheViewport() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bundle = try XCTUnwrap(Bundle(url: url))
+        let export = try OffscreenRenderer(device: device, bundle: bundle)
+        XCTAssertFalse(export.pipelines.stageIsReady)
+        XCTAssertFalse(SharedShaders.rasterIsReady(device: device, bundle: bundle))
+        let viewport = try SharedShaders.raster(device: device, bundle: bundle, warmStage: true)
+        XCTAssertTrue(viewport === export.pipelines)
+        XCTAssertTrue(SharedShaders.rasterIsReady(device: device, bundle: bundle))
+        XCTAssertTrue(try viewport.stagePipelines().opaque === export.pipelines.stagePipelines().opaque)
+    }
+
+    func testInkGuideIncludesTheVisibleBackOfAnOpenSheet() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let live = try OffscreenRenderer(device: device)
+        let sheet = MeshHandle.plane(width: 2, depth: 2, segX: 1, segZ: 1)
+        var material = drawn("Sheet", [0.4, 0.4, 0.4], .cloth) {
+            ($0.ink, $0.line, $0.paper, $0.contact) = ([1, 0, 0], 2, 0, 0)
+        }
+        func picture(_ both: Bool) throws -> [UInt8] {
+            material.doubleSided = both
+            let doc = scene([(sheet, .identity, material)], sun: [0, -6, 1])
+            let shot = packet(doc, from: [0, -6, 0.6], to: .zero, lens: 65, aspect: 1)
+            return try live.renderRGBA8SRGB(packet: shot, width: 128, height: 128)
+        }
+        let reference = try picture(true)
+        let red = stride(from: 0, to: reference.count, by: 4).filter { Int(reference[$0]) > Int(reference[$0 + 1]) + 60 }
+        XCTAssertGreaterThan(red.count, 32)
+        XCTAssertTrue(try picture(false) == reference)
+    }
+
+    func testOffCameraLineWeightCannotChangeVisibleContactShading() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
+        let live = try OffscreenRenderer(device: device)
+        func picture(_ weight: Double, contact: Double = 1) throws -> [UInt8] {
+            let part = drawn("Groove", [0.9, 0.7, 0.4], .hair) {
+                ($0.shine, $0.paper, $0.folds, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.shadowEdge) = (.none, 0, 0, 0, 0, 0, 0, -1)
+                ($0.line, $0.contact, $0.contactSize, $0.shadow) = (0, contact, 0.5, [0.2, 0.1, 0.1])
+            }
+            let other = drawn("Outside", .one, .cloth) { $0.line = weight }
+            let doc = scene([(.cube(size: [6, 9, 0.1]), .identity, part),
+                             (.cube(size: [2, 9, 0.5]), Transform(translation: [-1.25, 0, 0.25]), part),
+                             (.cube(size: .one), Transform(translation: [50, 0, 0]), other)], sun: [0, 1, 6])
+            let shot = packet(doc, from: [0, 0, 9], to: .zero, lens: 90, aspect: 1)
+            XCTAssertEqual(shot.materials[other.id]?.anime?.line, weight)
+            return try live.renderRGBA8SRGB(packet: shot, width: 160, height: 160)
+        }
+        let reference = try picture(1)
+        XCTAssertTrue(try picture(1, contact: 0) != reference)
+        XCTAssertTrue(try picture(0) == reference)
+        XCTAssertTrue(try picture(4) == reference)
+    }
+
     func testFoldInkFollowsContributionInsteadOfPackedMaterialOrder() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable") }
         let library = try ShaderLibraryLoader.loadLibrary(device: device).library
