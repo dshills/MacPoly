@@ -1,4 +1,4 @@
-"""Build and reopen time-stretched NLA fixtures in a disposable Blender process."""
+"""Build and reopen NLA and grouped action fixtures in a disposable Blender process."""
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -88,6 +88,64 @@ def generate(name, old, new, start, scale, reverse=False, refusal=None):
             values.append(list(world.translation))
         info[state] = values
     (folder / "motion.json").write_text(json.dumps(info, allow_nan=False))
+
+
+def grouped_motion(mode, state):
+    """Use an ordinary action or a single unstretched strip with the same three enabled curves."""
+    folder = ROOT / (mode + state)
+    folder.mkdir()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end, scene.render.fps = 1, 13, 25
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    actor = bpy.context.object
+    actor.name = "Carriage"
+    actor.scale = (1.5, 2, 0.75)
+    for frame in (1, 9):
+        actor.location = (frame, 2 * frame, -frame)
+        actor.keyframe_insert(data_path="location", frame=frame, group="Motion")
+    binding = actor.animation_data
+    action = binding.action
+    action.name = "Traverse"
+    bags = action.layers[0].strips[0].channelbags
+    for curve in bags[0].fcurves:
+        for key in curve.keyframe_points:
+            key.interpolation = "LINEAR"
+    bags[0].groups["Motion"].mute = state == "Muted"
+    if state == "Unused":
+        other = bags.new(action.slots.new(id_type="OBJECT", name="Ignored"))
+        unused = other.fcurves.new(data_path="location", index=0, group_name="Spare")
+        unused.keyframe_points.insert(1, 90)
+        unused.keyframe_points.insert(9, 900)
+        other.groups["Spare"].mute = True
+    if mode != "Direct":
+        binding.action = None
+        strip = binding.nla_tracks.new().strips.new("Travel", 3, action)
+        strip.extrapolation = mode.upper()
+    actor.location = (2, -3, 4)
+    scene.frame_set(5, subframe=0.25)
+    path = str(folder / "original.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path, compress=False)
+    bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    actor = scene.objects["Carriage"]
+    bags = bpy.data.actions["Traverse"].layers[0].strips[0].channelbags
+    if (bags[0].groups["Motion"].mute != (state == "Muted") or any(c.mute for c in bags[0].fcurves)
+            or (state == "Unused" and not bags[1].groups["Spare"].mute)):
+        raise ValueError("Blender changed the curve or group mute settings")
+    samples = []
+    for quarter in range(4, 53):
+        scene.frame_set(quarter // 4, subframe=(quarter % 4) / 4)
+        world = actor.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world
+        samples.append(list(world.translation))
+    refusal = "muted groups" if state == "Muted" and mode != "Direct" else None
+    info = dict(binding=mode, state=state, old=100, new=100, original=samples, refusal=refusal)
+    (folder / "motion.json").write_text(json.dumps(info, allow_nan=False))
+
+
+for mode in ("Direct", "Hold", "Nothing"):
+    for state in ("Enabled", "Muted", "Unused"):
+        grouped_motion(mode, state)
 
 
 generate("Half", 100, 200, 3.5, 1.5)

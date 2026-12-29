@@ -429,7 +429,7 @@ extension BlendArchive {
             curvesLeft -= channels.count
             var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
-                let raw = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:object)
+                let raw = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:object,inStrip:time != nil)
                 var curve = try time?.remap(raw, keysLeft:&keysLeft) ?? raw
                 try stretch?.apply(to:&curve)
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
@@ -565,7 +565,7 @@ extension BlendRecord {
         return bag
     }
 
-    fileprivate func readCurve(keysLeft: inout Int, deltaOwner:BlendRecord? = nil) throws -> BlendCurve {
+    fileprivate func readCurve(keysLeft: inout Int, deltaOwner:BlendRecord? = nil, inStrip:Bool = false) throws -> BlendCurve {
         let bytes = try target("rna_path"), axis = try int("array_index")
         let path = try archive.string(bytes.start,bytes.length)
         let points = try target("bezt")
@@ -580,6 +580,16 @@ extension BlendRecord {
                 throw ExchangeError.unsupportedFeature(reason)
             }
             throw ExchangeError.unsupportedFeature("Use enabled transform F-curves with constant extrapolation and no drivers or modifiers.")
+        }
+        // Blender 5.3 honors a muted group on NLA strips even when each
+        // curve is enabled. Direct actions still play. Only follow groups
+        // of curves bound to this slot. Compact curves have no group field.
+        if inStrip, archive.layoutDigest == BlendArchive.approvedLayout, try pointer("grp") != 0 {
+            let group = try target("grp")
+            guard group.count == 1, archive.layouts[group.schema].name == "bActionGroup",
+                  try archive.record(group).int("flag") & 16 == 0 else {
+                throw ExchangeError.unsupportedFeature("Remove invalid or muted groups from the assigned NLA action in Blender.")
+            }
         }
         keysLeft -= points.count
         var out = BlendCurve(path:path,axis:axis,keys:[])
@@ -733,16 +743,7 @@ private extension BlendArchive {
                     var locations = [BlendCurve](), bones = [String:[String:[BlendCurve]]](), seen = Set<String>()
                     let deltaOwner = tracks.count == 1 && entries.count == 1 && mode == 0 ? object : nil
                     for channel in channels {
-                        // A muted group silences its curves even when their
-                        // individual mute bits are clear. Inspect only this slot.
-                        if stretch != nil, try channel.pointer("grp") != 0 {
-                            let group = try channel.target("grp")
-                            guard group.count == 1, layouts[group.schema].name == "bActionGroup",
-                                  try record(group).int("flag") & 16 == 0 else {
-                                throw ExchangeError.unsupportedFeature("Remove invalid or muted groups from the stretched action in Blender.")
-                            }
-                        }
-                        let curve = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:deltaOwner)
+                        let curve = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:deltaOwner,inStrip:true)
                         try BlendLimits.check(seen.insert(curve.path+String(curve.axis)).inserted,"Duplicate NLA channel.")
                         if rig == nil && curve.path == "location" {
                             try stretch?.checkStripCurve(curve,first:first,last:last,scale:scale)

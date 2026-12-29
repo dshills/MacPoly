@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check editable, time-stretched Blender NLA through conversion, editing and reopening."""
+"""Check grouped Blender actions and editable, time-stretched NLA through conversion, editing and reopening."""
 import argparse
 from fractions import Fraction
 import hashlib
@@ -41,12 +41,53 @@ def expected(info, count):
     return [start * TICKS, end * TICKS, count, TICKS, 9 * TICKS], samples
 
 
-def distance(a, b):
-    require(len(a) == len(b) == 333 and all(len(v) == 3 and all(map(math.isfinite, v)) for v in a+b),
+def grouped_positions(info):
+    """A direct action holds its ends. The NLA strip plays frames 1–9 at 3–11."""
+    mode = info["binding"]
+    if mode != "Direct" and info["state"] == "Muted":
+        return [[2, -3, 4]] * 49  # Saved location, with no contributing curves.
+    samples = []
+    for quarter in range(4, 53):
+        frame = quarter / 4
+        x = min(9, frame) if mode == "Direct" else min(9, max(1, frame - 2))
+        if mode == "Nothing" and not 3 <= frame <= 11:
+            x = 0
+        samples.append([x, 2*x, -x])
+    return samples
+
+
+def distance(a, b, count):
+    require(len(a) == len(b) == count and all(len(v) == 3 and all(map(math.isfinite, v)) for v in a+b),
             "Missing or invalid world samples")
     error = max(math.dist(u, v) for u, v in zip(a, b))
     require(error < 1e-5, f"Carriage position differs by {error} m")
     return error
+
+
+def compare(samples, blender, oracle, count):
+    return dict(blenderToOracle=distance(blender, oracle, count),
+                nativeToOracle=distance(samples, oracle, count),
+                nativeToBlender=distance(samples, blender, count))
+
+
+def convert_group_clients(cli, run, folder, refusal):
+    mcp_project = folder / "MCP.macpoly"
+    script_project = folder / "Python.macpoly"
+    session = folder / "Session.macpoly"
+    settings = dict(path=str(folder / "original.blend"), destination=str(mcp_project), acceptLosses=True)
+    reply, = mcp(cli, run, ("convert_blend", settings))
+    script = folder / "convert.py"
+    script.write_text('import macpoly\nwith macpoly.script("Carriage", needs=["tools.run"]) as scene:\n'
+                      '    scene.tools.convert_blend(path="original.blend", destination="Python.macpoly", '
+                      'accept_losses=True)\n')
+    result = run(cli, "script", "run", script, "--libraries", ROOT / "Scripts", "--json", "--allow", "tools.run",
+                 "--files", folder, "--output", session, code=3 if refusal else 0)
+    if refusal:
+        require(reply.get("isError") and refusal in reply["content"][0]["text"], reply)
+        require(refusal in result and not any(p.exists() for p in (mcp_project, script_project, session)), result)
+    else:
+        require(not reply.get("isError") and session.is_dir(), reply)
+    return {"mcpReopened": mcp_project, "pythonReopened": script_project}
 
 
 def main():
@@ -86,6 +127,10 @@ def main():
             inventory = json.loads(run(cli, "blend", "inspect", source))
             warnings = inventory["conversionLosses"]
             require(any("Time Stretching" in note for note in warnings) == (info["old"] != info["new"]), warnings)
+            if "binding" in info:
+                positions = grouped_positions(info)
+                require(info["original"] == positions, f"Unexpected Blender group evaluation in {folder.name}")
+                clients = convert_group_clients(cli, run, folder, info["refusal"])
             if info["refusal"]:
                 error = run(cli, "blend", "convert", source, project, "--accept-losses", code=4)
                 require(info["refusal"] in error and not project.exists(), error)
@@ -95,6 +140,13 @@ def main():
                 run(cli, "blend", "convert", source, project, code=4)
                 require(not project.exists(), "Converted without approval")
             run(cli, "blend", "convert", source, project, "--accept-losses")
+            if "binding" in info:
+                errors = {}
+                for stage, path in {"converted": project, **clients}.items():
+                    samples = json.loads(run(probe, path, "--groups"))
+                    errors[stage] = compare(samples, info["original"], positions, 49)
+                report[folder.name] = dict(samplesPerStage=49, maxMeters=errors)
+                continue
             errors = {}
 
             def measure(path, stage, count):
@@ -103,9 +155,7 @@ def main():
                 require(data["timing"] == timing and data["reversed"] == info["reverse"], data["timing"])
                 require(data["sourceKeys"] == [k*TICKS for k in (1, 3, 7, 9)], "Source action was retimed")
                 blender = info["original" if count == 3 else "trimmed"]
-                errors[stage] = dict(blenderToOracle=distance(blender, oracle),
-                                     nativeToOracle=distance(data["samples"], oracle),
-                                     nativeToBlender=distance(data["samples"], blender))
+                errors[stage] = compare(data["samples"], blender, oracle, 333)
                 return data
 
             original = measure(project, "converted", 3)
