@@ -111,6 +111,26 @@ final class BlendProjectTests: XCTestCase {
         }
     }
 
+    func testLinkedObjectReviewCountsEquivalentAndUnnamedLibraryLabels() throws {
+        let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
+        for (index,name) in ["Pine\u{301}.blend", "Piné.blend", "Other.blend"].enumerated() {
+            let library = 9_200_001 + index
+            try writer.block("LI","Library",library,["id":writer.id("LI" + name)])
+            try writer.block("ID","ID",library+10,["name":.str("OBPanel"),"lib":.i(library)])
+        }
+        for index in 0..<3 {
+            try writer.block("ID","ID",9_200_021+index,["name":.str("OBPanel"),"lib":.i(41+index)])
+        }
+        let project = try BlendProject(source:URL(fileURLWithPath:"Labels.blend"),data:writer.encode())
+        let warnings = project.inventory.conversionLosses.filter { $0.contains("“Panel”") }
+        XCTAssertEqual(project.inventory.resources.filter { $0.id == "OBPanel" }.count,6)
+        XCTAssertEqual(warnings.count,3)
+        XCTAssertTrue(warnings.contains { $0.utf8.starts(with:"2 linked object records share the label “Panel” from “Piné.blend”.".utf8) })
+        XCTAssertTrue(warnings.contains { $0.hasPrefix("3 linked object records share the label “Panel”.") })
+        XCTAssertTrue(warnings.contains("Linked object “Panel” from “Other.blend” stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data."))
+        XCTAssertThrowsError(try project.convert())
+    }
+
     func testLinkedCollectionReviewRequiresAnActiveInstanceAndCollectionID() throws {
         let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
         try writer.block("ID","ID",9_200_001,["name":.str("GRPanels"),"lib":.i(42)])

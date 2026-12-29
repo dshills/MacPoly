@@ -61,6 +61,7 @@ public struct BlendProject {
         archive = a
         var resources = [BlendInventory.Resource](), tables = [String:Int]()
         var paths = [String:Binding](), losses = Set<String>()
+        var linkedObjectCounts = [String:Int]()
         var owners = [Int:String]()
         var meshUsers = [UInt64:[Int]]()
         var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
@@ -109,7 +110,7 @@ public struct BlendProject {
                 if linked, !overrides, name.hasPrefix("OB"), type == "ID" || type == "Object" {
                     // An OB stub does not reveal whether the source is a mesh,
                     // an armature or another object. Never infer its contents.
-                    losses.insert("Linked object \(id.linkedLabel(name)) stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data.")
+                    linkedObjectCounts[id.linkedLabel(name),default:0] += 1
                 }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
@@ -293,6 +294,15 @@ public struct BlendProject {
                 for field in plan.fields { try add(field.path,field.offset,min:0,max:field.maximum) }
                 ramps.append(plan.positions)
                 losses.insert(loss+" Shared controls edit both users in a source copy only.")
+            }
+        }
+        // Canonically equivalent names and missing library descriptors can
+        // produce identical labels for distinct records. Count before deduplication.
+        for (label,count) in linkedObjectCounts {
+            if count == 1 {
+                losses.insert("Linked object \(label) stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data.")
+            } else {
+                losses.insert("\(count) linked object records share the label \(label.precomposedStringWithCanonicalMapping). These objects stay in Blender, including any geometry and custom normals. For armatures, library access can copy rest data.")
             }
         }
         self.ramps = ramps

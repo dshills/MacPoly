@@ -72,6 +72,8 @@ The animated panel combines the six shared slots with [custom split normals](PAR
 
 ### Linked geometry
 
+When several linked object records have the same display label, the warning shows their count. This can happen if two library names use equivalent Unicode spellings or the file lacks library identifiers. The count describes records in the inspected file. It does not measure visible instances or meshes in external libraries.
+
 The [linked geometry cases](PARITY_BLEND.md#linked-objects-and-meshes) use a local cube called Anchor and an external triangle with three custom corner normals. Blender 5.3 authors and reopens the original scenes before the conversion checks. The probe compares online and offline inventories and checks that refusal leaves no destination.
 
 - In `LinkedObject.blend`, the source names RemotePanel from Palette.blend. With approval, the converted package contains only Anchor. This holds with and without library access.
