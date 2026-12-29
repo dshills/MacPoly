@@ -1481,9 +1481,15 @@ inline float3 sampleGGXVNDF(float3 Ve, float alpha, float u1, float u2) {
     float t1 = r * cos(phi);
     float t2 = r * sin(phi);
     float s = 0.5f * (1.0f + Vh.z);
-    t2 = (1.0f - s) * sqrt(max(1.0f - t1 * t1, 0.0f)) + s * t2;
+    // Preserve the disk radius near the rim. Subtracting both squared
+    // coordinates from one amplifies small sin/cos differences across GPUs.
+    float d = 1.0f - saturate(u1);
+    float h = sqrt(d + t2 * t2);
+    float gap = h - t2;
+    float z2 = s * (d + (1.0f - s) * gap * gap);
+    t2 = (1.0f - s) * h + s * t2;
 
-    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0f, 1.0f - t1 * t1 - t2 * t2)) * Vh;
+    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0f, z2)) * Vh;
     return ptSafeNormalize(float3(alpha * Nh.x, alpha * Nh.y, max(0.0f, Nh.z)), float3(0.0f, 0.0f, 1.0f));
 }
 
