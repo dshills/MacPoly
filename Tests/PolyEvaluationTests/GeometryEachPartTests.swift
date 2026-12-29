@@ -78,6 +78,96 @@ final class GeometryEachPartTests: XCTestCase {
         XCTAssertEqual(result.instanceSets[0].placements.count, 40)
     }
 
+    func testEveryCopyPreservesDepthAndMirroredMaterialFaces() throws {
+        // A two-material pair at x = 0, 3. Reuse the very same mesh for two reflected pairs.
+        let box = node(.primitiveCube, ["size": .float(1)])
+        let a = node(.setMaterial, ["materialSlot": .int(2)]), b = node(.setMaterial, ["materialSlot": .int(5)])
+        let move = node(.transform, ["translation": .vec3([3, 0, 0])]), pair = node(.joinGeometry)
+        let row = node(.curveLine, ["end": .vec3([8, 0, 0])]), sites = node(.curveToPoints, ["count": .int(2)])
+        let inner = node(.instanceOnPoints, ["alignNormal": .bool(false)])
+        let mirror = node(.transform, ["translation": .vec3([-6, 0, 0]), "scale": .vec3([-1, 1, 1])])
+        let cluster = node(.joinGeometry)
+        let line = node(.curveLine, ["end": .vec3([40, 0, 0])]), banks = node(.curveToPoints, ["count": .int(2)])
+        let outer = node(.instanceOnPoints, ["alignNormal": .bool(false)])
+        let nodes = [box, a, b, move, pair, row, sites, inner, mirror, cluster, line, banks, outer]
+        let links: [Link] = [
+            (box.id, "Geometry", a.id, "Geometry"), (box.id, "Geometry", b.id, "Geometry"),
+            (a.id, "Geometry", pair.id, "GeometryA"), (b.id, "Geometry", move.id, "Geometry"),
+            (move.id, "Geometry", pair.id, "GeometryB"), (row.id, "Curve", sites.id, "Curve"),
+            (sites.id, "Points", inner.id, "Points"), (pair.id, "Geometry", inner.id, "Instance"),
+            (inner.id, "Geometry", mirror.id, "Geometry"), (pair.id, "Geometry", cluster.id, "GeometryA"),
+            (mirror.id, "Geometry", cluster.id, "GeometryB"), (line.id, "Curve", banks.id, "Curve"),
+            (banks.id, "Points", outer.id, "Points"), (cluster.id, "Geometry", outer.id, "Instance")
+        ]
+        let group = lift()
+        func evaluate(_ after: [GeometryNode]) throws -> GeometryGraphEvaluationResult {
+            try run(nodes, links, group, .init(.copy), after: after)
+        }
+        func level() -> GeometryNode { node(.realizeInstances, ["depth": .int(1)]) }
+        let shared = try evaluate([])
+        XCTAssertEqual(shared.instanceSets.map(\.depth), [1, 2])
+        XCTAssertEqual(shared.instanceSets.map { $0.placements.count }, [2, 4])
+        XCTAssertEqual(Set(shared.instanceSets.map { ObjectIdentifier($0.prototype) }).count, 1)
+        let split = try evaluate([level()])
+        XCTAssertEqual(split.instanceSets.map(\.depth), [1])
+        XCTAssertEqual(split.instanceSets.flatMap(\.placements).count, 4)
+        XCTAssertTrue(split.instanceSets.flatMap(\.placements).allSatisfy { simd_determinant($0.localMatrix) < 0 })
+
+        // Each center owns six faces. Recover it from the outward normal of the unit cube.
+        func check(_ mesh: MeshHandle, nested: Bool) {
+            var expected: [Int: UInt32] = [:], counts: [Int: Int] = [:]
+            for bank in [0, 40] {
+                expected[bank] = 2
+                expected[bank + 3] = 5
+                if nested {
+                    for slot in [0, 8] {
+                        expected[bank - 6 - slot] = 2
+                        expected[bank - 9 - slot] = 5
+                    }
+                }
+            }
+            XCTAssertEqual(mesh.faceCount, expected.count * 6)
+            XCTAssertEqual(mesh.volume, Double(expected.count), accuracy: 1e-6)
+            guard mesh.faceCount == expected.count * 6 else { return }
+            for face in mesh.faces {
+                let center = mesh.faceCenter(faceID: face.id) - 0.5 * mesh.faceNormal(faceID: face.id)
+                let x = Int(center.x.rounded())
+                XCTAssertEqual(simd_distance(center, [Double(x), 0, 0]), 0, accuracy: 1e-6)
+                XCTAssertEqual(expected[x], face.materialSlot)
+                counts[x, default: 0] += 1
+            }
+            XCTAssertEqual(counts, expected.mapValues { _ in 6 })
+        }
+        check(split.mesh, nested: false)
+        check(try evaluate([level(), level()]).mesh, nested: true)
+        check(try evaluate([node(.realizeInstances)]).mesh, nested: true)
+
+        // A range spanning both depths only realizes the second direct pair.
+        let range = try evaluate([node(.realizeInstances, ["depth": .int(1), "start": .int(1), "count": .int(2)])])
+        XCTAssertEqual(range.mesh.faceCount, 12)
+        XCTAssertEqual(range.mesh.bounds.center.x, 41.5, accuracy: 1e-6)
+        XCTAssertEqual(range.instanceSets.flatMap { Array(repeating: $0.depth, count: $0.placements.count) }, [1, 1, 2, 2, 2])
+
+        // Copies emitted inside the group add their own levels to those of their parent.
+        var input = node(.groupInput), output = node(.groupOutput)
+        input.ports = [.init(id: "in", name: "In", type: .geometry)]
+        output.ports = [.init(id: "out", name: "Out", type: .geometry)]
+        let path = node(.curveLine, ["end": .vec3([0, 4, 0])]), points = node(.curveToPoints, ["count": .int(2)])
+        let copies = node(.instanceOnPoints)
+        let repeatPair = GeometryNodeGroup(name: "Repeat", nodes: [input, path, points, copies, output], links: [
+            .init(fromNodeID: input.id, fromSocket: "in", toNodeID: copies.id, toSocket: "Instance"),
+            .init(fromNodeID: path.id, fromSocket: "Curve", toNodeID: points.id, toSocket: "Curve"),
+            .init(fromNodeID: points.id, fromSocket: "Points", toNodeID: copies.id, toSocket: "Points"),
+            .init(fromNodeID: copies.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "out")
+        ])
+        let nested = try run(nodes, links, repeatPair, .init(.copy))
+        XCTAssertEqual(nested.instanceSets.map(\.depth), [2, 3])
+        XCTAssertEqual(nested.instanceSets.map { $0.placements.count }, [4, 8])
+        let twice = try run(nodes, links, repeatPair, .init(.copy), after: [level(), level()])
+        XCTAssertEqual(twice.mesh.faceCount, 48)
+        XCTAssertEqual(twice.instanceSets.flatMap(\.placements).count, 8)
+    }
+
     func testRandomIsTheSameEveryTimeAndChangesWithTheSeed() throws {
         let (nodes, links) = copies(12)
         func sizes(_ seed: Int) throws -> [Double] {
