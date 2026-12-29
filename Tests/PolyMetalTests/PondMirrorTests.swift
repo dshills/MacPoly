@@ -133,6 +133,27 @@ final class PondMirrorTests: XCTestCase {
         return result
     }
 
+    func testMirrorAndOrdinaryVariantsKeepSeparateCachedStates() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let library = try device.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: nil)
+        let cache = PointColorPipelines(library: library)
+        let reflected = try cache.mirrorPipelines(stage: false, colors: false, soft: true)
+        let ordinary = try cache.pipelines(stage: false, colors: false, soft: true)
+        let painted = try cache.mirrorPipelines(stage: false, colors: true, soft: true)
+        XCTAssertFalse(reflected.opaque === ordinary.opaque)
+        XCTAssertFalse(reflected.cutout === ordinary.cutout)
+        XCTAssertFalse(ordinary.cutout === ordinary.blended)
+        XCTAssertFalse(reflected.opaque === reflected.plain)
+        XCTAssertTrue(painted.opaque === painted.plain)
+        XCTAssertFalse(painted.cutout === reflected.cutout)
+        let again = try cache.mirrorPipelines(stage: false, colors: false, soft: true)
+        XCTAssertTrue(again.opaque === reflected.opaque)
+        XCTAssertTrue(again.plain === reflected.plain)
+        XCTAssertTrue(again.cutout === reflected.cutout)
+        let second = try cache.pipelines(stage: false, colors: false, soft: true)
+        XCTAssertTrue(second.blended === ordinary.blended)
+    }
+
     func testRipplesAndCalmWaterReflectTheBankAtAGrazingAngle() throws {
         for ripples in [0.35, 0.0] {
             let packet = try pond(eye: [0.5, 1.5, 9.5], target: [0, 0.7, -4], ripples: ripples)
