@@ -479,7 +479,7 @@ final class OverlappingSurfacesTests: XCTestCase {
 
     /// Sheets are given from the bottom up. Only the lamp above them lights the receiver.
     private func meanShadow(_ sheets: [(MaterialResource, Double)], device: any MTLDevice, settings: PathTracerSettings,
-                            realistic: Bool, image: ImageResource? = nil) throws -> SIMD3<Double> {
+                            realistic: Bool, image: PolyCore.ImageResource? = nil) throws -> SIMD3<Double> {
         var doc = DocumentSnapshot.makeDefault()
         for (id, object) in doc.objects { if case .light = object.kind { doc.objects[id]?.renderVisible = false } }
         doc.environment.ambientIntensity = 0
