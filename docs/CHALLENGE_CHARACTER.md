@@ -62,7 +62,30 @@ Blender 5.3.0 evaluated 145 Idle poses and 161 Wave poses per file, 918 across t
 
 The deepest floor crossing occurred at Wave frame 2.5, before the wrist edit. It measured 0.024568 mm in the original and 0.024588 mm in both returns. The edited and control soles matched exactly at the sampled times while the right fingertip changed by 9.035 mm at frame 40. A temporary 10 mm lateral translation of the left foot at that frame failed the contact criterion as intended, measuring 10.00014 mm of slip with the right foot still planted. A separate trial substituting the control export for the edited file failed the wrist check.
 
-These two generated standing clips cover neither walking nor captured motion. The check measures GLB playback in Blender. It leaves MacPoly’s returned shoe deformation, continuous time between samples, contact forces and uneven ground unverified.
+## Native contact after reopening the return
+
+Run the [native contact probe](../Scripts/Parity/challenge_character_native_contact.sh) against the same evidence directory. This separate check requires Debug libraries with testability enabled. Use `PRODUCTS` as above to select a different build.
+
+```sh
+bash Scripts/Parity/challenge_character_native_contact.sh "$evidence"
+```
+
+The [Swift check](../Scripts/Parity/challenge_character_native_contact.swift) opens `Mira.macpoly` and `Edited.macpoly` read-only and writes `contact.json` to a fresh directory under `.build`. It identifies shoe faces by material, evaluates the full-quality native mesh after shape keys and skinning, and measures world positions before modifiers. It applies the same 0.1 mm contact criteria in Y-up coordinates and matches bind positions in both directions. The right fingertip must move by more than 1 mm between the two projects at Wave frame 40, confirming a changed pose. A second evaluation offsets only the returned left foot by 10 mm in world X, converted to its parent’s coordinates. The left shoe must fail the slip check and the right shoe must remain planted. This negative control changes only an in-memory pose.
+
+**Open failure.** The first native run on `37b0ace22` exceeded the limit in the original Wave and in the source-to-return comparison. This manual diagnostic writes its measurements before exiting with status 1. Preserve that failure until the original motion and comparison pass. Each package supplied 119 sole points per foot over 306 poses.
+
+| Action | Original slip | Returned slip | Largest sole difference at whole frames | Largest difference including half frames |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0.014484 mm | 0.000224 mm | 0.000438 mm | 0.014485 mm at 18.5 |
+| Wave | 0.128055 mm | 0.003943 mm | 0.000460 mm | 0.261307 mm at 0.5 |
+
+Both projects pass contact at every whole frame, with at most 0.000318 mm vertical drift. The probe also imports the unedited Blender return, `Control.glb`. Its soles matched the reopened edit exactly at Wave frames 0, 0.5, 2.5, 3.5 and 40.
+
+Wave reached 0.224484 mm of vertical drift on the original left shoe. Its deepest floor crossing was 0.134273 mm at frame 3.5. The reopened return reached only 0.024438 mm below the floor at frame 2.5. The fingertip moved 9.035 mm at frame 40. The negative control measured 10.000064 mm of left slip with 0.000135 mm on the right.
+
+The original rig has foot IK, cubic Hermite hip translation and linear foot rotation keys. The sampled GLBs have no live IK. At frame 3.5 the original left ankle stayed fixed while the toe joint dropped 0.07418 mm from its starting height. The probe repeats Wave with only the in-memory hip translation replaced by the midpoint of adjacent keys at each half frame. With rotations and IK unchanged, peak vertical drift fell to 0.020535 mm and peak slip to 0.011114 mm. This implicates the interaction between hip interpolation and the foot solve. The alternative pose never substitutes for the original in the acceptance checks.
+
+These generated standing clips leave walking, captured motion, continuous time between samples, contact forces and uneven ground unverified.
 
 ## Remaining production work
 
