@@ -156,3 +156,32 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 ### Stricter stopping experiment
 
 Changing only the calibrated luminance floor to 0.01 reduced the underside deficits to 2.70% and 1.65% on the two crops. A full-frame trial on the first 1,024-sample range reported a graphics reset. The renderer recovered all 35 tiles with one retry. The benchmark correctly rejected its timing and the pair was discontinued. For diagnosis only, the recovered frame measured 4.616% RMS against default Cycles and 4.092% against unfiltered Cycles. The unchanged control measured 4.506% and 4.240%. The experiment was excluded from the production renderer and the timing table.
+
+### Checking shadow brightness without a Blender reference
+
+Use the existing neutral controls and a new directory. Omit `--render` to replay. Keep the executable and adjacent shader in place for verification. The script records their hashes, the exact commands, receipts and images. A hash identifies the supplied shader file. Verify experimental shader loading separately because the renderer can fall back to its embedded source.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/challenge_sampling_tests.py
+"$py" -B Scripts/Parity/challenge_sampling.py "$SWEEP" .build/shadows --cli "$cli" --render
+"$py" -B Scripts/Parity/challenge_sampling.py "$SWEEP" .build/shadows --cli "$cli"
+```
+
+The test compares each adaptive 1,024-sample region with four consecutive 256-sample blocks at the same pixel and sample addresses. Each block ends before calibrated early stopping can skip a sample. The signed shift is the difference between mean linear RGB values divided by the fixed mean. The two starts are separate from the ranges used to locate the original underside discrepancy. These comparisons isolate the effect of stopping on these samples. They cannot establish the physically correct radiance.
+
+| Region | Pixels | Start 196608 | Start 204800 |
+| --- | ---: | ---: | ---: |
+| Hypercar underside | 457 | −3.047% | −3.952% |
+| Hypercar wall | 744 | <0.001% | <0.001% |
+| Watch ring | 1,024 | −0.563% | −0.518% |
+| Lounge corner | 1,024 | −0.155% | −0.110% |
+
+The M4 Pro used Release CLI `348a57baa0f7` with shader `40632cbc59c0` from `7073d3478`. On the underside the direct contribution changed by less than 0.012% while the indirect deficit was 6.70% and 8.78%.
+
+Requiring less than 3% relative standard error in addition to the usual tolerance and keeping constant opaque dark pixels active reduced the first underside deficit to 0.237%. At 768 requested samples, 800 × 560, 64-pixel tiles and start 81920, the full frame missed the 5% default Cycles RMS limit. The comparison used the earlier Release host `8711e2b6898f` with matching shader A and experimental shader B `5859423de2a8`. Its baseline pixels matched the current Release host. B took 59.44 s versus 37.77 s and scored 5.013% versus 4.931%. The 1.5% trial on the current host scored 5.107%. Both trials were rejected after the first frame. The old two-start acceptance result stands only for the unchanged algorithm.
+
+On the M1 mini, B reduced the maximum absolute linear luminance difference against fixed blocks from 0.002861 to 0.000000038 on the original Lounge shadow at (752, 720), 32 × 32, start 147456. Four warm full-frame runs per shader at 16 samples returned identical pixels. Mean wall time increased from 19.354 to 19.677 seconds. A later M4 Pro baseline warmup at 320 samples reported a graphics reset and one retried tile. All recovered EXR channels matched the 128-pixel control, but the timing was excluded.
+
+Use `challenge_stopping.py` with Blender Python for controlled rare-light streams. A strict relative tolerance alone still loses rare light when the initial samples have almost no variation. The renderer defaults remain unchanged.
