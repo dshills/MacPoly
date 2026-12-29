@@ -111,3 +111,58 @@ At `492e7c063`, the M4 Pro repeated the six deliveries using the updated camera,
 | Forest | 1.79 / 1.62 s | 7.13 / 6.57 s |
 
 The camera and surface probe restored 160 tiles over ten repeated states. All 30 Release PNGs and decoded images matched the corresponding Debug outputs. The M1 results above remain on the original build.
+
+## Reflected paths and matched quality
+
+The [transport measurements](PARITY_TRANSPORT.md#time-to-matched-quality-on-the-glossy-window) include fixed image-quality targets, a retained failed Cycles Metal trial and repeatable full-frame comparison instructions. The 48 × 48 room is one controlled workload. Full production comparisons against Cycles are still outstanding.
+
+The original MacPoly sampler failed 31 of 97 Metal normal comparisons against a Double calculation. Near the rim of the sampling disk, subtraction magnified small differences between GPUs. The shader in `35d01bdd0` preserves the sampled radius and computes the small remaining view tilt from the squared tangent length. It passed 130 comparisons, including the polished clearcoat limit. The renderer versions for Metal tile, temporal, sequence and EXR caches changed to exclude earlier samples.
+
+### 4K Hypercar on M1 Pro and M4 Pro
+
+The controlled runs kept the Release CLI at `0163cc0dc` and changed only the shader in a disposable copy. The revised source SHA-256 was `bd166014cb2237a446a581a858717ede9a4080d12a30d1f3a4adadaa1fb3d863`. Each row compares all 8,294,400 pixels. The counts use the largest absolute RGB channel difference at a pixel. Alpha matched. FFmpeg and ImageIO agreed.
+
+| Shader | Changed | Over 1 | Over 4 | Over 16 | Over 64 | Peak | RGB RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 8,912 | 1,397 | 653 | 212 | 25 | 218 | 0.214232 |
+| Revised | 8,304 | 1,282 | 593 | 192 | 25 | 218 | 0.204947 |
+
+Of the original differences, 1,150 cleared and 542 new ones appeared. Three pixels fell below or equal to 64 steps and three others crossed above it. At (609,1905) the 136-step peak disappeared. The largest peak at (1880,1439) persisted. On the revised M1 Pro ray a high-precision intersection of the recorded Float geometry predicts a narrow wheel hit, with minimum barycentric weight 0.00001010. Metal reported the caliper. An emulated Float transform can reproduce a miss. The hardware cause remains open.
+
+The following individual-pixel checks used the revised shader and sample prefixes from zero. Entries are the largest absolute RGB channel differences. Both Watch probes matched at every tested count. The full Watch comparison remains open.
+
+| 4K coordinate from top left | Pair | 4 spp | 16 spp | 64 spp | 256 spp |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Hypercar (1880,1439) | M1 Pro / M4 Pro | 218 | 151 | 66 | 26 |
+| Hypercar (236,1353) | M1 Pro / M4 Pro | 127 | 79 | 37 | 12 |
+| Watch (1967,1324) | M1 mini / M4 Pro | 0 | 0 | 0 | 0 |
+| Watch (2023,536) | M1 mini / M4 Pro | 0 | 0 | 0 | 0 |
+
+### Paired wall times
+
+Warm process medians in seconds, four pairs per row after one warm-up per version. A is original and B is revised. Order was AB, BA, BA, AB. The output did not vary within a version on each machine. All completed with zero tile retries. The M4 Watch revised series includes a 6.119 s outlier. Four pairs cannot establish a speedup.
+
+| Scene | Device | Original | Revised |
+| --- | --- | ---: | ---: |
+| Hypercar | M1 Pro | 6.996 | 6.991 |
+| Hypercar | M4 Pro | 1.937 | 1.959 |
+| Watch | M1 mini | 12.241 | 12.207 |
+| Watch | M4 Pro | 1.600 | 1.556 |
+
+### Other workstreams
+
+- [Grid Fill](PARITY_GRID_FILL.md) now reached the same 280 marked faces through the editor controller, MCP and Python. The controller ran offscreen with simulated device recovery. The visible dialog remains unverified.
+- [Shared placements](PARITY_GEOMETRY_SOCKETS.md#w05-at-the-million-placement-limit) reached one million in the CPU test. A separate Metal residency check verified an 80 MB page and reuse on unchanged redraw. Exact-depth picks previously disagreed for reflected-first instances. The corrected CPU fallback follows the visible winding order within a batch.
+- [Animation exchange](PARITY_BLEND_INSPECT.md#muted-groups-on-blender-nla-strips) now refuses muted groups bound to NLA strips. The offscreen controller rejected three unsupported cases before writing and preserved all eleven sources on cancellation. Eight controls reopened and matched all 676 positions.
+
+### Release quality replay at `35d01bdd0`
+
+A separate run using the revised Release libraries and the original Cycles serial session reached the same passing sample counts at both error targets. The embedded shader was checked against the standalone Metal source. At 5% the new Metal median was 0.088 s (0.076–0.142) and CPU was 0.124 s (0.112–0.172). At 2% Metal took 0.753 s (0.645–0.815) and CPU took 0.927 s (0.906–1.410). Worst Metal relative RMSE at 2,048 samples was 1.683%. The different system loads preclude attributing timing changes to the sampling correction.
+
+The rebuilt Release CLI ran the delivery protocol below. The two 4K outputs used in the cross-device study matched the corresponding revised sidecar PNGs byte for byte. Each fresh repeat, odd crop, interrupted restart and cached replay passed the pixel checks at both sizes.
+
+| Scene | 4K first / repeat | 8K first / repeat |
+| --- | --- | --- |
+| Watch | 1.87 / 1.48 s | 7.01 / 6.11 s |
+| Hypercar | 5.49 / 1.61 s | 8.72 / 8.09 s |
+| Forest | 2.46 / 2.50 s | 7.19 / 6.40 s |

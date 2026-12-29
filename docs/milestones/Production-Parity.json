@@ -2,12 +2,267 @@
   "schema": 1,
   "base": "0163cc0dc79ff068b03a8e3e649bac965b6f2c05",
   "next": {
-    "Rendering": "Compare time to matched image quality on production scenes. Verify the fallback path.",
-    "Modeling": "Exercise the paired fill and its refusal through the UI, MCP and Python.",
-    "Geometry Nodes": "Check terrain updates, picking, GPU uploads and a million shared placements.",
-    "Blender exchange": "Extend editable round trips to layered motion and verify the native review flow."
+    "Rendering": "Resolve grazing reflected rays and measure time to quality on complete production scenes. Verify the Watch difference map.",
+    "Modeling": "Exercise the visible Grid Fill dialog and test larger asymmetric openings.",
+    "Geometry Nodes": "Check terrain edits, selection upload costs and picking at a million placements.",
+    "Blender exchange": "Extend editable round trips to layered motion and check visible review dialogs."
   },
   "checks": [
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "CinematicWatchMacro · 4K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "4bd4f5733e9ac7d056edc8b71440b14fb0d1e48e709c484c7d77fc97fdcb25dd",
+      "rgbaSHA256": "0bf88a4b126a765b32f37cc558b1bb5b5ff1db5dbf1b02136b89dacf8030c315",
+      "pngSHA256": "54710ceeae47136c4874e5fd9a795f4c7d7304ce369f71a4b92b2430a547fed8",
+      "fullSeconds": [
+        1.8655021659797058,
+        1.482350999955088
+      ],
+      "detail": "Full frames matched at 1.87 s and 1.48 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "CinematicWatchMacro · 8K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "7dfa54baf2399e94f04f74b5cb1cdb2c8085f22dbe1fce9e3fe752824451a54c",
+      "rgbaSHA256": "2e95cf6fa89461a0c93aaee2e710c4eba0c3281c643ddba4feb1449720152c62",
+      "pngSHA256": "94cf447a347731bb4adcccf1aca3a55e406379b00bd2fd30140785aa65867da5",
+      "fullSeconds": [
+        7.011210458003916,
+        6.111749584029894
+      ],
+      "detail": "Full frames matched at 7.01 s and 6.11 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "HypercarStudioReveal · 4K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "b78adeb26c4caefeb61acfd2fbc1bb49072559d7adabf70b56bb500d93285cbc",
+      "rgbaSHA256": "fbb7b8fc77527907d9a5b8a643ad6b62a074d71965dcee32851853863b7373e2",
+      "pngSHA256": "5eae14b735befe4a95161f604ba7cd0dd0ba9e1fc019b8856354d7aafe633cfb",
+      "fullSeconds": [
+        5.486455000005662,
+        1.6085727090248838
+      ],
+      "detail": "Full frames matched at 5.49 s and 1.61 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "HypercarStudioReveal · 8K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "2516b8689aaa9bb9112ba17f5523bc97149cc056a8298db39267ac008cdbe2b7",
+      "rgbaSHA256": "6084d6943d03ffff70ce1f05eadb5147cf848b34ffeb3847690cb2785d576dcd",
+      "pngSHA256": "9a3ecd5a3edd91154074028d9b55cdad76d2ae28a2fa1498c20be3cd67b32193",
+      "fullSeconds": [
+        8.720225625031162,
+        8.089466499979608
+      ],
+      "detail": "Full frames matched at 8.72 s and 8.09 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "EmeraldForestVikingFjord · 4K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "22ebab052af4c1fb6555ccdb79d74d00738bee9b67c05e2a62ae769912a35c5e",
+      "rgbaSHA256": "02b946288f67ce6fae78d9a2fb382bc0e7d2164876afd5b3bfc13c22317aac39",
+      "pngSHA256": "3f467b2ef8c4900b5e3724ee945e161718825471df689ea3ec159622ee0d3a26",
+      "fullSeconds": [
+        2.4582608329947107,
+        2.5024517080164514
+      ],
+      "detail": "Full frames matched at 2.46 s and 2.50 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "EmeraldForestVikingFjord · 8K",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_delivery.py · 27.2.1",
+      "status": "passed",
+      "cliSHA256": "3d2c274b38b634b54e85694edc8b994c34c36ab9819caf8f1a91c5fec9d52f7a",
+      "reportSHA256": "3ca9640ce449ea26af2155fd8eddae54a48f5d6330fe7a4b1d7d194d888b4e9a",
+      "rgbaSHA256": "79399249fa3bb314257723f6bad98d45858f963ab9c3d254bfeed6d119c7fd2d",
+      "pngSHA256": "fb04fde4d3721bc580bd4de2fb64841a31e13bbedb9b21c2fffd65baf2c32e9e",
+      "fullSeconds": [
+        7.186918166000396,
+        6.399106084019877
+      ],
+      "detail": "Full frames matched at 7.19 s and 6.40 s. Odd crop and interrupted restart matched the full frame. Reused 1 of 221 tiles, then all 221. Zero retries on completed renders."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Glass room · revised Release sampler",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "Apple M4 Pro",
+      "evidence": "quality_curve.py · same serial Cycles reference · Blender 5.3.0",
+      "status": "passed",
+      "reportSHA256": "5a327c5b63b9ca146d23d95e210a168f976a33f71f6005f1d46da6e7ddddf3be",
+      "detail": "All four frames passed the 2% target at 2,048 samples per pixel. Median times were 0.753 s for Metal and 0.927 s for CPU. The serial Cycles medians were 2.260 s and 16.261 s at 65,536 samples. Background CPU load differed between runs."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Glass room · matched quality",
+      "revision": "492e7c06308d2618d412c67c2d3e45e1838bad1b",
+      "machine": "Apple M4 Pro",
+      "evidence": "quality_curve.py · Blender 5.3.0 · PARITY_TRANSPORT.md",
+      "status": "passed",
+      "detail": "Serial 48 × 48 sweep. At 2% error all four MacPoly Metal frames passed by 2,048 samples (median 0.893 s). Cycles Metal passed at 65,536 (2.260 s). CPU medians were 1.311 s and 16.261 s. Checked against 24 held-out frames and independent square symmetry. Production quality remains open.",
+      "reportSHA256": "cd399421570b958de6e9537ade2d9bd2932ee393b2946e8fc3035d0eb91bdf6b"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Cycles Metal · anomalous reference",
+      "revision": "492e7c06308d2618d412c67c2d3e45e1838bad1b",
+      "machine": "Apple M4 Pro",
+      "evidence": "quality_cycles.py · seed 40 · Blender 02f0899d78e3",
+      "status": "failed",
+      "detail": "At 65,536 samples one of four initial trials missed the 2% target. Mean brightness was 3.33 times the reference. Independent EXR decoding localized the excess to 720 pixels. Three fresh sessions did not reproduce it.",
+      "reportSHA256": "beb7247e28d7a86c0e23cfaf57a7b87ccaea5893c2cb2018ff3f9fbb75a11830"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar · complete 4K comparison",
+      "revision": "0163cc0dc79ff068b03a8e3e649bac965b6f2c05",
+      "machine": "M1 mini · M1 Pro · M4 Pro",
+      "evidence": "device_difference.py · ImageIO",
+      "status": "passed",
+      "detail": "Before the sampling change, the M1 mini and M1 Pro PNGs matched. Against M4, 8,912 pixels differed. RGB RMSE was 0.214232 levels with peak 218. All 8,294,400 pixels checked with two decoders.",
+      "reportSHA256": "c7417db511bde35a93a174b9ae94bd01db3e1a74e63cac18d9e7a8ede17acb9e"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar · reduced cross-device error",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "M1 Pro · M4 Pro",
+      "evidence": "device_difference.py · ImageIO · shader tested on 0163cc0dc",
+      "status": "passed",
+      "detail": "With the revised shader and original CLI, differences fell to 8,304 pixels and RGB RMSE to 0.204947. Pixels over four levels fell from 653 to 593. Alpha matched. Both independent decoders agreed.",
+      "reportSHA256": "97e5ed10c40083a17a08e33869d74459c71c3275ac7c642cb68bf2ca43d003f5"
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Hypercar · wheel reflection",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "M1 Pro · M4 Pro",
+      "evidence": "53-channel EXR replay · diagnostic shader · PARITY_TRANSPORT.md",
+      "status": "failed",
+      "detail": "At (1880,1439) the peak difference is still 218. An M1 Pro bounce-1 ray misses both wheel faces even though a higher-precision solve of the revised ray and Float vertices predicts a grazing entry. Twenty-five pixels still differ by more than 64 levels."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "Q21",
+      "name": "Polished reflections and cache isolation",
+      "revision": "d79500c917d35837ef3d2a6ce5474c747f616704",
+      "machine": "Apple M4 Pro",
+      "evidence": "RoughReflectionTests · PathTraceTileTests · DeliveryTests · PathTracedFrameRecoveryTests",
+      "status": "passed",
+      "detail": "Original sampling failed 31 of 97 normal comparisons. Revised sampling passed all 130 including clearcoat, against a Double reference. Tile and temporal checks passed. All 22 delivery and frame recovery tests passed."
+    },
+    {
+      "stream": "Modeling",
+      "gate": "Q11",
+      "name": "Grid Fill · editor and clients",
+      "revision": "3571e6a35f992d06f700071f1cf91ac34928d4ea",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_model_routes.py · GridFillTests",
+      "status": "passed",
+      "detail": "The offscreen editor controller, MCP and Python produced byte-identical paired duct meshes and marked the same 280 faces. Invalid edits preserved both meshes and history. Device loss was simulated. Visible dialog untested.",
+      "reportSHA256": "5b19a1f68c43135381c683a97794307b81cc372deda5116ca070aa2c2f331042"
+    },
+    {
+      "stream": "Geometry Nodes",
+      "gate": "W05",
+      "name": "One million shared placements",
+      "revision": "782362b0bab1b2f3e174cc09b3116dbc9d64d370",
+      "machine": "Apple M4 Pro",
+      "evidence": "GeometryStoredValueTests · MACPOLY_W05_1M",
+      "status": "passed",
+      "detail": "500,000 reflections and one prototype. Realized 16 panels and retained 999,984 stable placements. Refused 1,001,000. Placement payload was 112,000,000 bytes. CPU evaluation and bounded realization only."
+    },
+    {
+      "stream": "Blender exchange",
+      "gate": "Q32",
+      "name": "NLA groups · direct, Hold and Nothing",
+      "revision": "73a592ddfc40dd7e829cb48d9bbe48f1bd5a4196",
+      "machine": "Apple M4 Pro",
+      "evidence": "production_motion.py · saveBlendConversion · Blender 5.3.0",
+      "status": "passed",
+      "detail": "Blender matched the independent formula at 441 positions. CLI, MCP and Python refused both muted strips. The offscreen editor controller refused three muted cases and eight reopened controls matched at 676 positions. Cancellation and overwrite checks passed.",
+      "reportSHA256": "5d9f75a6f28bdf732254e88f9f791f33acff9b0de57fc3ad1ea84f43eb4f34db"
+    },
+    {
+      "stream": "Geometry Nodes",
+      "gate": "Q14",
+      "name": "Coincident instances · reflected first",
+      "revision": "fd3b2220e567f6ff56e45b02f99c567187050c96",
+      "machine": "Apple M4 Pro",
+      "evidence": "PickService · offscreen placement IDs",
+      "status": "failed",
+      "detail": "CPU and GPU picked different IDs for 784 of 784 exact ties with reflected placement first. All 5,488 control picks agreed, including both depth orders."
+    },
+    {
+      "stream": "Modeling",
+      "gate": "Q11",
+      "name": "Grid Fill · named boundary",
+      "revision": "c91e428f0702ff243e18a5b24ce41519ceab8a8c",
+      "machine": "Apple M4 Pro",
+      "evidence": "grid_fill_parts.cjs · AJV 8.20.0",
+      "status": "passed",
+      "detail": "The named open-edges selector and four explicit edge indices produced the same output buffers. Both schema and CLI rejected all nine invalid or ambiguous selections."
+    },
+    {
+      "stream": "Geometry Nodes",
+      "gate": "Q14",
+      "name": "Coincident instances · winding correction",
+      "revision": "cd0a921bef4f2d9943ba4e807c6414061689e4c0",
+      "machine": "Apple M4 Pro",
+      "evidence": "PlacementMetalTests · 11 offscreen tests",
+      "status": "passed",
+      "detail": "CPU selection follows the visible ID pass for exact mixed-winding depth ties within a batch. Both winding orders and distinct-depth controls passed. At one million placements the page occupied 80 MB, with no new upload on unchanged redraw."
+    },
+    {
+      "stream": "Rendering",
+      "gate": "W07",
+      "name": "Watch · selected pixels",
+      "revision": "35d01bdd05d7eacdec7ca28698a3cfca9f37b0e9",
+      "machine": "M1 mini · M4 Pro",
+      "evidence": "4K Metal PNG crops · shader tested on 0163cc0dc",
+      "status": "passed",
+      "detail": "The M1 mini and M4 Pro matched at two known 4K crossings at 4, 16, 64 and 256 samples. This check covers eight individual RGBA values. Full-image comparison remains open."
+    },
     {
       "stream": "Rendering",
       "gate": "Q21",
