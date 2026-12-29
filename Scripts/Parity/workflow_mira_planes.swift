@@ -20,10 +20,11 @@ import PolyStorage
 
     static func run() throws {
         let args = CommandLine.arguments
-        let shading = args.count == 6 && args[5] == "--shading"
+        let triangle = args.count == 6 && args[5] == "--triangle"
+        let shading = triangle || (args.count == 6 && args[5] == "--shading")
         guard args.count == 5 || shading, let cycles = Int(args[4]), cycles >= (shading ? 2 : 1), cycles <= Int.max / 3,
               args[3].count == 64, args[3].allSatisfy(\.isHexDigit) else {
-            throw Failure(reason: "Expected Source.macpoly, new directory, verified RGBA SHA-256, cycles [--shading]")
+            throw Failure(reason: "Expected Source.macpoly, new directory, verified RGBA SHA-256, cycles [--shading | --triangle]")
         }
         let snapshot = try PackageReader().read(at: URL(fileURLWithPath: args[1])).snapshot
         guard let clip = snapshot.renderSettings.activeClipID, snapshot.clips[clip]?.name == "Mira Wave",
@@ -41,7 +42,7 @@ import PolyStorage
         let frozen = evaluate()
         let renderer = try OffscreenRenderer()
         if shading {
-            return try checkShading(frozen, renderer: renderer, output: out, reference: args[3], cycles: cycles)
+            return try checkShading(frozen, renderer: renderer, output: out, reference: args[3], cycles: cycles, triangle: triangle)
         }
         var saved = [String: Data](), failures = 0
         func check<T>(_ name: String, _ values: [T], _ run: String, finite: Bool = true) throws {
@@ -82,9 +83,51 @@ import PolyStorage
         if failures != 0 { exit(1) }
     }
 
-    /// Change the diagnostic output only. Each variant still goes through the normal render and ink passes.
+    /// Orthographic Mira control only. For these unperturbed normals the two offsets
+    /// recover the triangle's affine slope over half a pixel, including at silhouettes.
+    /// Never substitute this for mapped or artist-smoothed normals in other shots.
+    static func triangleShader(_ source: String) throws -> String {
+        guard let layout = source.range(of: "struct MeshVaryings {"),
+              let vertex = source.range(of: "vertex MeshVaryings mesh_vertex_instanced("),
+              let fragment = source.range(of: "fragment float4 pbr_fragment_instanced("),
+              let surface = source.range(of: "float3 color = animeSurface(look, baseColor.rgb"),
+              layout.upperBound < vertex.lowerBound, vertex.upperBound < fragment.lowerBound,
+              fragment.upperBound < surface.lowerBound else {
+            throw Failure(reason: "Unexpected surface shader layout")
+        }
+        let inputs = source[layout.lowerBound..<vertex.lowerBound]
+            .replacingOccurrences(of: "MeshVaryings", with: "TriangleInputs")
+            .replacingOccurrences(of: "float3 worldNormal;",
+                                  with: "interpolant<float3, interpolation::perspective> worldNormal;")
+        let body = source[fragment.lowerBound..<surface.lowerBound]
+            .replacingOccurrences(of: "MeshVaryings in", with: "TriangleInputs in")
+            .replacingOccurrences(of: "in.worldNormal", with: "in.worldNormal.interpolate_at_center()")
+        let sample = """
+        const float3 c = in.worldNormal.interpolate_at_center();
+        const float3 dx = 2.0f * (in.worldNormal.interpolate_at_offset(float2(0.75f,0.5f))
+                               - in.worldNormal.interpolate_at_offset(float2(0.25f,0.5f)));
+        const float3 dy = 2.0f * (in.worldNormal.interpolate_at_offset(float2(0.5f,0.75f))
+                               - in.worldNormal.interpolate_at_offset(float2(0.5f,0.25f)));
+        const float3 fallback = float3(0,1,0);
+        const float3 center = safeNormalize(c, fallback);
+        const float3 x = safeNormalize(c + ((uint(in.position.x)&1u) ? -dx : dx), fallback);
+        const float3 y = safeNormalize(c + ((uint(in.position.y)&1u) ? -dy : dy), fallback);
+        const float triangleWidth = length(abs(x - center) + abs(y - center));
+
+        """
+        let width = "length(fwidth(n))"
+        let tail = String(source[surface.lowerBound...])
+        guard tail.components(separatedBy: width).count == 2 else {
+            throw Failure(reason: "Missing unique drawn width input")
+        }
+        var result = String(source[..<vertex.lowerBound]) + inputs
+        result += source[vertex.lowerBound..<fragment.lowerBound]
+        result += body + sample + tail.replacingOccurrences(of: width, with: "triangleWidth")
+        return result
+    }
+
     static func checkShading(_ packet: RenderPacket, renderer: OffscreenRenderer, output: URL,
-                             reference: String, cycles: Int) throws {
+                             reference: String, cycles: Int, triangle: Bool) throws {
         let stock = try renderer.renderRGBA8SRGB(packet: packet, width: 768, height: 432)
         try Data(stock).write(to: output.appendingPathComponent("stock"))
         let hash = SHA256.hash(data: stock).map { String(format: "%02x", $0) }.joined()
@@ -96,14 +139,21 @@ import PolyStorage
             throw Failure(reason: "Expected one drawn surface shading call")
         }
         var failures = 0
-        for (name, expression) in [("normal", "in.worldNormal * 0.5f + 0.5f"),
-                                   ("width", "float3(length(fwidth(n)))")] {
+        let shaders: [(String, String)]
+        if triangle {
+            shaders = [("triangle", try triangleShader(source))]
+        } else {
+            shaders = [("normal", "in.worldNormal * 0.5f + 0.5f"), ("width", "float3(length(fwidth(n)))")]
+                .map { name, expression in
+                    (name, source.replacingOccurrences(of: marker, with: "return float4(\(expression), 1.0f);\n        " + marker))
+                }
+        }
+        for (name, variant) in shaders {
             let folder = output.appendingPathComponent(name + ".bundle")
             let resources = folder.appendingPathComponent("Contents/Resources")
             try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
             let info = ["CFBundleIdentifier": "local.macpoly.probe." + UUID().uuidString, "CFBundlePackageType": "BNDL"]
             try PropertyListEncoder().encode(info).write(to: folder.appendingPathComponent("Contents/Info.plist"))
-            let variant = source.replacingOccurrences(of: marker, with: "return float4(\(expression), 1.0f);\n        " + marker)
             try variant.write(to: resources.appendingPathComponent("MacPolyShaders.metal"), atomically: true, encoding: .utf8)
             guard let bundle = Bundle(url: folder) else { throw Failure(reason: "Missing diagnostic bundle") }
             let pipelines = try PipelineCatalog(device: renderer.device, bundle: bundle)
@@ -118,7 +168,19 @@ import PolyStorage
                     guard pixels.count == stock.count else { throw Failure(reason: "Wrong frame length") }
                     let bytes = Data(pixels)
                     if i == 0 {
-                        guard pixels != stock else { throw Failure(reason: "No diagnostic effect for \(name)") }
+                        if triangle {
+                            var count = 0, peak = 0
+                            for index in stride(from: 0, to: pixels.count, by: 4) {
+                                var delta = 0
+                                for c in index..<(index + 4) {
+                                    delta = max(delta, abs(Int(pixels[c]) - Int(stock[c])))
+                                }
+                                if delta > 0 { count += 1 }
+                                peak = max(peak, delta)
+                            }
+                            print("triangle vs stock:", count, "pixels differ, peak", peak)
+                            if count > 0 { failures += 1 }
+                        } else if pixels == stock { throw Failure(reason: "No diagnostic effect for \(name)") }
                         first = bytes
                         try first.write(to: output.appendingPathComponent(name))
                     } else if first != bytes {
