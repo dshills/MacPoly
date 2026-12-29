@@ -19,20 +19,29 @@ enum StoragePipeline {
         parallel: Bool = true,
         memoryBudget: UInt64 = .max,
         bytes: (Input) -> UInt64 = { _ in 0 },
+        canReadAhead: ((Input) -> Bool)? = nil,
         work: @Sendable (Input) throws -> Output,
         consume: (Input, Output) throws -> Void
     ) throws {
         let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
         let window = parallel ? min(cores * 2, max(16, cores)) : 1
         let maxBatchBytes = min(memoryBudget, 128 * 1024 * 1024)
+        // A small inventory can have expensive members on opposite sides of
+        // the window boundary. Let the same workers take one more window of
+        // pre-budgeted members, only if the entire batch fits in 1/8 of the
+        // usual byte limit (at most 16 MiB). Writers and serial reads opt out.
+        let lookahead = parallel && cores > 1 && canReadAhead != nil ? 2 * window : window
         var first = 0
         while first < inputs.count {
             try Task.checkCancellation()
             var total = bytes(inputs[first])
             var end = first + 1
-            while end < inputs.count && end - first < window {
+            while end < inputs.count && end - first < lookahead {
                 let (next, overflow) = total.addingReportingOverflow(bytes(inputs[end]))
                 guard !overflow, next <= maxBatchBytes else { break }
+                if end - first >= window {
+                    guard next <= maxBatchBytes / 8, canReadAhead?(inputs[end]) == true else { break }
+                }
                 total = next
                 end += 1
             }
@@ -64,6 +73,7 @@ enum StoragePipeline {
                 }
                 let ordered = results.withLock { $0 }
                 for offset in 0..<batchCount {
+                    if offset == window { try Task.checkCancellation() }
                     try consume(inputs[batchStart + offset], ordered[offset]!.get())
                 }
             }
