@@ -288,6 +288,17 @@ BLENDER_USER_CONFIG="$run/config" BLENDER_USER_SCRIPTS="$run/scripts" \
 
 On MacPoly `0163cc0dc` with the new test and Blender 5.3.0 `02f0899d78e3`, the direct, subset and staged outputs matched on 85,504 vertices and all 342,016 stored values. Against the analytic coordinates, maximum absolute error per axis was 7.772 × 10⁻⁹ model units for MacPoly and 1.214 × 10⁻⁶ for Blender. The maximum difference between the two was 1.222 × 10⁻⁶, within the 10⁻⁵ tolerance. The comparison ignores vertex order. Stable IDs and remaining shared placements are MacPoly-only checks. Rendered appearance remains untested.
 
+### W05 with 100,000 shared panels
+
+The opt-in CPU check scales the same field to 200 racks with 250 panels per wing. It checks all 100,000 unique placement IDs, one shared prototype, nesting depth two, four stored values and every transform, including 50,000 reflections. The first evaluation must produce no mesh vertices. The second uses a 192-triangle budget and realizes only the 16 zero-based placements from 49,993 through 50,008. This crosses the join from the last seven west panels to the first nine east panels.
+
+```sh
+MACPOLY_W05_100K=1 Scripts/focused_cpu.sh --narrow --jobs 2 \
+  PolyEvaluationTests.GeometryStoredValueTests/testW05HundredThousandSharedPanelsWithBoundedRealization
+```
+
+On `81cc3eb85` with the additional test, the 99,984 remaining placements kept their IDs, transforms, shared prototype and values. The 16 realized panels had 128 vertices, 192 edges and 96 faces. The largest local coordinate error was 7.22 × 10⁻⁹ model units. The placement arrays held 11,200,000 bytes of records. A standalone Debug XCTest repeat took 2.197 seconds with a maximum resident set size of 122,716,160 bytes reported by `/usr/bin/time -l`. Timing and memory are observations only. This check covers shared geometry and a bounded subset. Full realization, a Blender comparison at this size, rendering and one million placements remain untested.
+
 ### When only one branch stores a name
 
 A named number stored on either instance input of **Join Geometry** belongs to every joined copy. A copy without an authored number gets zero. This also applies when only the untagged branch is realized. If neither branch has the name, an outer point can still supply it.

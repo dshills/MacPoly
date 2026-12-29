@@ -23,12 +23,13 @@ final class GeometryStoredValueTests: XCTestCase {
             return node.id
         }
 
-        func run(groups: [GeometryNodeGroup] = []) throws -> GeometryGraphEvaluationResult {
+        func run(groups: [GeometryNodeGroup] = [], maxTriangles: Int = MeshBudget.triangles) throws -> GeometryGraphEvaluationResult {
             var copy = self
             copy.add(.groupOutput)
             let graph = GeometryNodeGraph(name: "Test", nodes: copy.nodes, links: copy.links, formatVersion: 2, groups: groups)
             try graph.validateForEvaluation()
-            return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0))).get()
+            return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0)),
+                                                      maxTriangles: maxTriangles).get()
         }
     }
 
@@ -495,6 +496,18 @@ final class GeometryStoredValueTests: XCTestCase {
     }
 
     func testProductionSolarFieldPreservesNestedCopiesAndAttributes() throws {
+        try checkSolarField(slotsPerWing: 32, rackCount: 64)
+    }
+
+    func testW05HundredThousandSharedPanelsWithBoundedRealization() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_W05_100K"] == "1" else {
+            throw XCTSkip("Set MACPOLY_W05_100K=1 to check 100,000 nested placements.")
+        }
+        // The final seven reflected panels and the first nine ordinary panels.
+        try checkSolarField(slotsPerWing: 250, rackCount: 200, subsetOnly: 49_993..<50_009)
+    }
+
+    private func checkSolarField(slotsPerWing: Int, rackCount: Int, subsetOnly: Range<Int>? = nil) throws {
         var graph = Chain()
         let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
         func points(_ count: Int, end: SIMD3<Double>) -> NodeID {
@@ -507,7 +520,7 @@ final class GeometryStoredValueTests: XCTestCase {
                       from: [(source, "Geometry", "Instance"), (points, "Points", "Points")])
         }
         let panel = graph.add(.primitiveCube, ["size": .float(1)])
-        place(panel, on: points(32, end: [62, 0, 0]))
+        place(panel, on: points(slotsPerWing, end: [Double(2 * (slotsPerWing - 1)), 0, 0]))
         let slots = graph.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")], index)
         func wing(_ sign: Double) -> NodeID {
             graph.add(.transform, ["scale": .vec3([2 * sign, 0.125, 1]), "translation": .vec3([2 * sign, 1, 0]),
@@ -518,19 +531,25 @@ final class GeometryStoredValueTests: XCTestCase {
         _ = wing(1)
         let east = graph.add(.storeValue, ["name": .string("Gain"), "on": .string("instance"), "value": .float(0.875)])
         let pair = graph.add(.joinGeometry, from: [(west, "Geometry", "GeometryA"), (east, "Geometry", "GeometryB")])
-        let rows = points(64, end: [0, 0, 189])
+        let rows = points(rackCount, end: [0, 0, Double(3 * (rackCount - 1))])
         let racks = graph.add(.storeOnPoints, ["name": .string("Rack")], index, from: [(rows, "Points", "Points")])
         place(pair, on: racks)
 
-        let shared = try graph.run()
+        let limit = subsetOnly.map { $0.count * 12 } ?? MeshBudget.triangles
+        let shared = try graph.run(maxTriangles: limit)
         let copies = shared.instanceSets.flatMap(\.placements)
-        guard copies.count == 4096 else { return XCTFail("Expected 64 racks of 64 panels, got \(copies.count)") }
-        XCTAssertTrue(shared.instanceSets.allSatisfy { $0.depth == 2 })
-        XCTAssertEqual(Set(shared.instanceSets.map { ObjectIdentifier($0.prototype) }).count, 1)
+        let perWing = slotsPerWing * rackCount
+        guard copies.count == 2 * perWing else { return XCTFail("Expected \(2 * perWing) panels, got \(copies.count)") }
+        XCTAssertEqual(shared.mesh.vertexCount, 0)
+        XCTAssertTrue(shared.realizedSources.isEmpty)
         XCTAssertEqual(Set(copies.map(\.stableID)).count, copies.count)
         let c = sqrt(3.0) / 2
-        func address(_ i: Int) -> (side: Double, rack: Int, slot: Int) { (i < 2048 ? -1 : 1, (i / 32) % 64, i % 32) }
+        func address(_ i: Int) -> (side: Double, rack: Int, slot: Int) {
+            (i < perWing ? -1 : 1, (i / slotsPerWing) % rackCount, i % slotsPerWing)
+        }
         func checkShared(_ result: GeometryGraphEvaluationResult, _ indices: [Int]) throws {
+            XCTAssertTrue(result.instanceSets.allSatisfy { $0.depth == 2 })
+            XCTAssertEqual(Set(result.instanceSets.map { ObjectIdentifier($0.prototype) }).count, 1)
             let layers = try XCTUnwrap(result.held?.rows.layers)
             let remaining = result.instanceSets.flatMap(\.placements)
             guard remaining.count == indices.count else { return XCTFail("Unexpected shared panel count \(remaining.count)") }
@@ -547,9 +566,8 @@ final class GeometryStoredValueTests: XCTestCase {
         }
         let all = Array(copies.indices)
         try checkShared(shared, all)
-        let selected = all.filter { address($0).rack >= 25 }, kept = all.filter { address($0).rack < 25 }
         // Optional Blender comparison. Normal unit tests perform the same checks without writing files.
-        let export = ProcessInfo.processInfo.environment["MACPOLY_PRODUCTION_INSTANCES"]
+        let export = subsetOnly == nil ? ProcessInfo.processInfo.environment["MACPOLY_PRODUCTION_INSTANCES"] : nil
         var captures: [String: [[Double]]] = [:]
         func checkMesh(_ result: GeometryGraphEvaluationResult, _ order: [Int], _ phase: String) throws {
             let mesh = result.mesh, sources = result.realizedSources
@@ -583,6 +601,17 @@ final class GeometryStoredValueTests: XCTestCase {
             XCTAssertLessThan(maximum, 1e-6, phase)
             print("Solar field \(phase) panels \(order.count), max local coordinate error \(maximum)")
         }
+        if let slice = subsetOnly {
+            graph.add(.realizeInstances, ["start": .int(slice.lowerBound), "count": .int(slice.count)])
+            let subset = try graph.run(maxTriangles: limit)
+            let kept = all.filter { !slice.contains($0) }
+            try checkShared(subset, kept)
+            try checkMesh(subset, Array(slice), "W05")
+            let payload = shared.instanceSets.reduce(0) { $0 + $1.placementBytes }
+            print("W05 shared \(copies.count), placement bytes \(payload), retained \(kept.count), triangle limit \(limit)")
+            return
+        }
+        let selected = all.filter { address($0).rack >= 25 }, kept = all.filter { address($0).rack < 25 }
         var direct = graph
         direct.add(.realizeInstances)
         let full = try direct.run()
