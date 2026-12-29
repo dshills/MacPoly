@@ -1,5 +1,11 @@
 """Validation checks for warm full-frame Release measurements."""
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
 import unittest
+from unittest.mock import patch
+
+import window_release as probe
 
 from window_release import compare_fixed, validate
 
@@ -22,6 +28,34 @@ class ReleaseChecks(unittest.TestCase):
                        dict(engine="metal"), dict(rows=[frame(0)]), dict(rows=[frame(0)]*3)):
             with self.assertRaises(ValueError):
                 validate(dict(report, **change), "cpu", 0, 0)
+
+    def testMetalPairChecksDeviceWorkOrderAndIdentity(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            new, old, ref = (root / name for name in ("new", "old", "reference"))
+            ref.write_text('{"blender":"test","build":"test"}')
+            new.write_bytes(b"current")
+            old.write_bytes(b"previous")
+            calls = []
+
+            def capture_pair(exe, engine, side, start, budget, path):
+                self.assertEqual((engine, side), ("metal", 48))
+                calls.append(exe)
+                rows = [frame(start + i * 64) for i in range(1 if budget else 3)]
+                for row in rows:
+                    row["rgb"][0] += row["start"] * 1e-10
+                return "GPU", rows
+
+            with patch.object(probe, "collect", return_value={0: SimpleNamespace(
+                    pixels=probe.gray(frame(0)["rgb"]))}), patch.object(probe, "render", side_effect=capture_pair) as render:
+                probe.run(new, ref, root / "paired", previous_metal=old)
+                self.assertEqual(calls, ([old, new] * 2 + [new, old] * 2) * 2)
+                render.side_effect = [("GPU", [frame(0)]), ("Other", [frame(0)])]
+                with self.assertRaisesRegex(ValueError, "Different GPUs"):
+                    probe.run(new, ref, root / "mixed", previous_metal=old)
+                old.write_bytes(new.read_bytes())
+                with self.assertRaisesRegex(ValueError, "Identical"):
+                    probe.run(new, ref, root / "same", previous_metal=old)
 
     def testDeadline(self):
         row = dict(frame(0), samples=48, next=.31)

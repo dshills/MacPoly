@@ -104,7 +104,9 @@ def large_frames(binary, previous, debug, out):
     return result
 
 
-def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None):
+def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None, previous_metal=None):
+    if previous_metal and (baseline or debug_metal):
+        raise ValueError("Use separate runs for paired Metal and CPU comparisons")
     if debug_metal and not baseline:
         raise ValueError("The 256-pixel comparison requires a CPU baseline")
     if not 0 < seconds <= 10:
@@ -122,6 +124,13 @@ def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None):
         return digest.hexdigest()
 
     binaries = {"current": identity(binary)}
+    if previous_metal:
+        for path in (binary, previous_metal):
+            if path.resolve().with_name("MacPolyPathTracer.metal").exists():
+                raise ValueError("Remove the shader override from the benchmark directory")
+        binaries["previousMetal"] = identity(previous_metal)
+        if binaries["previousMetal"] == binaries["current"]:
+            raise ValueError("Identical comparison binaries")
     if baseline:
         binaries["previous"] = identity(baseline)
         if binaries["previous"] == binaries["current"]:
@@ -130,20 +139,20 @@ def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None):
         binaries["debugMetal"] = identity(debug_metal)
         if binaries["debugMetal"] == binaries["current"]:
             raise ValueError("Identical GPU comparison binaries")
-    devices, seen = {}, {"cpu": set(), "metal": set()}
-    engines = ["cpu", "metal"] + (["old"] if baseline else [])
+    engines = ["previousMetal", "metal"] if previous_metal else ["cpu", "metal"] + (["old"] if baseline else [])
+    devices, seen = {}, {k: set() for k in engines}
     fixed, timed = ({k: [] for k in engines} for _ in range(2))
     ratios = []
 
     def capture(key, start, budget):
         name = f"{key}-{'deadline' if budget else 'fixed'}-{start}"
         path = out / (name + ".json")
-        engine = "metal" if key == "metal" else "cpu"
-        exe = baseline if key == "old" else binary
+        engine = "metal" if key in ("metal", "previousMetal") else "cpu"
+        exe = {"old": baseline, "previousMetal": previous_metal}.get(key, binary)
         device, rows = render(exe, engine, 48, start, budget, path)
         if devices.setdefault(key, device) != device:
             raise ValueError("Device changed between trials")
-        if not budget and key != "old":
+        if not budget:
             for row in rows:
                 image = tuple(row["rgb"])
                 if image in seen[key]:
@@ -154,6 +163,10 @@ def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None):
     for i, start in enumerate(STARTS):
         order = engines if i % 2 == 0 else engines[::-1]
         results = {k: capture(k, start, 0) for k in order}
+        if previous_metal:
+            if devices["previousMetal"] != devices["metal"]:
+                raise ValueError("Different GPUs in paired comparison")
+            ratios.append(compare_fixed(results["previousMetal"], results["metal"]))
         if baseline:
             ratios.append(compare_fixed(results["old"], results["cpu"]))
         for k in order:
@@ -162,6 +175,8 @@ def run(binary, reference, out, baseline=None, seconds=2, debug_metal=None):
             timed[k].append(numbers(row, target))
         print(start, {k: timed[k][-1]["spp"] for k in engines}, flush=True)
 
+    if previous_metal and (identity(previous_metal) != binaries["previousMetal"] or identity(binary) != binaries["current"]):
+        raise ValueError("Benchmark binary changed during the trial")
     summary = {}
     for k in engines:
         summary[k] = dict(device=devices[k], seconds64=median(r["elapsed"] for r in fixed[k]),
@@ -184,6 +199,7 @@ if __name__ == "__main__":
     for name in ("binary", "reference", "out"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--previous-metal", type=Path, help="Pair two Release Metal builds at matched work and time")
     parser.add_argument("--debug-metal", type=Path, help="Also compare all four 256-pixel variants")
     parser.add_argument("--seconds", type=float, default=2)
     run(**vars(parser.parse_args()))

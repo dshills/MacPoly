@@ -326,6 +326,16 @@ The main comparison uses full frames in 16-sample blocks on both engines with de
 
 Use `--baseline` with an earlier CPU binary compiled with the same probe to check all three linear channels at each matched pixel. Timed frames can contain different numbers of samples. The separate `cpu2` control renders 64 samples at once in two-row crops, repeating scene preparation for each crop. Compare this mode only with other two-row captures.
 
+For two Release Metal builds, use the same Swift probe on each revision. Keep each executable in its own directory with no shader override.
+
+```sh
+python3 -B Scripts/Parity/window_release.py .build/window-release \
+  "$out/holdout/report.json" "$out/paired-metal" --seconds 2 \
+  --previous-metal "$previous/window-release"
+```
+
+The paired run checks the GPU name and both binary hashes. It rejects repeated fixed-work images, altered sample ranges and any linear RGB difference across the 12 matched 48 × 48 frames. The reported speedup is the median of four paired ratios of previous time to current time. For equal time, compare the median sample count, relative RMSE against the Cycles holdout, symmetry and mean light. Only whole blocks completed by the deadline count. This scene measures a small room with a glass pane. Report full-frame timings separately.
+
 To repeat the wider comparison, add `--baseline PATH_TO_EARLIER_PROBE --debug-metal PATH_TO_DEBUG_PROBE` to the Python command. Build the earlier executable with this same Swift probe and the earlier PolyMetal sources. Build the Debug control with the same command against the Debug libraries. The comparison requires exact RGB agreement between the two CPU binaries and between the two Metal hosts at 64 samples per pixel. It also checks that the GPU stays the same across all trials.
 
 #### Grazing light at the frame
