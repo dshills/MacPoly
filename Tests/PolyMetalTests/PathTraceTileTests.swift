@@ -441,8 +441,8 @@ final class PathTraceTileTests: XCTestCase {
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
         // Seed stale Metal tiles from before the coincident shadow and embedded panel corrections.
-        let (old, new) = cpu ? ("v5", "v6") : ("v17", "v18")
-        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v25", "v26")
+        let (old, new) = cpu ? ("v5", "v6") : ("v18", "v19")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v26", "v27")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [

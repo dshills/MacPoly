@@ -3853,6 +3853,48 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
     }
 }
 
+// A transmitted ray may still carry the within flag when it reaches a
+// different object. Only compare interiors sharing the same directed edge.
+// Reversed edges describe a seam and must keep the original exit choice.
+inline void ptTransmittedLayers(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+                                PTSubmeshMeta sm, device const PTMaterial* materials, device const PTVertex* verts,
+                                device const uint* indices, device const PTSubmeshMeta* submeshes,
+                                thread intersector<triangle_data, instancing>::result_type& hit) {
+    float2 uv = hit.triangle_barycentric_coord;
+    float weight = ptEdgeWeight(uv);
+    if (weight <= 1e-6f || weight > 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes) ||
+        (materials[sm.materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) return;
+    uint depth = as_type<uint>(hit.distance);
+    r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
+    r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> q;
+    q.reset(r, tlas, 0xFFu, rules);
+    uint seed = hit.primitive_id, corner = ptOppositeCorner(uv);
+    uint i = sm.indexOffset + 3u * seed;
+    while (q.next()) {
+        uint id = q.get_candidate_primitive_id();
+        if (id == seed || q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
+            as_type<uint>(q.get_candidate_triangle_distance()) != depth || ptOverlaps(sm, id, submeshes)) continue;
+        float2 other = q.get_candidate_triangle_barycentric_coord();
+        float w = ptEdgeWeight(other);
+        if (w <= 1e-6f || w > 0.001f) continue;
+        uint k = ptOppositeCorner(other), j = sm.indexOffset + 3u * id;
+        if (any(verts[sm.vertexOffset + indices[i + (corner + 1u) % 3u]].positionAndU.xyz !=
+                verts[sm.vertexOffset + indices[j + (k + 1u) % 3u]].positionAndU.xyz) ||
+            any(verts[sm.vertexOffset + indices[i + (corner + 2u) % 3u]].positionAndU.xyz !=
+                verts[sm.vertexOffset + indices[j + (k + 2u) % 3u]].positionAndU.xyz)) continue;
+        float here = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, hit.primitive_id);
+        float there = ptDepthCorrection(r, hit.distance, inst, sm, verts, indices, id);
+        if (there < here || (there == here && isfinite(there) && id < hit.primitive_id)) {
+            hit.primitive_id = id;
+            hit.triangle_barycentric_coord = other;
+        }
+    }
+}
+
 inline void ptResolveEdge(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
                          PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
                          device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
@@ -5184,6 +5226,8 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    } else if (within && crossings == 0u) {
+                        ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
@@ -5209,6 +5253,8 @@ kernel void pathtrace_rows_kernel(
                         if (bounce == 0u && (visibilityMode != 2u || kHasAlphaShadow))
                             ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);
                         ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    } else if (within && crossings == 0u && maskStep == 0u) {
+                        ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);
                     }
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
@@ -8267,10 +8313,12 @@ kernel void wf_settle_ties(
         uint instIdx = hit.instance_id;
         uint geomIdx = min(hit.geometry_id, max(instances[instIdx].submeshCount, 1u) - 1u);
         uint submeshIdx = instances[instIdx].submeshBaseIndex + geomIdx;
-        // Match the row kernel. Skip rays inside the previous surface or
-        // transported through a portal (crossings in bits 13 through 16).
+        // Match the row kernel. Portal crossings occupy bits 13 through 16.
+        // Within rays use the narrower directed-layer rule.
         if (maskStep == 0u && (pathRng[pathId].w & (kWFFlagWithin | (15u << 13u))) == 0u) {
             ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
+        } else if (maskStep == 0u && (pathRng[pathId].w & (15u << 13u)) == 0u) {
+            ptTransmittedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
         }
         if (!passed && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
         if (tie > 0.0f) {

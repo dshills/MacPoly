@@ -298,3 +298,21 @@ do {
     precondition((1.048e-7...1.051e-7).contains(second.distance - first.distance))
     print("Lounge 850,660 sample 1, primitive 1627 before 1633 by", second.distance - first.distance, "m")
 }
+
+// Lounge (840,615), sample 10. After both WineGlass_R surfaces, the
+// transmitted ray reaches two near-edge interiors at one reported depth.
+do {
+    let origin = Vector(SIMD3<Float>(-0.18489611148834229, -0.7864784002304077, -4.031575679779053))
+    let direction = Vector(SIMD3<Float>(-0.009868119843304157, -0.12414591759443283, -0.9922149181365967))
+    let translation = Vector(SIMD3<Float>(-0.30000001192092896, -1.3650000095367432, -7.03000020980835))
+    let a = Vector(SIMD3<Float>(0.08617324382066727, 0, 0.08944688737392426))
+    let b = Vector(SIMD3<Float>(0.08617324382066727, 0.21653245389461517, 0.08944688737392426))
+    let front = Face(id: 6, vertices: [Vector(SIMD3<Float>(0.07579173147678375, 0, 0.09368952363729477)), a, b])
+    let back = Face(id: 28, vertices: [Vector(SIMD3<Float>(0.08367323875427246, 0, 0.08944688737392426)), a, b])
+    let near = front.intersectPlane(origin: origin - translation, direction: direction)
+    let far = back.intersectPlane(origin: origin - translation, direction: direction)
+    precondition([near, far].allSatisfy { (1e-6...0.001).contains($0.leastWeight) })
+    precondition(Float(near.distance).bitPattern == 0x403ba2a3 && Float(far.distance).bitPattern == 0x403ba2a5)
+    precondition((2.938e-7...2.941e-7).contains(far.distance - near.distance))
+    print("Lounge 840,615 sample 10, primitive 6 before 28 by", far.distance - near.distance, "m")
+}

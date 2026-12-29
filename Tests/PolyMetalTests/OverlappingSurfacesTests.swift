@@ -74,6 +74,14 @@ final class OverlappingSurfacesTests: XCTestCase {
     }
 
     func testCameraLayersSharingADirectedEdgeResolveBothStartingFaces() throws {
+        try checkDirectedLayers(transmitted: false)
+    }
+
+    func testTransmittedLayersSharingADirectedEdgeResolveBothStartingFaces() throws {
+        try checkDirectedLayers(transmitted: true)
+    }
+
+    private func checkDirectedLayers(transmitted: Bool) throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
         }
@@ -95,10 +103,13 @@ final class OverlappingSurfacesTests: XCTestCase {
         let marker = "if (!kSettleTies && !kHasAlphaShadow) {"
         let setup = """
         \(marker)
+            within = \(transmitted ? "true" : "false");
             r.origin = float3(0x1p-21f, 0.0f, 0.0f);
             r.direction = float3(0, 0, -1);
         """
-        let call = "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
+        let call = transmitted
+            ? "ptTransmittedLayers(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], materials, vertices, indices, submeshes, hit);"
+            : "ptPrimaryInterior(r, tlas, instances[hitInstIdx], hitSubmeshIdx, materials, vertices, indices, submeshes, hit);"
         let forced = """
         {
             hit.primitive_id = gid.y & 1u;
