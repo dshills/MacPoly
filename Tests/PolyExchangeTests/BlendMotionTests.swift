@@ -628,6 +628,37 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testCompactPositionAndMultiplyStripsCanShareNativeValues() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Squared")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func tick(_ frame:Int) -> Int64 { TimeClock.frameToTicks(frame:frame,fps:24) }
+        let motion = AnimationClip(name:"Move",endFrame:8,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:0,value:.vec3([1,-2,-3])),.init(tick:tick(8),value:.vec3([9,6,5]))])])
+        let sequence = AnimationClip(name:"Take",endFrame:8,action:.init(layers:[
+            .init(name:"Travel",strips:[ActionStrip(clip:motion)]),
+            .init(name:"Factor",strips:[ActionStrip(clip:motion,mix:.multiply)])]))
+        doc.clips = [motion.id:motion,sequence.id:sequence]
+        doc.renderSettings.activeClipID = sequence.id
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let copy = try convert(BlendWriter(plan:plan).encode())
+        let item = try XCTUnwrap(copy.objects.values.first { $0.name == "Actor" })
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        let layers = try XCTUnwrap(copy.clips[active]?.action?.layers)
+        XCTAssertEqual(layers.flatMap(\.strips).map(\.mix),[.replace,.multiply])
+        XCTAssertEqual(Set(layers.flatMap(\.strips).map(\.clipID)).count,1)
+        for frame in 0...8 {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,tick:tick(frame))
+            XCTAssertFalse(result.hasErrors)
+            let x = Double(frame), value = SIMD3(x+1,x-2,x-3)
+            XCTAssertEqual(result.pose.objectTransforms[item.id]?.translation,value * value)
+        }
+    }
+
     func testCompactNothingStripKeepsAuthoredTranslationOutsideTheAction() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Rest")
         let rest = Transform(translation:[7.25,9,-4],scale:[1.5,2,3])

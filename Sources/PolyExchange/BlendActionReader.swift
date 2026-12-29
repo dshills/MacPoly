@@ -681,7 +681,7 @@ private extension BlendArchive {
         let fps = clip.fps
         var curvesLeft = BlendMotion.curveLimit, keysLeft = BlendMotion.keyLimit, budget = 1_000_000
         var layers = [ActionLayer](), stripsLeft = 4096
-        var sources = [UInt64:(slot:Int,clip:ClipID)]()
+        var sources = [UInt64:(slot:Int,clip:ClipID,multiplier:Bool)]()
         let quarters = try RationalRate(4 * fps)
         func tick(_ frame: Double, displayBound:Bool = false) throws -> Int64 {
             try BlendLimits.check((0...1_048_574).contains(frame),"Invalid NLA frame.")
@@ -726,9 +726,16 @@ private extension BlendArchive {
                     fadeIn+fadeOut <= to-from && scale > 0 && abs(end-start-(last-first)*scale*count) <= max(1e-5,Double(Float(end).ulp)*2),
                     "Invalid or overlapping NLA strip timing.")
                 let address = try s.pointer("act"), slot = try s.int("action_slot_handle")
+                // A position maps (x,y,z) to (x,z,-y). A per-axis factor
+                // multiplies the already converted base, so only permute it.
+                // Compact files already encode the native track as a position.
+                let multiplier = upstream && mixes[mode] == .multiply
                 var source: AnimationClip
                 if let known = sources[address], let saved = document.clips[known.clip] {
                     try BlendLimits.check(known.slot == slot,"Use a single slot per NLA action.")
+                    guard known.multiplier == multiplier else {
+                        throw ExchangeError.unsupportedFeature("Use separate Blender actions for Multiply factors and location values.")
+                    }
                     source = saved
                     source.startFrame = min(source.startFrame,Int(first))
                     source.endFrame = max(source.endFrame,Int(last.rounded(.up)))
@@ -763,7 +770,7 @@ private extension BlendArchive {
                         let channelCount = bones.values.reduce(0) { $0 + $1.count }
                         try BlendLimits.check(source.tracks.count == channelCount,"NLA action refers to a missing or connected bone channel.")
                     } else {
-                        func convert(_ v: SIMD3<Double>) -> SIMD3<Double> { [v.x,v.z,-v.y] }
+                        func convert(_ v: SIMD3<Double>) -> SIMD3<Double> { [v.x,v.z,multiplier ? v.y : -v.y] }
                         guard let keys = try BlendCurve.aligned(locations,fps:fps,place:convert,turn:convert) else {
                             throw ExchangeError.unsupportedFeature("Key all three location axes together for editable NLA.")
                         }
@@ -778,7 +785,7 @@ private extension BlendArchive {
                             source.endFrame = max(source.endFrame,Int(high.rounded(.up)))
                         }
                     }
-                    sources[address] = (slot,source.id)
+                    sources[address] = (slot,source.id,multiplier)
                 }
                 document.clips[source.id] = source
                 var strip = ActionStrip(clip:source,start:from,end:to,repeats:Int(count),reversed:flags & 2048 != 0,

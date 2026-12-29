@@ -51,6 +51,14 @@ The carriage example uses Old 100, New 200, a scale of 1.5 and three cycles of s
 
 Run `python3 -B Scripts/Parity/production_motion.py --output .build/production-motion.json` after building the Debug CLI. The probe uses a disposable Blender process and checks 333 quarter-frame positions per stage against both reopened Blender scenes and an independent rational timing model. It compares the initial conversion, saved MCP and Python edits and the editable compact round trip. It also checks fast reverse playback, 1.5× playback, an unchanged-speed control, enabled and muted groups, a scaled parent and a pair of slopes on opposite sides of the precision limit.
 
+## Multiplying location layers
+
+In a Blender NLA stack with **Nothing** extrapolation, **Multiply** applies a factor along each location axis. When converting the axis system, MacPoly changes the sign of the base location along Blender Y. It preserves the sign of the factor applied to that axis. For example, at frame 5.25 the carriage position (3.25, 6.5, −3.25) multiplied by (2, 3, 4) gives (6.5, 19.5, −13) in Blender coordinates.
+
+If one Blender action supplies both positions and factors, duplicate it in Blender and assign the copy to the Multiply strip. Conversion refuses this combination because a single editable native curve cannot represent both axis conventions. Sharing a source between **Replace** and **Add** still works. Existing MacPoly compact files retain their native convention.
+
+Reconvert from the original through **File → Inspect Blender Project… → Convert to MacPoly…**, MCP `convert_blend` or Python `scene.tools.convert_blend`. The production motion probe checks all four blend modes, two-frame fades, signed factors and shared actions over 49 quarter-frame samples, including editable compact round trips.
+
 ## Muted groups on Blender NLA strips
 
 Blender 5.3 skips a muted group on an NLA strip even when each F-curve in the group is enabled. Converting **Hold** or **Nothing** strips with such curves in the assigned action slot would introduce motion. Conversion refuses these strips even with loss approval. Bake the intended motion in a Blender copy before converting. A muted group in an unused slot does not block conversion.
