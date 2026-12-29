@@ -31,6 +31,31 @@ final class GeometryFieldTests: XCTestCase {
         XCTAssertEqual(try context.adapt(.floats([7, 8]), from: .face, to: .vertex), .floats([7, 7.5, 7.5, 8, 0]))
     }
 
+    func testIntegerTransfersRoundExactMeansAwayFromZeroAtTies() throws {
+        let mesh = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 2, 0]],
+                                               faceCornerCounts: [3, 3], faceVertexIndices: [0, 1, 2, 2, 1, 3]).get().mesh
+        let context = GeometryFieldContext(mesh: mesh)
+        // Each input fits a Double exactly, but the sum 2^53 + 1 does not.
+        let m = 1 << 52
+        for sign in [1, -1] {
+            let a = sign * m, b = sign * (m + 1)
+            for pair in [[a, b], [b, a]] {
+                let actual = try context.adapt(.ints(pair), from: .face, to: .vertex)
+                XCTAssertEqual(actual, .ints([pair[0], b, b, pair[1], 0]))
+            }
+            // Two of three contributors favour b on the first face, a on the second.
+            let vertices = FieldColumn.ints([b, a, b, a, Int.max])
+            XCTAssertEqual(try context.adapt(vertices, from: .vertex, to: .face), .ints([b, a]))
+        }
+        let extremes = FieldColumn.ints([Int.min, Int.max])
+        XCTAssertEqual(try context.adapt(extremes, from: .face, to: .vertex), .ints([Int.min, -1, -1, Int.max, 0]))
+        XCTAssertEqual(try context.adapt(extremes, from: .face, to: .corner), .ints([Int.min, Int.min, Int.min, Int.max, Int.max, Int.max]))
+        for bound in [Int.min, Int.max] {
+            let repeated = FieldColumn.ints([bound, bound])
+            XCTAssertEqual(try context.adapt(repeated, from: .face, to: .vertex), .ints([bound, bound, bound, bound, 0]))
+        }
+    }
+
     func testConstantFieldsMatchDenseAtVerticesWithNoContributors() throws {
         let loose = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
                                                 faceCornerCounts: [], faceVertexIndices: []).get().mesh
@@ -88,6 +113,9 @@ final class GeometryFieldTests: XCTestCase {
         XCTAssertEqual(try context.adapt(.uniform(.color(tint)), from: .corner, to: .edge), .colors([tint, tint, tint, .zero]))
         XCTAssertEqual(try context.adapt(.uniform(.bool(true)), from: .face, to: .edge), .bools([true, true, true, false]))
         XCTAssertEqual(try context.adapt(.uniform(.int(-2)), from: .edge, to: .vertex), .ints([-2, -2, -2, -2, -2, 0]))
+        XCTAssertEqual(try context.adapt(.ints([Int.max]), from: .face, to: .edge), .ints([Int.max, Int.max, Int.max, 0]))
+        let endpoints = FieldColumn.ints([0, 0, 0, Int.min, Int.max, Int.max])
+        XCTAssertEqual(try context.adapt(endpoints, from: .vertex, to: .edge), .ints([0, 0, 0, -1]))
     }
 
     func testUniformFloatsStayCompactWithCompleteSupport() throws {

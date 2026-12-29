@@ -168,7 +168,7 @@ final class GeometryFieldContext {
     }
 
     /// Numeric transfers use the arithmetic mean of incident source elements,
-    /// integers round to nearest. Boolean selection requires all endpoints for
+    /// integers round to nearest with ties away from zero. Boolean selection requires all endpoints for
     /// an edge or face, and any incident source when projecting downwards.
     func adapt(_ values: FieldColumn, from: Domain, to: Domain) throws -> FieldColumn {
         if from == to { return values }
@@ -179,14 +179,17 @@ final class GeometryFieldContext {
         }
         let n = targets.count
         guard let type = values.type else { throw PolyCoreError.invalidOperation("Missing field type.") }
-        try reserve(n, stride: 72)
-        var sums = Array(repeating: SIMD4<Double>.zero, count: n)
+        // An Int-sized number of Int values fits in Int128, even at either limit.
+        // Allocate just one kind of accumulator for this transfer.
+        try reserve(n, stride: type == .int ? 32 : 72)
+        var integerSums = Array(repeating: Int128.zero, count: type == .int ? n : 0)
+        var sums = Array(repeating: SIMD4<Double>.zero, count: type == .int ? 0 : n)
         var counts = Array(repeating: 0, count: n)
         func add(_ i: Int, _ j: Int) {
             counts[j] += 1
             switch values[i] {
             case .float(let x): sums[j].x += x
-            case .int(let x): sums[j].x += Double(x)
+            case .int(let x): integerSums[j] += Int128(x)
             case .bool(let x): sums[j].x += x ? 1 : 0
             case .vec3(let x): sums[j] += SIMD4(x, 0)
             case .color(let x): sums[j] += x
@@ -222,19 +225,24 @@ final class GeometryFieldContext {
             }
         }
         return try .make(type, count: n) { i in
-            let mean = sums[i] / Double(max(1, counts[i]))
+            let count = max(1, counts[i])
+            func mean() -> SIMD4<Double> { sums[i] / Double(count) }
             switch type {
-            case .float: return .float(mean.x)
+            case .float: return .float(mean().x)
             case .int:
-                guard let integer = Int(exactly: mean.x.rounded()) else {
-                    throw PolyCoreError.invalidOperation("Integer overflow in domain conversion.")
-                }
-                return .int(integer)
+                let sum = integerSums[i]
+                if count == 1 { return .int(Int(sum)) }
+                let divisor = Int128(count)
+                let (whole, remainder) = sum.quotientAndRemainder(dividingBy: divisor)
+                let adjust = abs(remainder) * 2 >= divisor ? sum.signum() : 0
+                return .int(Int(whole + adjust))
             case .bool:
                 let all = to == .face || to == .edge && from != .face || from == .corner
-                return .bool(all ? mean.x == 1 : mean.x > 0)
-            case .vec3: return .vec3(SIMD3(mean.x, mean.y, mean.z))
-            case .color: return .color(mean)
+                return .bool(all ? mean().x == 1 : mean().x > 0)
+            case .vec3:
+                let v = mean()
+                return .vec3(SIMD3(v.x, v.y, v.z))
+            case .color: return .color(mean())
             }
         }
     }
