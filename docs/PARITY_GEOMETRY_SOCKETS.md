@@ -283,6 +283,8 @@ When two branches share a row of instances, each contributes only the values of 
 
 The [CPU regression](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) splits three boxes into two rows. It realizes the middle box on the left and moves the other two up one unit with **Translate Instances**. After joining in either socket order, five copies remain. The middle box on the right must keep its own side number and transparent black tint. A final **Realize Instances** checks all 48 corner positions, slot indices, side numbers and colors.
 
+The same rule applies when **Delete Geometry** removes a copy and **Every Face** adds new copies before the branches meet. In the second regression, the left row has slot numbers 0, 1 and 2. Delete slot 1 and place untagged boxes on one or two grid faces. Rejoining the untagged sibling row must leave slot 2 on its eight original corners and zero everywhere else. The test covers both socket orders with 72 and 80 vertices. Matching row and copy counts alone cannot identify which copy was removed.
+
 ### Joining whole numbers and fractions
 
 When two inputs store the same scalar name, **Join Geometry** and **Realize Instances** now preserve fractions in either socket order. A number takes precedence over a whole number, and either takes precedence over a yes/no value. Yes becomes 1 and no becomes 0. On meshes the output domain is chosen separately, in order of priority from face corners to vertices, edges and faces. A realized instance contributes a vertex value.

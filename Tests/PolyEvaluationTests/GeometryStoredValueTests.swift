@@ -779,6 +779,54 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testRejoiningAfterReplacingDeletedCopiesWithUntaggedFacePlacements() throws {
+        let box = GeometryNode.fresh(.primitiveCube)
+        var out = GeometryNode(name: "Out", kind: .groupOutput)
+        out.ports = [.init(id: "out", name: "Out", type: .geometry)]
+        let group = GeometryNodeGroup(name: "Box", nodes: [box, out], links: [
+            .init(fromNodeID: box.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "out")
+        ])
+        for faces in [1, 2] {
+            for reverse in [false, true] {
+                var chain = Chain()
+                let cube = chain.add(.primitiveCube, ["size": .float(1)])
+                let line = chain.add(.curveLine, ["end": .vec3([6, 0, 0])], from: [])
+                let sites = chain.add(.curveToPoints, ["count": .int(3)], from: [(line, "Curve", "Curve")])
+                let inputs = [(sites, "Points", "Points"), (cube, "Geometry", "Instance")]
+                let row = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)], from: inputs)
+                chain.add(.transform, ["translation": .vec3([-12, 0, 0])])
+                let tagged = chain.add(.storeValue, ["name": .string("Slot"), "on": .string("instance")],
+                                       .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+                let plain = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)], from: inputs)
+                let mixed = chain.add(.joinGeometry, from: [(tagged, "Geometry", "GeometryA"), (plain, "Geometry", "GeometryB")])
+                let grid = chain.add(.primitiveGrid, ["segX": .int(faces), "segZ": .int(1)], from: [])
+                chain.add(.joinGeometry, from: [(mixed, "Geometry", "GeometryA"), (grid, "Geometry", "GeometryB")])
+                let deleted = chain.add(.deleteGeometry, ["domain": .string("instance")], .init(nodes: [
+                    .init("i", .index), .init("one", .constant, value: .int(1)), .init("pick", .equal, inputs: ["a": "i", "b": "one"])
+                ], outputs: ["selection": "pick"]))
+
+                // Every Face adds untagged copies, masking the loss of the middle ID in the row count.
+                var part = GeometryNode(name: group.name, kind: .group, group: group.id)
+                part.each = .init(.face, placed: true)
+                chain.nodes.append(part)
+                chain.links.append(.init(fromNodeID: deleted, fromSocket: "Geometry", toNodeID: part.id, toSocket: "Parts"))
+                let right = chain.add(.transform, ["translation": .vec3([12, 0, 0])], from: [(row, "Geometry", "Geometry")])
+                chain.add(.joinGeometry, from: [(part.id, "out", reverse ? "GeometryB" : "GeometryA"),
+                                               (right, "Geometry", reverse ? "GeometryA" : "GeometryB")])
+                chain.add(.realizeInstances)
+                chain.add(.groupOutput)
+                let graph = GeometryNodeGraph(nodes: chain.nodes, links: chain.links, formatVersion: 2, groups: [group])
+                try graph.validateForEvaluation()
+                let output = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube()).get()
+                let x = output.mesh.vertices.map { $0.position.x }
+                XCTAssertEqual(x.count, (8 + faces) * 8)
+                // Slot 1 was deleted. Only the cube centered at -6 has a nonzero tag.
+                XCTAssertEqual(x.filter { abs($0 + 6) < 1 }.count, 8)
+                XCTAssertEqual(output.held?.mesh?.layers["Slot"]?.column, .ints(x.map { abs($0 + 6) < 1 ? 2 : 0 }))
+            }
+        }
+    }
+
     func testMissingInstanceValuesStayZeroThroughNestedAndPartialRealization() throws {
         for reverse in [false, true] {
             for disjoint in [false, true] {

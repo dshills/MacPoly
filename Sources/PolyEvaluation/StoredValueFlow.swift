@@ -10,6 +10,9 @@ final class StoredValueFlow {
         var mesh: StoredMeshValues?
         /// On scattered points or on copies.
         var rows = StoredRowValues()
+        /// A per-part group can add placements without a row for every name.
+        /// Then a stale row can hide behind a missing one even at equal counts.
+        var rowsMayOmitCopies = false
         /// Along curves.
         var curve = StoredCurveValues()
         /// On the meshes that copies share.
@@ -294,8 +297,12 @@ final class StoredValueFlow {
             var rows = one.rows
             // A sibling branch may still own an ID this branch realized or
             // deleted. Drop stale rows before remapping the live collisions.
-            if count > 0, rows.layers.values.contains(where: { ($0.joinedRows ?? $0.rows).ids.count > count }) {
-                try Self.compact(&rows, keeping: Set(copies.flatMap { $0.placements.map(\.stableID) }))
+            if count > 0, !rows.layers.isEmpty,
+               one.rowsMayOmitCopies || rows.layers.values.contains(where: { ($0.joinedRows ?? $0.rows).ids.count > count }) {
+                var live = Set<UInt64>()
+                live.reserveCapacity(count)
+                for set in copies { live.formUnion(set.placements.lazy.map(\.stableID)) }
+                try Self.compact(&rows, keeping: live)
             }
             for (name, original) in rows.layers where count > 0 {
                 var layer = original
@@ -428,7 +435,7 @@ final class StoredValueFlow {
         }
         for (name, layer) in values.layers {
             let count = (layer.joinedRows ?? layer.rows).ids.count
-            guard count > left.count, count >= minimumCount else { continue }
+            guard count > 0, count >= minimumCount else { continue }
             let rows = remaining(layer.rows)
             let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)
             values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining))

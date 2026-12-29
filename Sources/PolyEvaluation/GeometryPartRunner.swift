@@ -36,6 +36,7 @@ struct GeometryPartRunner {
         }
         var result = each.placed ? try placed(mesh, held, &budget) : try surfaces(mesh, held, &budget)
         // Copies that come along with a surface are not parts of it. They pass through.
+        result.held.rowsMayOmitCopies = held.rowsMayOmitCopies || !result.sets.isEmpty
         result.sets = sets + result.sets
         return result
     }
@@ -150,7 +151,7 @@ struct GeometryPartRunner {
                 number += 1
             }
         }
-        var made: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(mesh: held.mesh, rows: held.rows, shared: held.shared)
+        var made: [GeometryInstanceSet] = [], after = held
         for key in order {
             let source = sources[key]!, own = members[key]!
             var values = held.shared[key.mesh] ?? StoredMeshValues(mesh: source)
@@ -171,6 +172,7 @@ struct GeometryPartRunner {
                 })
                 set.depth = inner.depth + 1
                 made.append(set)
+                after.rowsMayOmitCopies = true
                 try after.rows.add(outer: own.map(\.stableID), of: held.rows, inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
             }
         }
