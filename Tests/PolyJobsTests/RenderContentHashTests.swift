@@ -11,6 +11,55 @@ final class RenderContentHashTests: XCTestCase {
     }
     private static let scene = DocumentSnapshot.makeDefault()
 
+    func testQuickSequenceRejectsLegacyMaskCoverageOnlyForLiveMasks() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        var effect = CompositeEffect(.materialMask, ["source": .string("Other"), "offset": .int(2)])
+        effect.targets = [try XCTUnwrap(scene.materials.keys.first).rawValue]
+        let node = CompositeNode(.effect(effect)), camera = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        var graph = CompositeGraph(canvas: .init(width: 64, height: 64), nodes: [node], links: [],
+                                   outputs: [.init("Output", node: node.id)])
+        graph.sources = ["Other": .render(scene: nil, layer: nil, camera: camera)]
+        graph.isActive = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: folder, filenamePrefix: "Turn")
+        let file = try XCTUnwrap(target.manifestURL)
+        let settings = scene.renderSettings
+
+        // Encode the old v1 content bytes independently for this default scene and range.
+        func resume() throws {
+            scene.compositeGraph = graph
+            var bytes = Data()
+            func number(_ value: Int) {
+                withUnsafeBytes(of: Int64(value).littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            for field in ["macpoly.render.content.v1", scene.semanticHash(), camera.uuidString, "null"] {
+                number(field.utf8.count)
+                bytes.append(contentsOf: field.utf8)
+            }
+            number(settings.width); number(settings.height); number(settings.samplesPerPixel)
+            bytes.append(settings.transparentBackground ? 1 : 0)
+            number(0); number(1)
+            let request = RenderJobRequest(snapshot: scene, target: target, collisionPolicy: .resume)
+            let legacy = RenderSequenceManifest(contentHash: RenderSequenceManifest.sha256Hex(bytes),
+                rendererBuild: request.rendererBuild, documentName: scene.name, cameraID: camera,
+                width: settings.width, height: settings.height, samplesPerPixel: settings.samplesPerPixel,
+                transparentBackground: settings.transparentBackground, startFrame: 0, endFrame: 1)
+            try legacy.encodeCanonicalJSON().write(to: file)
+            _ = try RenderJobRunner.preflight(request: request)
+        }
+        XCTAssertThrowsError(try resume()) { error in
+            guard case RenderJobError.staleResumeManifest(let reason) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(reason.contains("contentHash"), reason)
+        }
+        graph.muted = [node.id]
+        try resume()
+        graph.muted = nil
+        graph.isActive = false
+        try resume()
+    }
+
     func testEveryPartOfTheLookAndTheSkyCounts() {
         let changes: [String: (inout EnvironmentSettings) -> Void] = [
             "tone": { $0.postProcess.toneMapper = ToneMapperMode.allCases.first { $0 != .aces }! },

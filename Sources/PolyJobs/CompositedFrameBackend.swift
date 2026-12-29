@@ -23,6 +23,19 @@ public final class CompositedFrameBackend: FrameRenderBackend, @unchecked Sendab
         self.init(wrapping: engine, films: source, resolve: source)
     }
 
+    /// Even Quick counts first hits with the undenoised Metal tracer. Use the same resolved
+    /// requirements as CompositeFilms, including other cameras and neighboring frames.
+    static func maskRevision(_ graph: CompositeGraph?, width: Int, height: Int) -> String? {
+        guard let graph, graph.isActive == true else { return nil }
+        let canvas = CompositeCanvas(width: width, height: height, pixelAspect: graph.canvas.pixelAspect)
+        guard let resolved = try? graph.resolution(for: canvas),
+              resolved.requirements.contains(where: { need in
+                  guard case .render? = need.binding else { return false }
+                  return !need.masks.isEmpty
+              }) else { return nil }
+        return PathTracedFrameRenderBackend.visibilityRevision(.init(enableDenoiser: false))
+    }
+
     /// Without the project there is no graph, so this is the plain render.
     public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int, transparentBackground: Bool) throws -> Data {
         try engine.renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel, transparentBackground: transparentBackground)

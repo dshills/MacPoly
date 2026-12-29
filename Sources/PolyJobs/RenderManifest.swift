@@ -325,6 +325,10 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
             feedBool(environment.hdriVisibleInBackground)
         }
 
+        if let revision = CompositedFrameBackend.maskRevision(snapshot.compositeGraph, width: settings.width, height: settings.height) {
+            feedString("mask-" + revision)
+        }
+
         let digest = hasher.finalize()
         return digest.hexText
     }
