@@ -305,7 +305,7 @@ def underside():
             shape = [(.80, -a), (.985, -a), (1.012, -(a - .12)), (1.02, -(b + .3)), (1.03, -(b + .02)), (1.02, -b), (.80, -b)]
             m.join(plate(ccw([(side * x, y) for x, y in shape]), .022, .005), (0, .105, 0))
         m.join(stand([(1.80, .118), (1.98, .118), (1.90, .20), (1.80, .235)], .008, side * .985))
-    m.join(box(1.6, .02, 3.6, slot=1), (0, .125, 0))
+    m.join(box(1.36, .02, 3.6, slot=1), (0, .125, 0))
     m.join(box(1.5, .3, 1.5, slot=1), (0, .14, 0))
     for c, h, r in (FRONT, REAR):
         for side in (-1, 1):
@@ -394,8 +394,6 @@ def wheel_parts(radius, width, side_text=True):
     m.join(lathe(profile[::-1], 72, 0, crease=32))
     dish = [(rim * .97, w * .70), (rim * 1.012, w * .84), (rim * 1.012, w * .90), (rim * .985, w * .92), (rim * .955, w * .88), (rim * .93, w * .70), (rim * .91, w * .2), (rim * .90, -w * .8), (rim * .97, -w * .86)]
     m.join(lathe(dish, 72, 1, crease=40).set(smooth=True))
-    flip = lathe(dish[::-1], 72, 1, crease=40)
-    m.join(flip)
     m.join(lathe([(0, -w * .62), (rim * .905, -w * .62)], 48, 2)).join(Mesh().join(lathe([(rim * .905, -w * .60), (0, -w * .60)][::-1], 48, 2), scale=(1, 1, 1)))
     # Ten blades in five pairs, dished toward the hub.
     for k in range(5):
@@ -436,6 +434,6 @@ def brake(radius):
             m.join(holes, (rho * cos(a), .012, rho * sin(a)))
     a0, a1 = -.62, .62
     outline = [(r * 1.10 * cos(a), r * 1.10 * sin(a)) for a in (lerp(a0, a1, i / 14) for i in range(15))] + [(r * .70 * cos(a), r * .70 * sin(a)) for a in (lerp(a1 * .92, a0 * .92, i / 14) for i in range(15))]
-    m.join(plate(outline, .05, .008, slot=1, steps=3), (0, .004, 0))
-    m.join(round_text("MACPOLY", r * .90, r * .13, 90, weight=.16, depth=.001, slot=3), (0, .054, 0))
+    m.join(plate(outline, .05, .008, slot=1, steps=3), (0, .013, 0))
+    m.join(round_text("MACPOLY", r * .90, r * .13, 90, weight=.16, depth=.001, slot=3), (0, .063, 0))
     return m

@@ -1,1 +1,1 @@
-{"alphaCutoff":0.5,"alphaMode":"opaque","baseColorFactor":[0.62,0.63,0.66,1],"doubleSided":false,"emissiveFactor":[0,0,0],"id":"d101493d-ef30-4575-924a-0f5bff100579","metallicFactor":1,"name":"ForgedBrushedRim","normalScale":1,"occlusionStrength":1,"roughnessFactor":0.2}
+{"alphaCutoff":0.5,"alphaMode":"opaque","baseColorFactor":[0.62,0.63,0.66,1],"doubleSided":true,"emissiveFactor":[0,0,0],"id":"d101493d-ef30-4575-924a-0f5bff100579","metallicFactor":1,"name":"ForgedBrushedRim","normalScale":1,"occlusionStrength":1,"roughnessFactor":0.2}
