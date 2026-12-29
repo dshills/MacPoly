@@ -1,0 +1,117 @@
+"""CPU-only checks for the Release launch probe, including its actual pipes."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from workflow_launch import digest, observe, phases, run, validate, write_json
+
+
+START = b"Rendering frame 40 (0/1, 0%)...\n"
+END = b"Completed 1/1 frame(s) in 0.10s.\n"
+
+
+class Launch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_pipe_observations(self):
+        # The child writes more than a pipe buffer before the final marker.
+        cmd = [sys.executable, "-B", "-c", f"""
+import os, sys
+os.write(2, {START!r})
+sys.stdout.buffer.write(b'X' * 262144)
+sys.stdout.flush()
+os.write(2, {END!r})
+"""]
+        observed = observe(cmd, self.root, timeout=10)
+        ms = phases(*observed, 40, 0.001)
+        self.assertEqual((self.root / "result.json").stat().st_size, 262144)
+        self.assertEqual((self.root / "stderr.log").read_bytes(), START + END)
+        self.assertAlmostEqual(ms["wall"], ms["spawn"] + ms["spawnToProgress"] +
+                               ms["progressToCompletion"] + ms["completionToExit"])
+
+    def test_split_and_combined_markers(self):
+        ms = phases(0.1, 1.0, [(0.2, START[:-2]), (0.3, START[-2:]), (0.5, END)], 0.6, 40, 0.1)
+        self.assertEqual(ms["toFirstProgress"], 300)
+        self.assertAlmostEqual(ms["progressToCompletion"], 200)
+        self.assertEqual(ms["completionToExit"], 500)
+        self.assertEqual(ms["stdoutToExit"], 400)
+        self.assertEqual(ms["render"], 100)
+        self.assertEqual(ms["outsideRender"], 900)
+        ms = phases(0.1, 1.0, [(0.6, START+END)], 0.6, 40, 0.1)
+        self.assertEqual(ms["progressToCompletion"], 0)
+        self.assertEqual(ms["render"], 100)
+
+    def test_invalid_progress_and_clocks(self):
+        for markers in [b"", START, END, END+START, START+START+END, START+END+END,
+                        START.replace(b"40", b"41")+END]:
+            with self.assertRaises(ValueError):
+                phases(0.1, 1.0, [(0.5, markers)], 0.6, 40, 0.1)
+        for value in [True, -1, 0, float("nan"), float("inf"), 1.1]:
+            with self.assertRaises(ValueError):
+                phases(0.1, 1.0, [(0.5, START+END)], 0.6, 40, value)
+
+    @patch("workflow_launch.decode", return_value=bytes(range(256)))
+    def test_receipt_and_output(self, _):
+        target = self.root / "open.png"
+        target.write_bytes(b"fixture")
+        info = dict(frame=40, kind="png", path=str(target), bytes=7, sha256=digest(target))
+        result = dict(kind="render", mode="single", cameraID="camera", clipID="clip", clipName="Mira Wave",
+                      width=768, height=432, samples=1, framesRendered=1, framesReused=0, framesFailed=0,
+                      elapsedSeconds=0.1)
+        receipt = dict(command="render", status="ok", exitCode=0, warnings=[], errors=[],
+                       documentHash="doc", outputs=[info], result=result)
+
+        def check():
+            write_json(self.root / "result.json", receipt)
+            return validate(self.root, 40, "Mira Wave")
+
+        self.assertEqual(check()[0]["document"], "doc")
+        for obj, key, value in [(receipt, "warnings", ["warning"]), (info, "frame", 0),
+                                (result, "framesReused", 1), (result, "samples", 4),
+                                (result, "clipName", "wrong"), (info, "sha256", "wrong")]:
+            original = obj[key]
+            obj[key] = value
+            with self.assertRaises(ValueError):
+                check()
+            obj[key] = original
+        target.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            check()
+
+    @patch("workflow_launch.validate")
+    @patch("workflow_launch.observe")
+    def test_alternation_and_untrimmed_first_launch(self, observe_cli, validated):
+        cli = self.root / "cli"
+        cli.touch()
+        order = []
+
+        def sample(cmd, home):
+            order.append(home.name)
+            frame = cmd[cmd.index("--frame")+1].encode()
+            stamp = 3.0 if len(order) == 1 else 0.3
+            return 0.01, stamp+0.2, [(stamp, START.replace(b"40", frame)+END)], stamp+0.1
+
+        observe_cli.side_effect = sample
+        validated.return_value = (dict(rgba="baseline"), 0.1)
+        with patch("builtins.print"):
+            run(cli, self.root / "out", self.root, self.root, 3)
+        report = json.loads((self.root / "out/launch.json").read_text())
+        self.assertEqual(len(set(order)), 5)
+        self.assertEqual(order[:5], order[5:10][::-1])
+        self.assertEqual(order[:5], order[10:])
+        self.assertEqual(report["samplesMS"]["Watch"][0]["toFirstProgress"], 3000)
+        self.assertEqual(report["medianMS"]["Watch"]["toFirstProgress"], 300)
+        self.assertEqual(report["medianMS"]["Watch"]["render"], 100)
+        validated.side_effect = [validated.return_value]*5 + [(dict(rgba="changed"), 0.1)]
+        with self.assertRaisesRegex(ValueError, "RGBA changed"):
+            run(cli, self.root / "mismatch", self.root, self.root, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
