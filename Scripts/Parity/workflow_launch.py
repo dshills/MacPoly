@@ -23,10 +23,12 @@ from production_frames import ROOT, decode, require, varied
 SIZE = 768, 432
 
 
-def observe(cmd, home, timeout=120):
+def observe(cmd, home, timeout=120, *, deterministic_hashing=False):
     """Timestamp pipe arrivals before saving outputs or decoding any pixels."""
     env = dict(PATH=os.environ["PATH"], HOME=str(home), CFFIXED_USER_HOME=str(home),
                MACPOLY_ISOLATED_DEFAULTS="1", MACPOLY_RECOVERY_DIR=str(home / "Recovery"))
+    if deterministic_hashing:
+        env["SWIFT_DETERMINISTIC_HASHING"] = "1"
     if "TMPDIR" in os.environ:
         env["TMPDIR"] = os.environ["TMPDIR"]
     events = []

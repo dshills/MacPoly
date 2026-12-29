@@ -2,6 +2,64 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## Where startup time goes
+
+The previous Release CLI was `acb3c1e8b997` at application revision `ab465d9b8`. The new reader may extend one small batch for previously budgeted JSON and mesh members. It keeps the same worker count and publishes results in manifest order. The wider batch is limited to 16 MiB of declared file sizes and one eighth of the working budget. These are byte estimates, not measurements of resident memory. Writers and serial reads retain their existing windows.
+
+During a CLI render, device discovery now runs alongside document loading. Unavailable Metal is reported after validating the source, dimensions, camera and clip. An invalid input may have initiated device discovery. The forced-unavailable path skips it. Creating the rendering backend and checking the output destination still happen after validation.
+
+### Native document preparation
+
+Ten alternating pairs per project after warmup with an optimized standalone reader produced the following median read times in ms. Another ten pairs used Debug. All 100 pairs agreed on snapshots, semantic hashes, manifests, diagnostics, migration and repair flags. The last two columns show individual native Debug captures from two launches per build with existing system caches and concurrent CPU work.
+
+| Project | Optimized read, old | Optimized read, new | Native read, old | Native read, new |
+| --- | ---: | ---: | ---: | ---: |
+| Watch | 6.67 | 5.43 | 76 / 79 | 56 / 63 |
+| Lounge | 7.40 | 6.56 | 79 / 81 | 72 / 71 |
+| Hypercar | 6.27 | 5.82 | 77 / 77 | 100 / 83 |
+| Autumn Island | 6.34 | 5.44 | 33 / 33 | 148 / 29 |
+| Mira | 53.65 | 48.65 | 273 / 278 | 265 / 254 |
+
+Mira's updated native editor initialization took 206 and 193 ms. The editor starts at frame 0. Switching to the benchmark's frame 40 took a further 150 and 144 ms. The probe's own semantic hash cost another 53 and 51 ms. The total from benchmark entry to draft was 2277 and 1894 ms, compared with 1891 and 1934 ms previously. Faster isolated reads did not yield a consistent native preview speedup. All 20 drafts and 20 refinements matched and all 45 edit and replay frames reproduced the previous references.
+
+### Diagnostic timing
+
+In a separately compiled timing copy of the previous CLI, one 1870 ms Watch process spent 704 ms creating the Metal backend and 488 ms executing the job. Another 582 ms lay outside the interval from the first instrumentation point to the call to execute, before the first progress message arrived. Warm median backend creation was about 8 ms. The remaining interval includes process startup and pipe delivery. It cannot be attributed to any specific system service from this trace. The original 1506 ms Watch and 1346 ms Mira launches have no corresponding internal trace.
+
+Two timing builds then alternated over eight matched pairs per project. Starting Metal device discovery earlier cut the median wait to first progress for Mira from 164 to 129 ms. The discovery version reached first progress earlier in 39 of 40 pairs. A 710 ms first launch remains in the results. These probes were separate from the shipping configuration.
+
+### Integrated Release launch results
+
+On M4 Pro, the integrated CLI `e7aca6ba8309` at `7a459f378` ran five fresh processes per project, followed by two such sets on the previous CLI and a final set on the updated CLI. Scene order reversed on even passes within each set. Times are independent medians in milliseconds across ten trials per build, with first launches retained. The external timer begins before process creation. First progress is the arrival of the initial render progress line after loading, backend setup and preflight. Receipt elapsed time measures the job. Pipe delivery can coalesce messages.
+
+| Project | First progress, prior | First progress, new | Total, prior | Total, new | Highest total, new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Watch | 88.9 | 78.3 | 168.7 | 170.7 | 1949 |
+| Lounge | 84.8 | 74.4 | 160.2 | 152.0 | 226 |
+| Hypercar | 82.3 | 75.3 | 170.6 | 146.6 | 212 |
+| Autumn Island | 99.0 | 69.8 | 151.6 | 123.3 | 184 |
+| Mira | 168.8 | 132.9 | 238.8 | 207.4 | 769 |
+
+First progress improved in 37 of 50 paired observations. All 100 single-sample raster exports matched the verified project, camera, clip and decoded image. All five direct four-sample path-traced renders matched the prior CLI. Twelve diagnostic controls preserved exit codes, document hashes and error codes, including invalid inputs with and without forced Metal failure, CPU inspection and existing output protection.
+
+First use remains unpredictable. The first Watch process reached progress at 1254 ms and spent 688 ms in the render job. The first Mira process reached progress at 132 ms but spent 630 ms in the job. A further 32 Watch and Hypercar launches switched between builds in pairs. Only the initial launch of each binary in this check exceeded 800 ms. All subsequent switches finished within 206 ms, so switching alone is insufficient to explain the stalls.
+
+On a fixed binary, Watch first progress took 71 ms after a 25-second gap and 71 ms on the immediate repeat. Total time was 281 versus 152 ms. For Mira, first progress took 121 versus 130 ms and total time was 203 versus 211 ms. Waiting 25 seconds was insufficient to reproduce the long pre-progress delay in these trials.
+
+### M1 mini and repeatability
+
+The mini tested the same signed arm64 Release executable as the M4 baseline (`acb3c1e8b997`). This validates the previous shader and geometry changes on the mini. The concurrent device lookup and package read changes were tested on M4 Pro only.
+
+All five document hashes matched the M4. Three raster and two tiled Metal processes per scene completed without warnings. All 60 Metal tiles finished without retry or resume. Forced Metal unavailability returned exit 6 and wrote no image. The first Watch raster process took 1813 ms including 1676 ms before first progress. Mira's first raster process took 6793 ms including 230 ms before first progress and 6558 ms in the job. After 56 seconds idle, Mira took 341, 342 and 344 ms. These two first-use delays occurred in different phases.
+
+All ten scene and engine combinations had different decoded RGBA hashes across devices. For the initial images, the largest difference in a whole-image channel mean was 0.0081 on a 0–255 scale (Lounge, Metal). Aggregate statistics cannot bound individual pixel differences. Only summary measurements were returned from the mini.
+
+The initial 25 renders repeated on the mini. Extra frame-40 tests exposed intermittent raster differences in Mira. Three ordinary renders after idle produced one 33-pixel outlier. In a second series, two of 20 standard launches differed by 1 and 36 pixels. The three differences had no overlapping positions. An independent Apple decoder confirmed each outlier. The first 12 runs with fixed Swift hashing matched.
+
+A separate 72-run interleaved control gave 0/24 mismatches on the original, 2/24 with fixed Swift hashing and 5/24 on a validated shadow-disabled copy, compared with that copy's own reference. The largest fixed-hashing change covered 59 pixels with a peak channel delta of 27. Four shadow-disabled outliers repeated an identical 20-pixel difference. Disabling the three directional shadows changed 10,076 pixels in the reference. Neither control eliminated the instability. Raster depth and object coverage are candidates for a frozen-packet comparison. The cause is open.
+
+On M4 Pro the previous and updated CLIs each matched in 20 ordinary and 12 fixed-hashing Mira launches. A further 12 alternating pairs on the updated CLI also matched. A deliberately wrong reference failed after both diagnostic images were retained. A repeatability failure is never counted as a pass on the strength of a small average difference.
+
 ## First preview and scene preparation
 
 The M4 Pro comparison uses the previous application at `e6213b462` and the updated one at `ab465d9b8`. The native Debug probe opens a fresh Quick Render panel at 768 × 432 with background shader preparation, then waits for the draft and the four-sample denoised refinement. Entry starts inside the probe before AppKit setup. Image availability is polled every 5 ms and excludes monitor presentation. The probe encodes the saved draft after timing both images.
@@ -284,6 +342,24 @@ python3 -B Scripts/Parity/workflow_startup.py --reference "$out/verified-panel" 
 ```
 
 Use a previously verified full replay folder with all five projects and `replay.json` for the reference. The analyzer compares all drafts to the first baseline draft for each project and each refinement to its saved replay anchor. Supply pairs in baseline then candidate order even when the candidate ran first. For the two built-in projects alone, add `--scene CinematicWatchMacro --scene MidCenturyLounge`. The report gives milliseconds and retains outliers.
+
+For Release launch timing, first capture a reference set with a known-good CLI. The scene directories under pass `1` should contain `open.png` and `result.json` from a verified render with the same camera, document, clip, frame, size and sample count. Use a previously reviewed set as the initial reference. Keep the same framed Mira package in every pass. The tool never blesses a new baseline automatically.
+
+```sh
+python3 -B Scripts/Parity/workflow_launch_tests.py
+python3 -B Scripts/Parity/workflow_startup_tests.py
+python3 -B Scripts/Parity/workflow_launch.py "$cli" "$out/launch" \
+  --mira "$out/framed/Source.macpoly" --reference "$reference" --repeats 5
+```
+
+`$reference` contains Watch, Lounge, Mira, Autumn and Hypercar subdirectories. Inspect `launch.json` for the build hash, raw observations and medians. Compare the first progress time with the job and whole-process timers. The first and last progress lines are pipe observations. Output encoding, receipt emission and process teardown may overlap these observations.
+
+The native capture also records `frameSelection` and `verificationHash` in seconds. Compare captures with the same timing fields. For Mira use a verified raster reference on the **same device**, and a new output directory. This test alternates normal fresh processes and a diagnostic process that fixes Swift hashing. It retains mismatches, tracks their inclusive pixel bounds and returns failure if either series differs.
+
+```sh
+python3 -B Scripts/Parity/workflow_mira_repeat.py "$cli" "$out/framed/Source.macpoly" \
+  "$reference/Mira" "$out/mira-repeat" --pairs 12
+```
 
 For the Blender numeric controls, create only disposable conversion files and record the explicit lighting and material losses.
 

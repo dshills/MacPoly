@@ -19,6 +19,28 @@ class Launch(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
 
+    def test_outlier_bounds_and_recurrence(self):
+        from workflow_mira_repeat import difference
+        before = bytes(770 * 4)
+        after = bytearray(before)
+        after[4] = 19
+        after[769 * 4 + 2] = 3
+        seen = set()
+        self.assertIsNone(difference(before, before, seen))
+        self.assertEqual(difference(before, after, seen),
+                         dict(pixels=2, bounds=[1, 0, 1, 1], maxChannel=19, recurringPixels=0))
+        after[4] = 0
+        self.assertEqual(difference(before, after, seen)["recurringPixels"], 1)
+        with self.assertRaises(ValueError):
+            difference(before, after[:-4], seen)
+
+    def test_fixed_hashing_is_opt_in(self):
+        cmd = [sys.executable, "-B", "-c", "import os; print(os.getenv('SWIFT_DETERMINISTIC_HASHING', '-'))"]
+        with patch.dict("os.environ", {"SWIFT_DETERMINISTIC_HASHING": "1"}):
+            for fixed, expected in [(True, "1"), (False, "-")]:
+                observe(cmd, self.root, deterministic_hashing=fixed)
+                self.assertEqual((self.root / "result.json").read_text().strip(), expected)
+
     def test_pipe_observations(self):
         # The child writes more than a pipe buffer before the final marker.
         cmd = [sys.executable, "-B", "-c", f"""
