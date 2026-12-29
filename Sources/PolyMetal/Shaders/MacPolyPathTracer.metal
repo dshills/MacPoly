@@ -3695,27 +3695,38 @@ inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshM
     return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
 }
 
-// A camera ray grazing a crease can hit both sides at exactly the same
-// float distance. Prefer the entering face over the exiting face. This is
-// separate from ordering layers that cover the same area.
+// At a sharp edge a camera or reflected ray can hit both faces at the
+// same float distance. The wider band admits thin entry/exit pairs. Two
+// entering faces compete only right on the edge. Neither band changes depth.
+inline float ptEdgeWeight(float2 uv) {
+    return min(1.0f - uv.x - uv.y, min(uv.x, uv.y));
+}
+
+inline float ptEdgeFacing(float3 n, float3x3 normals, float3 direction) {
+    float3 world = normals * n;
+    float major = max(abs(world.x), max(abs(world.y), abs(world.z)));
+    return dot(ptSafeNormalize(world / max(major, 1e-30f), float3(0.0f)), direction);
+}
+
 inline uint ptOppositeCorner(float2 uv) {
     float a = 1.0f - uv.x - uv.y;
     return a <= min(uv.x, uv.y) ? 0u : (uv.x <= uv.y ? 1u : 2u);
 }
 
-inline void ptCameraEdge(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
+inline void ptResolveEdge(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta& inst,
                          PTSubmeshMeta sm, device const PTVertex* verts, device const uint* indices,
                          device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
     float2 uv = hit.triangle_barycentric_coord;
-    if (min(1.0f - uv.x - uv.y, min(uv.x, uv.y)) > 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+    if (ptEdgeWeight(uv) > 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
     uint corner = ptOppositeCorner(uv);
     uint base = sm.indexOffset + 3u * hit.primitive_id;
     float3 a = verts[sm.vertexOffset + indices[base + (corner + 1u) % 3u]].positionAndU.xyz;
     float3 b = verts[sm.vertexOffset + indices[base + (corner + 2u) % 3u]].positionAndU.xyz;
     float3 c = verts[sm.vertexOffset + indices[base + corner]].positionAndU.xyz;
-    float3 localDir = float3(dot(inst.normalMatrixCol0.xyz, r.direction), dot(inst.normalMatrixCol1.xyz, r.direction),
-                             dot(inst.normalMatrixCol2.xyz, r.direction));
-    if (dot(cross(b - a, c - a), localDir) <= 0.0f) return;
+    float3x3 normals = float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz);
+    float facing = ptEdgeFacing(cross(b - a, c - a), normals, r.direction);
+    bool entering = facing < 0.0f;
+    if (facing == 0.0f || (entering && ptEdgeWeight(uv) > 1e-6f)) return;
     uint depth = as_type<uint>(hit.distance);
     r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
     r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
@@ -3724,20 +3735,24 @@ inline void ptCameraEdge(ray r, instance_acceleration_structure tlas, device con
     rules.force_opacity(forced_opacity::non_opaque);
     intersection_query<triangle_data, instancing> q;
     q.reset(r, tlas, 0xFFu, rules);
-    uint best = 0xffffffffu;
+    uint best = hit.primitive_id;
     while (q.next()) {
         uint id = q.get_candidate_primitive_id();
-        if (id >= best || q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
+        if (id == best || q.get_candidate_instance_id() != hit.instance_id || q.get_candidate_geometry_id() != hit.geometry_id ||
             as_type<uint>(q.get_candidate_triangle_distance()) != depth || ptOverlaps(sm, id, submeshes)) continue;
         float2 other = q.get_candidate_triangle_barycentric_coord();
-        if (min(1.0f - other.x - other.y, min(other.x, other.y)) > 0.001f) continue;
+        if (ptEdgeWeight(other) > (entering ? 1e-6f : 0.001f)) continue;
         uint k = ptOppositeCorner(other);
         uint j = sm.indexOffset + 3u * id;
         // Split normals and UV seams can give one edge two sets of vertex IDs.
         if (any(verts[sm.vertexOffset + indices[j + (k + 1u) % 3u]].positionAndU.xyz != b) ||
             any(verts[sm.vertexOffset + indices[j + (k + 2u) % 3u]].positionAndU.xyz != a)) continue;
         float3 d = verts[sm.vertexOffset + indices[j + k]].positionAndU.xyz;
-        if (dot(cross(a - b, d - b), localDir) >= 0.0f) continue;
+        // An entry beats an exit. For two entries prefer the less grazing
+        // plane, whose ray intersection is better conditioned.
+        float candidate = ptEdgeFacing(cross(a - b, d - b), normals, r.direction);
+        if (candidate >= 0.0f || candidate > facing || (candidate == facing && id >= best)) continue;
+        facing = candidate;
         best = id;
         hit.primitive_id = id;
         hit.triangle_barycentric_coord = other;
@@ -4949,7 +4964,7 @@ kernel void pathtrace_rows_kernel(
                     device const PTInstanceMeta& instRef = instances[hitInstIdx];
                     uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
-                    if (bounce == 0u && crossings == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    if (!within && crossings == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                     device const PTMaterial& matRef = materials[smRef.materialIndex];
                     hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -4970,7 +4985,7 @@ kernel void pathtrace_rows_kernel(
                     hitInstIdx = hit.instance_id;
                     uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                     hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
-                    if (bounce == 0u && crossings == 0u && maskStep == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                    if (!within && crossings == 0u && maskStep == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
                         if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
@@ -7054,7 +7069,7 @@ kernel void wf_bounce0(
                         device const PTInstanceMeta& instRef = instances[hitInstIdx];
                         uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instRef.submeshBaseIndex + geomIdx;
-                        if (pIter == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (pIter == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         PTSubmeshMeta smRef = submeshes[hitSubmeshIdx];
                         device const PTMaterial& matRef = materials[smRef.materialIndex];
                         hitBaseColor = matRef.baseColor * ptInstanceColor(instRef, matRef.maps.drawn.z)
@@ -7072,7 +7087,7 @@ kernel void wf_bounce0(
                         hitInstIdx = hit.instance_id;
                         uint geomIdx = min(hit.geometry_id, max(instances[hitInstIdx].submeshCount, 1u) - 1u);
                         hitSubmeshIdx = instances[hitInstIdx].submeshBaseIndex + geomIdx;
-                        if (pIter == 0u && maskStep == 0u) ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
+                        if (pIter == 0u && maskStep == 0u) ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);
                         if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                         if (kSettleTies && tie > 0.0f) {
                             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
@@ -7840,7 +7855,7 @@ kernel void wf_bounce0(
 }
 
 // Stage 2: Dedicated ultra-lean hardware RTU intersection kernel (bounces >= 1, ZERO intersection_query!).
-// Any rare hit on a coplanar overlapping triangle is queued into queueB for wf_settle_ties.
+// Queue possible edge and overlap ties before alpha sampling. Replay them once in wf_settle_ties.
 kernel void wf_intersect(
     uint slot [[thread_position_in_grid]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -7900,7 +7915,8 @@ kernel void wf_intersect(
                 outHit.primId = hit.primitive_id;
                 outHit.bx = hit.triangle_barycentric_coord.x;
                 outHit.by = hit.triangle_barycentric_coord.y;
-                if (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) {
+                if (ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f ||
+                    (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes))) {
                     uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
                     queueB[tIdx] = slot;
                 }
@@ -7917,7 +7933,8 @@ kernel void wf_intersect(
                 device const PTInstanceMeta& instRef = instances[instIdx];
                 uint geomIdx = min(hit.geometry_id, max(instRef.submeshCount, 1u) - 1u);
                 uint submeshIdx = instRef.submeshBaseIndex + geomIdx;
-                if (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) {
+                if ((maskStep == 0u && ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f) ||
+                    (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes))) {
                     uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
                     queueB[tIdx] = slot;
                     queuedTie = true;
@@ -7976,7 +7993,7 @@ kernel void wf_prep_ties(
     }
 }
 
-// Rare indirect kernel (<0.1% of rays): settles coplanar triangle ties without polluting wf_intersect's register file.
+// Keep intersection queries for edge and layer ties out of the main intersection kernel.
 kernel void wf_settle_ties(
     uint tid [[thread_position_in_grid]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -8014,7 +8031,7 @@ kernel void wf_settle_ties(
     inter.force_opacity(forced_opacity::opaque);
     inter.accept_any_intersection(false);
 
-    uint pathId = kHasAlphaShadow ? queueA[slot] : 0u;
+    uint pathId = queueA[slot];
     uint rng = kHasAlphaShadow ? pathRng[pathId].x : 0u;
     bool rngChanged = false;
     float tie = 0.0f;
@@ -8037,6 +8054,11 @@ kernel void wf_settle_ties(
         uint instIdx = hit.instance_id;
         uint geomIdx = min(hit.geometry_id, max(instances[instIdx].submeshCount, 1u) - 1u);
         uint submeshIdx = instances[instIdx].submeshBaseIndex + geomIdx;
+        // Match the row kernel. Skip rays inside the previous surface or
+        // transported through a portal (crossings in bits 13 through 16).
+        if (maskStep == 0u && (pathRng[pathId].w & (kWFFlagWithin | (15u << 13u))) == 0u) {
+            ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
+        }
         if (!passed && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
         if (tie > 0.0f) {
             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {

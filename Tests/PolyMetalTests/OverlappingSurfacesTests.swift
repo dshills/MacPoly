@@ -48,7 +48,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             r.origin = float3(0x1p-20f, 0.0f, 0.0f);
             r.direction = float3(0, 0, -1);
         """
-        let call = "ptCameraEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
+        let call = "ptResolveEdge(r, tlas, instances[hitInstIdx], submeshes[hitSubmeshIdx], vertices, indices, submeshes, hit);"
         let forceExit = """
         {
             hit.primitive_id = 0u;
@@ -71,6 +71,71 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertEqual(tile.normal[0].z, 1, accuracy: 0.001)
         XCTAssertEqual(tile.normal[0].x, 0, accuracy: 0.001)
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
+    }
+
+    func testReflectedSharedEdgeUsesLessGrazingEntryWithoutCoplanarLayers() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        // Two front faces meet at x=0. Triangle 0 is tilted, triangle 1 is
+        // perpendicular to the test ray. They share no area or vertex indices.
+        let a = SIMD3<Double>(0, -4, -2), b = SIMD3<Double>(0, 4, -2)
+        let mesh = try MeshHandle.buildFromRaw(positions: [a, b, [-4, 0, -4], b, a, [4, 0, -2]],
+            faceCornerCounts: [3, 3], faceVertexIndices: [0, 1, 2, 3, 4, 5]).get().mesh
+        var doc = DocumentSnapshot.makeEmpty(name: "Ridge")
+        let material = MaterialResource(name: "Matte")
+        let object = SceneObject(name: "Panel", collectionID: doc.rootCollectionID,
+            kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        doc = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material),
+            .addObject(object: object, mesh: mesh)], label: "Panel"), to: doc, selection: .init()).get().snapshot
+        let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full,
+            cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
+
+        // Send every surviving path along a known secondary ray. Simulate
+        // the grazing hit in both the fast intersection and the tie replay.
+        // The odd paths start inside and must keep that hit.
+        let launch = "uint packedFlags = 1u"
+        let hit = "uint instIdx = hit.instance_id;"
+        let read = "bool didHit = (hit.instIdx != 0xFFFFFFFFu);"
+        let source = PathTracerShaderSources.pathTracerMSL
+            .replacingOccurrences(of: launch, with: """
+                nextOrigin = float3(0x1p-20f, 0, 0);
+                nextDir = float3(0, 0, -1);
+                pathRadiance[pathId] = float4(0, 0, 0, 1);
+                \(launch)
+                """)
+            .replacingOccurrences(of: "(dot(nextDir, geomN) < 0.0f ? kWFFlagWithin : 0u)",
+                                  with: "((pathId & 1u) != 0u ? kWFFlagWithin : 0u)")
+            .replacingOccurrences(of: hit, with: """
+                hit.primitive_id = 0u;
+                hit.triangle_barycentric_coord = float2(0.5f, 0.0f);
+                \(hit)
+                """)
+            .replacingOccurrences(of: read, with: """
+                \(read)
+                if (bounce == 1u) {
+                    addedRad = hit.primId == 1u ? float3(0,1,0) : float3(1,0,0);
+                    break;
+                }
+                """)
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let tracer = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        // A tile has a pass buffer even with AOVs disabled. Use a frame to run
+        // the wavefront intersection, tie queue and indirect shading kernels.
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 2, enableDenoiser: false, sceneGlow: false)
+        let bytes = try tracer.renderFrame(packet: packet, width: 16, height: 16, settings: settings).rgba8SRGBBytes
+        XCTAssertEqual(bytes.count, 256 * 4)
+        var red = 0, green = 0
+        for i in 0..<256 {
+            let difference = Int(bytes[i * 4 + 1]) - Int(bytes[i * 4])
+            if difference > 100 { green += 1 }
+            if difference < -100 { red += 1 }
+            if abs(difference) > 100 { XCTAssertEqual(difference > 0, i.isMultiple(of: 2)) }
+        }
+        XCTAssertGreaterThan(red, 64)
+        XCTAssertGreaterThan(green, 64)
     }
 
     func testTranslatedRimKeepsBothTriangulationsInTheSamePlane() {
