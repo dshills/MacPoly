@@ -169,6 +169,22 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertThrowsError(try slow.checkStripCurve(held,first:1,last:9,scale:1))
     }
 
+    func testStretchedStripBoundsTheHalfTickErrorAcrossAllAxes() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        let timing = try XCTUnwrap(stretch(bytes,old:100,new:200).archive.timeStretch())
+        func check(_ distance:SIMD3<Double>) throws {
+            try timing.checkStripSpeed([
+                .init(tick:0,value:.vec3(.zero)),
+                .init(tick:100_000,value:.vec3(.zero)),
+                .init(tick:200_000,value:.vec3(distance))])
+        }
+        // A 2 m segment in 100,000 ticks reaches the 1e-5 m limit.
+        XCTAssertNoThrow(try check([1.99,0,0]))
+        XCTAssertThrowsError(try check([2,0,0]))
+        XCTAssertThrowsError(try check([1.5,1.5,0]))
+        XCTAssertThrowsError(try check([-1.5,0,-1.5]))
+    }
+
     func testUnrepresentableSceneTimeIsNamedAndCannotBeApproved() throws {
         let bytes = try BlendWriter(plan:.init(source().0)).encode()
         for project in try [stretch(bytes,old:100,new:200,start:-1),stretch(bytes,old:100,new:200,fpsBase:1.001),

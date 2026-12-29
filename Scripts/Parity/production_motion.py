@@ -31,6 +31,9 @@ def expected(info, count):
             samples.append([0, 0, 0])
             continue
         phase = 1 if frame == end else ((frame - start) / period) % 1
+        if info["name"] == "NearLimit":
+            samples.append([float(min(41, 1 + 160 * phase)), 0, 0])
+            continue
         x = 9 - 8 * phase if info["reverse"] else 1 + 8 * phase
         y = min(2, max(-2, x - 5))
         z = min(Fraction(3, 2), x / 2, 5 - x / 2)

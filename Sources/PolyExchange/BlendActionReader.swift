@@ -90,6 +90,19 @@ struct BlendTimeStretch {
         }
     }
 
+    /// Mapping a display tick back to action time can round by half a
+    /// source tick. Bound the resulting position error on each straight
+    /// segment in three dimensions, including reverse playback.
+    func checkStripSpeed(_ keys:[Keyframe]) throws {
+        for (a,b) in zip(keys,keys.dropFirst()) {
+            let duration = Double(b.tick)-Double(a.tick)
+            guard case let .vec3(first) = a.value, case let .vec3(last) = b.value,
+                  duration > 0, 0.5 * simd_distance(first,last) / duration < 1e-5 else {
+                throw ExchangeError.unsupportedFeature("Location keys are too steep for Time Stretching at native tick precision. Bake the evaluated motion in Blender.")
+            }
+        }
+    }
+
     func apply(to curve:inout BlendCurve) throws {
         for i in curve.keys.indices {
             let key = curve.keys[i]
@@ -383,11 +396,12 @@ extension BlendArchive {
                         "Use one animated armature or goal, without an active action, when converting editable NLA.")
                     if stretch != nil {
                         guard layoutDigest == Self.approvedLayout, layers.count == 1, strips.count == 1,
-                              hosts[id] == nil, document.objects[id]?.constraints.isEmpty == true,
+                              hosts[id] == nil, document.objects[id]?.parentID == nil,
+                              document.objects[id]?.constraints.isEmpty == true,
                               let strip = strips.first?.1, try strip.plainNothingStrip(),
                               try strip.short("blendmode") == 0, try strip.float("blendin") == 0,
                               try strip.float("blendout") == 0 else {
-                            throw ExchangeError.unsupportedFeature("For Time Stretching use one enabled Replace strip with Nothing extrapolation, whole repeats and no fades or constraints.")
+                            throw ExchangeError.unsupportedFeature("For Time Stretching use one enabled Replace strip with Nothing extrapolation, whole repeats and no parent, fades or constraints.")
                         }
                     }
                     try readActionStack(layers,object:object,id:id,rig:hosts[id],stretch:stretch,clip:&clip,document:&document)
@@ -719,6 +733,15 @@ private extension BlendArchive {
                     var locations = [BlendCurve](), bones = [String:[String:[BlendCurve]]](), seen = Set<String>()
                     let deltaOwner = tracks.count == 1 && entries.count == 1 && mode == 0 ? object : nil
                     for channel in channels {
+                        // A muted group silences its curves even when their
+                        // individual mute bits are clear. Inspect only this slot.
+                        if stretch != nil, try channel.pointer("grp") != 0 {
+                            let group = try channel.target("grp")
+                            guard group.count == 1, layouts[group.schema].name == "bActionGroup",
+                                  try record(group).int("flag") & 16 == 0 else {
+                                throw ExchangeError.unsupportedFeature("Remove invalid or muted groups from the stretched action in Blender.")
+                            }
+                        }
                         let curve = try channel.readCurve(keysLeft:&keysLeft,deltaOwner:deltaOwner)
                         try BlendLimits.check(seen.insert(curve.path+String(curve.axis)).inserted,"Duplicate NLA channel.")
                         if rig == nil && curve.path == "location" {
@@ -743,6 +766,7 @@ private extension BlendArchive {
                         guard let keys = try BlendCurve.aligned(locations,fps:fps,place:convert,turn:convert) else {
                             throw ExchangeError.unsupportedFeature("Key all three location axes together for editable NLA.")
                         }
+                        try stretch?.checkStripSpeed(keys)
                         source.tracks.append(.init(target:.objectTranslation(id),keyframes:keys))
                     }
                     for track in source.tracks {

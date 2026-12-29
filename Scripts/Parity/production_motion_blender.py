@@ -15,7 +15,7 @@ ROOT = Path(sys.argv[-1])
 def generate(name, old, new, start, scale, reverse=False, refusal=None):
     folder = ROOT / name
     folder.mkdir()
-    info = dict(old=old, new=new, start=start, scale=scale, reverse=reverse, refusal=refusal)
+    info = dict(name=name, old=old, new=new, start=start, scale=scale, reverse=reverse, refusal=refusal)
     for state, count in (("original", 3), ("trimmed", 2)):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
@@ -26,17 +26,27 @@ def generate(name, old, new, start, scale, reverse=False, refusal=None):
         item = bpy.context.object
         item.name = "Carriage"
         item.scale = (1.5, 2, 0.75)
+        if name == "Parent":
+            parent = bpy.data.objects.new("Support", None)
+            scene.collection.objects.link(parent)
+            parent.scale = (4, 4, 4)
+            item.parent = parent
+        group = "Translation" if name in ("MutedGroup", "EnabledGroup") else ""
         for frame, point in KEYS:
+            if name in ("Steep", "NearLimit"):
+                point = (1 if frame == 1 else (257 if name == "Steep" else 41), 0, 0)
             if name == "HalfTick" and frame == 3:
                 frame += 1 / 64
             item.location = point
-            item.keyframe_insert(data_path="location", frame=frame, index=0 if name == "Partial" else -1)
+            item.keyframe_insert(data_path="location", frame=frame, group=group, index=0 if name == "Partial" else -1)
         binding = item.animation_data
         action = binding.action
         action.name = "Traverse"
         for curve in action.layers[0].strips[0].channelbags[0].fcurves:
             for key in curve.keyframe_points:
                 key.interpolation = "BEZIER" if name == "Bezier" else "LINEAR"
+        if group:
+            action.layers[0].strips[0].channelbags[0].groups[group].mute = name == "MutedGroup"
         binding.action = None
         item.location = (9, 9, 9)
         track = binding.nla_tracks.new()
@@ -59,6 +69,13 @@ def generate(name, old, new, start, scale, reverse=False, refusal=None):
         scene = bpy.context.scene
         item = scene.objects["Carriage"]
         strip = item.animation_data.nla_tracks[0].strips[0]
+        if name == "Steep":
+            scene.frame_set(7, subframe=0.25)
+            if item.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world.translation.x != 1.5:
+                raise ValueError("Expected X=1.5 at source time 1 + 1/256")
+        if name == "MutedGroup":
+            if tuple(item.location) != (9, 9, 9):
+                raise ValueError("Blender applied muted location curves")
         if refusal:
             break
         if (strip.frame_start, strip.frame_end, strip.repeat, strip.use_reverse) != (
@@ -84,3 +101,8 @@ generate("Fade", 100, 200, 3, 1, refusal="Nothing")
 generate("Layered", 100, 200, 3, 1, refusal="Nothing")
 generate("Bezier", 100, 200, 3, 1, refusal="linear")
 generate("HalfTick", 200, 100, 3, 1, refusal="exact native ticks")
+generate("Steep", 100, 200, 3.5, 32, refusal="steep")
+generate("NearLimit", 100, 200, 3.5, 32)
+generate("Parent", 100, 200, 3, 1, refusal="parent")
+generate("MutedGroup", 100, 200, 3, 1, refusal="muted group")
+generate("EnabledGroup", 100, 200, 3, 1)
