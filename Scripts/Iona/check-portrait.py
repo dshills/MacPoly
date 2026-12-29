@@ -7,6 +7,10 @@ import subprocess
 import sys
 import tempfile
 
+FOUNDATION = ["Eye alignment", "Brow relief", "Forehead arc", "Upper lid drape",
+              "Lower lid contour", "Inner corner taper", "Tip projection", "Nostril rims",
+              "Nose to cheek", "Upper lid fold", "Outer corner softness", "Upper lid cushion",
+              "Lower lid to cheek"]
 EDITS = {"Jaw contour": .7, "Nose projection": .9, "Lip projection": .6}
 
 
@@ -14,8 +18,11 @@ TURNS = [(0, 0, 1), (-34, 12, 1.28), (65, -9, 1.14)]
 CAMERAS = ["11   Gaze front", "12   Gaze three-quarter", "13   Gaze profile"]
 
 
-def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False, numbers=False, lips=False):
-    with subprocess.Popen([cli, "mcp", "--file", project, "--all-tools"], stdin=subprocess.PIPE,
+def verify(cli, project, photos=False, appearance=False, angles=None, inspection=False, iris=False, strands=False, tint=False, pins=False, expression=False, gaze=False, lighting=False, revisits=None, turn=False, numbers=False, lips=False, film=None, curved_hair=False):
+    start = [cli, "mcp", "--all-tools"]
+    if project is not None:
+        start.extend(["--file", project])
+    with subprocess.Popen(start, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
         serial = 0
 
@@ -48,6 +55,45 @@ def verify(cli, project, photos=False, appearance=False, angles=None, inspection
             ask("initialize", dict(protocolVersion="2025-03-26", capabilities={},
                                    clientInfo=dict(name="Iona", version="1")))
             ask("notifications/initialized", {}, True)
+            if project is None:
+                def create(template):
+                    return ask("tools/call", dict(name="scene_new", arguments={"template": template}))
+                assert create("unregistered").get("isError")
+                new = create("iona")
+                assert not new.get("isError"), str(new)[:300]
+                def read():
+                    return call("inspect", character="Iona")["state"]["face"]["sculpt"]
+                before = read()
+                assert len(before) == 26 and [k["name"] for k in before[13:]] == FOUNDATION
+                assert all(k["min"] == 0 and k["max"] == 1 for k in before)
+                assert before[-1]["region"] == "Cheeks"
+                bad = ask("tools/call", dict(name="character_studio_review",
+                          arguments=dict(character="Iona", weights={FOUNDATION[0]: .4, FOUNDATION[-1]: 1.01})))
+                assert bad.get("isError")
+                review = call("review", character="Iona", weights=dict.fromkeys(FOUNDATION, .75))
+                assert read() == before
+                result = call("apply", checkpoint=review["checkpoint"], accept=True)
+                after = read()
+                assert after[:13] == before[:13] and all(k["weight"] == .75 for k in after[13:])
+                return result["semanticHash"]
+            if film:
+                def picture(**options):
+                    params = dict(camera=CAMERAS[0], clip="Light • Studio", frame=48,
+                                  portraitCharacter="Iona", portraitMode="bare", engine="pathtracer",
+                                  spp=32, bounces=3, denoise=True, width=640, height=800,
+                                  portraitFinish="oidnAgx", includeBase64Image=True)
+                    if curved_hair:
+                        del params["portraitCharacter"], params["portraitMode"]
+                    params.update(options)
+                    return ask("tools/call", dict(name="render_frame", arguments=params))
+                for bad in (dict(engine="raster"), dict(portraitFinish="bad"), dict(transparent=True),
+                            dict(denoise=False), dict(spp=1), dict(width=4096), dict(shutter=0.5)):
+                    assert picture(**bad).get("isError"), bad
+                result = picture()
+                assert not result.get("isError"), str(result)[:500]
+                image = next(c for c in result["content"] if c["type"] == "image")
+                (film / "MCP.png").write_bytes(base64.b64decode(image["data"]))
+                return
             if revisits:
                 for frame in REVIEW:
                     reply = ask("tools/call", dict(name="render_frame", arguments=dict(
@@ -392,10 +438,45 @@ with macpoly.script("Portrait views", needs=["tools.run"]) as scene:
     compare_pixels(folder, lighting, turn)
 
 
-def rgb(file):
+def check_film(cli, source, folder, curves=False):
+    scripts = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        root = Path(tmp)
+        project = shutil.copytree(source, root / "film.macpoly")
+        verify(cli, project, film=folder, curved_hair=curves)
+        inspection = '' if curves else 'portrait_character="Iona", portrait_mode="bare",'
+        code = root / "finish.py"
+        code.write_text(f"""import macpoly
+from pathlib import Path
+with macpoly.script("Portrait finish", needs=["tools.run"]) as scene:
+    view = scene.tools.render_frame(camera={CAMERAS[0]!r}, clip="Light • Studio", frame=48,
+                                    {inspection}
+                                    engine="pathtracer", spp=32, bounces=3, denoise=True,
+                                    width=640, height=800, portrait_finish="oidnAgx",
+                                    include_base64_image=True)
+    assert view["portraitFinish"] == "oidnAgx"
+    Path({str(folder / 'Python.png')!r}).write_bytes(view.pictures[0].data)
+""")
+        subprocess.run([cli, "script", "run", code, "--project", project, "--preview",
+                        "--libraries", scripts, "--allow", "tools.run", "--json"], check=True)
+    compare_film(folder)
+
+
+def compare_film(folder):
+    # Even two independent Studio traces have sparse 8-bit rounding differences.
+    # CheckFilm.swift separately requires exact replay from a fixed buffer.
+    native = rgb(folder / "Film-render.png", 640, 800)
+    for name in ("MCP.png", "Python.png"):
+        other = rgb(folder / name, 640, 800)
+        delta = [abs(a - b) for a, b in zip(native, other) if a != b]
+        assert max(delta, default=0) <= 1 and len(delta) * 10000 <= len(native), (name, len(delta), max(delta))
+        print("PASS OIDN + AgX", name, len(delta), "of", len(native), "channels differ by one step")
+
+
+def rgb(file, width=512, height=640):
     data = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", file,
                                     "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
-    assert len(data) == 512 * 640 * 3
+    assert len(data) == width * height * 3
     return data
 
 
@@ -414,6 +495,34 @@ def compare_pixels(folder, lighting=False, turn=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[-1] == "--foundation":
+        cli, native = (Path(arg).resolve() for arg in sys.argv[1:3])
+        digest = verify(cli, None)
+        print("PASS MCP starter, refusal, review and apply", digest, flush=True)
+        scripts = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=native.parent) as temp:
+            code = Path(temp) / "edit.py"
+            saved = Path(temp) / "script.macpoly"
+            run = [cli, "script", "run", code, "--template", "iona", "--output", saved,
+                   "--libraries", scripts, "--allow", "tools.run", "--json"]
+            def edit(weights):
+                code.write_text('import macpoly\nwith macpoly.script("Iona", needs=["tools.run"]) as scene:\n'
+                                f'    scene.tools.character_studio_edit(character="Iona", weights={weights!r})\n')
+            edit({FOUNDATION[0]: .4, FOUNDATION[-1]: 1.01})
+            refusal = subprocess.run(run, capture_output=True)
+            assert refusal.returncode and not saved.exists() and b"Lower lid to cheek" in refusal.stdout + refusal.stderr
+            edit(dict.fromkeys(FOUNDATION, .75))
+            result = json.loads(subprocess.check_output(run))
+            assert result["documentHash"] == digest
+            def manifest(path):
+                return json.loads((path / "manifest.json").read_text())
+            assert manifest(native)["documentUUID"] != manifest(saved)["documentUUID"]
+            assert manifest(native)["inventory"] == manifest(saved)["inventory"]
+            print("PASS script refusal, matching independent projects, native / MCP / scripting", digest)
+        sys.exit(0)
+    if sys.argv[-1] in ("--film", "--curves"):
+        check_film(*(Path(arg).resolve() for arg in sys.argv[1:4]), curves=sys.argv[-1] == "--curves")
+        sys.exit(0)
     if sys.argv[-1] == "--lips":
         compare(*(Path(arg).resolve() for arg in sys.argv[1:4]), lips=True)
         sys.exit(0)

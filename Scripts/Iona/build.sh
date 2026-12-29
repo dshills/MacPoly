@@ -63,6 +63,9 @@ elif [[ "${1:-}" == orbit ]]; then
 elif [[ "${1:-}" == gaze ]]; then
     sources=(-parse-as-library Scripts/Iona/{EyeFrame,Orbit/Orbit,Brows/Brows,Optics/Optics,Gaze/Cameras,Gaze/Fit}.swift)
     tool=gazepass
+elif [[ "${1:-}" == foundation ]]; then
+    sources=(Scripts/Iona/Foundation/main.swift)
+    tool=foundation
 elif [[ "${1:-}" == gazeshots ]]; then
     sources=(Scripts/Iona/{EyeFrame,Gaze/Cameras,Gaze/main}.swift)
     tool=gazeshots

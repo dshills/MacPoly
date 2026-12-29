@@ -2,6 +2,94 @@
 
 This is a local character and lighting fixture. Start from the v7 Headland draft in `Original.mpcharacter`. The unstyled control and the new study both switch to High and remove the fitted hair for inspection. The original file stays unchanged. The control still has the stock painted cap. The study gives it a skin finish.
 
+## Iona foundation
+
+Use the local MacPoly build with the approved scene resource. In **File → Character
+Studio… → New Iona**, the app creates a separate untitled document and opens
+**Scene portrait**. Each new copy has its own document identity. The original
+draft and any open project remain separate. To resume later, open the saved
+`.macpoly` file and choose **File → Character Studio… → Scene portrait…**.
+The portrait is a rigged scene with textures, clips and hair. Save it as a
+project. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.
+
+Choose **Sculpt** and a region. Reset restores only unlocked controls in that
+region. Apply to Scene commits the proposed values together. Use Undo to
+restore the prior state. The foundation has 26 independent 0–1 sculpt weights
+plus cranial depth in millimetres. The newest weights are grouped as follows.
+
+| Region | Controls |
+|---|---|
+| Eyes | Eye alignment, Brow relief, Upper lid drape, Lower lid contour, Inner corner taper, Upper lid fold, Outer corner softness, Upper lid cushion |
+| Nose | Tip projection, Nostril rims |
+| Cheeks | Nose to cheek, Lower lid to cheek |
+| Profile | Forehead arc |
+
+Photo fit, expression keys, iris and lip finish, age, skin tone, hair controls,
+gaze, lights and views remain separate. The photo-fit section appears first on
+previously fitted characters. Return to Sculpt for the regional weights. Earlier
+portrait projects retain their own controls. Each optional group requires its
+complete shape set. The current template is local to this build. A missing,
+damaged or different master cannot start a new Iona copy.
+
+### Automation
+
+Use MCP `scene_new` with `{"template":"iona"}` in a fresh session.
+Use `character_studio_inspect` with `{"character":"Iona"}`. The response
+`state.face.sculpt` lists names, regions, ranges and base weights.
+Use `character_studio_review` with
+`{"character":"Iona","weights":{"Upper lid cushion":0.8,"Lower lid to cheek":0.9}}`.
+Review the changes before sending the returned checkpoint to
+`character_studio_apply` with `accept:true`. To save, choose a fresh project path.
+
+For a script, invoke the bundled CLI with `script run edit.py --template iona
+--output Study.macpoly --allow tools.run`. Use `--project PATH` instead of
+`--template iona` to edit a prior project. The same starting option works with
+the other script languages as well. The example uses Python.
+
+```python
+import macpoly
+with macpoly.script("Lid study", needs=["tools.run"]) as scene:
+    scene.tools.character_studio_edit(
+        character="Iona", weights={"Upper lid cushion": .8, "Lower lid to cheek": .9})
+```
+
+### Local reproduction
+
+The versioned master is the approved Eye Volume project. Its content fingerprint
+is checked when creating the untitled document. Only the private local package
+contains the large asset. Run the packaging script with an unused output path.
+The standalone CLI can also find the asset when placed beside MacPoly.app.
+
+```sh
+bash Scripts/Iona/package-foundation.sh "$P/MacPoly.app" "$MASTER" "$KIT/MacPoly.app"
+bash Scripts/Iona/build.sh foundation
+.build/foundation "$MASTER" "$GAZE/Iona.macpoly" "$WING" "$NEW" Kenji Priya Evan Amara
+```
+
+`$WING` holds the saved registered subjects, each at `NAME/NAME.macpoly`.
+`$GAZE` contains the neutral comparison project. Use an empty directory for
+`$NEW`. The transfer is an offline release tool for this matching topology. Arbitrary meshes require separate registration. It preserves each subject's photo shapes,
+pigmentation, mouth assembly, rig, motion and groom. It adds the missing
+sculpts, transfers changes in the registered skin maps, reattaches the new
+lash fans to the triangle beneath each root, and creates matching front and
+profile takes using the subject's own motion. Every output is reopened and
+checked against its in-memory scene hash. Keep the original Iona project as
+the fifth portrait.
+
+For the focused check below, put the check executable beside the packaged
+MacPoly.app, or provide the template in `CharacterStudio/Iona.macpoly` beside
+the executable. Use `--foundation` as the final argument to both commands.
+The native check takes the master path and a scratch directory, the Python
+comparison takes the bundled CLI path and the resulting `native.macpoly`.
+
+For a separate launch check, compile `Foundation/StarterCheck.swift` with the
+same testable app flags as PortraitCheck.swift. Place the master in
+`CharacterStudio/Iona.macpoly` next to the executable. Run without arguments
+with `MACPOLY_OFFSCREEN=1`, `MACPOLY_ISOLATED_DEFAULTS=1` and isolated
+`HOME`, `CFFIXED_USER_HOME` and `MACPOLY_RECOVERY_DIR` scratch paths. It presses
+New Iona through accessibility and checks the new untitled document, original
+scene, content fingerprint and sculpt sheet.
+
 ## Master portrait
 
 The approved master is a byte-for-byte copy of the approved Iona Profile project (semantic hash `61c4d1214bbd9f9056c1e5ea174d640298cad92b14a96a0511d8b5af47a25c21`). Keep that copy untouched. Work in a second copy called **Iona Working.macpoly**. The earlier draft cannot rebuild the finished portrait, including its skinned hair, eye placement and complexion.
@@ -770,3 +858,121 @@ The tool range is −1 to 1, corresponding to −100 to +100 in the panel.
 Omit a value to preserve it. Both portrait checks accept `--lips` on
 the glance study. They compare editable packages, material isolation,
 locks, rejected settings, history and restoration after reopening.
+
+### Portrait finishing
+
+Open the fitted project and choose **File → Character Studio → Scene
+portrait → Path trace**. The large preview uses 32 samples, three bounces
+and a 640 × 800 frame. Select **1024 × 1280** to trace the larger picture,
+then **Save PNG** to save the displayed result. These settings belong
+to the current inspection. The scene, Quick previews, thumbnails, EXR
+outputs, sequence renderer and checkpoints stay unchanged.
+
+| Studio | MCP `render_frame` field `portraitFinish` | Python `portrait_finish` | Denoiser | Display |
+| --- | --- | --- | --- | --- |
+| Native | omit | omit | MacPoly | Scene |
+| OIDN | `oidn` | `"oidn"` | Open Image Denoise RT | Scene |
+| AgX | `agx` | `"agx"` | MacPoly | OpenColorIO AgX |
+| Both | `oidnAgx` | `"oidnAgx"` | Open Image Denoise RT | OpenColorIO AgX |
+
+The optional runtime uses the local macOS Blender 5.3 distribution at
+`/Applications/Blender.app`. It starts its isolated Python 3.13 interpreter
+to use the included OIDN 2 CPU library and PyOpenColorIO with the bundled
+AgX configuration. Blender itself does not launch. Only temporary float
+planes, image dimensions and exposure are shared with the worker. The
+worker has no project, user code or custom configuration input. MacPoly
+does not download or redistribute the runtime. Select Native if absent.
+
+OIDN receives the full noisy HDR frame and its matching noisy linear
+albedo and world-normal guides before display or glow. The OCIO path uses
+linear Rec.709, applies the shot's exposure once and outputs AgX for sRGB
+instead of the scene tone mapper. Disable custom film color, grading,
+grain, vignette, glare and chromatic aberration when choosing AgX.
+These finishes support opaque whole Metal stills up to 2.5 megapixels,
+with denoising on, at least two samples and no shutter or AOV export.
+Use a scene without an active compositor for matching automation.
+
+```python
+from pathlib import Path
+import macpoly
+
+with macpoly.script("Studio portrait", needs=["tools.run"]) as scene:
+    shot = scene.tools.render_frame(
+        engine="pathtracer", camera="11   Gaze front", clip="Light • Studio",
+        frame=48, width=1024, height=1280, spp=32, bounces=3,
+        denoise=True, portrait_finish="oidnAgx", include_base64_image=True)
+    Path("Iona.png").write_bytes(shot.pictures[0].data)
+```
+
+On the editable gaze or lip study use `--film` with PortraitCheck.swift
+and check-portrait.py. This checks the combined finish on the same
+hair-hidden frame at 640 × 800 through Studio, MCP and Python, including
+reset and unsupported requests. Use the source project and the capture
+directory as the final two paths for the Python check.
+
+Run the isolated gray-patch, noise, invalid-input and cancellation controls
+from the project root after building testable Debug products.
+
+```bash
+P="$PWD/.build/DD/Build/Products/Debug"
+xcrun swiftc -j 2 -swift-version 5 -O -target arm64-apple-macos15.0 \
+    -I "$P" -I Sources/PolyGeometry/include -L "$P" Scripts/Iona/CheckFilm.swift \
+    -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore \
+    -lPolyGeometry -lc++ -lz -o .build/check-film
+.build/check-film
+```
+
+### Directional hair lighting
+
+Use Scene portrait → Path trace with hair visible. The shared Metal path
+tracer uses the existing Hair materials in Studio, MCP and scripts. Compare
+the same camera, clip, frame, exposure, sample count and finish before
+changing the strand tint. In particular, lightening Roots changes the
+pigment as well as the colour of the shadow. Keep a separate project for
+that comparison. Quick preview still uses its own shading.
+
+The controls in `PathTraceTileTests` integrate the direct response over a
+white environment, check the two UV triangles, measure one and two strand
+crossings and put a cutout or an opaque blocker on either side. See
+[Portrait lighting](../Portrait/README.md#lighting-and-costs) for limits.
+
+### Curved strands
+
+With the hair visible, choose Scene portrait → Path trace. The same geometry
+is automatic in MCP `render_frame` and Python `scene.tools.render_frame`
+with `engine="pathtracer"` on Metal. For the blonde comparison use frame
+48 of Light • Studio, the front camera, 1024 × 1280, 32 samples, 3 bounces
+and OIDN + AgX. The optional +1 EV review is a separate display exposure.
+
+The renderer reconstructs round Bézier segments from the evaluated groom
+and its skinned filament base. The guide roots, animation, scalp attachments
+and mesh remain editable. The generated scalp attachment triangles locate
+roots and are omitted from this strand pass. Each control ring sets a point
+on the curve. Its perimeter sets the circular diameter, matching average
+width. Longitudinal V and material boundaries follow the original spans.
+
+The taper controls shadow transmission and the coloured return. A thin
+tip lets more light through. The surface highlight follows the strand
+direction and narrows with lower Hair roughness. This approximation uses
+the radius in groom space. Use Scene portrait to edit the fine layer's
+clumping, flyaways and luster. MCP `character_studio_edit` and Python
+`scene.tools.character_studio_edit` accept `hair_clump`, `hair_flyaways`
+and `hair_luster`. The lower-wave Iona study uses 0.57, 0.026 and 0.8
+respectively. Its swept base and combed guides are stored in the project.
+
+Use an opaque Hair material on every slot, with either plain colour or the
+Studio strand tint. Custom maps, painted point attributes, incompatible
+geometry and mixed surface materials keep their triangle representation.
+This does not convert arbitrary imported tubes. Quick preview, CPU tracing
+and mesh export continue to use the original geometry.
+
+`PathTraceTileTests/testRoundStrandGeometryAndFallback` checks continuity,
+taper, changing material slots, an off-chord Metal hit and rejection of
+incompatible layouts. Renderer revisions prevent reuse of older hair tiles.
+
+For a matched hair-visible check use `--curves` in place of `--film`
+with both PortraitCheck.swift and check-portrait.py on the same blonde
+project. The Swift check saves the 640 × 800 frame and resets the finish.
+The second check validates rejected settings, then compares each channel
+of the MCP and Python renders to that native frame. Use a fresh output
+directory. Both checks read the document without saving over it.

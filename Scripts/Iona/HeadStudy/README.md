@@ -1,0 +1,74 @@
+# Fitted head studies
+
+Open an editable Phase XVII head in MacPoly. Choose **File → Character Studio… → Scene portrait…**. The editor recognizes the complete set of 45 independent shapes on the unrigged study. Use **Three views**, choose **Cheeks**, and set **Cheek compression lines** to 65%. Press **Apply to Scene** after the preview finishes. Undo returns to the previous weight. Signed anatomy values cover −100 to 100 percent. The fitted refinements run from 0 to 100 percent. Locks protect staged edits in this window.
+
+The shot has its own timeline. The twelve animated controls including Blink, Smile and Gaze stay on that timeline. Missing or duplicated required shapes disable recognition. A solo, muted, animated or linked sculpt control prevents unsafe edits. Each material variant is a separate scene. The photographic fit step runs in the accompanying local study scripts. These projects do not require a full body, a fitted hair object or an Iona draft.
+
+For MCP, use `scene_inspect` with `match` set to `Head II`, then `shape_key_set_weight` with the returned object ID, `shapeKey` set to `Cheek compression lines` and `weight` set to `0.65`. Inspect again and use `scene_undo` to restore. The Python equivalent is `scene.tools.shape_key_set_weight(object=target, shape_key="Cheek compression lines", weight=0.65)` with `tools.run` permission. See [sliders.py](sliders.py) for a complete example. These use the ordinary shape operations already available to clients. Use the rigged character tools for full-body figures.
+
+Run `bash Scripts/Iona/HeadStudy/check.sh "$products" "$project"` from the checkout with a testable Debug build and an unchanged study package. The check covers range entry, lock and reset, missing and duplicate controls, three-camera rendering, undo and redo, an invalid MCP shape and the Python result. The UI is exercised offscreen.
+
+## Mapped skin in Phase XIX
+
+Open one of the fitted head studies, choose **File → Character Studio… → Scene portrait… → Skin** and turn on **Path trace** to see the scattering. Subsurface scales the diffusion mask. Roughness scales the green channel of the finish map. Pore detail scales the normal map. Try 0.57, 0.86 and 0.75 respectively. **Original** shows the stored material. **Reset skin** discards this panel’s edits while retaining any staged sculpt work. Review and **Apply to Scene** for one undoable edit.
+
+The panel recognizes a fitted study with its own first-slot complexion, an existing skin profile, color, normal and metallic/roughness maps, and no material graph or keyed roughness. A shared material can affect other objects, so use the material editor for shared surfaces. The maps are embedded in the project. Reconstructing them from portrait photographs still runs outside the app.
+
+Use the existing **automation_run** MCP tool with a version 1 JSON string in its **request** field. Read the material ID from **macpoly://scene/summary** and substitute it in this example.
+
+```json
+{"version":1,"commands":[{"op":"material.set","materialID":"<Complexion UUID>","settings":{"subsurface":0.57,"roughness":0.86,"skinDetail":0.75}}]}
+```
+
+In [Python](complexion.py) use `scene.material_set(material_id=skin.id, settings=values)` with `material.read` and `material.edit`. These are the existing material commands. They operate directly on the requested material, including shared materials. The ranges are 0–1 for subsurface and roughness and 0–2 for detail. Check invalid values and undo with [the MCP replay](complexion-mcp.py). Run `bash Scripts/Iona/HeadStudy/check-complexion.sh "$products" "$project"` on an unchanged XIX head with a testable Debug build containing the app and CLI.
+
+## Fitted tear film in Phase XXII
+
+These four Head II projects use the same **File → Character Studio… → Scene portrait… → Eyes → Path trace** controls, MCP recipe and Python example as Phase XXI. Select the OIDN portrait finish to guide the denoiser with the pigment directly under a clear, smooth surface. The first refracted hit supplies the extra color information. This only affects the portrait denoiser. Ordinary renders and exported albedo passes keep the original first-hit behavior.
+
+The iris texture uses the existing photo palette. A separate **Tear film** material on two curved strips follows the lower lids through the existing shape keys. The fitted strips are part of the head mesh. The eye sliders leave this material alone. For independent adjustments, select **Tear film** in the material editor and change Roughness. MCP can apply the same edit using `automation_run` with a `material.set` operation and the film's ID. Python can use `scene.material_set(material_id=scene.find_material("Tear film").id, settings={"roughness": 0.12})`. Changing roughness does not change the geometry. The fitting step runs offline on this specific head topology. There is no automatic retrofit of earlier heads or simulated tear flow.
+
+## Curved corneas in Phase XXI
+
+Open the fitted Head II project, select the head, then use **File → Character Studio… → Scene portrait… → Eyes → Path trace**. The clear cap has its own mesh faces and a Cornea material. Its IOR changes refraction through the cap and the reflected light. Roughness softens the highlights. Sclera brightness still affects the whites. **Apply to Scene** groups the edits for Undo. The cap follows the existing gaze, facial proportions and blinks. These four fitted projects already contain the geometry. Opening an older head leaves its topology intact.
+
+For MCP use `automation_run` with this request serialized as JSON. Use the actual private material IDs from `macpoly://scene/summary`.
+
+```json
+{"version":1,"commands":[
+  {"op":"material.set","materialID":"<Cornea UUID>","settings":{"ior":1.32,"roughness":0.12}},
+  {"op":"material.set","materialID":"<Sclera UUID>","settings":{"baseColor":[0.84,0.84,0.84,1]}}
+]}
+```
+
+The [Python example](eyes.py) uses the same two edits via `scene.material_set` on the supplied projects. Keep the cap fully transmissive. Leave the pigment materials independent. Run `check-eyes.sh` as below to check either layout. The supplied eye uses one air-to-fluid interface. Only the path tracer shows its optical behavior.
+
+## Eye finish in Phase XX
+
+Open a Phase XX project and choose **File → Character Studio… → Scene portrait… → Eyes**. Enable **Path trace**. Use the same lighting collection as your reference. Corneal IOR changes reflection strength and corneal roughness spreads the catchlight. Both sliders edit Iris and Pupil together. Sclera brightness changes the neutral multiplier on the whites while retaining the tinted texture. The separate Enamel material keeps the teeth unchanged. Reset eyes restores the opening values. Apply to Scene groups the staged changes into one undo step.
+
+The fitted study must have the dedicated sclera maps and the matching corneal normal binding on the iris and pupil. The panel leaves shared, graph-driven and animated eye materials to their own editors. Earlier heads use a single material for enamel and sclera and keep their existing controls.
+
+For MCP, get the three material IDs from `macpoly://scene/summary`. Pass the JSON below as the `request` string to `automation_run`. Use private materials for a single portrait. Direct material edits apply to every user of a material.
+
+```json
+{"version":1,"commands":[
+  {"op":"material.set","materialID":"<Iris UUID>","settings":{"ior":1.32,"roughness":0.12}},
+  {"op":"material.set","materialID":"<Pupil UUID>","settings":{"ior":1.32,"roughness":0.12}},
+  {"op":"material.set","materialID":"<Sclera UUID>","settings":{"baseColor":[0.84,0.84,0.84,1]}}
+]}
+```
+
+The [Python example](eyes.py) sends these three `scene.material_set` calls in one script with material.read and material.edit permissions. The existing material settings accept IOR from 1 to 5 and roughness and brightness from 0 to 1. Start near 1.3 for a wet surface. These portraits model reflection over an opaque iris using a shared tangent-space normal map. They have no refractive lens or iris depth parallax.
+
+Run `bash Scripts/Iona/HeadStudy/check-eyes.sh "$products" "$project"` with a testable Debug build and a fresh Phase XX, XXI or XXII copy. The check compares Studio and Python document hashes, checks MCP readback on all materials, exercises invalid edits and checks undo/redo.
+
+### Local replay for the four fitted heads
+
+Run the [waterline study](Waterline/run.sh) from the checkout with matching testable Debug products. Set `PYTHON` to a local Python 3 interpreter with NumPy and `PRODUCTS` to the Debug products path if it differs from `.build/DD/Build/Products/Debug`.
+
+```sh
+bash Scripts/Iona/HeadStudy/Waterline/run.sh /path/to/Head-XXI /path/to/new-projects
+```
+
+This is a reproducibility fixture. The four package manifests are checked before relying on the existing vertex layout. The script reuses the per-photo pigment samples, fits the two strips to the intersection of the skin, sclera and curved cap, interpolates movement from the neighboring lid vertices, and checks the written snapshots. It writes a new directory. The resulting material IDs vary on each rebuild. The delivered projects already contain the editable results.

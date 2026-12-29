@@ -19,12 +19,15 @@ import PolyEvaluation
         let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
         let copy = output.appending(path: "native.macpoly")
         precondition(!FileManager.default.fileExists(atPath: copy.path))
-        let scene = try PackageReader().read(at: input).snapshot
+        let foundation = CommandLine.arguments.last == "--foundation"
+        let scene = try foundation ? PackageReader().newIona() : PackageReader().read(at: input).snapshot
         let editor = DocumentEditorState(initialSnapshot: scene)
         let portrait = try StudioScenePortrait(editor)
         let checkLook = CommandLine.arguments.last == "--appearance"
         let tint = CommandLine.arguments.last == "--tint"
         let hair = CommandLine.arguments.last == "--strands"
+        let curves = CommandLine.arguments.last == "--curves"
+        let film = CommandLine.arguments.last == "--film" || curves
         let lips = CommandLine.arguments.last == "--lips"
         let irises = CommandLine.arguments.last == "--iris"
         let turn = CommandLine.arguments.last == "--turn"
@@ -57,8 +60,17 @@ import PolyEvaluation
             precondition(portrait.canFit && !portrait.ready)
         }
         let initial = portrait.values
-        precondition((checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || numbers || turn || irises || lips || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
-        precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
+        precondition((foundation || checkLook || orbit || angles || inspect || pins || expression || gaze || lighting || review || numbers || turn || irises || lips || film || hair || tint || initial.count == 4) && initial.prefix(3).elementsEqual([1.0, 1.0, 0.2]))
+        if foundation {
+            let body = scene.objects[portrait.person]!.kind.meshData!
+            let z = scene.meshes[body.meshID]!.vertices.filter { abs($0.position.y - 1.6192) < 0.01 }.map { $0.position.z }
+            let measured = (z.max()! - z.min()!) * 1000
+            print("Foundation depth", measured, "controls", portrait.baseCount)
+            fflush(nil)
+            precondition(abs(initial[portrait.baseCount - 1] - measured) < 1e-8)
+        } else {
+            precondition(abs(initial[portrait.baseCount - 1] - 189.3791411514164) < 1e-8)
+        }
         let proposed = [0.7, 0.9, 0.6, 202.5]
         precondition(portrait.name == "Iona" && portrait.values == initial && !portrait.changed)
         let original = scene.semanticHash()
@@ -71,7 +83,7 @@ import PolyEvaluation
         host.layoutSubtreeIfNeeded()
         func capture(_ label: String) async throws {
             let start = Date()
-            for _ in 0..<1200 {
+            for _ in 0..<(curves ? 24000 : film ? 6000 : 1200) {
                 try await Task.sleep(for: .milliseconds(100))
                 if let message = portrait.problem { throw PolyCoreError.invalidOperation(message) }
                 if portrait.displayed == portrait.view { break }
@@ -103,6 +115,61 @@ import PolyEvaluation
                 pending += (node as? NSView)?.subviews ?? []
             }
             throw PolyCoreError.invalidOperation("Missing control " + id)
+        }
+        if foundation {
+            let names = StudioPortraitFoundation.names
+            precondition(names.count == 26 && Set(names).count == names.count)
+            precondition(portrait.baseCount == 27 && portrait.keys.prefix(26).map(\.name) == names)
+            precondition(scene.generation == 0 && scene.revision == 0)
+            precondition(original == "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344")
+            portrait.page = .sculpt
+            portrait.region = .cheeks
+            portrait.frame = 48
+            let index = names.firstIndex(of: "Lower lid to cheek")!
+            precondition(portrait.sculptIndices.contains(index))
+            portrait.set(index, 1.01)
+            precondition(!portrait.changed)
+            portrait.set(index, 0.4)
+            portrait.set(0, 0.3)
+            portrait.reset()
+            precondition(portrait.values[index] == 1 && portrait.values[0] == 0.3)
+            portrait.set(0, 1)
+            for k in 13..<26 { portrait.set(k, 0.75) }
+            try await capture("Foundation")
+            precondition(portrait.ready && editor.committedSnapshot.semanticHash() == original)
+            try await press("apply")
+            let edited = editor.committedSnapshot
+            let hash = edited.semanticHash()
+            precondition(hash != original && edited.clips == scene.clips && edited.grooms == scene.grooms)
+            editor.performUndo()
+            precondition(editor.committedSnapshot.semanticHash() == original)
+            editor.performRedo()
+            precondition(editor.committedSnapshot.semanticHash() == hash)
+            _ = try PackageWriter().write(snapshot: edited, to: copy)
+            let saved = try PackageReader().read(at: copy).snapshot
+            let reopened = try StudioScenePortrait(DocumentEditorState(initialSnapshot: saved))
+            precondition(!saved.isReadOnly && saved.semanticHash() == hash)
+            precondition(reopened.values == portrait.values)
+            print("PASS Iona starter, regional reset, refusal, 13 edits, undo, redo and reopen", hash)
+            return
+        }
+        if film {
+            portrait.hideHair = !curves
+            portrait.frame = 48
+            portrait.camera = portrait.angleCameras[0]
+            precondition(!portrait.refined && portrait.finish == nil)
+            try await press("refine")
+            try await press("finish.oidnAgx")
+            try await capture("Film")
+            precondition(portrait.refined && portrait.view.finish == .oidnAgx)
+            precondition(portrait.image?.width == 640 && portrait.image?.height == 800)
+            try await press("finish.native")
+            precondition(portrait.view.finish == nil && portrait.view != portrait.displayed)
+            try await press("refine")
+            precondition(!portrait.refined && !portrait.changed)
+            precondition(!portrait.ready && editor.committedSnapshot.semanticHash() == original)
+            print("PASS matched finish, native reset and untouched project")
+            return
         }
         if turn {
             precondition(portrait.canOrbit && portrait.orbit == nil)
