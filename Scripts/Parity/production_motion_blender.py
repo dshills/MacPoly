@@ -90,9 +90,10 @@ def generate(name, old, new, start, scale, reverse=False, refusal=None):
     (folder / "motion.json").write_text(json.dumps(info, allow_nan=False))
 
 
-def grouped_motion(mode, state):
-    """Use an ordinary action or a single unstretched strip with the same three enabled curves."""
-    folder = ROOT / (mode + state)
+def grouped_motion(mode, state, overlay=None, shared=False):
+    """Use the same three enabled curves on direct, single-strip and layered timelines."""
+    name = mode + state if not overlay else "Layer" + overlay.title() + ("Shared" if shared else "")
+    folder = ROOT / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -122,6 +123,20 @@ def grouped_motion(mode, state):
         binding.action = None
         strip = binding.nla_tracks.new().strips.new("Travel", 3, action)
         strip.extrapolation = mode.upper()
+    if overlay:
+        if not shared:
+            for frame in (1, 5, 9):
+                actor.location = (2, 3, 4) if frame <= 5 else (-2, -5, -4)
+                actor.keyframe_insert(data_path="location", frame=frame)
+            action = binding.action
+            binding.action = None
+            for curve in action.layers[0].strips[0].channelbags[0].fcurves:
+                for key in curve.keyframe_points:
+                    key.interpolation = "LINEAR"
+        strip = binding.nla_tracks.new().strips.new("Offset", 3, action)
+        strip.extrapolation = "NOTHING"
+        strip.blend_type = overlay
+        strip.blend_in = strip.blend_out = 2
     actor.location = (2, -3, 4)
     scene.frame_set(5, subframe=0.25)
     path = str(folder / "original.blend")
@@ -139,13 +154,20 @@ def grouped_motion(mode, state):
         world = actor.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world
         samples.append(list(world.translation))
     refusal = "muted groups" if state == "Muted" and mode != "Direct" else None
-    info = dict(binding=mode, state=state, old=100, new=100, original=samples, refusal=refusal)
+    if shared and overlay == "MULTIPLY":
+        refusal = "separate Blender actions"
+    info = dict(binding=mode, state=state, old=100, new=100, original=samples, refusal=refusal,
+                overlay=overlay, shared=shared)
     (folder / "motion.json").write_text(json.dumps(info, allow_nan=False))
 
 
 for mode in ("Direct", "Hold", "Nothing"):
     for state in ("Enabled", "Muted", "Unused"):
         grouped_motion(mode, state)
+for overlay in ("REPLACE", "ADD", "SUBTRACT", "MULTIPLY"):
+    grouped_motion("Nothing", "Enabled", overlay)
+for overlay in ("ADD", "MULTIPLY"):
+    grouped_motion("Nothing", "Enabled", overlay, shared=True)
 
 
 generate("Half", 100, 200, 3.5, 1.5)

@@ -52,7 +52,15 @@ def grouped_positions(info):
         x = min(9, frame) if mode == "Direct" else min(9, max(1, frame - 2))
         if mode == "Nothing" and not 3 <= frame <= 11:
             x = 0
-        samples.append([x, 2*x, -x])
+        base = [x, 2*x, -x]
+        if info.get("overlay"):
+            ramp = max(0, x-5)
+            top = base if info["shared"] else [2-ramp, 3-2*ramp, 4-2*ramp]
+            weight = max(0, min(1, (frame - 3)/2, (11 - frame)/2))
+            combine = {"REPLACE": lambda a, b: b, "ADD": lambda a, b: a + b,
+                       "SUBTRACT": lambda a, b: a - b, "MULTIPLY": lambda a, b: a * b}[info["overlay"]]
+            base = [(1-weight)*a + weight*combine(a, b) for a, b in zip(base, top)]
+        samples.append(base)
     return samples
 
 
@@ -142,6 +150,11 @@ def main():
             run(cli, "blend", "convert", source, project, "--accept-losses")
             if "binding" in info:
                 errors = {}
+                if info.get("overlay"):
+                    compact = folder / "layered.blend"
+                    run(cli, "blend", "save", project, compact, "--accept-losses", "--editable-motion")
+                    clients["compactReopened"] = folder / "reopened.macpoly"
+                    run(cli, "blend", "convert", compact, clients["compactReopened"], "--accept-losses")
                 for stage, path in {"converted": project, **clients}.items():
                     samples = json.loads(run(probe, path, "--groups"))
                     errors[stage] = compare(samples, info["original"], positions, 49)
