@@ -66,6 +66,43 @@ The mini ran Lounge at 1600 × 900, 16 samples, six bounces, 256-pixel tiles and
 
 SIGINT after 10.068 s left the ten completed tiles and no staged or final PNG. The restart preserved all ten payloads and saved 9.525 s of waiting compared with starting from scratch without checkpoints. Including the interrupted attempt, the total was 26.299 s. The full cache took 80.64 MB. All four exports matched byte for byte and after independent RGBA decoding. Both complete caches passed all 28 checksum checks.
 
+## Choosing a tile size for Lounge
+
+On the M1 mini with the retained H Release, changing `render-tiles --tile-size 256` to `--tile-size 512` cut the mean time to a finished Lounge PNG by 3.286 s (12.8%). The 512-pixel option needs more memory and gives fewer opportunities to save partial progress. Leave the default at 256 for untested scenes. This comparison used 1600 × 900, 16 samples, six bounces, default denoising and no checkpoints.
+
+| Tile edge | Four launch-to-exit times in seconds | Mean trace | Peak process RSS | Peak tile estimate |
+| --- | --- | ---: | ---: | ---: |
+| 256 px | 25.690, 25.744, 25.712, 25.666 | 24.060 s | 150.80 MB | 58.25 MB |
+| 512 px | 22.394, 22.462, 22.406, 22.407 | 21.019 s | 233.54 MB | 200.44 MB |
+
+Runs used the order ABBA BAAB with 256 first. The 28-tile and 8-tile images had identical decoded RGBA and decompressed scanlines. Encoded PNG size differed by 12 bytes. All eight runs finished without a retry or reset.
+
+## Multi-pass delivery and cancellation
+
+Three focused M4 Pro checks separate the costs of tracing, reading passes and reopening completed work.
+
+- **Metal passes.** The output now copies only the visible region of each shared buffer. A 256 × 256 tile with 16 pixels of border on each side and 12 passes skips a 15.19 MiB intermediate copy. In an optimized shared-buffer test the median readback took 0.202 ms versus 0.638 ms in the prior implementation across 12 pairs of eight iterations. This isolates copying. The GPU still traces the borders. The [transport tests](../Tests/PolyMetalTests/TransportPassTests.swift) check raw ID bits, custom planes, cropped rows and independence from later buffer writes.
+- **Checkpoint planes.** A 256 × 256 tile with 12 passes and filtered display avoids 16.5 MiB of zero fills on restore. The Debug CPU median dropped from 7.872 to 6.724 ms in 93 warm restores per build. A short payload with an otherwise valid digest triggered a fresh render.
+- **Denoised restart.** The first missing tile now triggers the whole-film calibration. A 64 × 32 two-tile Metal test counted two calibration command buffers on a fully cached restart before the change and zero afterward. A missing second tile still calibrated once and matched the fresh image.
+
+A separate Watch test timed launch to exit on M4 Pro Metal with all four tiles cached (256 × 144, 128-pixel tiles, four samples, three bounces, denoising and passes). With a shared cache written by the earlier Release build, the median fell from 169.4 ms to 137.4 ms across four runs each in ABBA BAAB order. The earlier build ranged from 153.9 to 388.4 ms and the new build from 133.5 to 143.1 ms. All ten EXRs including two fresh controls were byte-identical. Both binaries used shader `40632cbc59c0`. This compares complete builds `348a57baa0f7` and `32bb8036cc8b` on restart only. It does not isolate one optimization or establish a fresh rendering speedup.
+
+Cancel All now reaches an active movie encoder. Cancelling one export keeps the quit warning active until the worker settles. A separate headless AVFoundation check used 128 × 128 CPU-generated frames and `ffprobe`. The old manager replaced an existing three-frame H.264 movie with 40 frames after cancellation. Both cancellation paths preserved the earlier movie in five runs of the fix. Once publication wins the race, the 40-frame export reports completion even if the user cancels before the status row updates. The repeatable queue probe below substitutes a paused encoder to control the order of those events.
+
+## Interrupted exports and concurrent writers
+
+Run both checks from the repository root with fresh paths. The [publication check](../Scripts/Parity/production_tile_publication.py) launches only its own CPU workers and uses FFmpeg to decode PNG and the EXR Combined layer. It suspends one writer while another finishes, then resumes the original writer without overwrite permission. It also kills an authorized replacement after the first tile and checks that unrelated hidden files and the published image remain unchanged.
+
+```sh
+p=.build/DerivedData/Build/Products/Release
+python3 -B Scripts/Parity/production_checkpoints_restart.py "$p" .build/watch-hard-stop --abrupt
+python3 -B Scripts/Parity/production_tile_publication.py "$p/macpoly" .build/tile-publication
+```
+
+On T9 the previous CLI left two hidden files totalling 930,554 bytes beside a Watch export after SIGKILL at tiles 48 and 72. The updated CLI asks Foundation for a private replacement directory on the destination volume. The final rename still refuses a competing publication unless replacement was authorized. Only the render's own stage and empty temporary directory are removed. SIGKILL can still leave data in system temporary storage. On volumes where Foundation cannot provide a replacement directory the previous sibling staging behavior remains.
+
+The Release CLI at `6f41512c7` left no stages in the Watch export folder after either hard stop. The final restart reused 72 of 84 tiles and verified every checksum. On T9 and internal storage, the PNG and EXR checks each preserved the winning file and two unrelated hidden files. Folder contents matched exactly, with the same final PNG and EXR bytes as the earlier build.
+
 ## Sequence delivery and render history
 
 Build the MacPolyCLI scheme in Release with DerivedData in `.build/DerivedData`. Use a fresh output folder for each [sequence check](../Scripts/Parity/production_sequence.swift).
