@@ -69,12 +69,13 @@ struct WindowRun {
     static func main() throws {
         let args = CommandLine.arguments
         // A matched pair of high-sample controls isolates the effect of the pane.
-        let control = args.count == 7
-        guard args.count == 6 || (control && ["glass", "open"].contains(args[6])), ["cpu", "metal", "cpu2"].contains(args[1]),
+        let curve = args.count == 7 && args[6] == "curve"
+        let control = args.count == 7 && !curve
+        guard args.count == 6 || curve || (control && ["glass", "open"].contains(args[6])), ["cpu", "metal", "cpu2"].contains(args[1]),
               let side = Int(args[2]), [48, 256].contains(side),
               let budget = Double(args[3]), budget.isFinite, (0...10).contains(budget),
               let start = Int(args[4]), (0...500_000).contains(start) else { throw Failure.usage }
-        if control && (args[1] == "cpu2" || side != 48 || budget != 0) { throw Failure.usage }
+        if (control || curve) && (args[1] == "cpu2" || side != 48 || budget != 0) { throw Failure.usage }
         let glassPane = !control || args[6] == "glass"
         let fixedSamples = control ? 2048 : 64
         let engine = args[1], packet = try room(glassPane: glassPane), clock = ProcessInfo.processInfo
@@ -134,8 +135,19 @@ struct WindowRun {
                                preparation: preparation, next: next, rgb: rgb)
         }
         _ = try measure(start, seconds: 0)
-        let rows = try (0..<(control ? 4 : budget == 0 ? 3 : 1)).map {
-            try measure(start + $0 * fixedSamples, seconds: budget, count: fixedSamples)
+        var rows: [Measurement] = []
+        if curve {
+            // Reuse a prefix within each trial, never across trials. Alternate sweep order.
+            let levels = [64, 128, 256, 512, 1024, 2048, 4096]
+            for trial in 0..<4 {
+                for count in trial.isMultiple(of: 2) ? levels : levels.reversed() {
+                    rows.append(try measure(start + trial * 8192, seconds: 0, count: count))
+                }
+            }
+        } else {
+            for index in 0..<(control ? 4 : budget == 0 ? 3 : 1) {
+                rows.append(try measure(start + index * fixedSamples, seconds: budget, count: fixedSamples))
+            }
         }
         let report = Report(engine: engine, device: name, side: side, batch: batch, budget: budget, glassPane: glassPane, rows: rows)
         try JSONEncoder().encode(report).write(to: URL(fileURLWithPath: args[5]), options: .withoutOverwriting)
