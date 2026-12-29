@@ -1,6 +1,7 @@
 // Run with workflow_preview.sh. Observe a real Quick Render panel without
 // taking focus, synthesizing input, or interacting with the user's documents.
 import AppKit
+import Metal
 import SwiftUI
 @testable import MacPoly
 import PolyCore
@@ -16,6 +17,18 @@ struct PreviewWorkflow {
         let refinementStart: Double?
         let ready: Double
         let undoCount: Int
+    }
+    // A separate startup-only run ends after the first verified refinement.
+    // Readiness is sampled without waiting. It excludes scene-specific pipelines.
+    struct Startup: Codable {
+        let scene: String
+        let shaderPreparation: Bool
+        let untilPanel: Double
+        let rasterReadyAtPanel: Bool
+        let firstRasterObservation: Double?
+        let largestDraftPollGap: Double
+        let draft: Double
+        let ready: Double
     }
     struct Burst: Codable {
         let commands: [Double]
@@ -159,12 +172,18 @@ struct PreviewWorkflow {
         var samples = [Sample]()
         var changed: String?
         let before = editor.snapshot.semanticHash()
+        let startupOnly = ProcessInfo.processInfo.environment["MACPOLY_BENCH_STARTUP"] == "1"
+        let device = startupOnly ? MTLCreateSystemDefaultDevice() : nil
+        let rasterReady = startupOnly && MetalViewportRenderer.canDrawNow(device: device)
+        var rasterTime: Double? = rasterReady ? 0 : nil
+        var largestGap = 0.0
         let untilPanel = now() - launch
         for action in ["open", "edit", "undo", "redo", "undo2", "redo2", "undo3", "redo3"] {
             // Keep the independent target read out of both startup and edit timing.
             if action == "edit" { command = try makeCommand() }
             let prior = session.image
             let t = now()
+            var lastPoll = t
             if action == "open" {
                 window.contentView = root
                 window.orderBack(nil)
@@ -179,6 +198,14 @@ struct PreviewWorkflow {
             var draft: Double?
             var refinementStart: Double?
             while now() - t < 90 {
+                if startupOnly, draft == nil {
+                    let poll = now()
+                    largestGap = max(largestGap, poll - lastPoll)
+                    lastPoll = poll
+                    if rasterTime == nil, MetalViewportRenderer.canDrawNow(device: device) {
+                        rasterTime = now() - t
+                    }
+                }
                 if let message = session.error { throw PolyCoreError.invalidOperation(message) }
                 if refinementStart == nil && session.rendering && session.status == "Drawing the sharp picture…" {
                     refinementStart = now() - t
@@ -207,6 +234,16 @@ struct PreviewWorkflow {
                 throw PolyCoreError.invalidOperation("Incorrect history after \(action)")
             }
             try png.write(to: out.appendingPathComponent(action + ".png"), options: .withoutOverwriting)
+            if startupOnly {
+                guard let draft else { throw PolyCoreError.invalidOperation("No first draft observed") }
+                let record = Startup(scene: name, shaderPreparation: prepare, untilPanel: untilPanel,
+                                     rasterReadyAtPanel: rasterReady, firstRasterObservation: rasterTime,
+                                     largestDraftPollGap: largestGap, draft: draft, ready: elapsed)
+                try JSONEncoder().encode(record).write(to: out.appendingPathComponent("startup.json"),
+                                                       options: .withoutOverwriting)
+                print(name, "first draft", draft, "refined", elapsed)
+                return
+            }
             samples.append(.init(action: action, command: spent, draft: draft, refinementStart: refinementStart, ready: elapsed, undoCount: editor.history.undoCount))
             print(name, action, draft ?? -1, elapsed)
         }
