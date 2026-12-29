@@ -20,16 +20,21 @@ final class GridFillTests: XCTestCase {
     }
 
     private func rim(_ row: Oracle) throws -> (MeshHandle,[UInt64]) {
-        let n = row.contour.count
-        let outside = row.contour.map { p -> SIMD3<Double> in
-            row.tube ? p - SIMD3(0,0,2) : SIMD3(p.x*2,p.y*2,p.z)
+        try rim(contour: row.contour, depth: row.tube ? 2 : nil)
+    }
+
+    private func rim(contour: [SIMD3<Double>], depth: Double?) throws -> (MeshHandle, [UInt64]) {
+        let n = contour.count
+        let outside = contour.map { p -> SIMD3<Double> in
+            if let depth { return p - SIMD3(0, 0, depth) }
+            return SIMD3(p.x*2,p.y*2,p.z)
         }
         var indices = [UInt32]()
         for i in 0..<n {
             let j = (i+1)%n
             indices += [UInt32(i), UInt32(n+i), UInt32(n+j), UInt32(j)]
         }
-        let mesh = try MeshHandle.buildFromRaw(positions: row.contour + outside,
+        let mesh = try MeshHandle.buildFromRaw(positions: contour + outside,
             faceCornerCounts:Array(repeating:4,count:n),faceVertexIndices:indices,
             cornerUVs:Array(repeating:[0.25,0.5],count:indices.count),
             cornerNormals:Array(repeating:[0,0,1],count:indices.count)).get().mesh
@@ -150,6 +155,151 @@ final class GridFillTests: XCTestCase {
         XCTAssertEqual(try history.redo().get(),"Grid Fill")
         XCTAssertEqual(history.committedSnapshot,after)
         XCTAssertEqual(history.currentSelection,result.selection)
+    }
+
+    private struct Cap: Decodable {
+        let added: [SIMD3<Double>]
+        let quads: [[Int]]
+    }
+
+    /// Two duct ends in opposite directions. Their contours are asymmetric
+    /// in plan and vary in height. See Scripts/Parity/production_model_grid.py.
+    private func duct(_ n: Int, side: Double) throws -> (MeshHandle, Set<UInt64>) {
+        var contour: [SIMD3<Double>] = []
+        for i in 0..<n {
+            let a = Double(i) * 2 * Double.pi / Double(n)
+            let x = 1.3 * cos(a) + 0.08 * cos(2 * a)
+            let y = side * (0.87 * sin(a) + 0.04 * sin(3 * a))
+            let z = 0.16 * sin(2 * a) + 0.045 * cos(3 * a)
+            contour.append([x, y, z])
+        }
+        let (mesh, edges) = try rim(contour: contour, depth: 2 * side)
+        return (mesh, Set(edges))
+    }
+
+    private func checkCap(_ mesh: MeshHandle, original: MeshHandle, selection: MeshComponentSelection,
+                          n: Int, side: Double, reference: Cap?) throws {
+        let rows = n / 2 - 10
+        XCTAssertEqual(mesh.faceCount - original.faceCount, 10 * rows)
+        guard mesh.vertexCount - original.vertexCount == 9 * (rows - 1) else {
+            return XCTFail("Unexpected number of new vertices on the \(n)-edge opening")
+        }
+        XCTAssertEqual(mesh.edgeCount - original.edgeCount, (4 * 10 * rows - n) / 2)
+        let cap = mesh.faces.dropFirst(original.faceCount)
+        XCTAssertEqual(selection.faces, Set(cap.map(\.id)))
+        let positions = mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+        for (i, vertex) in original.vertices.enumerated() {
+            XCTAssertEqual(mesh.vertices[i].id, vertex.id)
+            XCTAssertEqual(positions[i], SIMD3(vertex.position.x, vertex.position.y, vertex.position.z))
+        }
+        // Reconstruct directed edges from corners, independently of the mesh
+        // validator and the remap. Every seam must oppose the adjacent wall.
+        let indices = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+        var quads = [[Int]](), directions = Set<SIMD2<Int>>()
+        for face in cap {
+            let quad = try (0..<face.cornerCount).map { corner in
+                try XCTUnwrap(indices[mesh.corners[Int(face.cornerStart + corner)].vertexID])
+            }
+            guard quad.count == 4, Set(quad).count == 4 else { return XCTFail("Expected a quad with four distinct corners") }
+            quads.append(quad)
+            var twiceArea = 0.0
+            for i in 0..<4 {
+                let a = quad[i], b = quad[(i + 1) % 4]
+                XCTAssertTrue(directions.insert([a, b]).inserted, "Duplicate directed edge \(a) → \(b)")
+                twiceArea += simd_cross(positions[a], positions[b]).z
+            }
+            XCTAssertGreaterThan(side * twiceArea, 0)
+        }
+        for i in 0..<n {
+            let j = (i + 1) % n
+            XCTAssertNotNil(directions.remove([i, j]))
+            XCTAssertFalse(directions.contains([j, i]))
+        }
+        for edge in directions { XCTAssertTrue(directions.contains([edge.y, edge.x])) }
+        if let reference {
+            XCTAssertEqual(quads, reference.quads)
+            let added = positions.dropFirst(original.vertexCount)
+            XCTAssertEqual(added.count, reference.added.count)
+            let error = try XCTUnwrap(zip(added, reference.added).map { simd_distance($0, $1) }.max())
+            print("Duct \(n), maximum vertex deviation \(error)")
+            XCTAssertLessThan(error, 1e-6)
+        }
+    }
+
+    @MainActor
+    func testPairedDuctsFillTogetherOrStayUnchanged() throws {
+        var reference: [Cap]?
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_DUCT_REFERENCE"] {
+            let rows = try JSONDecoder().decode([Cap].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            guard rows.count == 2 else { return XCTFail("Expected both duct openings") }
+            reference = rows
+        }
+        let openings: [(Int, Double)] = [(40, 1), (56, -1)]
+        var scene = DocumentSnapshot.makeEmpty()
+        var selection = SelectionState(mode: .edit, domain: .edge)
+        var originals = [MeshID: Data]()
+        for (n, side) in openings {
+            let (mesh, edges) = try duct(n, side: side)
+            XCTAssertEqual(edges.count, n)
+            let obj = SceneObject(name: "Duct \(n)", collectionID: scene.rootCollectionID,
+                                  transform: Transform(translation: [2 * side, 0, 0]), kind: .mesh(.init(meshID: mesh.meshID)))
+            originals[mesh.meshID] = try mesh.encodeMPMesh().get()
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[obj.id] = obj
+            scene.objectOrder.append(obj.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(obj.id)
+            selection.selectedObjectIDs.append(obj.id)
+            if selection.activeObjectID == nil { selection.activeObjectID = obj.id }
+            var parts = MeshComponentSelection()
+            parts.edges = edges
+            selection.setComponents(parts, for: obj.id)
+        }
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        let operation = MeshEditOperation.gridFill(span: 10, offset: -3, simple: false)
+        let result = try operation.prepare(label: "Fill ducts", snapshot: scene, selection: selection)
+        XCTAssertTrue(history.commit(command: result.command).isCommitted)
+        let filled = history.committedSnapshot
+        XCTAssertEqual(history.currentSelection.domain, .face)
+        XCTAssertEqual(history.currentSelection.totalComponentCount, 280)
+        for (i, id) in scene.objectOrder.enumerated() {
+            let key = try XCTUnwrap(scene.objects[id]?.kind.meshData?.meshID)
+            try checkCap(XCTUnwrap(filled.meshes[key]), original: XCTUnwrap(scene.meshes[key]),
+                         selection: history.currentSelection.components(for: id),
+                         n: openings[i].0, side: openings[i].1, reference: reference?[i])
+        }
+        XCTAssertEqual(try history.undo().get(), "Fill ducts")
+        XCTAssertEqual(history.currentSelection, selection)
+        XCTAssertEqual(history.committedSnapshot, scene)
+
+        // Leave 54 edges on the second rim. This passes the even-count and
+        // span checks but the missing pair leaves an open chain.
+        let last = try XCTUnwrap(scene.objectOrder.last)
+        let key = try XCTUnwrap(scene.objects[last]?.kind.meshData?.meshID)
+        let mesh = try XCTUnwrap(scene.meshes[key])
+        var broken = selection
+        var parts = selection.components(for: last)
+        let gap = mesh.vertices[1].id
+        parts.edges.subtract(mesh.edges.filter { $0.v0 == gap || $0.v1 == gap }.map(\.id))
+        XCTAssertEqual(parts.edges.count, 54)
+        broken.setComponents(parts, for: last)
+        history.updateSelection(broken)
+        try history.beginPreview(label: "Fill ducts").get()
+        XCTAssertThrowsError(try operation.preview(in: history)) { error in
+            guard case PolyCoreError.geometryFailure(.topologyInvariant, _, _) = error else {
+                return XCTFail("Expected an open rim refusal, got \(error)")
+            }
+        }
+        XCTAssertFalse(history.commitPreview().isCommitted)
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(history.currentSelection, broken)
+        XCTAssertEqual(history.undoCount, 0)
+        XCTAssertEqual(history.redoCount, 1)
+        for (id, bytes) in originals {
+            XCTAssertEqual(try XCTUnwrap(history.committedSnapshot.meshes[id]).encodeMPMesh().get(), bytes)
+        }
+        XCTAssertEqual(try history.redo().get(), "Fill ducts")
+        XCTAssertEqual(history.committedSnapshot, filled)
+        XCTAssertEqual(history.currentSelection, result.selection)
     }
 
     func testFoldedSmoothGridLeavesTheRimAvailableForSimpleFill() throws {

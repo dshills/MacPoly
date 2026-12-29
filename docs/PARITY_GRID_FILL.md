@@ -57,3 +57,30 @@ Each run warms up once and times 31 fills. Compare geometric errors using the sa
 | --- | --- | --- | --- |
 | wave64-0, 256 quads | 0.340772 → 2.96 × 10⁻⁷ | 178 → 174 µs | 307 µs |
 | wave128-0, 1,024 quads | 0.351012 → 4.71 × 10⁻⁷ | 638 → 672 µs | 553 µs |
+
+## Two duct openings in one edit
+
+The [paired duct comparison](../Scripts/Parity/production_model_grid.py) creates two asymmetric, nonplanar openings that face opposite directions. Select both rims in Edge mode. Use **Mesh → Grid Fill…**, **Span** 10, **Offset** −3 and **Smooth Boundary Blend**. The 40-edge opening takes a 10 × 10 patch and the 56-edge opening takes a 10 × 18 patch. All 280 new faces should be selected. Undo restores both rims together.
+
+The [native test](../Tests/PolyCoreTests/GridFillTests.swift) checks the expected vertex, edge and face counts without a reference file. It reconstructs directed edges from the new face corners. Each rim edge must oppose the adjacent wall, each interior edge must occur once in each direction and every quad must have positive signed area when viewed from outside its duct. Original vertex IDs and positions must stay fixed.
+
+To include a fresh Blender comparison, run from the repository root on an Apple silicon Mac.
+
+```sh
+mkdir -p .build/parity
+/Applications/Blender.app/Contents/MacOS/Blender -b -t 1 --factory-startup \
+  --disable-autoexec --python-exit-code 1 --python Scripts/Parity/production_model_grid.py \
+  -- "$PWD/.build/parity/ducts.json"
+xcodebuild build-for-testing -project MacPoly.xcodeproj -scheme MacPoly-Focused-CoreTests \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath "$PWD/.build/DerivedData" -jobs 2
+MACPOLY_DUCT_REFERENCE="$PWD/.build/parity/ducts.json" xcrun xctest \
+  -XCTest PolyCoreTests.GridFillTests/testPairedDuctsFillTogetherOrStayUnchanged \
+  .build/DerivedData/Build/Products/Debug/PolyCoreTests.xctest
+```
+
+On Blender 5.3.0 (`02f0899d78e3`), all 280 ordered quads matched, including winding. The 81 and 153 new vertices stayed within the existing 0.000001 model unit tolerance. Maximum deviations were 2.97 × 10⁻⁷ on the 40-edge opening and 4.38 × 10⁻⁷ on the 56-edge opening, rounded up.
+
+For the refusal check, undo the successful fill and deselect two neighboring edges of the larger rim. Its 54 remaining edges satisfy the count and span limits but form an open chain. Blender reported `FINISHED` and added 100 faces to the first duct and zero to the second. MacPoly rejected the edit as invalid topology. Both original meshes were byte-identical after the refusal. The edge selection and pending redo survived, and redo restored both complete patches.
+
+This comparison exercises the shared modeling operation and edit history. The native dialog, MCP and Python entry points were outside the test.
