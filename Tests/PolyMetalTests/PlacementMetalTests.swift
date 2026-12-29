@@ -478,6 +478,129 @@ final class PlacementMetalTests: XCTestCase {
         XCTAssertGreaterThan(dominant(x: 48, channel: 1), dominant(x: 48, channel: 0))
     }
 
+    /// Nested rows of mirrored cubes, one per pixel. Use the evaluated graph so
+    /// selection, pick IDs and cache generations follow the same path as an edit.
+    func testPlacementSelectionChangesAndReturns() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let large = ProcessInfo.processInfo.environment["MACPOLY_W05_SELECTION"] == "1"
+        for rows in large ? [100, 1000] : [10] {
+            try checkSelectionPages(device, rows: rows)
+        }
+    }
+
+    private func checkSelectionPages(_ device: any MTLDevice, rows: Int) throws {
+        let count = rows * 1000
+        var graph = GeometryNodeGraph()
+        func add(_ kind: GeometryNodeKind, _ settings: [String: NodeValue] = [:]) -> NodeID {
+            var node = GeometryNode.fresh(kind)
+            node.parameters.merge(settings) { $1 }
+            graph.nodes.append(node)
+            return node.id
+        }
+        func link(_ source: NodeID, _ output: String, _ target: NodeID, _ input: String) {
+            graph.links.append(.init(fromNodeID: source, fromSocket: output, toNodeID: target, toSocket: input))
+        }
+        func repeatAlong(_ prototype: NodeID, _ count: Int, end: SIMD3<Double>) -> NodeID {
+            let line = add(.curveLine, ["end": .vec3(end)])
+            let points = add(.curveToPoints, ["count": .int(count), "upright": .bool(false)])
+            let copies = add(.instanceOnPoints, ["alignNormal": .bool(false)])
+            link(line, "Curve", points, "Curve")
+            link(points, "Points", copies, "Points")
+            link(prototype, "Geometry", copies, "Instance")
+            return copies
+        }
+        let cube = add(.primitiveCube, ["size": .float(0.8)])
+        let row = repeatAlong(cube, 1000, end: [999, 0, 0])
+        let mirror = add(.transform, ["scale": .vec3([1, 1, -1])])
+        link(row, "Geometry", mirror, "Geometry")
+        let grid = repeatAlong(mirror, rows, end: [0, -Double(rows - 1), 0])
+        link(grid, "Geometry", add(.groupOutput), "Geometry")
+
+        var doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.cube(size: .one)
+        let host = SceneObject(name: "Grid", collectionID: doc.rootCollectionID,
+                               kind: .mesh(.init(meshID: mesh.meshID, geometryGraph: graph)))
+        doc.objects[host.id] = host
+        doc.objectOrder = [host.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        doc.meshes[mesh.meshID] = mesh
+        let camera = CameraOverride.lookAt(eye: [499.5, -499.5, 10], target: [499.5, -499.5, 0],
+                                           projection: .orthographic(width: 1000), aspectRatio: 1)
+        let viewport = ViewportMetrics(boundsWidth: 1000, boundsHeight: 1000, drawableWidth: 1000, drawableHeight: 1000)
+        let evaluator = SceneEvaluator()
+        let renderer = try OffscreenRenderer(device: device)
+        let pageBytes = count * MemoryLayout<GPUPlacement>.stride
+        var original: GPUPickBufferSnapshot?
+        var meshBytes: UInt64 = 0
+        let a = 0, b = count - 1, c = count / 2 - 1, d = count / 2
+        // A is still hot on its first return. Four distinct selections exceed
+        // the 256 MiB cache at one million copies, so B may need reloading.
+        let steps: [Int?] = [nil, a, b, a, c, d, b, b, nil]
+        var lastUsed: [Int?: Int] = [:]
+        var selection = SelectionState()
+        var knownIDs: [Int: UInt64] = [:]
+        for (step, index) in steps.enumerated() {
+            let before = renderer.cache.stats()
+            let start = DispatchTime.now().uptimeNanoseconds
+            let packet = evaluator.evaluate(snapshot: doc, selection: selection, cameraOverride: camera)
+            let evaluated = DispatchTime.now().uptimeNanoseconds
+            guard packet.instanceBatches.count == 1, let batch = packet.instanceBatches.first,
+                  batch.placements.count == count else { return XCTFail("Unexpected grid: \(packet.diagnostics.prefix(3))") }
+            let page = try XCTUnwrap(renderer.cache.placementPage(batch, documentID: doc.documentID))
+            let uploaded = DispatchTime.now().uptimeNanoseconds
+            let picks = try renderer.renderObjectPickIDBuffer(packet: packet, viewport: viewport)
+            let drawn = DispatchTime.now().uptimeNanoseconds
+            let after = renderer.cache.stats()
+            let delta = after.instanceUploadBytes - before.instanceUploadBytes
+            print("W05 count=\(count) step=\(step) packetUs=\((evaluated - start) / 1000)",
+                  "pageUs=\((uploaded - evaluated) / 1000) pickUs=\((drawn - uploaded) / 1000)",
+                  "uploaded=\(delta) resident=\(after.residentPlacementBytes)")
+            XCTAssertLessThanOrEqual(delta, UInt64(pageBytes))
+            XCTAssertLessThanOrEqual(after.residentPlacementBytes, 256 << 20)
+            XCTAssertEqual(after.uploadFailures, 0)
+            XCTAssertEqual(page.negativeCount, count)
+            if let original {
+                XCTAssertEqual(packet.stats.meshEvaluations, 0)
+                XCTAssertEqual(packet.stats.displayTriangulations, 0)
+                XCTAssertEqual(after.meshUploadBytes, meshBytes)
+                XCTAssertTrue(picks.ids == original.ids)
+                guard case .stale = PickService.visibleObjectSelection(at: [0.5, 0.5], viewport: viewport,
+                    packet: packet, buffer: original) else { return XCTFail("Accepted stale pick buffer") }
+            } else {
+                original = picks
+                meshBytes = after.meshUploadBytes
+            }
+            if let last = lastUsed[index], step - last <= (256 << 20) / pageBytes {
+                XCTAssertEqual(delta, 0, "Reuploaded a resident selection at step \(step)")
+            }
+            lastUsed[index] = step
+            XCTAssertEqual(page.selectedPlacement, index.map { batch.placements[$0].localMatrix })
+            guard page.buffer.length >= pageBytes, picks.ids.count >= count else { return XCTFail("Short placement or ID buffer") }
+            let gpu = page.buffer.contents().bindMemory(to: GPUPlacement.self, capacity: count)
+            for i in 0..<count {
+                let placed = batch.placements[i]
+                let selected = i == index
+                guard placed.isSelected == selected, gpu[i].selected == (selected ? 1 : 0),
+                      gpu[i].pickID == placed.pickID, picks.ids[i] == placed.pickID else {
+                    return XCTFail("Placement \(i) disagrees with pick or selection state at step \(step)")
+                }
+            }
+            if step + 1 < steps.count, let next = steps[step + 1] {
+                let point = SIMD2(Double(next % 1000) + 0.5, Double(next / 1000) + 0.5)
+                guard case .hit(let hit) = PickService.visibleObjectSelection(at: point, viewport: viewport,
+                    packet: packet, buffer: picks), let stable = hit.stableID else { return XCTFail("Missing selection") }
+                XCTAssertEqual(hit.objectID, host.id)
+                XCTAssertEqual(stable, batch.placements[next].stableID)
+                if let prior = knownIDs[next] { XCTAssertEqual(stable, prior) }
+                knownIDs[next] = stable
+                selection = SelectionState(selectedObjectIDs: [host.id], activeObjectID: host.id, activePlacementID: stable)
+            } else {
+                selection = SelectionState()
+            }
+        }
+        XCTAssertEqual(Set(knownIDs.values).count, 4)
+    }
+
     func testLargePlacementPageResidency() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let viewport = ViewportMetrics(boundsWidth: 1000, boundsHeight: 1000, drawableWidth: 1000, drawableHeight: 1000)
