@@ -87,6 +87,41 @@ The original rig has foot IK, cubic Hermite hip translation and linear foot rota
 
 These generated standing clips leave walking, captured motion, continuous time between samples, contact forces and uneven ground unverified.
 
+## Isolating the Wave contact failure
+
+Run the [foot rotation experiment](../Scripts/Parity/challenge_mira_plant.sh) with the same Debug libraries and character evidence folder.
+
+```sh
+bash Scripts/Parity/challenge_mira_plant.sh "$evidence"
+```
+
+The [experiment](../Scripts/Parity/challenge_mira_plant.swift) reads `Mira.macpoly` and its original sampled export `Mira.glb` before the Blender edit. The comparison uses MacPoly’s own GLB reader. A fresh `.build` folder holds `plant.json` and a disposable `Wave-midpoints.macpoly`. An exit status of 1 still flags the original failure. The experiment changes no product defaults or source project.
+
+At 80 half frames the probe separately replaces hip translation channels with their linear midpoints, then tests a different pose with just the two foot IK constraints removed. All trials use the original frame-zero sole as the reference. Each row reports the peak across both shoes.
+
+| Temporary change | Horizontal slip | Vertical drift | Distance from sampled GLB |
+| --- | ---: | ---: | ---: |
+| Linear hip X | 0.113629 mm | 0.222795 mm | 0.252700 mm |
+| Linear hip Y | 0.031120 mm | 0.021482 mm | 0.039364 mm |
+| Linear hip XYZ | 0.011114 mm | 0.020535 mm | 0.033722 mm |
+| Foot IK off | 0.190928 mm | 0.240945 mm | 0.310206 mm |
+
+Vertical hip interpolation accounts for most of the discrepancy in this clip. The original hip translation uses cubic Hermite tangents. At frame 0.5 the curve lies 0.24485 mm above the straight midpoint, calculated from the outgoing and incoming Y slopes using their difference divided by eight times the frame rate. The foot rotations interpolate linearly between authored orientations as the shin follows the IK solve. Removing the foot constraints increases ankle movement to 0.30736 mm. The discrepancy already exists before any Blender round trip.
+
+For a bounded test of planted feet, the probe preserves the hip curve and adds only one rotation key per foot between adjacent Wave frames. It transforms the starting world orientation back through the solved shin at each midpoint. After saving and reopening the copy, the probe removes the 160 additions in memory and requires exact equality with the original clip.
+
+On `81e3aa67e`, the experiment sampled 238 sole vertices at 641 times through frame 80 in eighth-frame increments. The candidate passed the 0.1 mm limit. The original still failed it.
+
+| Wave | Horizontal slip | Vertical drift | Distance from sampled GLB |
+| --- | ---: | ---: | ---: |
+| Original project | 0.128055 mm | 0.224484 mm | 0.261404 mm at frame 0.5 |
+| Reopened midpoint copy | 0.041771 mm | 0.073954 mm | 0.087445 mm at frame 0.25 |
+| Original sampled GLB | 0.003904 mm | 0.024472 mm | Reference |
+
+The check computes linear blend skinning separately from MacPoly’s full mesh evaluation. It cross-checks the entire source and candidate sole sets at all 321 quarter frames and the sampled GLB at six times. The largest disagreement was 0.00000568 mm. Whole-frame sole positions and all 55 joint heads outside the toes stayed unchanged at their checked times.
+
+This experiment assumes two continuously planted feet. It does not establish a general correction for walking, heel lifts, new rigs or uneven ground. The disposable copy has not been re-exported. The comparison uses the original pre-edit GLB, and the earlier native return check retains its original failure.
+
 ## Remaining production work
 
 The delivery report flags loss of editable rig controls, skin scattering, studio environment lighting and stylized shading. Motion travels as sampled keys. This fixture uses modeled hair. Final strand appearance, facial motion, cloth collisions, bone twist about the joint axis, full surface coverage and return edits beyond this wrist turn remain unverified. This CPU handoff does not test an artist session, MCP, scripting or a rendered sequence.
