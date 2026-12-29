@@ -123,3 +123,11 @@ On M4 Pro at `f4740d321`, six launches at each of the five locations repeated ex
 The combined shader `64a980c9846e` adds calibrated variance and requires the second triangle's candidate bit as well. All 20 mini checks matched the nearer-hit controls. An experiment that moved the two query helpers out of line changed 13,793 pixels in the warm-up. It was rejected.
 
 On the mini the combined shader used a Release host based on `3c862665e` with the interleaved CPU masks (CLI `36224008`). The full three raw and two denoised PNGs matched the corresponding corrected controls byte for byte. Warm raw mean wall and tracing times were 21.527 and 21.244 s. The denoised frames took 34.486 and 28.032 s. The rejected experiment repeated the same 13,793 changed pixels and averaged 21.678 s. These checks isolate the shader and mask on M1. They do not qualify a complete application build on that machine.
+
+## Sharing the secondary ray query
+
+At `0647f9cdc`, directed-edge and mixed-interior checks share one query site. Each ray passes through at most one of those two checks. The row and wavefront paths still exclude prior portal crossings and later alpha sheets. Rays inside a surface still use only the directed-edge rule.
+
+On the mini, two warmed raw 1600 × 900 trials in reverse order averaged 21.650 s with the previous shader and 19.719 s with shared traversal (−8.92%). Tracing took 19.468 and 19.443 s. All 20 forced-reference probes and the raw and denoised repeats matched. This used the retained interleaved Release host with shader `40632cbc59c0`. Simply removing the interior check had changed the tabletop by one green level in a warm-up and was rejected.
+
+M4 Pro full-frame raw checks matched decoded pixels on Lounge, Watch and Hypercar. Timing varied with load and warm-up. The M1 improvement is specific to this shot and device.

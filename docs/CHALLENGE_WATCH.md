@@ -79,4 +79,4 @@ Two held-out renders per engine used the same camera and crop at 2,048 samples e
 | Indirect | 0.008742 | 0.009905 | +7.769% |
 | Combined | 0.014963 | 0.016128 | +7.785% |
 
-MacPoly was brighter in both held-out comparisons (+7.55% and +8.02%). Indirect light accounts for about 99.8% of the mean difference here. This is a local finding on a neutral metal control. Next vary bounce depth and compare energy at each step before adjusting any material or lighting model.
+MacPoly was brighter in both held-out comparisons (+7.55% and +8.02%). Indirect light accounts for about 99.8% of the mean difference here. This is a local finding on a neutral metal control. The [depth sweep](CHALLENGE_CAR.md#isolating-the-first-indirect-bounce) locates most of the discrepancy at the first indirect bounce. With Cycles Filter Glossy off, the ring bias at depth 7 fell from +8.26% to −0.465% on fresh seeds. The full-frame timing target still uses the default filter.

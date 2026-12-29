@@ -67,7 +67,7 @@ def mac_timing(receipt, image, spp, start, document):
                 outputSeconds=output / 1000, renderAndEncodeSeconds=(elapsed + encoding - output) / 1000)
 
 
-def cycles_timing(receipt, settings, spp, seed, *, fixture="Solstice.json", triangles=24836):
+def cycles_timing(receipt, settings, spp, seed, *, fixture="Solstice.json", triangles=24836, bounces=8):
     devices = receipt["device"]
     require(isinstance(devices, list) and devices and all(isinstance(d, str) and d for d in devices)
             and receipt["version"] == PINNED and receipt["fixture"] == fixture
@@ -76,7 +76,7 @@ def cycles_timing(receipt, settings, spp, seed, *, fixture="Solstice.json", tria
             == (800, 560, spp, seed), "Wrong Cycles studio, version or sample schedule")
     require(settings == dict(engine="CYCLES", device="GPU", devices=[["METAL", d] for d in devices],
                              samples=spp, seed=seed, adaptive=False, denoise=False,
-                             clampIndirect=10, bounces=[8]*4), "Unexpected Cycles settings")
+                             clampIndirect=10, bounces=[bounces]*4), "Unexpected Cycles settings")
     return dict(seconds=duration(receipt["seconds"]))
 
 

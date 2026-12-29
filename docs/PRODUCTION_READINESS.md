@@ -4,11 +4,11 @@ A shot is ready when it survives editing, reopen, rendering and delivery for its
 
 | Challenge | Reproduced | Next acceptance test |
 | --- | --- | --- |
-| [Hypercar in motion](CHALLENGE_CAR.md) | All four 768-sample neutral frames passed 5% RMS. The six-part bake preserved 39 meshes, 8 images and 200 wheel and brake transforms. | Reduce time to target and verify moving reflections on the original materials. |
-| [Watch macro](CHALLENGE_WATCH.md) | Both 96-sample neutral trials passed 5% RMS. Two reflected-ray controls repeated on M4. | Trace chapter-ring indirect light and check the focus move in the UI and scripting. |
-| [Lounge relighting](CHALLENGE_LOUNGE.md) | The mini matched the nearer surface at the book, glass, tabletop, rug and print. The two lighting edits survived save and reopen. | Reduce replay cost and compare the edited lighting at convergence. |
-| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. The Blender visibility bake matched 81 native growth samples in both seek directions, from 645 to 731 trees. | Verify editing across tint variants and animated delivery beyond the visibility bake. |
-| [Mira character motion](CHALLENGE_CHARACTER.md) | The wrist edit survived round trip. Whole-frame contact passed, but the original Wave slipped 0.128 mm laterally and drifted 0.224 mm vertically between frames. | Keep the 0.1 mm limit. Isolate hip interpolation and foot IK before broader motion checks. |
+| [Hypercar in motion](CHALLENGE_CAR.md) | All four 768-sample neutral frames passed 5% RMS. The six-part bake preserved 39 meshes, 8 images and 200 wheel and brake transforms. | Investigate early stopping under the car and moving reflections on original materials. |
+| [Watch macro](CHALLENGE_WATCH.md) | Both 96-sample neutral trials passed 5% RMS. Two reflected-ray controls repeated on M4. | Filter Glossy explains most of the ring difference. Check focus motion in the UI and scripting. |
+| [Lounge relighting](CHALLENGE_LOUNGE.md) | The mini matched the nearer surface at the book, glass, tabletop, rug and print. The two lighting edits survived save and reopen. | The shared ray query cut warm wall time 8.9% on the mini. Compare the edited lighting at convergence. |
+| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. The Blender visibility bake matched 81 native growth samples in both seek directions, from 645 to 731 trees. | One shared edit reached all 731 trees across 633 tint pairs. Verify return to MacPoly. |
+| [Mira character motion](CHALLENGE_CHARACTER.md) | The wrist edit survived round trip. Whole-frame contact passed, but the original Wave slipped 0.128 mm laterally and drifted 0.224 mm vertically between frames. | The disposable foot-key experiment passed 641 samples. Keep the original failure open and test re-export. |
 
 The four workstreams now share these shots. Rendering checks quality and repeatability. Modeling checks dimensions, assembly and edits. Procedural evaluation checks growth, animation and scale. Exchange checks the receiving application's result and explicit losses. Measure end-to-end authoring time, interactive response and memory in both apps before ranking them. Native UI, MCP and scripting still need equivalent edit, persistence and rejection checks.
 
@@ -114,6 +114,25 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 "$py" -B Scripts/Parity/challenge_transport_tests.py
 "$py" -B Scripts/Parity/challenge_transport.py "$root" .build/transport --render "$cli"
 "$py" -B Scripts/Parity/challenge_transport.py "$root" .build/transport-followup --bracket --render "$cli"
+```
+
+## Isolating glossy filtering
+
+The default Cycles comparison above remains the acceptance test. In a second experiment, only Cycles Filter Glossy changed from 1 to 0. The previously rendered MacPoly frames stayed fixed. With the same two 1,024-sample Cycles seeds, estimated repeatable squared error dropped 72% for Hypercar at 1,024 samples and 93% for Watch at 128. Lounge at 512 was unchanged to the precision shown. These are paired estimates, sensitive to noise. They do not rank either renderer's physical accuracy.
+
+| Control | Mean bias vs default | Mean bias vs filter off | Relative RMS vs filter off |
+| --- | ---: | ---: | --- |
+| Hypercar 768 | +1.071% | −0.881% | 4.626%, 4.654% |
+| Hypercar 1,024 | +0.953% | −0.997% | 4.240%, 4.243% |
+| Watch 128 | +0.831% | −0.015% | 3.932%, 3.877% |
+| Lounge 512 | −0.270% | −0.270% | 3.580%, 3.415% |
+
+The [depth checks](CHALLENGE_CAR.md#isolating-the-first-indirect-bounce) compare direct light, the first reflection and longer paths against an independent CPU lighting calculation. They also isolate a remaining dark-region bias with fixed sample counts.
+
+From the same quality and transport runs, use the original controls directory, the initial transport output and a fresh destination. Drop `--render` for replay.
+
+```sh
+"$py" -B Scripts/Parity/challenge_gloss_filter.py "$root" .build/transport .build/filter-off --render
 ```
 
 ## First M4 Pro results

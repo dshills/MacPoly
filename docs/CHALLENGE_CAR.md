@@ -125,4 +125,30 @@ The table gives mean linear RGB over those interior pixels in the central 32 × 
 
 The probe checks projected depths against native EXRs, retraces patch centers against the triangles, then integrates visible panel light with a GGX conductor model. The compensated estimate numerically integrates directional energy instead of reading the shader lookup table. Changing the quadrature from 8 × 8 to 16 × 16 cells per lamp changed each surface mean by less than 3.1%.
 
-On the body, the gain changes direct light by just 2.9% of the observed gap. FrontRimSoftbox dominates the direct estimate. Ideal mirror directions from those pixels hit the underside 223 times and the turntable 203 times. Check indirect reflections there. On the wall, WallWash dominates and the direct gain amounts to 67% of the gap. Test the direct response separately before changing lamp power. These are sensitivity estimates. Mirror directions omit the rough lobe, and the center-ray calculation omits pixel filtering and indirect paths. It cannot assign fault to either renderer.
+On the body, the gain changes direct light by just 2.9% of the observed gap. FrontRimSoftbox dominates the direct estimate. Ideal mirror directions from those pixels hit the underside 223 times and the turntable 203 times. Check indirect reflections there. On the wall, WallWash dominates and the direct gain amounts to 67% of the gap. The depth test below checks that hypothesis. These are sensitivity estimates. Mirror directions omit the rough lobe, and the center-ray calculation omits pixel filtering and indirect paths. It cannot assign fault to either renderer.
+
+## Isolating the first indirect bounce
+
+Two 1,024-sample trials per engine use 32 × 32 crops on the neutral 800 × 560 film. Cycles depths 0, 1, 2, 3 and 7 correspond here to 1, 2, 3, 4 and 8 surface visits in MacPoly. These controls are opaque rough conductors with dark worlds and no emission. The direct-only check and reconstruction of combined light from EXR passes test that convention. Coordinates are top left. The body and wall masks are the same projected interior pixels as above. The Watch check covers the entire chapter-ring crop at (576, 192).
+
+| Region | Direct MacPoly | Direct Cycles | Bias at depth 7 | Bias with Filter Glossy off |
+| --- | ---: | ---: | ---: | ---: |
+| Body | 0.002155 | 0.002152 | +16.07% | +0.002% |
+| Underside | 0.001700 | 0.001709 | +11.19% | −4.21% |
+| Wall | 0.031181 | 0.031175 | +3.54% | +0.014% |
+| Watch ring | 0.006221 | 0.006222 | +8.26% | −0.465% |
+
+On the body, mean RGB at the first reflection was 0.015494 in MacPoly, 0.013378 in default Cycles and 0.015479 with Filter Glossy disabled. The wall and ring also diverged mainly at this step. The wall's direct response agrees between engines despite the sensitivity to gain predicted above. These results give no reason to adjust lamp power. The independent direct model is 3–4% low on the underside for both engines.
+
+The underside still came out darker than unfiltered Cycles in both mixed-depth runs. Averaging four 256-sample blocks over each identical set of 1,024 sample addresses reduced the two underside biases from −4.45% and −3.97% to −0.91% and −0.35%. The adaptive minimum is 256 in calibrated lighting, so those blocks cannot terminate early. This implicates early stopping here. A trial reducing the luminance floor from 0.08 to 0.02 still left −3.19% and −2.18%. No default changed. The crops use Release CLI `8711e2b6898f` from `46dd51b8f`, Blender 5.3 Metal and independent seeds 7511 and 7512. The exploratory floor change used the shared-query shader, which first reproduced both original underside values.
+
+Run with the embedded Release CLI and the quality run's parent directory `$SWEEP`. Use fresh destinations. Keep receipts and paths in place. Omit `--render` on each command for replay. The final command prints RGB means across projected interiors. The [full-frame comparison](PRODUCTION_READINESS.md#isolating-glossy-filtering) separately retains the original default benchmark.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$py" -B Scripts/Parity/challenge_bounces_tests.py
+"$py" -B Scripts/Parity/challenge_bounces.py "$SWEEP" .build/depth --cli "$cli" --render
+"$py" -B Scripts/Parity/challenge_bounces.py "$SWEEP" .build/unfiltered --cli "$cli" --unfiltered --render
+"$py" -B Scripts/Parity/challenge_bounce_regions.py "$SWEEP/pair-Hypercar" .build/depth .build/unfiltered .build/blocks --cli "$cli" --render
+```
