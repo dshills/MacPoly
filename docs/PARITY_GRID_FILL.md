@@ -13,7 +13,9 @@ For a 16-edge opening, try Span 4 for a 4 × 4 patch or Span 3 for 3 × 5. Use O
 
 The selection must contain one connected, consistently oriented loop of 4–8192 edges per mesh, with an even edge count and one adjacent face per edge. Its projection along the dominant normal axis must be simple. The operation rejects reversed cells, invalid topology and oversized allocations before publishing the edit. It does not test for intersections with unrelated surfaces. Use Bridge for pairs of loops. Existing restrictions for bound and shape-keyed meshes apply.
 
-Grid Fill preserves existing element IDs, edge flags, corner data and pins. New faces inherit the material slot and shading of the face beside the starting edge. New corners are unpinned. At UV or color discontinuities the outgoing rim sample supplies the boundary value. All UV and color layers and vertex masks extend inward using the simple interpolation weights, including when using the smooth geometry option. This can blend values across UV seams. Check the new island before painting.
+Grid Fill preserves existing element IDs, edge flags, corner data and pins. New faces inherit the material slot and shading of the face beside the starting edge. New corners are unpinned. At UV or color discontinuities the outgoing rim sample supplies the boundary value, except on single rows and columns of two or more quads. These strips copy both endpoints of each long-side edge from the adjacent wall. Where a short end wall has different values at the same corner, the long side takes precedence. A single quad keeps the outgoing sample rule.
+
+All UV and color layers and vertex masks extend inward using the simple interpolation weights, including when using the smooth geometry option. This can blend values across UV seams. Check the new island before painting.
 
 ## Reproduce the comparison
 
@@ -78,11 +80,15 @@ mkdir -p .build/parity
 /Applications/Blender.app/Contents/MacOS/Blender -b -t 1 --factory-startup \
   --disable-autoexec --python-exit-code 1 --python Scripts/Parity/production_model_grid.py \
   -- --tapered "$PWD/.build/parity/tapered.json"
+/Applications/Blender.app/Contents/MacOS/Blender -b -t 1 --factory-startup \
+  --disable-autoexec --python-exit-code 1 --python Scripts/Parity/production_model_grid.py \
+  -- --mixed "$PWD/.build/parity/mixed.json"
 xcodebuild build-for-testing -project MacPoly.xcodeproj -scheme MacPoly-Focused-CoreTests \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$PWD/.build/DerivedData" -jobs 2
 MACPOLY_DUCT_REFERENCE="$PWD/.build/parity/ducts.json" \
 MACPOLY_TAPERED_REFERENCE="$PWD/.build/parity/tapered.json" \
+MACPOLY_MIXED_REFERENCE="$PWD/.build/parity/mixed.json" \
   xcrun xctest -XCTest PolyCoreTests.GridFillTests \
   .build/DerivedData/Build/Products/Debug/PolyCoreTests.xctest
 ```
@@ -101,6 +107,10 @@ The tapered ducts use four straight sides on a twisted bilinear surface. The tes
 | 999 × 1 | 2,000 | 0 | All 999 ordered quads matched |
 | 5 × 251 | 512 | 1,000 | All 1,255 ordered quads matched. Maximum vertex difference below 4.14 × 10⁻⁷ |
 | 1,499 × 1 | 3,000 | 0 | Analytic check only. Blender caps Span at 1,000 |
+
+The mixed-wall test paints one complete UV square per quad on two tapered strips. A distinct blue value identifies each cell. It checks a 1 × 7 strip with Offset −3 and a reversed 7 × 1 strip with Offset +3. Taking one sample per vertex used to collapse UV edges and assign the wrong UV and color to 28 of 56 corners. All 56 now match the square and color predictions on both the render map and a rotated active map. A separate continuous UV map stays continuous. Original pins and wall attributes survive the fill and native mesh round trip.
+
+With the starting corners aligned, Blender 5.3.0 matched all 14 ordered quads and 52 of 56 UV and color samples. At four corners Blender chose the competing short end wall. MacPoly preserves both long sides so each square stays intact. Blender's active material matched the MacPoly starting wall's slot 2 on all 14 quads. Shading differed. Blender made one of seven faces smooth on the first strip and all seven smooth on the second. MacPoly inherited smooth shading on the entire first strip and flat shading on the second.
 
 On a separate 3,000-edge tube, `AutomationAuthoringTests/testLargeGridFillDistinguishesInvalidRimsFromGrowthLimits` checks both narrow spans. Span 1 and Span 1,499 each add 1,499 quads. Span 750 and automatic span return `limit_exceeded` under the scripting budget. Deselecting one rim edge leaves an odd count. Scripting returns `invalid_command` for that selection even when the requested span would otherwise trigger a budget refusal. MCP reports both refusals as `INVALID_AUTOMATION`. Its message distinguishes a missing edge from a budget problem.
 

@@ -32,20 +32,47 @@ def tube(contour, side):
     return obj
 
 
+def rectangle(w, h):
+    return ([(0, h-i) for i in range(h)] + [(i, 0) for i in range(w)]
+            + [(w, i) for i in range(h)] + [(w-i, h) for i in range(w)])
+
+
 def tapered(w, h):
     # Sample a ruled surface along the four sides of a parameter rectangle.
     def point(x, y):
         u, v = x / w, y / h
         return u + 0.2*v + 0.3*u*v, 1.5*v - 0.2*u, 0.2*u*v + 0.15*v
 
-    contour = ([point(0, h-i) for i in range(h)] + [point(i, 0) for i in range(w)]
-               + [point(w, i) for i in range(h)] + [point(w-i, h) for i in range(w)])
-    return tube(contour, 1)
+    return tube([point(x, y) for x, y in rectangle(w, h)], 1)
 
 
-def fill(broken=False, size=None):
+def paint_rails(obj, w, h):
+    mesh = obj.data
+    for name in ("Unused", "Wall", "Trim"):
+        mesh.materials.append(bpy.data.materials.new(name))
+    obj.active_material_index = 2
+    mesh.uv_layers.new(name="Paint")
+    mesh.color_attributes.new(name="Tint", type="FLOAT_COLOR", domain="CORNER")
+    points = rectangle(w, h)
+    for i, face in enumerate(mesh.polygons):
+        face.material_index = 2 if i == 0 else 1
+        face.use_smooth = (i == 0) == (w == 1)
+        a, b = points[i], points[(i+1) % len(points)]
+        for j, (x, y) in zip((face.loop_indices[0], face.loop_indices[-1]), (a, b)):
+            uv, color = (4, 5), (0, 0, 1, 0)
+            if (w == 1 and a[0] == b[0]) or (h == 1 and a[1] == b[1]):
+                cell = min(a[1], b[1]) if w == 1 else min(a[0], b[0])
+                uv = (x, y-cell) if w == 1 else (x-cell, y)
+                color = (*uv, cell/8, 1)
+            mesh.uv_layers[0].data[j].uv = uv
+            mesh.color_attributes["Tint"].data[j].color = color
+
+
+def fill(broken=False, size=None, mixed=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     objects = [tapered(*size)] if size else [duct(40, 1), duct(56, -1)]
+    if mixed:
+        paint_rails(objects[0], *size)
     counts = [len(obj.data.vertices) // 2 for obj in objects]
     bpy.context.view_layer.objects.active = objects[0]
     bpy.ops.object.mode_set(mode="EDIT")
@@ -62,7 +89,7 @@ def fill(broken=False, size=None):
         bm.select_history.add(bm.verts[0])
         bmesh.update_edit_mesh(obj.data)
     status = bpy.ops.mesh.fill_grid(span=size[0] if size else 10, offset=0 if size else -3,
-                                    use_interp_simple=False)
+                                    use_interp_simple=mixed and size[0] == 1)
     bpy.ops.object.mode_set(mode="OBJECT")
     result = []
     for obj, n in zip(objects, counts):
@@ -70,6 +97,13 @@ def fill(broken=False, size=None):
         result.append(dict(
             added=[list(v.co) for v in mesh.vertices if v.index >= 2 * n],
             quads=[list(f.vertices) for f in mesh.polygons if f.index >= n]))
+        if mixed:
+            caps = [f for f in mesh.polygons if f.index >= n]
+            result[-1].update(materials=[f.material_index for f in caps],
+                              smooth=[f.use_smooth for f in caps],
+                              uv=[list(mesh.uv_layers[0].data[j].uv) for f in caps for j in f.loop_indices],
+                              tint=[list(mesh.color_attributes["Tint"].data[j].color)
+                                    for f in caps for j in f.loop_indices])
     label = f"{size[0]} × {size[1]}" if size else ("broken" if broken else "complete")
     print(bpy.app.version_string, label, status,
           "added faces", [len(row["quads"]) for row in result])
@@ -78,7 +112,9 @@ def fill(broken=False, size=None):
     return result
 
 
-if "--tapered" in sys.argv:
+if "--mixed" in sys.argv:
+    reference = [fill(size=size, mixed=True)[0] for size in [(1, 7), (7, 1)]]
+elif "--tapered" in sys.argv:
     sizes = [(1, 1499), (999, 1), (5, 251)]
     span_limit = bpy.ops.mesh.fill_grid.get_rna_type().properties["span"].hard_max
     print("Blender Grid Fill maximum span", span_limit)

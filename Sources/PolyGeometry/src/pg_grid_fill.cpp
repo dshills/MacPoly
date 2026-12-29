@@ -255,6 +255,8 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
         }
         std::vector<uint32_t> cornerGrid;
         cornerGrid.reserve(cells*4);
+        const bool strip = (w == 1) != (h == 1);
+        if (strip) samples.reserve(samples.size()+2*cells);
         for (uint32_t y=0; y<h; ++y) for (uint32_t x=0; x<w; ++x) {
             const auto i = y*pitch+x;
             const std::array<uint32_t,4> quad = {i,i+1,i+1+pitch,i+pitch};
@@ -273,11 +275,20 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
                     dst->edges.push_back({dst->allocID(),a,b,PG_EDGE_NONE});
                     remap.createdEdges.push_back(it->second);
                 }
-                const auto& s = samples[quad[k]];
+                // A strip can copy both endpoints of each long-side edge,
+                // even across seams. Prefer these over the two short ends.
+                // The wall runs opposite to the quad along the shared edge.
+                auto sample = quad[k];
+                if (strip && (w == 1 ? k%2 == 0 : k%2 == 1)) {
+                    const auto from = samples[quad[(k+3)%4]].corners[0];
+                    sample = uint32_t(samples.size());
+                    samples.emplace_back().corners[0] = mesh->cornerPrev[from];
+                }
+                const auto& s = samples[sample];
                 const auto uv = s.uv([&](auto j){ return mesh->corners[j].uv; });
                 const auto flags = s.flags([&](auto j){ return mesh->corners[j].flags; });
                 dst->corners.push_back({dst->allocID(),a,it->second,uv,{},flags});
-                cornerGrid.push_back(quad[k]);
+                cornerGrid.push_back(sample);
             }
         }
         extendLayers(*mesh,*dst,samples,cornerGrid);
