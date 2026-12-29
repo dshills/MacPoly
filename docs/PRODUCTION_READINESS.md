@@ -5,8 +5,8 @@ A shot is ready when it survives editing, reopen, rendering and delivery for its
 | Challenge | Reproduced | Next acceptance test |
 | --- | --- | --- |
 | [Hypercar in motion](CHALLENGE_CAR.md) | A six-part bake preserved 39 meshes, 8 images and all 200 wheel and brake transforms. Blender checked 10,220 patterned triangle centers. | Rebuild the five lights and world in Blender, inspect the baked finishes under moving reflections and test resizing. |
-| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The saved-camera receipt passed on M4 and M1. Verify the native UI, scripting and an animated transition. |
-| [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | Resolve repeatability below, then compare converged daylight and lamp-only renders with matched scene materials. |
+| [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The receipt passed on M4 and M1. Trace the chapter ring’s indirect lighting, then check the native UI, scripting and focus animation. |
+| [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | Resolve the M1 reflection and wine glass differences below, then compare converged daylight and lamp-only renders. |
 | [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. Blender recovered 645 and 731 trees, with stable placements and colors. | Verify animation delivery and editing at scale. The two snapshots freeze growth and Blender created 558 and 633 mesh variants. |
 | [Mira character motion](CHALLENGE_CHARACTER.md) | A 20° wrist edit survived export back from Blender, native import and reopen. Errors stayed below 0.0016 mm at 153 edited and 8,625 unchanged joint positions. | Check contacts, rig controls and shading. Blender renamed the body and dropped tiny skirt weights. |
 
@@ -30,7 +30,9 @@ python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/production-shots
 python3 -B Scripts/Parity/challenge_repeat.py "$cli" .build/production-raw --scene Lounge --no-denoise
 ```
 
-The M1 mini repeated the original Watch and Hypercar exactly at 1600 × 900, frame 0, 16 samples, six bounces, 256-pixel tiles and default denoising. Two Lounge frames differed at 50 pixels, with a peak channel gap of 2/255. The crop starting at (503, 251) differed from the two frames at 26 and 44 pixels. Without denoising, three full-frame pixels differed and the crop differed at two pixels per comparison. Alpha was stable. Variation exists before filtering. Four one-sample launches at each of sample starts 0, 1 and 5 matched within each group on a 16 × 16 region around pixel (706, 493). They did not reproduce the 16-sample issue. The origin remains under investigation.
+The M1 mini repeated the original Watch and Hypercar exactly at 1600 × 900, frame 0, 16 samples, six bounces, 256-pixel tiles and default denoising. Two Lounge frames differed at 50 pixels, with a peak channel gap of 2/255. The crop starting at (503, 251) differed from the two frames at 26 and 44 pixels. Without denoising, three full-frame pixels differed and the crop differed at two pixels per comparison. Alpha was stable. Variation exists before filtering. Four one-sample launches at each of sample starts 0, 1 and 5 matched within each group on a 16 × 16 region around pixel (706, 493). They did not reproduce the 16-sample issue. A later one-sample test at the same coordinates reproduced the book discrepancy across independent launches.
+
+The camera hit fix in `99d21904d` passed 24 of 24 book captures on the mini. Two more intermittent paths remain at (850, 660) in Glossy and (840, 615) in Transmission. An experimental change corrected the first reflected hit but added 21.8% to warm raw wall time and left full-frame variability. It is excluded from main. See the [Lounge evidence](CHALLENGE_LOUNGE.md) for the isolated samples and the comparison order.
 
 ## Neutral lighting controls
 
@@ -60,7 +62,7 @@ The rerun used the same Release CLI at `ee0c3f245` (SHA-256 prefix `2a56d948582d
 | Watch | 14.82, 22.58 | 3.15, 2.61 | 2.84% | 1.12% | +0.83% |
 | Lounge | 9.59, 9.99 | 4.88, 5.07 | 3.95% | 1.34% | −0.11% |
 
-Cycles finished faster on each pair at the same sample count. Equal-quality speed remains unmeasured. Estimate the repeatable component by subtracting one quarter of each engine's squared within-pair relative RMS from the squared between-means relative RMS, then taking the square root if positive. This assumes independent sampling errors. With only two trials, uncertainty remains. The [Watch region analysis](CHALLENGE_WATCH.md) identifies a bright discrepancy on the chapter ring and a darker one on the crown. A uniform exposure correction would move at least one the wrong way.
+Cycles finished faster on each pair at the same sample count. Equal-quality speed remains unmeasured. Estimate the repeatable component by subtracting one quarter of each engine's squared within-pair relative RMS from the squared between-means relative RMS, then taking the square root if positive. This assumes independent sampling errors. With only two trials, uncertainty remains. The [Watch region analysis](CHALLENGE_WATCH.md) identifies a bright discrepancy on the chapter ring and a darker one on the crown. A uniform exposure correction would move at least one the wrong way. In a separate 32 × 32 chapter ring crop, two held-out 2,048-sample comparisons showed a mean +7.785% brightness difference. Indirect light accounted for 99.8% of that local gap.
 
 ## First M4 Pro results
 
