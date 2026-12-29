@@ -102,6 +102,8 @@ The editor’s **Mesh → Grid Fill…**, MCP and scripting share the same model
 }
 ```
 
+When the mesh has just one opening, replace `"edges": [3, 6, 9, 11]` with `"part": "open edges"` or use `duct.mesh.grid_fill(part="open edges", span=1, offset=-1, simple=False)` in Python. Use exactly one selector per edit. The [named-part check](../Scripts/Parity/grid_fill_parts.cjs) compares both forms on a duct with one capped end.
+
 MCP also supports `build_steps` with a label and the same commands in `steps`. That tool accepts unique object names as IDs, such as `Duct 40` and `Duct 56`. Call `build_commands` with `{"names":["gridFill"]}` for the current settings.
 
 For the paired ducts, use the two index lists in one Python script session. The session needs `document.read` to look up objects by name and `mesh.edit` to change geometry.
