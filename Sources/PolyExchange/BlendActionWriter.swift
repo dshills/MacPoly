@@ -118,6 +118,7 @@ struct BlendActionStack {
             var track = writer.links(index,layers.count,first:tracks,stride:16)
             track["name"] = .str(layer.name)
             track["index"] = .i(index)
+            if layer.preferEndingStrip == true { track["flag"] = .i(BlendArchive.compactPreferEndingStrip) }
             track["strips"] = try writer.list(next,next+(strips.count-1)*16)
             try writer.block("DATA","NlaTrack",tracks+index*16,track)
             for (i,strip) in strips.enumerated() {

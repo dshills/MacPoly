@@ -24,7 +24,9 @@ NLA_DELTAS = {
 DISABLED_STRIPS = {"MutedNothingStrip", "MutedNothingTrack"}
 DELTA_ACTIONS = ("KeyedDelta", *NLA_DELTAS)
 STRETCH = {"HalfSpeed": 200, "InexactSpeed": 300}
-REST_FRAMES = {"RestInside": 4.25, "RestOutside": 1.25, "RestAdd": 4.25, "RestPartial": 4.25}
+JOINS = ("JoinReplace", "JoinAdd", "JoinFade")
+REST_FRAMES = {"RestInside": 4.25, "RestOutside": 1.25, "RestAdd": 4.25, "RestPartial": 4.25,
+               **dict.fromkeys(JOINS, 11)}
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
                 "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in (*DELTA_ACTIONS, *STRETCH, *REST_FRAMES)}}
@@ -138,11 +140,17 @@ def blender(mode, root):
                     key.interpolation = "LINEAR"
             animation.action = None
             anchor.location = (7.25, 9, -4)
-            strip = animation.nla_tracks.new().strips.new("Travel", 3, action)
-            strip.scale = 1.5
+            track = animation.nla_tracks.new()
+            strip = track.strips.new("Travel", 3, action)
+            strip.scale = 1 if mode in JOINS else 1.5
             strip.extrapolation = "NOTHING"
             strip.blend_type = "ADD" if mode == "RestAdd" else "REPLACE"
-            bpy.context.scene.frame_set(int(REST_FRAMES[mode]), subframe=.25)
+            if mode in JOINS:
+                incoming = track.strips.new("Return", 11, action)
+                incoming.extrapolation = "NOTHING"
+                incoming.blend_type = "ADD" if mode == "JoinAdd" else "REPLACE"
+                incoming.blend_in = 1 if mode == "JoinFade" else 0
+            bpy.context.scene.frame_set(int(REST_FRAMES[mode]), subframe=REST_FRAMES[mode] % 1)
         if mode in STRETCH:
             scene = bpy.context.scene
             scene.name = "Parade"
@@ -240,9 +248,15 @@ def blender(mode, root):
             check(scene.frame_current_final == REST_FRAMES[mode], "wrong saved frame")
             # Include the saved pose and both ends of the strip. Blender
             # defaults only keyed location axes to zero outside the strip.
-            for frame in [REST_FRAMES[mode], *(q / 4 for q in range(4, 65))]:
+            for frame in [REST_FRAMES[mode], *(q / 4 for q in range(4, 81 if mode in JOINS else 65))]:
                 scene.frame_set(int(frame), subframe=frame % 1)
                 x = 1 + (frame - 3) / 1.5 if 3 <= frame <= 15 else 0
+                if mode in JOINS:
+                    # The ending strip owns frame 11, even if the incoming
+                    # strip would contribute zero at the start of a fade.
+                    x = frame - 2 if 3 <= frame <= 11 else frame - 10 if 11 < frame <= 19 else 0
+                    if mode == "JoinFade" and 11 < frame < 12:
+                        x *= frame - 11
                 expected = (x, 9, -4) if mode == "RestPartial" else (x, 2 * x, -x)
                 check(math.dist(anchor.matrix_world.translation, expected) < 2e-6, (mode, frame, expected))
                 check(math.dist(anchor.matrix_world.col[0][:3], (0, 1.5, 0)) < 1e-6, "lost static rotation")
@@ -768,12 +782,21 @@ def geometry_objects(package, mode):
         clips = [json.loads(file.read_text()) for file in (package / "clips").glob("*.json")]
         check(len(clips) == 2, "missing editable strip source")
         active, = [clip for clip in clips if "action" in clip]
-        strip, = active["action"]["layers"][0]["strips"]
+        layer, = active["action"]["layers"]
+        strip, *others = layer["strips"]
         source, = [clip for clip in clips if clip["id"].lower() == strip["clipID"].lower()]
         ticks = active["ticksPerSecond"] // 24
         check([strip[field] for field in ("start", "end", "sourceStart", "sourceEnd")] ==
-              [3 * ticks, 15 * ticks, ticks, 9 * ticks] and
+              [3 * ticks, (11 if mode in JOINS else 15) * ticks, ticks, 9 * ticks] and
               strip["mix"] == ("add" if mode == "RestAdd" else "replace"), strip)
+        if mode in JOINS:
+            incoming, = others
+            check(layer["preferEndingStrip"] is True and incoming["clipID"] == strip["clipID"] and
+                  incoming["start"] == strip["end"] and incoming["end"] == 19 * ticks and
+                  incoming["mix"] == ("add" if mode == "JoinAdd" else "replace") and
+                  incoming["blendIn"] == (ticks if mode == "JoinFade" else 0), layer)
+        else:
+            check(not others and "preferEndingStrip" not in layer, layer)
         channel, = source["channels"]
         check(channel["property"] == "translation" and channel["targetObjectID"].lower() == objects[0]["id"].lower()
               and [(int(key["tick"]), key["value"]) for key in channel["keys"]] ==

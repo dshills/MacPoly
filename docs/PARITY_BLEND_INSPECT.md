@@ -47,6 +47,12 @@ With equal **Old** and **New** settings, Blender 5.3 returns each keyed location
 
 The inspection probes reopen `RestInside` and `RestAdd` at frame 4.25 and `RestOutside` at 1.25. They check 61 quarter-frame positions across frames 1–16 for strips spanning frames 3–15. `RestPartial` keys only X, leaving Y and Z at their authored values. Conversion refuses that partial stack and creates no package.
 
+## Where two Nothing strips meet
+
+When one strip ends on the frame another begins in the same Blender NLA track, Blender 5.3 evaluates the ending strip at that frame. The next strip takes over immediately afterward. Conversion preserves this choice for tracks with a shared endpoint. The rule stays with that layer when reopening the MacPoly project or saving and reopening an editable compact Blender file. Native layers and older MacPoly projects keep their existing rule that the starting strip wins. Reconvert from the original Blender file to correct a previously imported join.
+
+The `JoinReplace`, `JoinAdd` and `JoinFade` probes use the same linear action twice on frames 3–11 and 11–19. At frame 11, X is 9 in all three cases. At 11.25, X is 1.25 for Replace and Add, and 0.3125 with the incoming one-frame fade. Use **File → Inspect Blender Project… → Convert to MacPoly…**, MCP `convert_blend` or Python `scene.tools.convert_blend` with the same source and approval as above.
+
 ## Delta transforms
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.

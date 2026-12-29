@@ -578,6 +578,12 @@ private extension BlendCurve {
     }
 }
 
+extension BlendArchive {
+    // Compact NlaTrack only. Older readers reject unknown flags instead of
+    // silently assigning a shared endpoint to the wrong strip.
+    static let compactPreferEndingStrip = 1 << 30
+}
+
 private extension BlendArchive {
     /// Retain the action sources and timing for NLA stacks with no extrapolation.
     /// The earlier single Hold strip path still expands its keys on the scene clock.
@@ -595,9 +601,13 @@ private extension BlendArchive {
             try Task.checkCancellation()
             let entries = try track.list("strips",expected:"NlaStrip",limit:stripsLeft)
             stripsLeft -= entries.count
-            try BlendLimits.check(try !entries.isEmpty && track.int("flag") & ~(65536 | 1 | 2 | 16) == 0,
+            let upstream = layoutDigest == Self.approvedLayout
+            let trackFlags = try track.int("flag")
+            let compactFlag = upstream ? 0 : Self.compactPreferEndingStrip
+            try BlendLimits.check(!entries.isEmpty && trackFlags & ~(65536 | 1 | 2 | 16 | compactFlag) == 0,
                                   "Use enabled, nonempty tracks for editable NLA.")
             var layer = try ActionLayer(name:track.string("name"),strips:[])
+            if trackFlags & compactFlag != 0 { layer.preferEndingStrip = true }
             for (_,s) in entries {
                 let flags = try s.int("flag"), count = try s.float("repeat"), mode = try s.short("blendmode")
                 let mixes: [ActionMix] = [.replace,.add,.subtract,.multiply]
@@ -669,6 +679,7 @@ private extension BlendArchive {
                                         mix:mixes[mode],blendIn:fadeIn,blendOut:fadeOut)
                 strip.sourceStart = sourceStart
                 strip.sourceEnd = sourceEnd
+                if upstream && layer.strips.last?.end == from { layer.preferEndingStrip = true }
                 layer.strips.append(strip)
             }
             layers.append(layer)

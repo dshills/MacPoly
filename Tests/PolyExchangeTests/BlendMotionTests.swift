@@ -378,6 +378,52 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testTouchingNLAStripsPreserveTheLayerEndpointRule() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Join")
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func tick(_ frame:Int) -> Int64 { TimeClock.frameToTicks(frame:frame,fps:24) }
+        let motion = AnimationClip(name:"Move",endFrame:4,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:0,value:.vec3([1,0,0])),.init(tick:tick(4),value:.vec3([5,0,0]))])])
+        let join = tick(7)
+        var layer = ActionLayer(name:"Travel",strips:[
+            .init(clip:motion,start:tick(3),end:join),.init(clip:motion,start:join,end:tick(11))])
+        let legacy = try JSONEncoder().encode(layer)
+        XCTAssertFalse(String(decoding:legacy,as:UTF8.self).contains("preferEndingStrip"))
+        XCTAssertNil(try JSONDecoder().decode(ActionLayer.self,from:legacy).preferEndingStrip)
+        for imported in [false,true] {
+            layer.preferEndingStrip = imported ? true : nil
+            let stored = try JSONDecoder().decode(ActionLayer.self,from:JSONEncoder().encode(layer))
+            XCTAssertEqual(stored,layer)
+            var take = AnimationClip(name:"Take",endFrame:16,action:.init(layers:[stored]))
+            doc.clips = [motion.id:motion,take.id:take]
+            doc.renderSettings.activeClipID = take.id
+            let plan = BlendSavePlan(doc,editableMotion:true)
+            XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+            let copy = try convert(BlendWriter(plan:plan).encode())
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let reopened = try XCTUnwrap(copy.clips[active])
+            XCTAssertEqual(reopened.action?.layers.first?.preferEndingStrip,layer.preferEndingStrip)
+            for scene in [take,reopened] {
+                XCTAssertEqual(scene.actionSamples(at:join-1).map(\.tick),[tick(4)-1])
+                XCTAssertEqual(scene.actionSamples(at:join).map(\.tick),[imported ? tick(4) : 0])
+                XCTAssertEqual(scene.actionSamples(at:join+1).map(\.tick),[1])
+            }
+            // A true overlap still mixes in native playback. The exchange
+            // writer must continue refusing it on a single NLA track.
+            take.action?.layers[0].strips[1].start -= tick(1)
+            XCTAssertEqual(take.actionSamples(at:join-1).count,2)
+            doc.clips[take.id] = take
+            XCTAssertTrue(BlendSavePlan(doc,editableMotion:true).report.isBlocked)
+            take.action?.layers[0].strips[1].start = join
+            take.action?.layers[0].strips[0].muted = true
+            XCTAssertEqual(take.actionSamples(at:join).map(\.tick),[0])
+        }
+    }
+
     func testCompactNothingStripKeepsAuthoredTranslationOutsideTheAction() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Rest")
         let rest = Transform(translation:[7.25,9,-4],scale:[1.5,2,3])
