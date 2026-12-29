@@ -24,14 +24,15 @@ NLA_DELTAS = {
 DISABLED_STRIPS = {"MutedNothingStrip", "MutedNothingTrack"}
 DELTA_ACTIONS = ("KeyedDelta", *NLA_DELTAS)
 STRETCH = {"HalfSpeed": 200, "InexactSpeed": 300}
+REST_FRAMES = {"RestInside": 4.25, "RestOutside": 1.25, "RestAdd": 4.25, "RestPartial": 4.25}
 GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedParent": "OBRemotePanel",
                 "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet",
-                "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in (*DELTA_ACTIONS, *STRETCH)}}
-BLOCKED_GEOMETRY = {"InexactSpeed", "LinkedMesh", "LinkedParent", "DeltaRotation", *DELTA_ACTIONS}
+                "DeltaRotation": "OBRemotePanel", **{name: "OBRemotePanel" for name in (*DELTA_ACTIONS, *STRETCH, *REST_FRAMES)}}
+BLOCKED_GEOMETRY = {"RestPartial", "InexactSpeed", "LinkedMesh", "LinkedParent", "DeltaRotation", *DELTA_ACTIONS}
 
 
 def blocked_code(mode):
-    return 4 if mode == "InexactSpeed" or (mode in DELTA_ACTIONS and mode not in DISABLED_STRIPS) else 3
+    return 4 if mode in ("InexactSpeed", "RestPartial") or (mode in DELTA_ACTIONS and mode not in DISABLED_STRIPS) else 3
 
 
 def blender(mode, root):
@@ -124,6 +125,24 @@ def blender(mode, root):
         if mode in ("LinkedObject", "DeltaRotation"):
             anchor.rotation_mode = "QUATERNION" if mode == "DeltaRotation" else "XYZ"
             anchor.delta_rotation_quaternion = (0, 0, 0, 1)
+        if mode in REST_FRAMES:
+            anchor.scale = (1.5, 2, 3)
+            anchor.rotation_euler.z = math.pi / 2
+            for frame in (1, 9):
+                anchor.location = (frame, 2 * frame, -frame)
+                anchor.keyframe_insert(data_path="location", frame=frame, index=0 if mode == "RestPartial" else -1)
+            animation = anchor.animation_data
+            action = animation.action
+            for curve in action.layers[0].strips[0].channelbags[0].fcurves:
+                for key in curve.keyframe_points:
+                    key.interpolation = "LINEAR"
+            animation.action = None
+            anchor.location = (7.25, 9, -4)
+            strip = animation.nla_tracks.new().strips.new("Travel", 3, action)
+            strip.scale = 1.5
+            strip.extrapolation = "NOTHING"
+            strip.blend_type = "ADD" if mode == "RestAdd" else "REPLACE"
+            bpy.context.scene.frame_set(int(REST_FRAMES[mode]), subframe=.25)
         if mode in STRETCH:
             scene = bpy.context.scene
             scene.name = "Parade"
@@ -217,7 +236,17 @@ def blender(mode, root):
                 scene.frame_set(quarter // 4, subframe=(quarter % 4) / 4)
                 expected = quarter / 4 * 100 / STRETCH[mode]
                 check(abs(anchor.matrix_world.translation.x - expected) < 1e-6, (mode, quarter, expected))
-        origin = tuple(anchor.matrix_world.translation) if mode in STRETCH else (0, 0, 0)
+        if mode in REST_FRAMES:
+            check(scene.frame_current_final == REST_FRAMES[mode], "wrong saved frame")
+            # Include the saved pose and both ends of the strip. Blender
+            # defaults only keyed location axes to zero outside the strip.
+            for frame in [REST_FRAMES[mode], *(q / 4 for q in range(4, 65))]:
+                scene.frame_set(int(frame), subframe=frame % 1)
+                x = 1 + (frame - 3) / 1.5 if 3 <= frame <= 15 else 0
+                expected = (x, 9, -4) if mode == "RestPartial" else (x, 2 * x, -x)
+                check(math.dist(anchor.matrix_world.translation, expected) < 2e-6, (mode, frame, expected))
+                check(math.dist(anchor.matrix_world.col[0][:3], (0, 1.5, 0)) < 1e-6, "lost static rotation")
+        origin = tuple(anchor.matrix_world.translation) if mode in STRETCH or mode in REST_FRAMES else (0, 0, 0)
         check(tuple(anchor.location) == origin and
               tuple(anchor.matrix_world.translation) == (offset if mode == "LinkedParent" else origin),
               "wrong world position for local child")
@@ -677,6 +706,8 @@ def check_library(reference, native, root):
 
 
 def geometry_refusal(mode):
+    if mode == "RestPartial":
+        return "Key all three location axes together for editable NLA."
     if mode == "MutedNothingStrip":
         return "Use enabled action strips with Nothing extrapolation"
     if mode == "MutedNothingTrack":
@@ -713,10 +744,10 @@ def geometry_warning(mode):
 
 
 def check_geometry_losses(mode, losses):
-    expected = [] if mode in DISABLED_STRIPS else [geometry_warning(mode)]
+    expected = [] if mode in DISABLED_STRIPS or mode in REST_FRAMES else [geometry_warning(mode)]
     if GEOMETRY_IDS[mode] == "OBRemotePanel" and mode != "LinkedObject":
         expected.append(geometry_warning("LinkedObject"))
-    if mode in DELTA_ACTIONS or mode in STRETCH:
+    if mode in DELTA_ACTIONS or mode in STRETCH or mode in REST_FRAMES:
         expected.append(next(line for line in losses if line.startswith("Object transform actions ")))
     check(len(losses) == len(expected) + 1 and all(line in losses for line in expected)
           and any(line.startswith("Links remain external.") for line in losses), losses)
@@ -729,6 +760,24 @@ def geometry_objects(package, mode):
         expected["LocalStand"] = "empty"
     check(len(objects) == len(expected) and {o["name"]: o["kind"] for o in objects} == expected and
           all(bool(o.get("meshID")) == (o["name"] == "Anchor") for o in objects), objects)
+    if mode in REST_FRAMES:
+        transform = objects[0]["transform"]
+        half = math.sqrt(.5)
+        check(transform["translation"] == [0, 0, 0] and math.dist(transform["scale"], (1.5, 3, 2)) < 1e-14 and
+              math.dist(transform["rotation"], (0, half, 0, half)) < 1e-6, (mode, transform))
+        clips = [json.loads(file.read_text()) for file in (package / "clips").glob("*.json")]
+        check(len(clips) == 2, "missing editable strip source")
+        active, = [clip for clip in clips if "action" in clip]
+        strip, = active["action"]["layers"][0]["strips"]
+        source, = [clip for clip in clips if clip["id"].lower() == strip["clipID"].lower()]
+        ticks = active["ticksPerSecond"] // 24
+        check([strip[field] for field in ("start", "end", "sourceStart", "sourceEnd")] ==
+              [3 * ticks, 15 * ticks, ticks, 9 * ticks] and
+              strip["mix"] == ("add" if mode == "RestAdd" else "replace"), strip)
+        channel, = source["channels"]
+        check(channel["property"] == "translation" and channel["targetObjectID"].lower() == objects[0]["id"].lower()
+              and [(int(key["tick"]), key["value"]) for key in channel["keys"]] ==
+              [(ticks, [1, -1, -2]), (9 * ticks, [9, -9, -18])], channel)
     if mode == "HalfSpeed":
         scene = json.loads((package / "scene.json").read_text())
         clip = json.loads(next((package / "clips").glob("*.json")).read_text())

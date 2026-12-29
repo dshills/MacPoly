@@ -675,5 +675,11 @@ private extension BlendArchive {
         }
         clip.action = ActionSettings(layers:layers)
         try clip.validateAction()
+        // Blender stores the location evaluated at save time, but Nothing
+        // strips blend from zero on each keyed location axis. Object stacks
+        // above require all three axes. Compact files store authored rest.
+        if rig == nil && layoutDigest == Self.approvedLayout {
+            document.objects[id]?.transform.translation = .zero
+        }
     }
 }

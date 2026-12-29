@@ -378,6 +378,39 @@ final class BlendMotionTests: XCTestCase {
         }
     }
 
+    func testCompactNothingStripKeepsAuthoredTranslationOutsideTheAction() throws {
+        var doc = DocumentSnapshot.makeEmpty(name:"Rest")
+        let rest = Transform(translation:[7.25,9,-4],scale:[1.5,2,3])
+        let actor = SceneObject(name:"Actor",collectionID:doc.rootCollectionID,transform:rest,kind:.empty)
+        doc.objects[actor.id] = actor
+        doc.objectOrder = [actor.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        func tick(_ frame:Int) -> Int64 { TimeClock.frameToTicks(frame:frame,fps:24) }
+        let motion = AnimationClip(name:"Move",endFrame:8,tracks:[
+            .init(target:.objectTranslation(actor.id),keyframes:[
+                .init(tick:0,value:.vec3([1,2,-1])),.init(tick:tick(8),value:.vec3([9,18,-9]))])])
+        let sequence = AnimationClip(name:"Take",endFrame:16,action:.init(layers:[
+            .init(name:"Travel",strips:[ActionStrip(clip:motion,start:tick(3),end:tick(15))])]))
+        doc.clips = [motion.id:motion,sequence.id:sequence]
+        doc.renderSettings.activeClipID = sequence.id
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let copy = try convert(BlendWriter(plan:plan).encode())
+        let item = try XCTUnwrap(copy.objects.values.first { $0.name == "Actor" })
+        XCTAssertEqual(item.transform,rest)
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        XCTAssertEqual(copy.clips[active]?.action?.layers.count,1)
+        for frame in [1,3,9,15,16] {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,tick:tick(frame))
+            XCTAssertFalse(result.hasErrors)
+            let transform = try XCTUnwrap(result.pose.objectTransforms[item.id])
+            let x = 1 + Double(frame-3)*2/3
+            let expected = (3...15).contains(frame) ? SIMD3(x,2*x,-x) : rest.translation
+            XCTAssertEqual(transform.translation,expected)
+            XCTAssertEqual(transform.scale,rest.scale)
+        }
+    }
+
     func testDeltaReviewFollowsAnEnabledReplaceStripAndItsCurveMuteFlags() throws {
         var doc = DocumentSnapshot.makeEmpty(name:"Strip")
         let anchor = SceneObject(name:"Anchor",collectionID:doc.rootCollectionID,kind:.empty)
