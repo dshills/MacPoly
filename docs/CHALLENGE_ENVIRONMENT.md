@@ -63,3 +63,21 @@ M4 Pro, checkout `558da3c45`, edited project from `013fd0c93`, Debug CLI with SH
 All 645 original placements survived the growth step. The largest errors were 2.14 × 10⁻⁶ or less for matrices, 2.57 × 10⁻⁶ or less for bounds and 3.98 × 10⁻⁸ or less for colors. The comparator rejected four altered records in memory. One lost a tree and the others changed a root position, one bound or a bark color component by 0.001.
 
 The GLBs share the same vertex and index accessors across tints within each frame. Blender creates a mesh per distinct tint, so editing a single imported mesh will not update the whole forest. These snapshots transfer the evaluated trees. They do not carry the procedural graph or animated growth. The test does not compare final shading, lighting or non-tree objects. The output directory includes the two GLBs, refusal and approval receipts, both readers’ measurements and `report.json`.
+
+## Hold the first forest until the second snapshot
+
+The [handoff test](../Scripts/Parity/challenge_forest_motion.py) reads the two frozen GLBs, their export receipts and both native placement lists from the previous step. Use Blender 5.3 and a new output directory.
+
+```sh
+python3 -B Scripts/Parity/challenge_forest_motion.py .build/forest-delivery .build/forest-motion
+```
+
+Open `Autumn-hold.blend` and scrub from frame 9 to 10. The lake camera frames the scene. The timeline labels both snapshots. Frame 0 is held through frame 9.999. **All 86 additions appear together at frame 10.** This is a Blender visibility cut between two measured states. Native growth during frames 1–9 was never sampled for this delivery.
+
+The test compares every GLB tree ID, transform and tint with the native measurements. It accepts additions only. Each of the original 645 trees must retain its matrix, bounds and tint. The [Blender driver](../Scripts/Parity/challenge_forest_motion_blender.py) imports the frame 10 GLB once because that scene contains every tree. Only the 86 newcomers receive constant visibility keys for the viewport and rendering. All other objects come from the final GLB.
+
+A second offline Blender process reopens the saved project and inspects every visibility key. It checks visible IDs, render flags and world transforms at every integer frame, just before the cut and after seeking back and forward. The verifier also checks both tree materials and sharing by tint. It then hides one new tree from renders and moves one retained tree 0.01 m in memory. Each defect must be detected. Hash checks protect the six input files and the saved Blender project against accidental changes.
+
+On the M4 Pro at `9382d5690`, Blender 5.3.0 took 2.24 s to assemble and save and 1.12 s to reopen and verify, including both launches. The saved file was 1,894,576 bytes. All 731 trees appeared at frame 10. The largest matrix and material color errors were 2.14 × 10⁻⁶ and 3.98 × 10⁻⁸ or less, respectively, below the 0.00001 limits. Both negative controls failed as expected. See `report.json` for hashes and measurements.
+
+This test leaves animated GLB export and the editable procedural graph open. It checks Blender’s visibility state without rendering. It does not restore the omitted studio environment or verify changes to non-tree objects.
