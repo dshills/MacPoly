@@ -602,6 +602,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 inst.selectionTint = .zero
             }
             inst.flags |= InstanceUniforms.flagProcedural
+            // Pick IDs survive the split by winding. Zero means no focused placement.
+            if let index = batch.sharedPlacements?.selectedIndex {
+                inst.pad0 = batch.placements[index].pickID
+            }
             if includeSelectionTint { inst.flags |= InstanceUniforms.flagSelectionTint }
             if outlinesOnly { inst.flags |= InstanceUniforms.flagOutlineOnly }
             if pass == .overlay && !outlinesOnly && inst.selectionTint.w == 0 {
@@ -1503,8 +1507,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if opts.showAxes, !axesAreRibbons {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
         }
-        // Selection was recorded while filling the placement buffer. Looking
-        // up its overlay never scans the million-element array on camera moves.
+        // The focused matrix comes from this packet, including when its placement
+        // buffer was reused. Camera moves never scan the placement array.
         var focused: (mesh: EvaluatedRenderMesh, world: simd_double4x4)?
         if (opts.showOrigin || opts.showNormals), overlayContext.selection.activePlacementID != nil {
             for batch in packet.instanceBatches where batch.prototype.isActive && batch.prototype.viewportVisible {

@@ -500,7 +500,10 @@ public final class SceneEvaluator: Sendable {
         }
         let instances = packet.instances.map(rebased)
         let batches = packet.instanceBatches.map {
-            RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements, generation: $0.generation, isParticles: $0.isParticles)
+            var result = RenderInstanceBatch(prototype: rebased($0.prototype), placements: $0.placements,
+                                             generation: $0.generation, isParticles: $0.isParticles)
+            result.sharedPlacements = $0.sharedPlacements
+            return result
         }
         let lights = packet.lights.map { light in
             var result = light
@@ -1101,13 +1104,24 @@ public final class SceneEvaluator: Sendable {
                 signature.combine(selectedID)
                 signature.combine(isSelected)
                 var placed = set.placements
+                var focused: Int?
+                var multiple = false
                 for i in placed.indices {
                     placed[i].pickID = nextPickID
-                    placed[i].isSelected = isSelected && (selectedID == nil || selectedID == placed[i].stableID)
+                    let selected = isSelected && (selectedID == nil || selectedID == placed[i].stableID)
+                    placed[i].isSelected = selected
+                    if selected && selectedID != nil {
+                        if focused != nil { multiple = true }
+                        focused = i
+                    }
                     nextPickID += 1
                 }
-                instanceBatches.append(RenderInstanceBatch(prototype: prototype, placements: placed,
-                    generation: UInt64(truncatingIfNeeded: signature.finalize())))
+                var batch = RenderInstanceBatch(prototype: prototype, placements: placed,
+                    generation: UInt64(truncatingIfNeeded: signature.finalize()))
+                if !multiple {
+                    batch.sharedPlacements = .init(generation: set.generation, selectedIndex: focused)
+                }
+                instanceBatches.append(batch)
                 placementCount += placed.count
             }
             if stackResult.mesh.faceCount == 0 && meshData.geometryGraph != nil { continue }

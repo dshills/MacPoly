@@ -234,14 +234,18 @@ public final class GPUResourceCache: @unchecked Sendable {
         let buffer: any MTLBuffer
         let positiveCount: Int
         let negativeCount: Int
-        let selectedPlacement: simd_float4x4?
+        var selectedPlacement: simd_float4x4?
         var lastAccess: UInt64 = 0
     }
 
     private struct PlacementKey: Hashable {
+        enum Content: Hashable {
+            case batch(UInt64)
+            case shared(generation: UInt64, firstPickID: UInt32, count: Int)
+        }
         let document: DocumentID
         let host: ObjectID
-        let generation: UInt64
+        let content: Content
     }
 
     private struct LiveTexture { weak var texture: (any MTLTexture)? }
@@ -407,14 +411,25 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     func placementPage(_ batch: RenderInstanceBatch, documentID: DocumentID) -> PlacementPage? {
-        guard !batch.placements.isEmpty else { return nil }
-        let key = PlacementKey(document: documentID, host: batch.prototype.objectID, generation: batch.generation)
+        guard let first = batch.placements.first else { return nil }
+        let shared = batch.sharedPlacements
+        let content = shared.map {
+            PlacementKey.Content.shared(generation: $0.generation, firstPickID: first.pickID, count: batch.placements.count)
+        } ?? .batch(batch.generation)
+        let key = PlacementKey(document: documentID, host: batch.prototype.objectID, content: content)
+        // A selection belongs to this draw. Never edit a page used by an earlier command.
+        func forDraw(_ page: PlacementPage) -> PlacementPage {
+            guard let index = shared?.selectedIndex else { return page }
+            var result = page
+            result.selectedPlacement = batch.placements[index].localMatrix
+            return result
+        }
         let hit: (PlacementPage?, UInt64) = lock.withLock { state in
             state.accessClock &+= 1
             state.placements[key]?.lastAccess = state.accessClock
             return (state.placements[key], state.epoch)
         }
-        if let page = hit.0 { return page }
+        if let page = hit.0 { return forDraw(page) }
         let count = batch.placements.count
         let bytes = count * MemoryLayout<GPUPlacement>.stride
         guard let buffer = makeInstanceBuffer(length: bytes, label: "MacPoly.Placements") else { return nil }
@@ -432,8 +447,13 @@ public final class GPUResourceCache: @unchecked Sendable {
                 index = positive
                 positive += 1
             }
-            if p.isSelected && !batch.prototype.isSelected { selected = p.localMatrix }
-            output[index] = GPUPlacement(p, of: batch.prototype.objectID)
+            var record = GPUPlacement(p, of: batch.prototype.objectID)
+            if shared != nil {
+                record.selected = 0
+            } else if p.isSelected && !batch.prototype.isSelected {
+                selected = p.localMatrix
+            }
+            output[index] = record
         }
         // Preserve packet order within each winding group, including tie picks.
         if negative < count - 1 {
@@ -452,7 +472,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             state.placements[key] = entry
             state.placementBytes += bytes
         }
-        return page
+        return forDraw(page)
     }
 
     private static func trimPlacements(_ state: inout State, to limit: Int) {

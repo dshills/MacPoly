@@ -861,10 +861,13 @@ inline InstanceUniforms instanceAt(constant InstanceUniforms* hosts, device cons
     result.normalMatrixCol0 = float4(x * inverse, p.basisX.w);
     result.normalMatrixCol1 = float4(cross(c, a) * inverse, p.basisY.w);
     result.normalMatrixCol2 = float4(cross(a, b) * inverse, p.basisZ.w);
+    // The host carries the focused pick ID. Each copy needs this lane for alpha.
+    uint focused = result.pad0;
     result.pad0 = as_type<uint>(p.translation.w);
     result.pickID = p.pickID;
     result.flags = (result.flags & 0xFEu) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u) | (p.copy << 8u);
-    if (p.selected != 0u && (result.flags & kInstFlagSelected) == 0u) {
+    bool selected = p.selected != 0u || (focused != 0u && focused == p.pickID);
+    if (selected && (result.flags & kInstFlagSelected) == 0u) {
         result.flags |= kInstFlagSelected;
         if ((result.flags & kInstFlagSelectionTint) != 0u) {
             result.selectionTint = float4(1.0f, 0.52f, 0.04f, 0.45f);
