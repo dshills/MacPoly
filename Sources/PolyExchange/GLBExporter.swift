@@ -975,6 +975,13 @@ public enum GLBExporter {
             informationalNotes.append("For baked light, each material’s \(bakedLightExtension) extension references the image and selects its UV set with texCoord (default 0). In engines without this extension, assign the image and UV set manually.")
         }
         if let note = snapshot.pointLightNote(scopeIDs, unlit: options.unlit) { informationalNotes.append(note) }
+        // Texture Set clears surfacePattern after baking. A live pattern has no glTF equivalent.
+        let patterned = checkedMaterialIDs.compactMap { source.materials[$0] }.filter { $0.surfacePattern != .none }
+        if !patterned.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "GLB omits procedural surface patterns. Bake the patterns into a texture set first to keep them.",
+                affectedEntities: patterned.map(\.name).sorted()))
+        }
         let softened = checkedMaterialIDs.filter { (source.materials[$0]?.softEdges ?? 0) > 0 }
         if !softened.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
