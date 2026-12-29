@@ -208,6 +208,7 @@ struct Visibility {
         // the last position. Selection follows the row, never the position.
         var shorter = graph
         shorter.nodes[1].parameters["count"] = .int(2)
+        if reflected { shorter.nodes[1].parameters["mode"] = nil } // Count is the default.
         let reduce = DocumentCommand.setGeometryGraph(objectID: host.id, graph: shorter)
         editor.setGeometryGraph(shorter, for: host.id)
         let two = try placements()
@@ -221,6 +222,14 @@ struct Visibility {
         editor.performUndo()
         try pointer.click(NSPoint(x: 400 + sign * 150, y: 300), host.id, placement: ids[2])
         let last = editor.selection
+
+        var single = shorter
+        single.nodes[1].parameters["count"] = .int(1)
+        editor.setGeometryGraph(single, for: host.id)
+        try require(try placements().map(\.stableID) == [ids[0]] && editor.selection == meshSelection,
+                    "\(label) stale copy after reducing to one")
+        editor.performUndo()
+        try require(editor.selection == last, "\(label) lost selection after single-copy undo")
 
         // The same visible rows can result from a filter. Preserve the
         // selection when row 2 is filtered, or the entire host is hidden.
@@ -238,6 +247,30 @@ struct Visibility {
         ], label: "Hide and shorten"))
         try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
                     "\(label) hidden host lost selection")
+        editor.performUndo()
+
+        // An exposed count may match the stored node setting on just one
+        // frame. Editing the prototype there must preserve the missing row.
+        var keyed = shorter
+        try keyed.expose(.init(points.id, key: "count"), name: "Count")
+        let clip = AnimationClip(name: "Copies", endFrame: 10)
+        let path = AnimatedPath(host.id.rawValue, .geometryInput, element: keyed.id.rawValue, key: "count")
+        _ = try editor.executeCommand(.batch(commands: [
+            .setGeometryGraph(objectID: host.id, graph: keyed), .createClip(clip: clip),
+            .setPropertyAnimation(.init(curves: [.init(clipID: clip.id, target: path, keys: [
+                .init(tick: clip.tick(atFrame: 0), value: .scalar(3)),
+                .init(tick: clip.tick(atFrame: 1), value: .scalar(2))
+            ])]))
+        ], label: "Animate count"))
+        try require(try placements().map(\.stableID) == ids && editor.selection == last, "\(label) keyed setup")
+        editor.currentFrame = 1
+        keyed.nodes[2].parameters["size"] = .vec3([1, 1, 1])
+        editor.setGeometryGraph(keyed, for: host.id)
+        try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last &&
+                    editor.history.undoCount == 2, "\(label) lost a temporarily absent keyed row")
+        editor.currentFrame = 0
+        try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]], "\(label) keyed row did not return")
+        editor.performUndo()
         editor.performUndo()
 
         for clear in [false, true] {

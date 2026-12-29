@@ -955,8 +955,10 @@ public final class DocumentEditorState {
               graph.links.contains(where: { $0.fromNodeID == emitter.id && $0.toNodeID == output.id }),
               let source = graph.links.first(where: { $0.toNodeID == emitter.id && $0.toSocket == "Points" }),
               let points = graph.nodes.first(where: { $0.id == source.fromNodeID }), points.kind == .curveToPoints,
-              !points.muted, points.parameters["mode"] == .string("count"),
-              case .int(let count) = points.parameters["count"], count > 0,
+              !points.muted, points.setting("mode") == .string("count"),
+              // A keyed input can hide a row just for this frame.
+              !graph.inputs.contains(where: { $0.targets.contains(.init(points.id, key: "count")) }),
+              case .int(let count) = points.setting("count"), count > 0,
               batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible else { return false }
         return batch.placements.count == count
     }

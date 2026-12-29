@@ -217,6 +217,8 @@ Start with the three boxes above, before realization. Name the **Curve to Points
 
 The endpoints stay fixed when count drops to two. The middle copy keeps its identity and moves to the last endpoint. A field selecting only indices below two produces the same two remaining IDs but keeps the underlying third row. Its selection must survive. The [probe](../Scripts/Parity/visibility.swift) also checks hidden hosts, slider preview, automation restoring the previous selection, undo and redo.
 
-The count check covers one unfiltered **Instance on Points** wired directly to the output, with a complete visible batch matching the authored count. Missing picks in nested, joined or filtered graphs remain ambiguous.
+The count check covers one unfiltered **Instance on Points** wired directly to the output, with a complete visible batch matching the count on a single spline. The probe checks explicit and default Count mode, including a reduction to one copy. Missing picks in nested, joined or filtered graphs remain ambiguous.
+
+When an object input supplies Count, a copy may disappear for only one frame. The editor preserves its selection. The probe keys three copies on frame 0 and two on frame 1. On frame 1 it changes the prototype box size. Returning to frame 0 must restore the third copy with its selection. Separate editor-backed MCP and Python checks repeated this change on ordinary and reflected hosts.
 
 On the M4 Pro, the hidden Debug viewport passed all eight combinations of display scale, depth order and reflection. A separate local check repeated both edits on ordinary and reflected hosts through the editor-backed MCP registry and Python script runner. All eight edits restored host access in the console. Undo restored the original selected copy and redo selected the host again. Rejected MCP calls left the document, history and selection unchanged.
