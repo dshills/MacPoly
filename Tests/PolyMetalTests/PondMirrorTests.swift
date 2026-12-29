@@ -133,6 +133,27 @@ final class PondMirrorTests: XCTestCase {
         return result
     }
 
+    func testFlatSidesKeepTriangleOrderAtTiesAndGroupOnlyOneMaterial() throws {
+        // Equal-area triangles on separate planes, a smaller triangle that
+        // extends the first plane and a larger face on a different material.
+        let points: [SIMD3<Double>] = [
+            [0, 0, 1], [2, 0, 1], [0, 1, 1],
+            [0, 0, 0], [2, 0, 0], [0, 1, 0],
+            [3, 1, 1], [4, 1, 1], [3, 2, 1],
+            [8, 0, 1], [12, 0, 1], [8, 4, 1]
+        ]
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3, 3, 3, 3],
+            faceVertexIndices: points.indices.map(UInt32.init), faceMaterialSlots: [0, 0, 0, 1]).get().mesh
+        let display = try mesh.triangulateDisplay().get().displayMesh
+        let sides = FlatMirror.sides(display, slot: 0)
+        XCTAssertEqual(sides.map(\.area), [1.5, 1])
+        let front = try XCTUnwrap(sides.first)
+        XCTAssertEqual(front.normal, [0, 0, 1])
+        XCTAssertEqual(front.corners, [[4, 2, 1], [0, 2, 1], [0, 0, 1], [4, 0, 1]])
+        XCTAssertEqual(FlatMirror.sides(display, slot: 1).map(\.area), [8])
+        XCTAssertTrue(FlatMirror.sides(display, slot: 2).isEmpty)
+    }
+
     func testMirrorAndOrdinaryVariantsKeepSeparateCachedStates() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let library = try device.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: nil)
