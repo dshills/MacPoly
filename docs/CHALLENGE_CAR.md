@@ -185,3 +185,18 @@ Requiring less than 3% relative standard error in addition to the usual toleranc
 On the M1 mini, B reduced the maximum absolute linear luminance difference against fixed blocks from 0.002861 to 0.000000038 on the original Lounge shadow at (752, 720), 32 × 32, start 147456. Four warm full-frame runs per shader at 16 samples returned identical pixels. Mean wall time increased from 19.354 to 19.677 seconds. A later M4 Pro baseline warmup at 320 samples reported a graphics reset and one retried tile. All recovered EXR channels matched the 128-pixel control, but the timing was excluded.
 
 Use `challenge_stopping.py` with Blender Python for controlled rare-light streams. A strict relative tolerance alone still loses rare light when the initial samples have almost no variation. The renderer defaults remain unchanged.
+
+### Choosing a sample budget independently
+
+Run the CPU experiments with the same Blender Python interpreter.
+
+```sh
+"$py" -B Scripts/Parity/challenge_stopping_tests.py
+"$py" -B Scripts/Parity/challenge_pilot_tests.py
+"$py" -B Scripts/Parity/challenge_stopping.py > .build/stopping.json
+"$py" -B Scripts/Parity/challenge_pilot.py > .build/pilot.json
+```
+
+The pilot draws 64 samples, chooses the total budget once and gives its own mean a fixed weight of one eighth. The remaining seven eighths come from fresh samples. Conditional on the pilot, the fresh mean still has the correct expectation if samples are independent. With that assumption the weighted estimate has zero bias on eight two-valued examples.
+
+For base 0.0017 plus a 0.18 contribution with probability 0.005, the existing stopping rule lost 8.31% of the mean. Both guarded pilot ramps spent all 1,024 samples, about 2.48 times the existing work. On the 0 or 0.02 example with probability 0.20, ramp D raised variance by 52% versus fixed sampling at equal average work. Reusing pilot samples in the second estimate introduced a 2.14% positive bias. The CPU study does not establish independence of the GPU's stratified samples or a speed improvement.
