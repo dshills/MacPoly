@@ -42,6 +42,9 @@ struct ShelvesProbe {
         guard result.instanceSets.isEmpty, sources == result.realizedSources.count, abs(volume - 8) < 1e-10 else {
             throw PolyCoreError.invalidOperation("Expected distinct sources and eight realized unit boxes")
         }
+        guard result.held?.mesh?.layers["Orphan"] == nil else {
+            throw PolyCoreError.invalidOperation("Empty branch contributed an attribute")
+        }
         let labels = try names.map { name in
             guard let layer = result.held?.mesh?.layers[name], layer.domain == .vertex,
                   layer.column.count == mesh.vertexCount else {

@@ -23,8 +23,9 @@ def capture(layout, reverse, staged):
         points.inputs["Offset"].default_value = (step, 0, 0)
         return points.outputs["Mesh"]
 
-    def place(source, points):
+    def place(source, points, selected=True):
         inst = new("GeometryNodeInstanceOnPoints")
+        inst.inputs["Selection"].default_value = selected
         link(source, inst.inputs["Instance"])
         link(points, inst.inputs["Points"])
         return inst.outputs["Instances"]
@@ -32,7 +33,9 @@ def capture(layout, reverse, staged):
     def store(source, name, value=None, domain="INSTANCE"):
         tag = new("GeometryNodeStoreNamedAttribute")
         tag.domain = domain
-        if isinstance(value, tuple):
+        if isinstance(value, bool):
+            tag.data_type = "BOOLEAN"
+        elif isinstance(value, tuple):
             tag.data_type = "FLOAT_VECTOR" if len(value) == 3 else "FLOAT_COLOR"
         else:
             tag.data_type = "INT" if value is None else "FLOAT"
@@ -46,9 +49,18 @@ def capture(layout, reverse, staged):
 
     cube = new("GeometryNodeMeshCube")
     cube.inputs["Size"].default_value = (1, 1, 1)
-    pair = place(cube.outputs["Mesh"], line(3))
+    sites = line(3)
+    pair = place(cube.outputs["Mesh"], sites)
     if layout == "paired":
         pair = store(pair, "Slot")
+    elif layout == "empty":
+        filtered = store(sites, "Level", (0.25, 0.5, 0.75, 0.625), domain="POINT")
+        filtered = store(filtered, "Orphan", True, domain="POINT")
+        empty = place(cube.outputs["Mesh"], filtered, selected=False)
+        live = new("GeometryNodeJoinGeometry")
+        for source in ((empty, pair) if reverse else (pair, empty)):
+            link(source, live.inputs["Geometry"])
+        pair = live.outputs["Geometry"]
     join = new("GeometryNodeJoinGeometry")
     # Newly connected links go above previous links in the Blender editor.
     branches = [(-6, 2), (6, 5)]
@@ -72,6 +84,7 @@ def capture(layout, reverse, staged):
             branch = store(branch, "Level")
             branch = store(branch, "Axis", (0.25, 0.5, 0.75))
             branch = store(branch, "Coat", (0.25, 0.5, 0.75))
+            branch = store(branch, "Tint", (0.25, 0.5, 0.75, 0.625))
         elif layout == "mixed":
             branch = store(branch, "Level", None if x < 0 else 5.25)
         elif layout == "scalarVector":
@@ -81,7 +94,7 @@ def capture(layout, reverse, staged):
         elif layout == "color":
             if x < 0:
                 branch = store(branch, "Tint", (0.25, 0.5, 0.75, 0.625))
-        elif x < 0 or layout == "disjoint":
+        elif layout != "empty" and (x < 0 or layout == "disjoint"):
             branch = store(branch, "Left" if x < 0 else "Right", value)
         link(branch, join.inputs["Geometry"])
     outer = store(line(24), "Bank", domain="POINT")
@@ -89,6 +102,8 @@ def capture(layout, reverse, staged):
         outer = store(outer, "Level", 5.25, domain="POINT")
         outer = store(outer, "Axis", 2.5, domain="POINT")
         outer = store(outer, "Coat", (0.875, 0.25, 0.5, 0.625), domain="POINT")
+    elif layout == "empty":
+        outer = store(outer, "Level", -5.625, domain="POINT")
     elif layout == "color":
         outer = store(outer, "Tint", (1, 1, 1, 1), domain="POINT")
     elif layout in ("single", "disjoint"):
@@ -107,12 +122,14 @@ def capture(layout, reverse, staged):
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
     if layout == "nested":
-        names = ("Level", "Axis", "Coat", "Bank")
-        if [mesh.attributes[k].data_type for k in names] != ["FLOAT", "FLOAT_VECTOR", "FLOAT_COLOR", "INT"]:
+        names = ("Level", "Axis", "Coat", "Tint", "Bank")
+        if [mesh.attributes[k].data_type for k in names] != ["FLOAT", "FLOAT_VECTOR", "FLOAT_COLOR", "FLOAT_COLOR", "INT"]:
             raise ValueError("Unexpected nested shelf attribute types")
     elif layout == "color":
         names = ("Tint", "Bank")
-    elif layout == "mixed":
+    elif layout in ("mixed", "empty"):
+        if "Orphan" in mesh.attributes:
+            raise ValueError("Empty branch contributed an attribute")
         names = ("Level", "Bank")
         if mesh.attributes["Level"].data_type != "FLOAT":
             raise ValueError("Expected a floating-point Level attribute")
@@ -143,6 +160,6 @@ def capture(layout, reverse, staged):
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor", "nested")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor", "nested", "empty")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

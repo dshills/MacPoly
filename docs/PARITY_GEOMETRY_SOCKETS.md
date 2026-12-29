@@ -275,7 +275,7 @@ These eight additional graphs cover both socket orders, full realization and two
 
 For a color example, store `Tint` only on the left copies. In **Store Value** use a constant color field with RGBA (0.25, 0.5, 0.75, 0.625). On the outer points set `Tint` to opaque white. The same MCP and Python calls above set both color fields through `geo_nodes_edit_fields`.
 
-The shelf probe adds four color graphs for both socket orders and both realization modes. It checks position, `Bank` and all four channels at each vertex through the editor controller, MCP, Python and Blender. Each graph must keep the authored color on 32 left vertices and give the 32 right vertices transparent black, RGBA (0, 0, 0, 0). The CPU test also realizes just the right copies. Transparent black applies only to missing rows of named instance attributes after a join. Other color defaults, including a mesh missing a color layer, still use opaque black.
+The shelf probe adds four color graphs for both socket orders and both realization modes. It checks position, `Bank` and all four channels at each vertex through the editor controller, MCP, Python and Blender. Each graph must keep the authored color on 32 left vertices and give the 32 right vertices transparent black, RGBA (0, 0, 0, 0). The CPU test also realizes just the right copies. Missing rows in a named instance color use transparent black. A missing layer when joining two meshes still uses opaque black.
 
 ### Joining whole numbers and fractions
 
@@ -311,5 +311,14 @@ For the right branch, use two **Transform** nodes to place unit cubes at X = 6 a
 | `Level` | Index | 5.25 | 0 and 1 as floating-point numbers | 5.25 |
 | `Axis` | Vector (0.25, 0.5, 0.75) | 2.5 | (0.25, 0.5, 0.75) | (2.5, 2.5, 2.5) |
 | `Coat` | Vector (0.25, 0.5, 0.75) | Color (0.875, 0.25, 0.5, 0.625) | (0.25, 0.5, 0.75, 1) | (0.875, 0.25, 0.5, 0.625) |
+| `Tint` | Color (0.25, 0.5, 0.75, 0.625) | No field | (0.25, 0.5, 0.75, 0.625) | (0, 0, 0, 0) |
 
 The [shelf probe](../Scripts/Parity/geometry_shelves.py) builds this layout with MCP `geo_nodes_edit_graph` and `geo_nodes_edit_fields` or Python `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. It checks the reopened projects from both routes and the editor controller against the table and box positions. It checks Blender independently with the same expectations. The four cases swap the join inputs and compare realizing everything at once with realizing one level first. Each bank now has three distinct copy IDs because the right pair forms one mesh. Before the fix, the right boxes showed 5 instead of 5.25 and zero vectors for both `Axis` and `Coat`.
+
+### Filtering out every copy on one branch
+
+**Join Geometry** takes instance attributes only from branches with copies. An **Instance on Points** node with **Selection** set to false can still show its empty columns when inspected on its own. Joining that output to another pair leaves the other pair’s names and values alone.
+
+In the shelf assembly, send the first two sites through **Store Value on Points** twice. Set `Level` to a color and `Orphan` to true. On this branch, instance the unit box with **Selection** set to false. Join that empty result to the original untagged pair before sending the pair to the two **Transform** nodes. On the two outer points, store `Level` as −5.625 alongside the `Bank` index.
+
+Use MCP `geo_nodes_edit_graph` and `geo_nodes_edit_fields`, or Python `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`. The [shelf probe](../Scripts/Parity/geometry_shelves.py) sets `selection` to a constant false field. Its four cases test both socket orders and both realization modes. After reopening, all 64 vertices should have a numeric `Level` of −5.625. None should have `Orphan`. A branch with actual copies still contributes its attributes, including when their values are zero.

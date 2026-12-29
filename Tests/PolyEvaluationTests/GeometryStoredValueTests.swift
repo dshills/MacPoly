@@ -541,6 +541,50 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testEmptyCopyBranchDoesNotSupplyNamesOrMaskOuterValues() throws {
+        let color = SIMD4<Double>(1.25, 0.125, 0.75, 0.375)
+        for reverse in [false, true] {
+            var chain = Chain()
+            func sites(_ end: Double) -> NodeID {
+                let line = chain.add(.curveLine, ["end": .vec3([end, 0, 0])], from: [])
+                return chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+            }
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            let points = sites(3)
+            let tinted = chain.add(.storeOnPoints, ["name": .string("Tag")],
+                                   .init(nodes: [.init("c", .constant, value: .color(color))], outputs: ["value": "c"]),
+                                   from: [(points, "Points", "Points")])
+            let empty = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                  .init(nodes: [.init("off", .constant, value: .bool(false))], outputs: ["selection": "off"]),
+                                  from: [(tinted, "Points", "Points"), (cube, "Geometry", "Instance")])
+            let preview = try chain.run()
+            XCTAssertTrue(preview.instanceSets.isEmpty)
+            XCTAssertEqual(preview.held?.rows.layers["Tag"]?.column, .colors([]))
+
+            let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                 from: [(points, "Points", "Points"), (cube, "Geometry", "Instance")])
+            let join = chain.add(.joinGeometry, from: [(reverse ? pair : empty, "Geometry", "GeometryA"),
+                                                        (reverse ? empty : pair, "Geometry", "GeometryB")])
+            let joined = try chain.run()
+            XCTAssertEqual(joined.instanceSets.flatMap(\.placements).count, 2)
+            XCTAssertNil(joined.held?.rows.layers["Tag"])
+            var plain = chain
+            plain.add(.realizeInstances)
+            XCTAssertNil(try plain.run().held?.mesh?.layers["Tag"])
+
+            let rows = sites(24)
+            let outer = chain.add(.storeOnPoints, ["name": .string("Tag"), "value": .float(-5.625)],
+                                  from: [(rows, "Points", "Points")])
+            chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                      from: [(outer, "Points", "Points"), (join, "Geometry", "Instance")])
+            chain.add(.realizeInstances, ["depth": .int(1)])
+            chain.add(.realizeInstances)
+            let full = try chain.run()
+            XCTAssertEqual(full.mesh.vertexCount, 32)
+            XCTAssertEqual(full.held?.mesh?.layers["Tag"]?.column, .floats(Array(repeating: -5.625, count: 32)))
+        }
+    }
+
     func testNestedCopiesWidenSharedNamesAndKeepOuterValuesOnDirectMesh() throws {
         var chain = Chain()
         func points(_ end: Double) -> NodeID {
@@ -559,7 +603,8 @@ final class GeometryStoredValueTests: XCTestCase {
         let vector = SIMD3<Double>(0.25, 0.5, 0.75)
         let tint = SIMD4<Double>(0.875, 0.25, 0.5, 0.625)
         chain.add(.storeValue, ["name": .string("Axis"), "on": .string("instance")], constant(.vec3(vector)))
-        let pair = chain.add(.storeValue, ["name": .string("Coat"), "on": .string("instance")], constant(.vec3(vector)))
+        chain.add(.storeValue, ["name": .string("Coat"), "on": .string("instance")], constant(.vec3(vector)))
+        let pair = chain.add(.storeValue, ["name": .string("InnerOnly"), "on": .string("instance")], constant(.color(tint)))
         let direct = chain.add(.transform, ["translation": .vec3([-6, 0, 0])], from: [(cube, "Geometry", "Geometry")])
         let join = chain.add(.joinGeometry, from: [(pair, "Geometry", "GeometryA"), (direct, "Geometry", "GeometryB")])
         var rows = points(24)
@@ -580,6 +625,7 @@ final class GeometryStoredValueTests: XCTestCase {
         XCTAssertEqual(first.held?.mesh?.layers["Level"]?.column, .floats(Array(repeating: 5.25, count: 16)))
         XCTAssertEqual(first.held?.mesh?.layers["Axis"]?.column, .vectors(Array(repeating: SIMD3(repeating: 2.5), count: 16)))
         XCTAssertEqual(first.held?.mesh?.layers["Coat"]?.column, .colors(Array(repeating: tint, count: 16)))
+        XCTAssertEqual(first.held?.mesh?.layers["InnerOnly"]?.column, .colors(Array(repeating: .zero, count: 16)))
         for var graph in [chain, partial] {
             graph.add(.realizeInstances)
             let all = try graph.run()
@@ -589,6 +635,7 @@ final class GeometryStoredValueTests: XCTestCase {
             XCTAssertEqual(layers["Level"]?.column, .floats(x.map { $0 < -3 ? 5.25 : ($0 < 1.5 ? 0 : 1) }))
             XCTAssertEqual(layers["Axis"]?.column, .vectors(x.map { $0 < -3 ? SIMD3(repeating: 2.5) : vector }))
             XCTAssertEqual(layers["Coat"]?.column, .colors(x.map { $0 < -3 ? tint : SIMD4(vector, 1) }))
+            XCTAssertEqual(layers["InnerOnly"]?.column, .colors(x.map { $0 < -3 ? .zero : tint }))
         }
     }
 

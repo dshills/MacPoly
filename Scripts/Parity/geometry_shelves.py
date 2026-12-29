@@ -13,7 +13,7 @@ from motion import mcp
 LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
           "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"],
           "scalarVector": ["Axis", "Bank"], "vectorColor": ["Coat", "Bank"],
-          "nested": ["Level", "Axis", "Coat", "Bank"]}
+          "nested": ["Level", "Axis", "Coat", "Tint", "Bank"], "empty": ["Level", "Bank"]}
 CASES = list(product(LABELS, (False, True), (False, True)))
 
 
@@ -41,6 +41,18 @@ def graph(layout, reverse, staged):
         shared = "Slots"
         add("storeValue", shared, on="instance", name="Slot")
         wire("Pair", shared)
+    elif layout == "empty":
+        add("storeOnPoints", "Filtered Color", name="Level")
+        wire("Sites", "Filtered Color", "Points")
+        add("storeOnPoints", "Filtered Flag", name="Orphan")
+        wire("Filtered Color", "Filtered Flag", "Points")
+        add("instanceOnPoints", "Empty", alignNormal=False)
+        wire("Unit", "Empty", "Instance")
+        wire("Filtered Flag", "Empty", "Points")
+        shared = "Live Pair"
+        add("joinGeometry", shared)
+        wire("Pair" if reverse else "Empty", shared, "GeometryA")
+        wire("Empty" if reverse else "Pair", shared, "GeometryB")
     branches = []
     for branch, x, side in [("Left", -6, 2), ("Right", 6, 5)]:
         if layout == "nested" and branch == "Right":
@@ -57,13 +69,13 @@ def graph(layout, reverse, staged):
         wire(shared, "Move " + branch)
         if layout == "nested":
             last = "Move Left"
-            for tag in ("Level", "Axis", "Coat"):
+            for tag in ("Level", "Axis", "Coat", "Tint"):
                 add("storeValue", "Inner " + tag, on="instance", name=tag)
                 wire(last, "Inner " + tag)
                 last = "Inner " + tag
             branches.append(last)
-        elif layout in ("single", "color") and branch == "Right":
-            branches.append("Move Right")
+        elif layout == "empty" or (layout in ("single", "color") and branch == "Right"):
+            branches.append("Move " + branch)
         else:
             if layout == "color":
                 add("storeValue", branch, on="instance", name="Tint")
@@ -89,6 +101,10 @@ def graph(layout, reverse, staged):
             add("storeOnPoints", "Outer " + tag, name=tag, value=value)
             wire(outer, "Outer " + tag, "Points")
             outer = "Outer " + tag
+    elif layout == "empty":
+        outer = "Outer Level"
+        add("storeOnPoints", outer, name="Level", value=-5.625)
+        wire("Banks", outer, "Points")
     elif layout == "color":
         outer = "Outer Tint"
         add("storeOnPoints", outer, name="Tint")
@@ -119,9 +135,11 @@ def edits(steps):
         label = step.get("settings", {}).get("name")
         if name in ("Slots", "Banks", "Inner Level") or (name == "Left" and label in ("Level", "Axis")):
             field = dict(id="i", op="index", inputs={}, muted=False)
-        elif label in ("Tint", "Axis", "Coat") and name != "Outer Axis":
-            if label == "Tint":
-                value = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
+        elif name in ("Empty", "Filtered Flag"):
+            field = dict(id="i", op="constant", inputs={}, muted=False, value={"bool": {"_0": name == "Filtered Flag"}})
+        elif name == "Filtered Color" or (label in ("Tint", "Axis", "Coat") and name != "Outer Axis"):
+            if label == "Tint" or name == "Filtered Color":
+                value = [1, 1, 1, 1] if name == "Outer Tint" else [0.25, 0.5, 0.75, 0.625]
             elif label == "Coat" and name in ("Right", "Outer Coat"):
                 value = [0.875, 0.25, 0.5, 0.625]
             else:
@@ -130,7 +148,8 @@ def edits(steps):
             field = dict(id="i", op="constant", inputs={}, muted=False, value={kind: {"_0": value}})
         else:
             continue
-        program = dict(version=1, groups=[], sockets=[], nodes=[field], outputs=dict(value="i"))
+        output = "selection" if name == "Empty" else "value"
+        program = dict(version=1, groups=[], sockets=[], nodes=[field], outputs={output: "i"})
         calls.append(("geo_nodes_edit_fields", dict(object="Cube", node=name, programJSON=json.dumps(program))))
     return calls
 
@@ -178,9 +197,11 @@ def check(cases, route):
                 tags = [0.25, 0.5, 0.75, 0.625, bank] if x < 0 else [0, 0, 0, 0, bank]
             elif layout == "nested":
                 if x < 0:
-                    tags = [slot, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 1, bank]
+                    tags = [slot, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 1, 0.25, 0.5, 0.75, 0.625, bank]
                 else:
-                    tags = [5.25, 2.5, 2.5, 2.5, 0.875, 0.25, 0.5, 0.625, bank]
+                    tags = [5.25, 2.5, 2.5, 2.5, 0.875, 0.25, 0.5, 0.625, 0, 0, 0, 0, bank]
+            elif layout == "empty":
+                tags = [-5.625, bank]
             elif layout == "mixed":
                 tags = [slot if x < 0 else 5.25, bank]
             elif layout == "scalarVector":

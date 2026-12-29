@@ -287,7 +287,10 @@ final class StoredValueFlow {
             let one = try held(link.fromNodeID)
             result.shared.merge(one.shared) { first, _ in first }
             let replacements = link.toSocket == "GeometryB" ? joinedIDs[node.id] : nil
-            for (name, original) in one.rows.layers {
+            // A filtered-out branch can still describe its empty columns for
+            // inspection. Only an actual instance component contributes names.
+            let hasCopies = sets(link.fromNodeID).contains { !$0.placements.isEmpty }
+            for (name, original) in one.rows.layers where hasCopies {
                 var layer = original
                 if let replacements {
                     layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column)
@@ -348,7 +351,11 @@ final class StoredValueFlow {
                     type = (a ?? b)?.column.type ?? .float
                 }
                 result.rows.layers[name] = .init(rows: rows, column: try .make(type, count: ids.count) { i in
-                    guard let value = within[i].flatMap({ a?.value($0) }) ?? b?.value(outer[i]) else { return .nothing(type) }
+                    guard let value = within[i].flatMap({ a?.value($0) }) ?? b?.value(outer[i]) else {
+                        // A direct copy beside tagged nested copies has a missing
+                        // instance row. Zero-fill alpha too, as in Join Geometry.
+                        return type == .color ? .color(.zero) : .nothing(type)
+                    }
                     return Self.joinedValue(value, as: type)
                 })
             }
