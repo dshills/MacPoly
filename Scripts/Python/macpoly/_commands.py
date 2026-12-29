@@ -589,6 +589,10 @@ class MeshOperations:
         """Turns faces inside out."""
         return self.edit('flipNormals', {}, faces, None, None, target, part)
 
+    def grid_fill(self, *, span: int | None = None, offset: int | None = None, simple: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
+        """Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend."""
+        return self.edit('gridFill', {"span": span, "offset": offset, "simple": simple}, None, edges, None, target, part)
+
     def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
         return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target, part)

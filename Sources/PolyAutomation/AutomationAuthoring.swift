@@ -462,7 +462,7 @@ extension AutomationAuthoring {
     private enum Domain { case only(ComponentDomain), any }
 
     static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "cut", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
-        "flipNormals", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
+        "flipNormals", "gridFill", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
         "shadeFlat", "shadeSmooth", "shrinkFatten", "smooth", "sphere", "spin", "split", "subdivide", "translate", "triangulate",
         "uvProject", "uvUnwrap", "weld"] + MeshTool.allCases.map(\.rawValue)
 
@@ -524,6 +524,11 @@ extension AutomationAuthoring {
                 operation = .cutPath(object.id, path)
             } catch { throw AutomationError("\(context): \(error.localizedDescription)") }
         case "fill": domain = .only(.edge); operation = .fill
+        case "gridFill":
+            domain = .only(.edge)
+            let span = try s.integer("span", 0, in: 0...4095)
+            let offset = try s.integer("offset", 0, in: Int(Int32.min)...Int(Int32.max))
+            operation = .gridFill(span: UInt32(span), offset: Int32(offset), simple: try s.flag("simple", true))
         case "bridge":
             domain = .only(.edge)
             let cuts = try s.integer("cuts", 0, in: 0...32)
@@ -594,6 +599,17 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
+        // Grid growth is quadratic in the selected perimeter. For automatic
+        // span a balanced patch bounds every possible fitted rectangle.
+        if case .gridFill(let span, _, _) = operation, (4...8192).contains(components.ids.count) {
+            let half = components.ids.count / 2
+            let columns = span == 0 ? half / 2 : Int(span)
+            let rows = half - columns
+            if rows > 0 && (mesh.cornerCount + 4 * rows * columns > maxCorners ||
+                            mesh.vertexCount + (rows - 1) * (columns - 1) > AutomationRegistry.maxVertices) {
+                throw AutomationError("\(context): the patch could exceed the mesh budget. Choose a smaller span.", code: .limit)
+            }
+        }
         return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context)
     }
 

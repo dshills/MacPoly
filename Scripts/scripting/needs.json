@@ -1,5 +1,14 @@
 [
  {
+  "name": "Grid Fill infers a mesh edit for a named duct",
+  "language": "py",
+  "script": "import macpoly\nwith macpoly.script(\"Cap\") as scene:\n    duct = scene.find(\"Duct\")\n    duct.mesh.grid_fill(edges=[3,6,9,11], span=1, offset=-1, simple=False)\n",
+  "permissions": ["document.read", "mesh.edit"],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
   "name": "The list a script holds",
   "language": "py",
   "script": "import macpoly\n\nwith macpoly.script(\"Test\", needs=[\"document.edit\", \"mesh.read\", \"mesh.edit\", \"material.edit\", \"modifier.edit\"]) as scene:\n    box = scene.add(\"Box\", \"cube\", position=(0, 1, 0))\n    points, faces = box.mesh.read()\n    box.mesh.inset(0.1, faces=[0])\n    box.modifiers.bevel(width=0.01)\n    box.set_material(scene.add_material(\"Red\", base_color=(1, 0, 0)))\n",

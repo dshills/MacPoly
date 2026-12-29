@@ -4632,6 +4632,28 @@ impl MeshOperation for FlipNormals {
     }
 }
 
+/// For `Object::edit`. Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend.
+#[derive(Clone, Copy, Default)]
+pub struct GridFill {
+    pub span: Option<i64>,
+    pub offset: Option<i64>,
+    pub simple: Option<bool>,
+}
+
+impl Fields for GridFill {
+    fn write(&self, out: &mut Writer) {
+        out.optional("span", &self.span);
+        out.optional("offset", &self.offset);
+        out.optional("simple", &self.simple);
+    }
+}
+
+impl MeshOperation for GridFill {
+    fn name(&self) -> &'static str {
+        "gridFill"
+    }
+}
+
 /// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {

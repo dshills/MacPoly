@@ -1696,6 +1696,13 @@ export interface ExtrudeSettings {
   individual?: boolean;
 }
 
+/** For mesh.gridFill. */
+export interface GridFillSettings {
+  span?: number;
+  offset?: number;
+  simple?: boolean;
+}
+
 /** For mesh.inset. */
 export interface InsetSettings {
   thickness: number;
@@ -3202,6 +3209,11 @@ export class Mesh {
   /** Turns faces inside out. */
   async flipNormals(parts: Parts): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "flipNormals", ...parts });
+  }
+
+  /** Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend. */
+  async gridFill(parts: Parts, settings: GridFillSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "gridFill", ...parts, settings });
   }
 
   /** Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual. */

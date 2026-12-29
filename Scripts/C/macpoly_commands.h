@@ -78,6 +78,14 @@ void mp_fill(mp_object object, mp_parts parts);
 void mp_flip_normals(mp_object object, mp_parts parts);
 
 typedef struct {
+    mp_integer span; /* optional */
+    mp_integer offset; /* optional */
+    mp_flag simple; /* optional */
+} mp_grid_fill_settings;
+/* Fills one even boundary loop with quads. Span sets the columns (0 fits automatically). Offset turns the grid by edges. Set simple to false for Smooth Boundary Blend. */
+void mp_grid_fill(mp_object object, mp_parts parts, mp_grid_fill_settings settings);
+
+typedef struct {
     double thickness;
     mp_number depth; /* optional */
     mp_flag individual; /* optional */
