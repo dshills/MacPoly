@@ -8391,7 +8391,8 @@ kernel void wf_settle_ties(
         if (maskStep == 0u && (pathRng[pathId].w & (kWFFlagWithin | (15u << 13u))) == 0u) {
             ptResolveEdge(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
             if (ptEdgeWeight(hit.triangle_barycentric_coord) > 0.001f) {
-                if (kSettleTies && (materials[submeshes[submeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
+                // This replay kernel is specialized only on alpha. The candidate mask controls the search.
+                if ((materials[submeshes[submeshIdx].materialIndex].materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) == 0u)
                     ptMixedInterior(r, tlas, instances[instIdx], submeshes[submeshIdx], vertices, indices, submeshes, hit);
             } else if (ptEdgeWeight(hit.triangle_barycentric_coord) > 1e-6f) {
                 ptDirectedLayers(r, tlas, instances[instIdx], submeshes[submeshIdx], materials, vertices, indices, submeshes, hit);
