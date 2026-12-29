@@ -12,6 +12,21 @@ public enum ShaderLibraryOrigin: String, Sendable, Equatable {
 /// Loads the MacPoly Metal shader library using the three-tier priority order so
 /// `MacPoly.app`, standalone `macpoly` CLI, and all XCTest bundles work everywhere.
 public enum ShaderLibraryLoader {
+    /// Foundation treats Contents/Helpers as the command-line tool's main
+    /// bundle. Only use the parent bundle for the packaged MacPoly helper.
+    static func helperResources(executable: URL) -> Bundle? {
+        guard executable.lastPathComponent == "macpoly" else { return nil }
+        let tool = executable.resolvingSymlinksInPath()
+        let helpers = tool.deletingLastPathComponent()
+        let contents = helpers.deletingLastPathComponent()
+        let app = contents.deletingLastPathComponent()
+        guard tool.lastPathComponent == "macpoly", helpers.lastPathComponent == "Helpers",
+              contents.lastPathComponent == "Contents", app.pathExtension == "app",
+              let bundle = Bundle(url: app), bundle.bundleIdentifier == "com.macpoly.MacPoly",
+              bundle.url(forResource: "MacPolyShaders", withExtension: "metallib") != nil else { return nil }
+        return bundle
+    }
+
     public static func loadLibrary(
         device: any MTLDevice,
         bundle: Bundle = .main
@@ -201,7 +216,14 @@ public final class PipelineCatalog: @unchecked Sendable {
     /// A viewport opening on the stage can overlap its compilation with the ordinary shaders.
     init(device: any MTLDevice, bundle: Bundle = .main, warmStage: Bool) throws {
         self.device = device
-        let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: bundle)
+        let resources: Bundle
+        if bundle == Bundle.main, let executable = bundle.executableURL,
+           let app = ShaderLibraryLoader.helperResources(executable: executable) {
+            resources = app
+        } else {
+            resources = bundle
+        }
+        let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: resources)
         self.library = loaded.library
         self.libraryOrigin = loaded.origin
 
@@ -218,7 +240,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         // leaves normal compilation available, including after an OS update.
         let archive: (any MTLBinaryArchive)?
         if loaded.origin == .precompiledMetallib,
-           let url = bundle.url(forResource: "MacPolySurfaces", withExtension: "metallib") {
+           let url = resources.url(forResource: "MacPolySurfaces", withExtension: "metallib") {
             let descriptor = MTLBinaryArchiveDescriptor()
             descriptor.url = url
             archive = try? device.makeBinaryArchive(descriptor: descriptor)
