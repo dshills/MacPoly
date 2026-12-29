@@ -162,6 +162,130 @@ final class GridFillTests: XCTestCase {
         let quads: [[Int]]
     }
 
+    func testSingleQuadHasNoPreferredRail() throws {
+        let contour: [SIMD3<Double>] = [[0,1,0], [0,0,0], [1,0,0], [1,1,0]]
+        let (base, edges) = try rim(contour: contour, depth: 2)
+        var uv = Array(repeating: SIMD2<Float>(4, 5), count: base.cornerCount)
+        for (i, point) in contour.enumerated() {
+            uv[4*i] = [Float(point.x), Float(point.y)]
+        }
+        let mesh = try base.replacingUVLayer(0, coordinates: uv)
+        let cap = try mesh.gridFill(edgeIDs: edges, span: 1, offset: 0, simple: true).mesh
+        let filled = try XCTUnwrap(cap.uvCoordinates(layerID: 0))
+        XCTAssertEqual(Array(filled.dropFirst(uv.count)), [[0,0],[1,0],[1,1],[0,1]])
+    }
+
+    func testNarrowMixedWallsKeepBothEndsOfEachSeam() throws {
+        struct Mixed: Decodable {
+            let quads: [[Int]]
+            let materials: [UInt32]
+            let smooth: [Bool]
+            let uv: [SIMD2<Float>]
+            let tint: [SIMD4<Float>]
+        }
+        var references: [Mixed]?
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_MIXED_REFERENCE"] {
+            let rows = try JSONDecoder().decode([Mixed].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            guard rows.count == 2 else { return XCTFail("Expected both mixed-wall strips") }
+            references = rows
+        }
+        // Each opposing pair of long-side walls paints a complete unit
+        // square. Short end walls have deliberately incompatible values.
+        for (w, offset, side) in [(1, -3, 1.0), (7, 3, -1.0)] {
+            let h = 8 - w, n = 2 * (w + h)
+            var rimXY = (0..<h).map { SIMD2<Int>(0, h-$0) }
+            rimXY += (0..<w).map { SIMD2<Int>($0, 0) }
+            rimXY += (0..<h).map { SIMD2<Int>(w, $0) }
+            rimXY += (0..<w).map { SIMD2<Int>(w-$0, h) }
+            let xy = (0..<n).map { rimXY[($0 + n + offset) % n] }
+            let contour = xy.map { p -> SIMD3<Double> in
+                let u = Double(p.x) / Double(w), v = Double(p.y) / Double(h)
+                return [u + 0.2*v + 0.3*u*v, side*(1.5*v - 0.2*u), 0.2*u*v + 0.15*v]
+            }
+            let (base, edges) = try rim(contour: contour, depth: 2*side)
+            var local = Array(repeating: SIMD2<Float>(4, 5), count: base.cornerCount)
+            var continuous = local
+            var colors = Array(repeating: SIMD4<Float>(0, 0, 1, 0), count: base.cornerCount)
+            for i in 0..<n {
+                let a = xy[i], b = xy[(i+1)%n]
+                let cell = w == 1 ? min(a.y,b.y) : min(a.x,b.x)
+                for (k,p) in [(4*i,a), (4*i+3,b)] {
+                    continuous[k] = [Float(p.x)/Float(w), Float(p.y)/Float(h)]
+                    if (w == 1 && a.x == b.x) || (h == 1 && a.y == b.y) {
+                        let u = Float(p.x - (w == 1 ? 0 : cell)), v = Float(p.y - (w == 1 ? cell : 0))
+                        local[k] = [u,v]
+                        colors[k] = [u,v,Float(cell)/8,1]
+                    }
+                }
+            }
+            let start = (n-offset)%n
+            let walls = try base.setFaceAttributes(faceIDs: base.faces.map(\.id), smooth: w != 1, materialSlot: 1).get().mesh
+                .setFaceAttributes(faceIDs: [base.faces[start].id], smooth: w == 1, materialSlot: 2).get().mesh
+            let original = try walls.replacingUVLayer(0, coordinates: local)
+                .uvSetPins(cornerIDs: [walls.corners[4*start+3].id], pinned: true).get().mesh
+                .addingUVLayer(name: "Continuous", coordinates: continuous)
+                .addingUVLayer(name: "Paint", coordinates: local.map { [1-$0.y,$0.x] }).activatingUVLayer(2)
+                .settingRenderUVLayer(0).addingColorLayer(name: "Seams", colors: colors)
+            let filled = try original.gridFill(edgeIDs: edges.reversed(), span: UInt32(w), offset: Int32(offset), simple: w == 1).mesh
+            XCTAssertEqual(filled.vertexCount, original.vertexCount)
+            XCTAssertEqual(filled.faceCount, original.faceCount+7)
+            XCTAssertEqual(filled.faces.prefix(n).map(\.materialSlot), original.faces.map(\.materialSlot))
+            XCTAssertEqual(filled.faces.prefix(n).map(\.flags), original.faces.map(\.flags))
+            let first = original.cornerCount
+            let color = try XCTUnwrap(filled.cornerColors())
+            XCTAssertEqual(Array(color.prefix(first)), colors)
+            var maps = [[SIMD2<Float>]]()
+            for id: UInt32 in [0,1,2] {
+                let uv = try XCTUnwrap(filled.uvCoordinates(layerID: id))
+                XCTAssertEqual(Array(uv.prefix(first)), original.uvCoordinates(layerID: id))
+                maps.append(uv)
+                let active = try filled.activatingUVLayer(id)
+                let pins = active.corners.indices.filter { active.corners[$0].flags & UInt32(PG_CORNER_UV_PINNED.rawValue) != 0 }
+                XCTAssertEqual(pins, id == 0 ? [4*start+3] : [])
+            }
+            for (cell,face) in filled.faces.dropFirst(n).enumerated() {
+                XCTAssertEqual(face.materialSlot, 2)
+                XCTAssertEqual(face.flags, w == 1 ? UInt32(PG_FACE_SMOOTH.rawValue) : 0)
+                let square: [SIMD2<Float>] = [[0,0],[1,0],[1,1],[0,1]]
+                for (k,p) in square.enumerated() {
+                    let j = Int(face.cornerStart)+k
+                    let axis = Float(cell)
+                    let whole: SIMD2<Float> = w == 1 ? [p.x,(axis+p.y)/7] : [(axis+p.x)/7,p.y]
+                    XCTAssertEqual(maps[0][j], p)
+                    XCTAssertEqual(maps[1][j], whole)
+                    XCTAssertEqual(maps[2][j], [1-p.y,p.x])
+                    XCTAssertEqual(color[j], [p.x,p.y,axis/8,1])
+                }
+            }
+            if let row = references?[w == 1 ? 0 : 1] {
+                let cap = filled.faces.dropFirst(n)
+                let ids = Dictionary(uniqueKeysWithValues: filled.vertices.prefix(n).enumerated().map {
+                    ($1.id, ($0+n+offset)%n)
+                })
+                let quads = try cap.map { face in
+                    try (0..<4).map { try XCTUnwrap(ids[filled.corners[Int(face.cornerStart)+$0].vertexID]) }
+                }
+                XCTAssertEqual(quads, row.quads)
+                XCTAssertEqual(cap.map(\.materialSlot), row.materials)
+                guard row.uv.count == 28, row.tint.count == 28, row.smooth.count == 7 else {
+                    return XCTFail("Incomplete mixed-wall reference")
+                }
+                // Blender can choose the competing end wall at a strip corner.
+                let ends = w == 1 ? [0,1,26,27] : [0,3,25,26]
+                var matching = 0
+                for i in 0..<28 {
+                    let same = maps[0][first+i] == row.uv[i] && color[first+i] == row.tint[i]
+                    if same { matching += 1 }
+                    if !ends.contains(i) { XCTAssertTrue(same, "Rail corner \(i)") }
+                }
+                let smooth = cap.map { $0.flags & UInt32(PG_FACE_SMOOTH.rawValue) != 0 }
+                let shading = zip(smooth, row.smooth).filter { $0 == $1 }.count
+                print("Mixed \(w) × \(h) matches \(matching)/28 UV and color samples, \(shading)/7 shading flags")
+            }
+            XCTAssertEqual(try MeshHandle.decodeMPMesh(data: filled.encodeMPMesh().get()).get().mesh, filled)
+        }
+    }
+
     // The four straight rails bound a twisted bilinear surface. Predict every
     // corner from grid coordinates, without using Blender or mesh remaps.
     func testTaperedDuctsIncludingSingleRowAndColumn() throws {
