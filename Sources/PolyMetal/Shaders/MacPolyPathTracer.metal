@@ -4763,6 +4763,24 @@ inline float4 ptStoredGuide(float4 value) {
     return float4(as_type<half4>(bits));
 }
 
+// There are at most 4096 samples. Only transport can mark an intentional
+// stop, and only at the end of an uninterrupted prefix of samples.
+constant uint kPTStopped = 0x80000000u;
+inline void ptStopHistory(device uint2* history, uint sample) {
+    if (history->x == sample) history->x = sample | kPTStopped;
+}
+
+// Record one witness in the reserved status header. Word zero still counts
+// every verification dispatch even when multiple threads report failures.
+inline void ptVisibilityFault(device atomic_uint* status, uint reason, uint2 gid, uint sample) {
+    if ((atomic_fetch_or_explicit(status, 0x80000000u, memory_order_relaxed) & 0x80000000u) == 0u) {
+        atomic_store_explicit(status + 1, reason, memory_order_relaxed);
+        atomic_store_explicit(status + 2, gid.x, memory_order_relaxed);
+        atomic_store_explicit(status + 3, gid.y, memory_order_relaxed);
+        atomic_store_explicit(status + 4, sample, memory_order_relaxed);
+    }
+}
+
 kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
@@ -4833,9 +4851,11 @@ kernel void pathtrace_rows_kernel(
         // addresses. Do not re-evaluate adaptive sampling from final exposure.
         if (all(localPixel == 0u))
             atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
-        if (verifySample >= visibility[visibilityIndex].x) {
-            if (verifySample < minAdaptiveSamples)
-                atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+        const uint history = visibility[visibilityIndex].x;
+        const uint completed = history & ~kPTStopped;
+        if (verifySample >= completed) {
+            if ((history & kPTStopped) == 0u || completed < minAdaptiveSamples)
+                ptVisibilityFault(visibilityStatus, 1u, gid, verifySample);
             return;
         }
     }
@@ -4852,6 +4872,7 @@ kernel void pathtrace_rows_kernel(
             float prevMeanLum = ptLuminance(accBeauty.rgb);
             float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
             if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
+                if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, params.sampleIndex);
                 return;
             }
         }
@@ -4897,6 +4918,7 @@ kernel void pathtrace_rows_kernel(
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
         if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
+            if (kHasAudit && visibilityMode == 1u) ptStopHistory(visibility + visibilityIndex, curSample);
             break;
         }
     }
@@ -5192,12 +5214,12 @@ kernel void pathtrace_rows_kernel(
                 if (verifying) {
                     const bool expected = (visibility[visibilityIndex].y & mask) != 0u;
                     if (didHit != expected)
-                        atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+                        ptVisibilityFault(visibilityStatus, didHit ? 2u : 3u, gid, sample);
                     return;
                 }
                 uint2 history = visibility[visibilityIndex];
                 if (sample != history.x)
-                    atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+                    ptVisibilityFault(visibilityStatus, 4u, gid, sample);
                 if ((sample & 31u) == 0u) history.y = 0u;
                 visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
             }

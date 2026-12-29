@@ -88,6 +88,106 @@ final class PrimaryVisibilityTests: XCTestCase {
         XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: trailing,
             consume: { _ in XCTFail("Late verification failure escaped.") })) {
             XCTAssertTrue($0 is PrimaryVisibilityMismatch, $0.localizedDescription)
+            XCTAssertTrue($0.localizedDescription.contains("pixel (287, 268), sample 3."))
+        }
+    }
+
+    func testDroppedAdaptiveTailMustNotPublishOrCreateACheckpoint() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let marker = "if (bounce == 0u && visibilityMode != 0u) {"
+        // Omit the last active dispatch after warmup, including the first
+        // sample of a new verification window. An adaptive stop occurs
+        // earlier in the kernel and cannot fire this injection.
+        let fault = """
+        if (visibilityMode == 1u && bounce == 0u &&
+            ((params.width == 63u && sample == 16u) ||
+             (params.width == 65u && sample == 32u) ||
+             (params.width == 68u && sample == 16u && batchCount == 4u))) return;
+        \(marker)
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: fault)
+        XCTAssertTrue(source.contains(fault))
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let broken = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let clean = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        for (side, spp) in [(63, 17), (65, 33), (68, 20)] {
+            let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 3, enableDenoiser: false)
+            let plan = PathTraceTilePlan(width: side, height: side, sampleStart: 23)
+            var reference: PathTraceTile?
+            _ = try clean.renderTiles(packet: packet, settings: settings, plan: plan) { reference = $0 }
+            let expected = try XCTUnwrap(reference)
+            if side == 68 {
+                var result: PathTraceTile?
+                let metrics = try broken.renderTiles(packet: packet, settings: settings, plan: plan) { result = $0 }
+                XCTAssertEqual(metrics.retriedTiles, 1)
+                let actual = try XCTUnwrap(result)
+                XCTAssertTrue(actual.beauty == expected.beauty && actual.depth == expected.depth)
+                XCTAssertTrue(actual.rgba8 == expected.rgba8 && actual.albedo == expected.albedo && actual.normal == expected.normal)
+                continue
+            }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: plan,
+                checkpointDirectory: folder) { tile in
+                    let changed = zip(tile.beauty, expected.beauty).filter { $0 != $1 }.count
+                    XCTFail("Published \(spp) spp with \(changed) incorrect linear pixels")
+                }) { error in
+                    XCTAssertTrue(error is PrimaryVisibilityMismatch)
+                    XCTAssertTrue(error.localizedDescription.contains("Missing transport sample at pixel"))
+                    XCTAssertTrue(error.localizedDescription.contains("sample \(23 + spp - 1)."))
+                }
+            let fresh = try clean.renderTiles(packet: packet, settings: settings, plan: plan,
+                                               checkpointDirectory: folder) { tile in
+                XCTAssertTrue(tile.beauty == expected.beauty)
+            }
+            XCTAssertEqual(fresh.resumedTiles, 0)
+        }
+    }
+
+    func testEmptyWindowsRequireEveryPixelToStop() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        // An extra verifier dispatch after the first window is observable
+        // even when all rays have stopped. Keep the last pixel active in
+        // the second run by withholding just its stop decision.
+        let marker = "const bool verifying = kHasAudit && (visibilityMode == 2u);"
+        let probe = """
+        if (params.width == 47u && gid.x == 46u && gid.y == 46u) minAdaptiveSamples = 128u;
+        if (visibilityMode == 2u && params.sampleIndex >= 32u) return;
+        \(marker)
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: probe)
+        XCTAssertTrue(source.contains(probe))
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let tracer = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let reference = try MetalPathTracer(device: device)
+        reference.usesQuickKernels = false
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 97, maxBounces: 2, enableDenoiser: false)
+        func plan(_ side: Int) -> PathTraceTilePlan {
+            PathTraceTilePlan(width: 1024, height: 1024, cropX: 0, cropY: 0, cropWidth: side, cropHeight: side,
+                              transparentBackground: true)
+        }
+        var a: PathTraceTile?, b: PathTraceTile?
+        _ = try reference.renderTiles(packet: packet, settings: settings, plan: plan(48)) { a = $0 }
+        let metrics = try tracer.renderTiles(packet: packet, settings: settings, plan: plan(48)) { b = $0 }
+        XCTAssertEqual(metrics.retriedTiles, 0)
+        let before = try XCTUnwrap(a), after = try XCTUnwrap(b)
+        XCTAssertTrue(before.beauty == after.beauty && before.rgba8 == after.rgba8)
+        XCTAssertTrue(before.albedo == after.albedo && before.normal == after.normal && before.depth == after.depth)
+        XCTAssertThrowsError(try tracer.renderTiles(packet: packet, settings: settings, plan: plan(47)) { _ in
+            XCTFail("Skipped verification with an active pixel.")
+        }) { error in
+            XCTAssertTrue(error is PrimaryVisibilityMismatch)
+            XCTAssertTrue(error.localizedDescription.contains("Incomplete visibility replay"))
         }
     }
 

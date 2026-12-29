@@ -642,9 +642,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         // A composite traces each denoiser half separately. Match HalfTracer's FP32 accumulation
         // before storing its half-float albedo and normal guides, including when exporting passes.
         let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
+        let tailKey = PrimaryVisibilityAudit.checkpointSuffix(samples: settings.samplesPerPixel)
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v19" : (packet.realisticSurfaces ? "v19-surfaces" : "v11"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v19" : (packet.realisticSurfaces ? "v19-surfaces" : "v11"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(tailKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -1150,7 +1151,12 @@ public final class MetalPathTracer: @unchecked Sendable {
                         }
                     }
                     try flight.drain()
-                    try audit.finish(expected: expected)
+                    try audit.finish(expected: expected, left: tile?.left ?? 0, top: tile?.top ?? 0,
+                                     start: tile?.plan.sampleStart ?? 0, stride: tile?.sampleStride ?? 1)
+                    // Adaptive stops are final. Skip empty windows only after
+                    // verification and leave the two denoiser halves intact.
+                    if batchEnd < spp, tile?.cleaner == nil, tile?.sampleStride == 1,
+                       usesQuickKernels, audit.allStopped { break }
                 }
                 due = tile == nil && ProcessInfo.processInfo.systemUptime - saved >= checkpointInterval
                 if batchEnd == spp || batchEnd == half || due { try flight.drain() }

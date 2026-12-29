@@ -253,6 +253,7 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
         if !cpu {
+            cases.append((false, false, false, new, new + "-tail-v1"))
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
             let realistic = newLit + "-surfaces"
@@ -263,6 +264,8 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, true, newLit, newLit + "-sheen-v1"))
         }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
+            var settings = settings
+            if current.hasSuffix("-tail-v1") { settings.samplesPerPixel = temporal ? 33 : 17 }
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
                 let bytes = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: Array(repeating: 1, count: 16 * 8 * 4))
@@ -299,7 +302,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 
