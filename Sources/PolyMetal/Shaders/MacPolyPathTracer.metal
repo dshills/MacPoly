@@ -3786,7 +3786,7 @@ inline float spotFalloff(float2 profile, float3 L, float3 axis, bool units, bool
         return inner > outer + 1e-5f ? smoothstep(outer, inner, cosine) : (cosine >= outer ? 1.0f : 0.0f);
     }
     // Half the squared chord is 1 - cos(angle) for unit vectors. A distance
-    // floor in the surface or smoke path can leave L shorter than one.
+    // floor can leave L shorter than one, so use the cosine when clamped.
     float3 chord = L + axis;
     float inside = outer >= 0.5f && !clamped ? (1.0f - outer) - 0.5f * dot(chord, chord) : cosine - outer;
     if (inner <= outer) return inside >= 0.0f ? 1.0f : 0.0f;
