@@ -318,10 +318,21 @@ public final class MetalPathTracer: @unchecked Sendable {
     private enum OverlapCacheKey: Equatable, Sendable {
         case spatial([OverlapHost])
         case packet(UUID)
+
+        // Only transforms can change. Each token owns exactly one immutable
+        // geometry, and each ordered range contributes one mask.
+        func hasSameParts(as previous: Self?) -> Bool {
+            guard case let .spatial(now) = self, case let .spatial(old) = previous,
+                  now.count == old.count else { return false }
+            return now.indices.allSatisfy {
+                now[$0].geometry == old[$0].geometry && now[$0].ranges == old[$0].ranges
+            }
+        }
     }
     private struct OverlapCacheState: Sendable {
         var key: OverlapCacheKey?
         var marks: [[UInt32]] = []
+        var refinements: OverlappingSurfaces.Refinements?
         var searches = 0
     }
     private let overlapCache = OSAllocatedUnfairLock(initialState: OverlapCacheState())
@@ -2058,20 +2069,22 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         if forRender {
             let cacheKey = overlapHosts.map(OverlapCacheKey.spatial) ?? .packet(packet.packetIdentity)
-            let cachedMarks: [[UInt32]] = overlapCache.withLock { [completeGeometry] state in
-                if completeGeometry && state.key == cacheKey { return state.marks }
-                return []
-            }
+            let previous = overlapCache.withLock { $0 }
             let computedMarks: [[UInt32]]
-            if cachedMarks.count == surfaces.count && !surfaces.isEmpty {
-                computedMarks = cachedMarks
+            if completeGeometry && previous.key == cacheKey && previous.marks.count == surfaces.count && !surfaces.isEmpty {
+                computedMarks = previous.marks
             } else {
-                computedMarks = OverlappingSurfaces.transportMarks(surfaces)
-                overlapCache.withLock { [completeGeometry] state in
+                var refinements: OverlappingSurfaces.Refinements?
+                if completeGeometry, overlapHosts != nil {
+                    refinements = cacheKey.hasSameParts(as: previous.key) ? previous.refinements : .init()
+                }
+                computedMarks = OverlappingSurfaces.transportMarks(surfaces, refinements: &refinements)
+                overlapCache.withLock { [completeGeometry, refinements] state in
                     state.searches += 1
                     if completeGeometry {
                         state.key = cacheKey
                         state.marks = computedMarks
+                        state.refinements = refinements
                     }
                 }
             }
