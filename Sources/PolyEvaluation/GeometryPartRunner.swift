@@ -387,13 +387,20 @@ extension StoredRowValues {
         guard !names.isEmpty else { return }
         let ids = outer.flatMap { part in inner.map { RenderPlacement.child($0, of: part) } }
         for name in names {
-            let before = layers[name], type = (before ?? own.layers[name] ?? parts.layers[name])?.column.type ?? .float
+            let before = layers[name], child = own.layers[name], parent = parts.layers[name]
+            let type = [before, child, parent].compactMap { $0?.column.type }.reduce(.bool, StoredValueFlow.joinedType)
             let old = before?.rows.ids ?? [], all = old + ids
-            layers[name] = .init(rows: .init(all), column: try .make(type, count: all.count) { i in
-                if i < old.count { return before!.column[i] }
+            let column = try FieldColumn.make(type, count: all.count) { i in
+                if i < old.count { return StoredValueFlow.joinedValue(before!.column[i], as: type) }
                 let n = i - old.count
-                return (own.layers[name]?.value(inner[n % inner.count]) ?? parts.layers[name]?.value(outer[n / inner.count]))?.converted(to: type) ?? .nothing(type)
-            })
+                guard let value = child?.value(inner[n % inner.count]) ?? parent?.value(outer[n / inner.count]) else {
+                    return type == .color ? .color(.zero) : .nothing(type)
+                }
+                return StoredValueFlow.joinedValue(value, as: type)
+            }
+            // The new IDs are explicit. Keep sharing the original join's
+            // membership so missing siblings retain their typed zero.
+            layers[name] = .init(rows: .init(all), column: column, joinedRows: before?.joinedRows)
         }
     }
 }
