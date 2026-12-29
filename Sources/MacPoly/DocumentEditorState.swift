@@ -946,13 +946,13 @@ public final class DocumentEditorState {
         }
 
         // Missing from a draw list alone is ambiguous. For an unfiltered, single
-        // emitter wired straight to Output, require the entire authored count.
+        // emitter, require the entire authored count in one visible batch.
         // Branches and nested emitters can still have selectable spreadsheet rows.
         let emitters = graph.nodes.filter { [.instanceOnPoints, .objectInfo, .collectionInfo, .group].contains($0.kind) }
         guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
               !emitter.muted, emitter.fields == nil,
               let output = graph.nodes.first(where: { $0.kind == .groupOutput }),
-              graph.links.contains(where: { $0.fromNodeID == emitter.id && $0.toNodeID == output.id }),
+              preservesPlacementRows(from: emitter.id, to: output.id, in: graph),
               let source = graph.links.first(where: { $0.toNodeID == emitter.id && $0.toSocket == "Points" }),
               let points = graph.nodes.first(where: { $0.id == source.fromNodeID }), points.kind == .curveToPoints,
               !points.muted, points.setting("mode") == .string("count"),
@@ -961,6 +961,25 @@ public final class DocumentEditorState {
               case .int(let count) = points.setting("count"), count > 0,
               batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible else { return false }
         return batch.placements.count == count
+    }
+
+    // These transforms replace matrices without removing or renumbering rows.
+    // Walk backwards from Output so unused transform branches cannot qualify.
+    private func preservesPlacementRows(from emitter: NodeID, to output: NodeID, in graph: GeometryNodeGraph) -> Bool {
+        var upstream: [NodeID: NodeID] = [:]
+        for link in graph.links where link.fromSocket == "Geometry" && link.toSocket == "Geometry" {
+            guard upstream.updateValue(link.fromNodeID, forKey: link.toNodeID) == nil else { return false }
+        }
+        var transforms = Set(graph.nodes.lazy.filter {
+            !$0.muted && [.translateInstances, .rotateInstances, .scaleInstances].contains($0.kind)
+        }.map(\.id))
+        var current = output
+        while let source = upstream[current] {
+            if source == emitter { return true }
+            guard transforms.remove(source) != nil else { return false }
+            current = source
+        }
+        return false
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem], onlyTurned: Bool = false) {

@@ -231,47 +231,104 @@ struct Visibility {
         editor.performUndo()
         try require(editor.selection == last, "\(label) lost selection after single-copy undo")
 
-        // The same visible rows can result from a filter. Preserve the
-        // selection when row 2 is filtered, or the entire host is hidden.
-        var filtered = graph
-        filtered.nodes[3].fields = .init(nodes: [
-            .init("row", .index), .init("limit", .constant, value: .int(2)),
-            .init("keep", .lessThan, inputs: ["a": "row", "b": "limit"])
-        ], outputs: ["selection": "keep"])
-        editor.setGeometryGraph(filtered, for: host.id)
-        try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
-                    "\(label) filter lost a selected copy")
-        editor.performUndo()
-        _ = try editor.executeCommand(.batch(commands: [
-            .setVisibility(objectIDs: [host.id], viewportVisible: false), reduce
-        ], label: "Hide and shorten"))
-        try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
-                    "\(label) hidden host lost selection")
+        // Local scale followed by a quarter turn swaps the projected half-extents.
+        // With the host scale, each box now covers ±75 by ±15 points about y=275.
+        let scaleCopies = GeometryNode(name: "Shrink", kind: .scaleInstances, parameters: ["scale": .vec3([0.5, 0.5, 1])])
+        let turn = GeometryNode(name: "Turn", kind: .rotateInstances, parameters: ["rotation": .vec3([0, 0, 90])])
+        let lift = GeometryNode(name: "Lift", kind: .translateInstances, parameters: [
+            "translation": .vec3([0, 0.5, 0]), "local": .bool(false)])
+        var transformed = graph
+        transformed.nodes += [scaleCopies, turn, lift]
+        transformed.links.removeAll { $0.toNodeID == output.id }
+        let chain = [copies, scaleCopies, turn, lift, output]
+        transformed.links += zip(chain, chain.dropFirst()).map {
+            NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry")
+        }
+        editor.setGeometryGraph(transformed, for: host.id)
+        let endpoint = NSPoint(x: 400 + sign * 112.5, y: 275)
+        try require(try placements().map(\.stableID) == ids && editor.selection == last, "\(label) transform lost a row")
+        try pointer.click(NSPoint(x: endpoint.x + sign * 76, y: 275), nil)
+        try pointer.click(NSPoint(x: endpoint.x, y: 291), nil)
+        try pointer.click(NSPoint(x: endpoint.x + sign * 74, y: 289), host.id, placement: ids[2])
+        let beforeReduction = editor.committedSnapshot.semanticHash()
+        transformed.nodes[1].parameters["count"] = .int(2)
+        editor.changeGeometryGraph(transformed, for: host.id, moving: true)
+        try require(try placements().count == 2 && editor.selection == last && editor.hasActivePreview,
+                    "\(label) transform preview lost the selection")
+        // A rejected final graph must discard the two-row preview.
+        var invalid = transformed
+        invalid.links.append(invalid.links[0])
+        editor.changeGeometryGraph(invalid, for: host.id, moving: false)
+        try require(try placements().map(\.stableID) == ids && editor.selection == last && !editor.hasActivePreview &&
+                    editor.committedSnapshot.semanticHash() == beforeReduction && editor.history.undoCount == 1 &&
+                    editor.history.redoCount == 0, "\(label) rejected graph changed selection or history")
+        editor.changeGeometryGraph(transformed, for: host.id, moving: true)
+        editor.changeGeometryGraph(transformed, for: host.id, moving: false)
+        for redo in [false, true] {
+            if redo { editor.performRedo() }
+            let rows = try placements()
+            try require(rows.map(\.stableID) == Array(ids.prefix(2)) && rows.allSatisfy(\.isSelected) &&
+                        editor.selection == meshSelection && editor.history.currentSelection == meshSelection &&
+                        editor.canMoveSelection && editor.history.undoCount == 2,
+                        "\(label) stale transformed copy, redo=\(redo)")
+            for (row, center) in zip(rows, [-end, end]) {
+                let p = row.localMatrix.columns.3
+                try require(simd_distance(SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)),
+                                          center + [0, 0.5, 0]) < 1e-6, "\(label) wrong transformed center")
+            }
+            try pointer.click(endpoint, host.id, placement: ids[1])
+            editor.performUndo()
+            try require(try placements().map(\.stableID) == ids && editor.selection == last &&
+                        editor.committedSnapshot.semanticHash() == beforeReduction && editor.history.undoCount == 1,
+                        "\(label) undo lost the transformed row")
+        }
         editor.performUndo()
 
-        // An exposed count may match the stored node setting on just one
-        // frame. Editing the prototype there must preserve the missing row.
-        var keyed = shorter
-        try keyed.expose(.init(points.id, key: "count"), name: "Count")
-        let clip = AnimationClip(name: "Copies", endFrame: 10)
-        let path = AnimatedPath(host.id.rawValue, .geometryInput, element: keyed.id.rawValue, key: "count")
-        _ = try editor.executeCommand(.batch(commands: [
-            .setGeometryGraph(objectID: host.id, graph: keyed), .createClip(clip: clip),
-            .setPropertyAnimation(.init(curves: [.init(clipID: clip.id, target: path, keys: [
-                .init(tick: clip.tick(atFrame: 0), value: .scalar(3)),
-                .init(tick: clip.tick(atFrame: 1), value: .scalar(2))
-            ])]))
-        ], label: "Animate count"))
-        try require(try placements().map(\.stableID) == ids && editor.selection == last, "\(label) keyed setup")
-        editor.currentFrame = 1
-        keyed.nodes[2].parameters["size"] = .vec3([1, 1, 1])
-        editor.setGeometryGraph(keyed, for: host.id)
-        try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last &&
-                    editor.history.undoCount == 2, "\(label) lost a temporarily absent keyed row")
-        editor.currentFrame = 0
-        try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]], "\(label) keyed row did not return")
-        editor.performUndo()
-        editor.performUndo()
+        for reduced in [shorter, transformed] {
+            // The same visible rows can result from a filter. Preserve the
+            // selection when row 2 is filtered, or the entire host is hidden.
+            var filtered = reduced
+            filtered.nodes[1].parameters["count"] = .int(3)
+            filtered.nodes[3].fields = .init(nodes: [
+                .init("row", .index), .init("limit", .constant, value: .int(2)),
+                .init("keep", .lessThan, inputs: ["a": "row", "b": "limit"])
+            ], outputs: ["selection": "keep"])
+            editor.setGeometryGraph(filtered, for: host.id)
+            try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last,
+                        "\(label) filter lost a selected copy")
+            editor.performUndo()
+            _ = try editor.executeCommand(.batch(commands: [
+                .setVisibility(objectIDs: [host.id], viewportVisible: false),
+                .setGeometryGraph(objectID: host.id, graph: reduced)
+            ], label: "Hide and shorten"))
+            try require(!editor.snapshot.effectiveViewportVisible(objectID: host.id) && editor.selection == last,
+                        "\(label) hidden host lost selection")
+            editor.performUndo()
+
+            // An exposed count may match the stored node setting on just one
+            // frame. Editing the prototype there must preserve the missing row.
+            var keyed = reduced
+            try keyed.expose(.init(points.id, key: "count"), name: "Count")
+            let clip = AnimationClip(name: "Copies", endFrame: 10)
+            let path = AnimatedPath(host.id.rawValue, .geometryInput, element: keyed.id.rawValue, key: "count")
+            _ = try editor.executeCommand(.batch(commands: [
+                .setGeometryGraph(objectID: host.id, graph: keyed), .createClip(clip: clip),
+                .setPropertyAnimation(.init(curves: [.init(clipID: clip.id, target: path, keys: [
+                    .init(tick: clip.tick(atFrame: 0), value: .scalar(3)),
+                    .init(tick: clip.tick(atFrame: 1), value: .scalar(2))
+                ])]))
+            ], label: "Animate count"))
+            try require(try placements().map(\.stableID) == ids && editor.selection == last, "\(label) keyed setup")
+            editor.currentFrame = 1
+            keyed.nodes[2].parameters["size"] = .vec3([1, 1, 1])
+            editor.setGeometryGraph(keyed, for: host.id)
+            try require(try placements().map(\.stableID) == Array(ids.prefix(2)) && editor.selection == last &&
+                        editor.history.undoCount == 2, "\(label) lost a temporarily absent keyed row")
+            editor.currentFrame = 0
+            try require(try placements().filter(\.isSelected).map(\.stableID) == [ids[2]], "\(label) keyed row did not return")
+            editor.performUndo()
+            editor.performUndo()
+        }
 
         for clear in [false, true] {
             let command: DocumentCommand = clear ? .setGeometryGraph(objectID: host.id, graph: nil) : reduce

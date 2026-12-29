@@ -217,8 +217,16 @@ Start with the three boxes above, before realization. Name the **Curve to Points
 
 The endpoints stay fixed when count drops to two. The middle copy keeps its identity and moves to the last endpoint. A field selecting only indices below two produces the same two remaining IDs but keeps the underlying third row. Its selection must survive. The [probe](../Scripts/Parity/visibility.swift) also checks hidden hosts, slider preview, automation restoring the previous selection, undo and redo.
 
-The count check covers one unfiltered **Instance on Points** wired directly to the output, with a complete visible batch matching the count on a single spline. The probe checks explicit and default Count mode, including a reduction to one copy. Missing picks in nested, joined or filtered graphs remain ambiguous.
+The count check covers one unfiltered **Instance on Points** connected to the output directly or through **Scale Instances**, **Rotate Instances** and **Translate Instances**. The visible batch must match the count on a single spline. The probe checks explicit and default Count mode, including a reduction to one copy. Missing picks in nested, joined or filtered graphs remain ambiguous.
 
 When an object input supplies Count, a copy may disappear for only one frame. The editor preserves its selection. The probe keys three copies on frame 0 and two on frame 1. On frame 1 it changes the prototype box size. Returning to frame 0 must restore the third copy with its selection. Separate editor-backed MCP and Python checks repeated this change on ordinary and reflected hosts.
 
 On the M4 Pro, the hidden Debug viewport passed all eight combinations of display scale, depth order and reflection. A separate local check repeated both edits on ordinary and reflected hosts through the editor-backed MCP registry and Python script runner. All eight edits restored host access in the console. Undo restored the original selected copy and redo selected the host again. Rejected MCP calls left the document, history and selection unchanged.
+
+### Reducing the count after transforming copies
+
+In the same three-box graph, connect **Scale Instances** (0.5, 0.5, 1), **Rotate Instances** (90° around local Z) and **Translate Instances** (0, 0.5, 0 in host space) between the emitter and Output. Select the last box and reduce **Places → Count** from 3 to 2. Use the same `geo_nodes_edit_graph` MCP call or `scene.tools.geo_nodes_edit_graph` Python call shown above.
+
+The last endpoint still has a box, but it now belongs to the former middle row. The host becomes active on commit. Clicking the endpoint selects the surviving row. Undo restores the original last row and its selection. The [viewport probe](../Scripts/Parity/visibility.swift) checks the projected half-width of 75 points and half-height of 15 points with clicks one point inside and outside the edges. It checks both endpoint centers to within 0.000001 model units.
+
+Before this repair, all eight combinations of display scale, depth order and reflection retained a stale selection after the reduction. All eight passed afterward, including a rejected graph edit during preview and the hidden, filtered and animated controls. A separate local check used the editor-backed MCP registry and the Python script runner on ordinary and reflected hosts. Both selected the host after the edit, restored the original copy on Undo and rejected a missing node without changing the scene, history or selection.
