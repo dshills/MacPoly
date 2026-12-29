@@ -101,7 +101,7 @@ def verify_repeat(out, width, height, index, pixels, full_hash, repeat_hash, edg
                      f"max channel delta {maximum}, bounds ({left},{top})–({right},{bottom}), see {path}")
 
 
-def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4):
+def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4, *, partial=False, engine="metal"):
     result = receipt["result"]
     w, h = size
     tiles = math.ceil(w/tile) * math.ceil(h/tile)
@@ -110,14 +110,42 @@ def validate(receipt, path, size, tile, resumed, sample_start=0, spp=4):
             info["frame"] == 0 and info["bytes"] == path.stat().st_size and
             Path(info["path"]).resolve() == path.resolve() and receipt["documentHash"] and
             (result["width"], result["height"], result["engine"], result["sampleStart"],
-             result["samplesPerPixel"]) == (w, h, "metal", sample_start, spp), "Wrong frame or settings")
+             result["samplesPerPixel"]) == (w, h, engine, sample_start, spp), "Wrong frame or settings")
     m = result["metrics"]
-    require((m["completedTiles"], m["totalTiles"], m["resumedTiles"], m["retriedTiles"]) ==
-            (tiles, tiles, tiles if resumed else 0, 0), "Wrong tile counts")
-    duration = m["elapsedMilliseconds"]
-    require(math.isfinite(duration) and duration > 0 and m["denoiseMilliseconds"] == 0,
-            "Invalid timing or denoising unexpectedly enabled")
+    validate_metrics(m, tiles, resumed, partial)
     return m
+
+
+def validate_metrics(m, tiles, resumed, partial):
+    require(all(type(m[k]) is int for k in ("completedTiles", "totalTiles", "retriedTiles", "resumedTiles")),
+            "Expected integer tile counts")
+    require((m["completedTiles"], m["totalTiles"], m["retriedTiles"]) == (tiles, tiles, 0),
+            "Wrong tile counts")
+    if partial:
+        require(resumed and 0 < m["resumedTiles"] < tiles, "Expected a partially resumed render")
+    else:
+        require(m["resumedTiles"] == (tiles if resumed else 0), "Wrong tile counts")
+    duration = m["elapsedMilliseconds"]
+    tracing = m["tracingMilliseconds"]
+    require(all(type(v) in (int, float) and math.isfinite(v)
+                for v in (duration, tracing, m["denoiseMilliseconds"])), "Invalid timing type")
+    require(tracing == 0 if resumed and not partial else tracing > 0, "Tracing contradicts cache use")
+    require(duration > 0 and m["denoiseMilliseconds"] == 0,
+            "Invalid timing or denoising unexpectedly enabled")
+
+
+def varied(pixels):
+    # Invisible RGB values must not count as a visible image.
+    if pixels[3::4].count(255) == len(pixels)//4:
+        return any(max(pixels[i::4]) - min(pixels[i::4]) > 1 for i in range(3))
+    for i in range(3):
+        lo, hi = 255*255, 0
+        for channel, alpha in zip(pixels[i::4], pixels[3::4]):
+            value = channel * alpha
+            lo, hi = min(lo, value), max(hi, value)
+            if hi - lo > 255:
+                return True
+    return False
 
 
 def run(cli, scene, out, repeats, edge=False):
@@ -162,7 +190,7 @@ def run(cli, scene, out, repeats, edge=False):
         pixels = decode(path, *size)
         means = [sum(pixels[i::4]) / (len(pixels)//4) for i in range(3)]
         if not crop or edge:
-            require(any(max(pixels[i::4]) - min(pixels[i::4]) > 1 for i in range(3)), "Uniform frame")
+            require(varied(pixels), "Uniform frame")
         print(scene, path.name, round(elapsed, 3), "s", round(metrics["elapsedMilliseconds"]), "ms",
               [round(x, 3) for x in means], flush=True)
         report["renders"][path.stem] = dict(wallSeconds=elapsed, metrics=metrics, meanRGB=means,

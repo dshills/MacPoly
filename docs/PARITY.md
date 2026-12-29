@@ -1,6 +1,6 @@
 # Blender parity evidence log
 
-[Implementation plan](../specs/BLENDER_PARITY_PLAN.md) · [Acceptance](../specs/BLENDER_PARITY_ACCEPTANCE.md) · [Historical audit](BLENDER_COMPARISON.md)
+[Production scorecard](PARITY_SCORECARD.md) · [Implementation plan](../specs/BLENDER_PARITY_PLAN.md) · [Acceptance](../specs/BLENDER_PARITY_ACCEPTANCE.md) · [Historical audit](BLENDER_COMPARISON.md)
 
 ## When a Blender comparison disagrees
 

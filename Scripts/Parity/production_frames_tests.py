@@ -86,7 +86,7 @@ class ProductionFrames(unittest.TestCase):
 
     def testResumeRequiresEveryTile(self):
         metrics = dict(totalTiles=4, completedTiles=4, resumedTiles=4, retriedTiles=0,
-                       denoiseMilliseconds=0, elapsedMilliseconds=12)
+                       denoiseMilliseconds=0, elapsedMilliseconds=12, tracingMilliseconds=0)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.png"
             path.write_bytes(b"test")
@@ -95,8 +95,19 @@ class ProductionFrames(unittest.TestCase):
                            result=dict(width=97, height=89, engine="metal", sampleStart=0,
                                        samplesPerPixel=4, metrics=metrics))
             validate(receipt, path, (97, 89), 64, True)
+            with self.assertRaises(ValueError):
+                validate(receipt, path, (97, 89), 64, True, engine="cpu")
+            for count in (0, 1, 3, 4, 5, -1, 1.5, True):
+                candidate = dict(receipt, result=dict(receipt["result"], metrics={**metrics, "resumedTiles": count, "tracingMilliseconds": 5}))
+                if type(count) is int and 0 < count < 4:
+                    validate(candidate, path, (97, 89), 64, True, partial=True)
+                else:
+                    with self.assertRaises(ValueError):
+                        validate(candidate, path, (97, 89), 64, True, partial=True)
+                with self.assertRaises(ValueError):
+                    validate(candidate, path, (97, 89), 64, False, partial=True)
             for field, changed in (("resumedTiles", 3), ("completedTiles", 3), ("retriedTiles", 1),
-                                   ("denoiseMilliseconds", 1), ("elapsedMilliseconds", float("nan"))):
+                                   ("denoiseMilliseconds", 1), ("tracingMilliseconds", 2), ("elapsedMilliseconds", float("nan"))):
                 with self.assertRaises(ValueError):
                     validate(dict(receipt, result=dict(receipt["result"], metrics={**metrics, field: changed})),
                              path, (97, 89), 64, True)
@@ -128,7 +139,7 @@ class HypercarEdge(unittest.TestCase):
         path.write_bytes(b"test")
         self.calls.append(path.name)
         metrics = dict(totalTiles=1, completedTiles=1, resumedTiles=0, retriedTiles=0,
-                       elapsedMilliseconds=10, denoiseMilliseconds=0)
+                       elapsedMilliseconds=10, denoiseMilliseconds=0, tracingMilliseconds=8)
         result = dict(engine="metal", width=256, height=256, sampleStart=2, samplesPerPixel=1, metrics=metrics)
         if len(self.calls) > 1:
             for key, value in self.invalid.items():
@@ -167,7 +178,7 @@ class HypercarEdge(unittest.TestCase):
 
     def testRejectWrongRepeatReceipt(self):
         for key, value in (("sampleStart", 0), ("samplesPerPixel", 4), ("resumedTiles", 1),
-                           ("retriedTiles", 1), ("denoiseMilliseconds", 1), ("width", 1920)):
+                           ("retriedTiles", 1), ("denoiseMilliseconds", 1), ("tracingMilliseconds", 0), ("width", 1920)):
             with self.subTest(key=key):
                 self.calls.clear()
                 self.invalid = {key: value}

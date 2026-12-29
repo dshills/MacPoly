@@ -57,7 +57,7 @@ class ReflectedSamples(unittest.TestCase):
             channels["ViewLayer.Depth.Z"].view(np.uint32)[:] = self.depth
         OpenEXR.File({}, channels).write(str(path))
         metrics = dict(completedTiles=1, totalTiles=1, resumedTiles=0, retriedTiles=0,
-                       elapsedMilliseconds=2, denoiseMilliseconds=0)
+                       elapsedMilliseconds=2, tracingMilliseconds=1, denoiseMilliseconds=0)
         metrics.update(self.extra_metrics)
         result = dict(engine="metal", width=1, height=1, sampleStart=sample, samplesPerPixel=1, metrics=metrics)
         receipt = dict(status="ok", command="render", exitCode=0, warnings=[], errors=[], documentHash="scene",
