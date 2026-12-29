@@ -418,6 +418,80 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testMissingInstanceValuesStayZeroThroughNestedAndPartialRealization() throws {
+        for reverse in [false, true] {
+            for disjoint in [false, true] {
+                var chain = Chain()
+                func points(_ end: Double) -> NodeID {
+                    let line = chain.add(.curveLine, ["end": .vec3([end, 0, 0])], from: [])
+                    return chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+                }
+                let cube = chain.add(.primitiveCube, ["size": .float(1)])
+                let sites = points(3)
+                let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                     from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+                chain.add(.transform, ["translation": .vec3([-6, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                chain.add(.storeValue, ["name": .string("Left"), "on": .string("instance"), "value": .float(2)])
+                let tint = SIMD4(0.25, 0.5, 0.75, 0.625)
+                let left = chain.add(.storeValue, ["name": .string("Tint"), "on": .string("instance")],
+                                     .init(nodes: [.init("c", .constant, value: .color(tint))], outputs: ["value": "c"]))
+                var right = chain.add(.transform, ["translation": .vec3([6, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                if disjoint {
+                    right = chain.add(.storeValue, ["name": .string("Right"), "on": .string("instance"), "value": .float(5)])
+                }
+                let join = chain.add(.joinGeometry, from: [(reverse ? left : right, "Geometry", "GeometryB"),
+                                                          (reverse ? right : left, "Geometry", "GeometryA")])
+                var preview = chain
+                preview.add(.groupOutput)
+                let graph = GeometryNodeGraph(nodes: preview.nodes, links: preview.links, formatVersion: 2)
+                let values = try GeometrySpreadsheet.inspect(graph: graph, input: .cube(), nodeID: join, domain: .instance).rows.map(\.values)
+                XCTAssertEqual(values.count, 4)
+                for row in values {
+                    let isLeft = try XCTUnwrap(row["position"]?.vec3Value).x < 0
+                    XCTAssertEqual(row["stored.Left"]?.floatValue, isLeft ? 2 : 0)
+                    XCTAssertEqual(row["stored.Tint"]?.colorValue, isLeft ? tint : .zero)
+                    if disjoint { XCTAssertEqual(row["stored.Right"]?.floatValue, isLeft ? 0 : 5) }
+                    else { XCTAssertNil(row["stored.Right"]) }
+                }
+
+                // Realize just the right branch. Left exists on the joined
+                // component even when none of the chosen copies authored it.
+                var partial = chain
+                partial.add(.realizeInstances, ["start": .int(reverse ? 0 : 2), "count": .int(2)])
+                let split = try partial.run()
+                XCTAssertEqual(split.mesh.vertexCount, 16)
+                XCTAssertEqual(split.instanceSets.flatMap(\.placements).count, 2)
+                let blank = split.held?.mesh?.layers["Left"]
+                XCTAssertEqual(blank?.domain, .vertex)
+                XCTAssertEqual(blank?.column, .floats(Array(repeating: 0, count: 16)))
+                XCTAssertEqual(split.held?.mesh?.layers["Tint"]?.column, .colors(Array(repeating: .zero, count: 16)))
+
+                // The outer points provide conflicting values and a new name.
+                // Only the new name can be inherited through the inner join.
+                var rows = points(24)
+                for (name, value) in [("Left", 99.5), ("Right", 44.5), ("Bank", 30.0)] {
+                    rows = chain.add(.storeOnPoints, ["name": .string(name), "value": .float(value)],
+                                     from: [(rows, "Points", "Points")])
+                }
+                chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                          from: [(rows, "Points", "Points"), (join, "Geometry", "Instance")])
+                chain.add(.realizeInstances, ["depth": .int(1)])
+                chain.add(.realizeInstances)
+                let nested = try chain.run()
+                XCTAssertEqual(nested.mesh.vertexCount, 64)
+                let layers = try XCTUnwrap(nested.held?.mesh?.layers)
+                for (i, vertex) in nested.mesh.vertices.enumerated() {
+                    let x = vertex.position.x
+                    let isLeft = x < 0 || (x > 15 && x < 24)
+                    XCTAssertEqual(layers["Left"]?.column[i].floatValue, isLeft ? 2 : 0)
+                    XCTAssertEqual(layers["Tint"]?.column[i].colorValue, isLeft ? tint : .zero)
+                    XCTAssertEqual(layers["Right"]?.column[i].floatValue, disjoint ? (isLeft ? 0 : 5) : 44.5)
+                    XCTAssertEqual(layers["Bank"]?.column[i].floatValue, 30)
+                }
+            }
+        }
+    }
+
     func testJoinedShapesKeepTheirOwnValues() throws {
         var chain = Chain()
         let a = chain.add(.primitiveCube), one = chain.add(.storeValue, ["name": .string("Kind"), "value": .float(1)])

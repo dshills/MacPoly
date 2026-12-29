@@ -286,6 +286,17 @@ final class StoredValueFlow {
             }
             if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
         }
+        // Missing rows have a typed default on the joined component. Otherwise
+        // an outer point can overwrite them when the result is instanced again.
+        if !result.rows.layers.isEmpty {
+            let copies = sets(node.id)
+            let count = copies.reduce(0) { $0 + $1.placements.count }
+            let sparse = result.rows.layers.compactMap { $1.rows.ids.count < count ? $0 : nil }
+            if !sparse.isEmpty {
+                let joined = StoredRowValues.Rows(copies.flatMap { $0.placements.map(\.stableID) })
+                for name in sparse { result.rows.layers[name]?.joinedRows = joined }
+            }
+        }
         if let target = mesh(node.id), matches(parts, target) { result.mesh = StoredMeshValues(mesh: target, layers: try Self.combine(parts)) }
         return result
     }

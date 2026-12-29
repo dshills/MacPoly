@@ -24,7 +24,7 @@ struct ShelvesProbe {
         return (graph, mesh)
     }
 
-    static func capture(_ url: URL) throws -> Capture {
+    static func capture(_ url: URL, names: [String]) throws -> Capture {
         let (graph, input) = try read(url)
         let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
         let mesh = result.mesh
@@ -41,7 +41,7 @@ struct ShelvesProbe {
               abs(volume - 8) < 1e-10 else {
             throw PolyCoreError.invalidOperation("Expected eight distinct realized unit boxes")
         }
-        let labels = try ["Slot", "Side", "Bank"].map { name in
+        let labels = try names.map { name in
             guard let layer = result.held?.mesh?.layers[name], layer.domain == .vertex,
                   layer.column.count == mesh.vertexCount else {
                 throw PolyCoreError.invalidOperation("Missing vertex values for \(name)")
@@ -68,7 +68,8 @@ struct ShelvesProbe {
         guard let host = scene.objects.values.first(where: { $0.name == "Cube" })?.id else {
             throw PolyCoreError.invalidOperation("No source Cube")
         }
-        for i in 0..<4 {
+        let labels = try JSONDecoder().decode([[String]].self, from: Data(contentsOf: folder.appendingPathComponent("labels.json")))
+        for i in labels.indices {
             let (graph, _) = try read(folder.appendingPathComponent("mcp-\(i).macpoly"))
             editor.changeGeometryGraph(graph, for: host, moving: false)
             guard editor.canUndo else { throw PolyCoreError.invalidOperation("Graph edit failed") }
@@ -79,7 +80,9 @@ struct ShelvesProbe {
             }
         }
         for route in ["editor", "mcp", "python"] {
-            let rows = try (0..<4).map { try capture(folder.appendingPathComponent("\(route)-\($0).macpoly")) }
+            let rows = try labels.indices.map { i in
+                try capture(folder.appendingPathComponent("\(route)-\(i).macpoly"), names: labels[i])
+            }
             try JSONEncoder().encode(rows).write(to: folder.appendingPathComponent("\(route).json"), options: .withoutOverwriting)
         }
     }

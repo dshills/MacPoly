@@ -10,7 +10,10 @@ from keyboard import ROOT, build_probe
 from motion import mcp
 
 
-def graph(reverse, staged):
+CASES = list(product(("paired", "single", "disjoint"), (False, True), (False, True)))
+
+
+def graph(layout, reverse, staged):
     steps = []
 
     def add(kind, label, **settings):
@@ -29,22 +32,38 @@ def graph(reverse, staged):
     add("instanceOnPoints", "Pair", alignNormal=False)
     wire("Unit", "Pair", "Instance")
     wire("Sites", "Pair", "Points")
-    add("storeValue", "Slots", on="instance", name="Slot")
-    wire("Pair", "Slots")
+    shared = "Pair"
+    if layout == "paired":
+        shared = "Slots"
+        add("storeValue", shared, on="instance", name="Slot")
+        wire("Pair", shared)
+    branches = []
     for branch, x, side in [("Left", -6, 2), ("Right", 6, 5)]:
         add("transform", "Move " + branch, translation=[x, 0, 0])
-        wire("Slots", "Move " + branch)
-        add("storeValue", branch, on="instance", name="Side", value=side)
-        wire("Move " + branch, branch)
+        wire(shared, "Move " + branch)
+        if layout == "single" and branch == "Right":
+            branches.append("Move Right")
+        else:
+            add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
+            wire("Move " + branch, branch)
+            branches.append(branch)
     add("joinGeometry", "Join")
-    wire("Left" if reverse else "Right", "Join", "GeometryB")
-    wire("Right" if reverse else "Left", "Join", "GeometryA")
+    if reverse:
+        branches.reverse()
+    wire(branches[1], "Join", "GeometryB")
+    wire(branches[0], "Join", "GeometryA")
     points("Rows", 24)
     add("storeOnPoints", "Banks", name="Bank")
     wire("Rows", "Banks", "Points")
+    outer = "Banks"
+    if layout != "paired":
+        for name, value in (("Left", 99.5), ("Right", 44.5)):
+            add("storeOnPoints", "Outer " + name, name=name, value=value)
+            wire(outer, "Outer " + name, "Points")
+            outer = "Outer " + name
     add("instanceOnPoints", "Shelves", alignNormal=False)
     wire("Join", "Shelves", "Instance")
-    wire("Banks", "Shelves", "Points")
+    wire(outer, "Shelves", "Points")
     last = "Shelves"
     if staged:
         add("realizeInstances", "Outer", depth=1)
@@ -61,7 +80,7 @@ def edits(steps):
                  outputs=dict(value="i"))
     return [("geo_nodes_edit_graph", dict(object="Cube", steps=steps))] + [
         ("geo_nodes_edit_fields", dict(object="Cube", node=name, programJSON=json.dumps(index)))
-        for name in ("Slots", "Banks")]
+        for name in ("Slots", "Banks") if any(step.get("name") == name for step in steps)]
 
 
 def script_run(work, cli, project, calls, output):
@@ -77,7 +96,7 @@ def script_run(work, cli, project, calls, output):
 
 def generate(work, cli):
     project = work / "source.macpoly"
-    bad = graph(False, False)
+    bad = graph("paired", False, False)
     next(s for s in bad if s.get("name") == "Right")["settings"]["name"] = ""
     refused = edits(bad)[:1]
     if not mcp(cli, project, refused, expect_error=True)[0]["isError"]:
@@ -85,7 +104,7 @@ def generate(work, cli):
     failed = work / "invalid.macpoly"
     if not script_run(work, cli, project, refused, failed).returncode or failed.exists():
         raise ValueError("Python wrote a project for an invalid graph")
-    for i, case in enumerate(product((False, True), repeat=2)):
+    for i, case in enumerate(CASES):
         calls = edits(graph(*case))
         mcp(cli, project, calls + [("scene_save", dict(path=str(work / f"mcp-{i}.macpoly"), saveCopy=True))])
         result = script_run(work, cli, project, calls, work / f"python-{i}.macpoly")
@@ -95,12 +114,18 @@ def generate(work, cli):
 
 def check(cases, route):
     # Coordinates and labels define the answer even if both renderers make the same mistake.
-    expected = sorted([24*bank + x + 3*slot + dx, y, z, slot, side, bank]
-                      for bank, (x, side), slot, dx, y, z in product(
-                          range(2), [(-6, 2), (6, 5)], range(2), *[(-0.5, 0.5)]*3))
-    if len(cases) != 4:
+    if len(cases) != len(CASES):
         raise ValueError(f"{route} missing cases")
-    for i, case in enumerate(cases):
+    for i, (case, (layout, _, _)) in enumerate(zip(cases, CASES)):
+        expected = []
+        for bank, (x, side), slot in product(range(2), [(-6, 2), (6, 5)], range(2)):
+            # The outer points supply Right only if neither inner branch authored it.
+            left = 2 if x < 0 else 0
+            right = 44.5 if layout == "single" else (5 if x > 0 else 0)
+            tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
+            for dx, y, z in product((-0.5, 0.5), repeat=3):
+                expected.append([24*bank + x + 3*slot + dx, y, z, *tags])
+        expected.sort()
         if case["faces"] != 48 or case["edges"] != 96 or sorted(case["rows"]) != expected:
             raise ValueError(f"{route} case {i} changed shelf geometry or tags")
 
@@ -110,6 +135,8 @@ def run(work, derived, blender):
     exe = build_probe(derived, work, Path(__file__).with_suffix(".swift"))
     env = dict(os.environ, MACPOLY_ISOLATED_DEFAULTS="1", MACPOLY_RECOVERY_DIR=str(work / "recovery"))
     subprocess.run([exe, work, "source"], check=True, env=env, timeout=60)
+    labels = [["Slot", "Side", "Bank"] if layout == "paired" else ["Left", "Right", "Bank"] for layout, _, _ in CASES]
+    (work / "labels.json").write_text(json.dumps(labels))
     generate(work, derived / "Build/Products/Debug/macpoly")
     subprocess.run([exe, work, "check"], check=True, env=env, timeout=60)
     for route in ("editor", "mcp", "python"):
@@ -122,7 +149,7 @@ def run(work, derived, blender):
                    env=dict(os.environ, HOME=str(profile), BLENDER_USER_RESOURCES=str(profile)))
     reference = json.loads((work / "blender.json").read_text())
     check(reference["cases"], "Blender")
-    print(f'PASS 4 shelf graphs, editor/MCP/Python and Blender {reference["version"]} {reference["build"]}')
+    print(f'PASS {len(CASES)} shelf graphs, editor/MCP/Python and Blender {reference["version"]} {reference["build"]}')
 
 
 if __name__ == "__main__":

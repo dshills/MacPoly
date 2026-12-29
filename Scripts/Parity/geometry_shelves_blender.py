@@ -8,7 +8,7 @@ import blender_guard  # noqa: E402,F401
 import bpy  # noqa: E402
 
 
-def capture(reverse, staged):
+def capture(layout, reverse, staged):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obj = bpy.data.objects.new("Shelves", bpy.data.meshes.new("Host"))
     bpy.context.scene.collection.objects.link(obj)
@@ -43,7 +43,9 @@ def capture(reverse, staged):
 
     cube = new("GeometryNodeMeshCube")
     cube.inputs["Size"].default_value = (1, 1, 1)
-    pair = store(place(cube.outputs["Mesh"], line(3)), "Slot")
+    pair = place(cube.outputs["Mesh"], line(3))
+    if layout == "paired":
+        pair = store(pair, "Slot")
     join = new("GeometryNodeJoinGeometry")
     # Newly connected links go above previous links in the Blender editor.
     branches = [(-6, 2), (6, 5)]
@@ -51,8 +53,17 @@ def capture(reverse, staged):
         move = new("GeometryNodeTransform")
         move.inputs["Translation"].default_value = (x, 0, 0)
         link(pair, move.inputs["Geometry"])
-        link(store(move.outputs["Geometry"], "Side", value), join.inputs["Geometry"])
-    source = place(join.outputs["Geometry"], store(line(24), "Bank", domain="POINT"))
+        branch = move.outputs["Geometry"]
+        if layout == "paired":
+            branch = store(branch, "Side", value)
+        elif x < 0 or layout == "disjoint":
+            branch = store(branch, "Left" if x < 0 else "Right", value)
+        link(branch, join.inputs["Geometry"])
+    outer = store(line(24), "Bank", domain="POINT")
+    if layout != "paired":
+        outer = store(outer, "Left", 99.5, domain="POINT")
+        outer = store(outer, "Right", 44.5, domain="POINT")
+    source = place(join.outputs["Geometry"], outer)
     for full in ([False, True] if staged else [True]):
         realize = new("GeometryNodeRealizeInstances")
         if not full:
@@ -63,7 +74,8 @@ def capture(reverse, staged):
     link(source, new("NodeGroupOutput").inputs["Geometry"])
     bpy.context.view_layer.update()
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-    labels = [mesh.attributes[k] for k in ("Slot", "Side", "Bank")]
+    names = ("Slot", "Side", "Bank") if layout == "paired" else ("Left", "Right", "Bank")
+    labels = [mesh.attributes[k] for k in names]
     if any(attr.domain != "POINT" for attr in labels):
         raise ValueError("Expected vertex tags")
     return dict(edges=len(mesh.edges), faces=len(mesh.polygons),
@@ -71,5 +83,6 @@ def capture(reverse, staged):
 
 
 root = Path(sys.argv[-1])
-data = [capture(reverse, staged) for reverse in (False, True) for staged in (False, True)]
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint")
+        for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

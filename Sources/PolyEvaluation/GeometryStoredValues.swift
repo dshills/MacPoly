@@ -44,7 +44,16 @@ struct StoredRowValues: Sendable {
         let rows: Rows
         let column: FieldColumn
 
-        func value(_ id: UInt64) -> NodeValue? { rows.index[id].map { column[$0] } }
+        /// A joined attribute covers all copies, even the ones whose branch
+        /// did not provide it. Share that membership across sparse columns.
+        var joinedRows: Rows?
+
+        func value(_ id: UInt64) -> NodeValue? {
+            if let i = rows.index[id] { return column[i] }
+            guard joinedRows?.index[id] != nil, let type = column.type else { return nil }
+            // Joining copies zero-fills all four RGBA channels, including alpha.
+            return type == .color ? .color(.zero) : .nothing(type)
+        }
 
         func column(for ids: [UInt64]) throws -> FieldColumn {
             if ids == rows.ids { return column }
