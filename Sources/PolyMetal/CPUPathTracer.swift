@@ -575,10 +575,16 @@ private struct CPUIntegrator: Sendable {
         }
         let uv = (SIMD2(Double(x),Double(y)) + jitter) /
                  SIMD2(Double(plan.width),Double(plan.height))
+        let camera = packet.activeCamera
+        if plan.transport.panoramic {
+            // A panorama is a pinhole at the optical center. Transport rotates
+            // the stereo baseline with longitude before applying the eye offset.
+            let projected = plan.transport.ray(uv: uv, camera: camera, origin: camera.position, direction: camera.forward)
+            return (RGB(projected.origin), RGB(projected.direction))
+        }
         let clip = SIMD4<Double>(2*uv.x-1,1-2*uv.y,0,1)
         let p = inverse * clip
         let q = inverse * (clip+SIMD4(0,0,0.5,0))
-        let camera = packet.activeCamera
         let a = SIMD3(p.x,p.y,p.z)/p.w, b = SIMD3(q.x,q.y,q.z)/q.w
         let start = camera.orthoWidth == nil ? camera.position : a
         let projected = plan.transport.ray(uv:uv,camera:camera,origin:start,direction:simd_normalize(b-a))
@@ -779,8 +785,10 @@ private struct CPUIntegrator: Sendable {
             }
             return true
         }
+        // Only ordinary orthographic rays already start on the near plane.
+        let startsAtEye = packet.activeCamera.orthoWidth == nil || plan.transport.panoramic
         while bounce < settings.maxBounces || transmitted != nil || clearStep {
-            let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
+            let start = bounce == 0 && crossings == 0 && skipped == 0 && startsAtEye
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = firstSurface(origin: o, direction: d, near: start, far: Float(packet.activeCamera.far)) else {
                 travel(until: 1e6)
@@ -1281,6 +1289,11 @@ private struct CPUIntegrator: Sendable {
 
 /// Portable renderer. No Metal device, command queue or acceleration structure is required.
 public struct CPUPathTracer: Sendable {
+    // Both static tiles and integrated shutter tiles can predate pinhole panoramas.
+    static func panoramaKey(_ plan: PathTraceTilePlan) -> String {
+        plan.transport.panoramic ? "-panorama-pinhole-v1" : ""
+    }
+
     public static func skinNotice(in scene: DocumentSnapshot, usedHardwareRayTracing: Bool?) -> String? {
         guard usedHardwareRayTracing == false,
               scene.materials.values.contains(where: { $0.skinProfile != nil && $0.subsurfaceFactor > 0 }) else { return nil }
@@ -1339,6 +1352,7 @@ public struct CPUPathTracer: Sendable {
         if integrator.surfaces.values.contains(where: { $0.shade != nil }) { engine += "-shade-v1" }
         if integrator.surfaces.values.contains(where: { $0.edgeTint.w > 0 }) { engine += "-edge-tint-v1" }
         if integrator.panorama != nil { engine += "-hdri-v2" }
+        engine += Self.panoramaKey(plan)
         if packet.materials.values.contains(where: { $0.realSize?.spread == .repeat }) { engine += "-repeat-v1" }
         return try plan.render(packet:packet,settings:settings,engine:engine,initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
