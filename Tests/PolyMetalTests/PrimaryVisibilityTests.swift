@@ -15,7 +15,7 @@ final class PrimaryVisibilityTests: XCTestCase {
         // sample. The 128-wide tile recovers when split into 32-row commands.
         // The smaller tile has a persistent error, even on split dispatches.
         let injected = """
-        if (visibilityMode == 1u && bounce == 0u && params.sampleIndex == 3u &&
+        if (visibilityMode != 2u && bounce == 0u && params.sampleIndex == 3u &&
             (params.width < 100u || (params.width == 128u && firstRow == 0u && gid.y >= 42u))) didHit = false;
         if (visibilityMode == 2u && params.width == 288u && sample == 3u &&
             gid.x + 1u == params.width && gid.y + 1u == params.height) didHit = !didHit;
@@ -29,13 +29,20 @@ final class PrimaryVisibilityTests: XCTestCase {
         let broken = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
         let tracer = try MetalPathTracer(device: device)
         let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
-        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
+        for export in [false, true] {
+            try checkPublication(broken: broken, tracer: tracer, packet: packet, export: export)
+        }
+    }
+
+    private func checkPublication(broken: MetalPathTracer, tracer: MetalPathTracer, packet: RenderPacket, export: Bool) throws {
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false, enableAOVExport: export)
         let plan = PathTraceTilePlan(width: 128, height: 128, transparentBackground: true)
         var reference: PathTraceTile?, received = 0
         _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { reference = $0 }
         let metrics = try broken.renderTiles(packet: packet, settings: settings, plan: plan) { corrected in
             received += 1
             let expected = try XCTUnwrap(reference)
+            XCTAssertEqual(corrected.rgba8, expected.rgba8)
             XCTAssertEqual(corrected.beauty, expected.beauty)
             XCTAssertEqual(corrected.depth, expected.depth)
             XCTAssertEqual(corrected.normal, expected.normal)
@@ -71,15 +78,20 @@ final class PrimaryVisibilityTests: XCTestCase {
         }
         let tracer = try MetalPathTracer(device: device)
         let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
-        let settings = PathTracerSettings(samplesPerPixel: 35, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
-        var depth: [Float]?
-        for _ in 0..<2 {
-            let plan = PathTraceTilePlan(width: 67, height: 67, sampleStart: 19, transparentBackground: true)
-            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
-                if let depth { XCTAssertEqual(tile.depth, depth) }
-                depth = tile.depth
+        for export in [false, true] {
+            let settings = PathTracerSettings(samplesPerPixel: 35, maxBounces: 1, enableDenoiser: false, enableAOVExport: export)
+            for stride in [1, 2] {
+                var depth: [Float]?
+                for _ in 0..<2 {
+                    let plan = PathTraceTilePlan(width: 67, height: 67, sampleStart: 19, transparentBackground: true)
+                    let metrics = try tracer.renderTiles(packet: packet, settings: settings, plan: plan, sampleStride: stride) { tile in
+                        if let depth { XCTAssertEqual(tile.depth, depth) }
+                        depth = tile.depth
+                    }
+                    XCTAssertEqual(metrics.retriedTiles, 0)
+                }
+                XCTAssertTrue(try XCTUnwrap(depth).contains { $0 > 0 })
             }
         }
-        XCTAssertTrue(try XCTUnwrap(depth).contains { $0 > 0 })
     }
 }

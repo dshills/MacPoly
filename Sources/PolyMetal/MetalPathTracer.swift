@@ -644,7 +644,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v16" : (packet.realisticSurfaces ? "v16-surfaces" : "v8"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v17" : (packet.realisticSurfaces ? "v17-surfaces" : "v9"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -653,7 +653,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let height = min(plan.height + plan.overscan, work.filmY + work.height + halo) - top
             let pixels = width * height
             let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
-            let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
+            let auditBytes = prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes + (hasInk ? InkRenderer.bytesPerPixel(scale: inkScale) * (settings.enableAOVExport && settings.enableDenoiser ? 2 : 1) : 0)) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes + (cleaner == nil ? 0 : 480)) // The filter keeps both halves and its own steps.
             guard width <= 16_384, height <= 16_384, gpu + cpu <= plan.memoryLimitBytes else {
@@ -991,10 +991,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         let budget = skin ? min(pixelBudget, 128 * 128) : pixelBudget
         // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
         let pixelBudget = prepared.volumes.map { max(min(1024, budget), budget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? budget
-        // A successful command buffer can still have lost primary hits. Pass
-        // exports record up to 32 accepted-surface bits per pixel and check
-        // them before any AOV, checkpoint or denoised image can be published.
-        let audit = try (tile != nil && settings.enableAOVExport && prepared.hasGeometry)
+        // A successful command can lose primary hits even when no extra
+        // passes are requested. Replay each tile's accepted-surface bits in
+        // windows of 32 samples before publishing pixels or a checkpoint.
+        let audit = try (tile != nil && prepared.hasGeometry)
             ? PrimaryVisibilityAudit(device: device, pixels: pixelCount) : nil
         let multiSampleAllowed = tile?.halfBatchSize != nil || (tile == nil && prepared.volumes == nil && !settings.enableAOVExport)
         // Several samples in one dispatch are quicker. Then rows alone keep a command small, see `TraceWork`.
