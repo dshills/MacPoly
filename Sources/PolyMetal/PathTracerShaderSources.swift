@@ -3911,39 +3911,48 @@ inline bool ptSolid(device const PTMaterial& mat, bool calibrated) {
         (calibrated || ptMostClear(mat) <= 0.05f);
 }
 
-// The other surfaces in the place of a shadow ray's hit. Each one takes its share of the light and the order doesn't
-// matter, so one search finds them all.
-struct PTPlace {
-    uint count;
-    uint3 surface[7];
-    float2 at[7];
-};
+// For a stack of coincident shadows, stream the other surfaces once.
+// The original hit was already counted. A fixed-size array lost sheets
+// before the path's normal kPTMaxSheets limit.
+struct PTShadowStack {
+    uint3 first;
+    bool active;
 
-// Returns false when a solid surface is among them, which blocks the light.
-inline bool ptGather(ray r, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
-                     device const PTSubmeshMeta* submeshes, device const PTMaterial* materials, bool calibrated,
-                     thread const intersector<triangle_data, instancing>::result_type& hit, thread PTPlace& place) {
-    float margin = 1e-5f * (length(r.origin) + hit.distance);
-    r.min_distance = max(r.min_distance, hit.distance - margin);
-    r.max_distance = min(r.max_distance, hit.distance + margin);
-    intersection_params rules;
-    rules.assume_geometry_type(geometry_type::triangle);
-    rules.force_opacity(forced_opacity::non_opaque);
-    intersection_query<triangle_data, instancing> near;
-    near.reset(r, tlas, 0xFFu, rules);
-    while (near.next()) {
-        uint3 other = uint3(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id());
-        if (all(other == uint3(hit.instance_id, hit.geometry_id, hit.primitive_id))) continue;
-        PTSubmeshMeta sm = submeshes[instances[other.x].submeshBaseIndex + min(other.y, max(instances[other.x].submeshCount, 1u) - 1u)];
-        if (!ptOverlaps(sm, other.z, submeshes)) continue;
-        if (ptSolid(materials[sm.materialIndex], calibrated)) return false;
-        if (place.count >= 7u) continue;
-        place.surface[place.count] = other;
-        place.at[place.count] = near.get_candidate_triangle_barycentric_coord();
-        ++place.count;
+    // All sheets in one stack need the same cutoff, regardless of the
+    // order in which the GPU presents blend and glass materials.
+    float glassCutoff() const { return kSettleTies && active ? 0.002f : 0.01f; }
+
+    void begin(thread intersection_query<triangle_data, instancing>& query, ray r, instance_acceleration_structure tlas,
+               thread const intersector<triangle_data, instancing>::result_type& hit) {
+        float margin = 1e-5f * (length(r.origin) + hit.distance);
+        r.min_distance = max(r.min_distance, hit.distance - margin);
+        r.max_distance = min(r.max_distance, hit.distance + margin);
+        intersection_params rules;
+        rules.assume_geometry_type(geometry_type::triangle);
+        rules.force_opacity(forced_opacity::non_opaque);
+        query.reset(r, tlas, 0xFFu, rules);
+        first = uint3(hit.instance_id, hit.geometry_id, hit.primitive_id);
+        active = true;
     }
-    return true;
-}
+
+    bool next(thread intersection_query<triangle_data, instancing>& query, device const PTInstanceMeta* instances, device const PTSubmeshMeta* submeshes,
+              thread intersector<triangle_data, instancing>::result_type& hit) {
+        while (query.next()) {
+            uint3 other = uint3(query.get_candidate_instance_id(), query.get_candidate_geometry_id(), query.get_candidate_primitive_id());
+            if (all(other == first)) continue;
+            device const PTInstanceMeta& inst = instances[other.x];
+            uint part = inst.submeshBaseIndex + min(other.y, max(inst.submeshCount, 1u) - 1u);
+            if (!ptOverlaps(submeshes[part], other.z, submeshes)) continue;
+            hit.instance_id = other.x;
+            hit.geometry_id = other.y;
+            hit.primitive_id = other.z;
+            hit.triangle_barycentric_coord = query.get_candidate_triangle_barycentric_coord();
+            return true;
+        }
+        active = false;
+        return false;
+    }
+};
 
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
@@ -4244,7 +4253,8 @@ inline PTLightChoice ptChooseLights(device const uint* extra, device const PTLig
 // from the triangle acceleration structure. Its sampling density and BSDF
 // are already in throughput. A rectangle contributes its radiance, with
 // no additional cosine, inverse square or solid-angle factors.
-inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float firstHit,
+inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float shadowDistance,
+    float surfaceDistance, float3 extinction,
     device const PTLightUniform* lights, device const uint* lightExtra, uint count, uint mask, thread float3* parts) {
     float3 sum = 0.0f;
     for (uint i = 0; i < count; ++i) {
@@ -4256,7 +4266,7 @@ inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float first
         if (incidence <= 1e-6f) continue;
         float3 offset = origin - light.positionAndKind.xyz;
         float t = dot(offset, axis) / incidence;
-        if (t <= 5e-5f || (light.spotParams.z > 0.5f && t >= firstHit)) continue;
+        if (t <= 5e-5f || (light.spotParams.z > 0.5f && t >= shadowDistance)) continue;
         float3 right, up;
         ptAreaFrame(axis, light.spotParams.w, right, up);
         float3 rel = offset + t * direction;
@@ -4275,8 +4285,12 @@ inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float first
             float w = saturate(1.0f - q*q*q*q);
             le *= w*w;
         }
-        sum += light.colorAndIntensity.rgb * le;
-        if (kLightGroups) ptAddToGroup(parts, lightExtra, i, light.colorAndIntensity.rgb * le);
+        // The panel can be inside the current dielectric. Attenuate only
+        // the segment to this panel, without changing the continuing path.
+        float3 value = light.colorAndIntensity.rgb * le;
+        if (any(extinction > 0.0f)) value *= exp(-extinction * min(t, surfaceDistance));
+        sum += value;
+        if (kLightGroups) ptAddToGroup(parts, lightExtra, i, value);
     }
     return sum;
 }
@@ -5162,6 +5176,7 @@ kernel void pathtrace_rows_kernel(
                             // All surfaces here let the ray through.
                             r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                             tie = 0.0f;
+                            --maskStep; // Finishing a stack did not visit another sheet.
                             continue;
                         }
                         hitInstIdx = hit.instance_id;
@@ -5194,8 +5209,10 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+        // Smoke can block a shadow, but does not end a segment inside glass.
+        float surfaceDistance = didHit ? hit.distance : 1e6f;
+        float clearDistance = surfaceDistance;
 #if MACPOLY_VOLUMES
-        float clearDistance = didHit ? hit.distance : 1e6f;
         if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
@@ -5225,12 +5242,8 @@ kernel void pathtrace_rows_kernel(
             // estimated by the next-event sampler at the previous surface.
             float3 seen[kPTLightGroups];
             if (kLightGroups) { for (uint i = 0u; i < kPTLightGroups; ++i) seen[i] = float3(0.0f); }
-#if MACPOLY_VOLUMES
-            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, lightExtra, params.lightCount, transmissionMask, seen);
-#else
-            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, surfaceDistance, inside,
                                                    lights, lightExtra, params.lightCount, transmissionMask, seen);
-#endif
             float3 value = throughput * incoming;
             radiance += bounce == 1u ? value : ptIndirect(value, indirectLimit, survival);
             if (kLightGroups) {
@@ -6060,18 +6073,13 @@ kernel void pathtrace_rows_kernel(
                         occluded = (sHit.type != intersection_type::none);
                     } else {
                         intersector<triangle_data, instancing>::result_type sHit;
-                        PTPlace place;
-                        place.count = 0u;
+                        intersection_query<triangle_data, instancing> stackQuery;
+                        PTShadowStack stack;
+                        stack.active = false;
                         for (uint sStep = 0u; ; ++sStep) {
                             if (sStep >= kPTMaxSheets) { occluded = true; break; }
-                            bool another = kSettleTies && place.count > 0u;
-                            if (another) {
-                                --place.count;
-                                sHit.instance_id = place.surface[place.count].x;
-                                sHit.geometry_id = place.surface[place.count].y;
-                                sHit.primitive_id = place.surface[place.count].z;
-                                sHit.triangle_barycentric_coord = place.at[place.count];
-                            } else {
+                            bool another = kSettleTies && stack.active && stack.next(stackQuery, instances, submeshes, sHit);
+                            if (!another) {
                                 sHit = inter.intersect(sRay, tlas, 0xFFu);
                                 if (sHit.type != intersection_type::triangle) {
                                     break;
@@ -6080,11 +6088,9 @@ kernel void pathtrace_rows_kernel(
                             device const PTInstanceMeta& sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
-                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
-                                (ptSolid(materials[sSm.materialIndex], units) ||
-                                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
-                                occluded = true;
-                                break;
+                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes)) {
+                                if (ptSolid(materials[sSm.materialIndex], units)) { occluded = true; break; }
+                                stack.begin(stackQuery, sRay, tlas, sHit);
                             }
                             device const PTMaterial& sMat = materials[sSm.materialIndex];
                             float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
@@ -6098,12 +6104,10 @@ kernel void pathtrace_rows_kernel(
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
                                     if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
-                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
@@ -6150,11 +6154,10 @@ kernel void pathtrace_rows_kernel(
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
                                 if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
-                                if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) {
+                                if (all(shadowTransmittance < stack.glassCutoff())) {
                                     occluded = true;
                                     break;
                                 }
-                                if (kSettleTies && place.count > 0u) continue;
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                 continue;
                             }
@@ -6216,6 +6219,11 @@ kernel void pathtrace_rows_kernel(
                 }
             }
         }
+
+        // A final opaque surface has no outgoing segment. Refractive
+        // continuations and pass lobe classification still need the draw.
+        if (!kHasPasses && bounce + 1u >= maxBounces &&
+            (!calibrated || transmission <= 1e-3f)) break;
 
         // BSDF Importance Sampling for next path vertex
         float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
@@ -7271,6 +7279,7 @@ kernel void wf_bounce0(
                             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
                                 r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                                 tie = 0.0f;
+                                --maskStep; // Finishing a stack did not visit another sheet.
                                 continue;
                             }
                             hitInstIdx = hit.instance_id;
@@ -7675,29 +7684,22 @@ kernel void wf_bounce0(
                         occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
                     } else {
                         intersector<triangle_data, instancing>::result_type sHit;
-                        PTPlace place;
-                        place.count = 0u;
+                        intersection_query<triangle_data, instancing> stackQuery;
+                        PTShadowStack stack;
+                        stack.active = false;
                         for (uint sStep = 0u; ; ++sStep) {
                             if (sStep >= kPTMaxSheets) { occluded = true; break; }
-                            bool another = kSettleTies && place.count > 0u;
-                            if (another) {
-                                --place.count;
-                                sHit.instance_id = place.surface[place.count].x;
-                                sHit.geometry_id = place.surface[place.count].y;
-                                sHit.primitive_id = place.surface[place.count].z;
-                                sHit.triangle_barycentric_coord = place.at[place.count];
-                            } else {
+                            bool another = kSettleTies && stack.active && stack.next(stackQuery, instances, submeshes, sHit);
+                            if (!another) {
                                 sHit = inter.intersect(sRay, tlas, 0xFFu);
                                 if (sHit.type != intersection_type::triangle) break;
                             }
                             device const PTInstanceMeta& sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
-                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
-                                (ptSolid(materials[sSm.materialIndex], units) ||
-                                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
-                                occluded = true;
-                                break;
+                            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes)) {
+                                if (ptSolid(materials[sSm.materialIndex], units)) { occluded = true; break; }
+                                stack.begin(stackQuery, sRay, tlas, sHit);
                             }
                             device const PTMaterial& sMat = materials[sSm.materialIndex];
                             float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
@@ -7709,12 +7711,10 @@ kernel void wf_bounce0(
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
                                     if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
-                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                                    if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
@@ -7752,8 +7752,7 @@ kernel void wf_bounce0(
                                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                                 shadowTransmittance *= sqrt(max(slabTint, float3(0.005f)));
                                 if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
-                                if (max(shadowTransmittance.r, max(shadowTransmittance.g, shadowTransmittance.b)) < 0.01f) { occluded = true; break; }
-                                if (kSettleTies && place.count > 0u) continue;
+                                if (all(shadowTransmittance < stack.glassCutoff())) { occluded = true; break; }
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                 continue;
                             }
@@ -8242,6 +8241,7 @@ kernel void wf_settle_ties(
             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
                 r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                 tie = 0.0f;
+                --maskStep; // Finishing a stack did not visit another sheet.
                 continue;
             }
             instIdx = hit.instance_id;
@@ -8447,7 +8447,8 @@ kernel void wf_shade(
 
         if (kHasExtendedBSDF && transmissionMask != 0u) {
             float3 seen[kPTLightGroups];
-            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.dist : 1e6f,
+            float surfaceDistance = didHit ? hit.dist : 1e6f;
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, surfaceDistance, surfaceDistance, insideTrv.rgb,
                                                    lights, lightExtra, params.lightCount, transmissionMask, seen);
             float3 val = tpEta.rgb * incoming;
             addedRad += bounce == 1u ? val : ptIndirect(val, indirectLimit, survival);
@@ -9327,29 +9328,22 @@ kernel void wf_shadow(
         inter.force_opacity(forced_opacity::opaque);
         inter.accept_any_intersection(false);
         intersector<triangle_data, instancing>::result_type sHit;
-        PTPlace place;
-        place.count = 0u;
+        intersection_query<triangle_data, instancing> stackQuery;
+        PTShadowStack stack;
+        stack.active = false;
         for (uint sStep = 0u; ; ++sStep) {
             if (sStep >= kPTMaxSheets) { occluded = true; break; }
-            bool another = kSettleTies && place.count > 0u;
-            if (another) {
-                --place.count;
-                sHit.instance_id = place.surface[place.count].x;
-                sHit.geometry_id = place.surface[place.count].y;
-                sHit.primitive_id = place.surface[place.count].z;
-                sHit.triangle_barycentric_coord = place.at[place.count];
-            } else {
+            bool another = kSettleTies && stack.active && stack.next(stackQuery, instances, submeshes, sHit);
+            if (!another) {
                 sHit = inter.intersect(sRay, tlas, 0xFFu);
                 if (sHit.type != intersection_type::triangle) break;
             }
             device const PTInstanceMeta& sInst = instances[sHit.instance_id];
             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
-            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes) &&
-                (ptSolid(materials[sSm.materialIndex], units) ||
-                 !ptGather(sRay, tlas, instances, submeshes, materials, units, sHit, place))) {
-                occluded = true;
-                break;
+            if (kSettleTies && !another && ptOverlaps(sSm, sHit.primitive_id, submeshes)) {
+                if (ptSolid(materials[sSm.materialIndex], units)) { occluded = true; break; }
+                stack.begin(stackQuery, sRay, tlas, sHit);
             }
             device const PTMaterial& sMat = materials[sSm.materialIndex];
             float4 sBaseColor = sMat.baseColor * ptInstanceColor(sInst, sMat.maps.drawn.z)
@@ -9361,12 +9355,10 @@ kernel void wf_shadow(
                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                     transmittance *= 1.0f - sAlpha;
                     if (all(transmittance < 0.002f)) { occluded = true; break; }
-                    if (kSettleTies && place.count > 0u) continue;
                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                     continue;
                 }
                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                    if (kSettleTies && place.count > 0u) continue;
                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                     continue;
                 }
@@ -9404,8 +9396,7 @@ kernel void wf_shadow(
                 float3 slabTint = saturate(mix(float3(1.0f), sCol * 1.25f, 0.92f) * (0.28f + 0.72f * sTrans));
                 transmittance *= sqrt(max(slabTint, float3(0.005f)));
                 if (isWater(sMat.coatTransParams.z, sMat.coatTransParams.w)) throughWater = max(throughWater, sHit.distance);
-                if (max(transmittance.r, max(transmittance.g, transmittance.b)) < 0.01f) { occluded = true; break; }
-                if (kSettleTies && place.count > 0u) continue;
+                if (all(transmittance < stack.glassCutoff())) { occluded = true; break; }
                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                 continue;
             }

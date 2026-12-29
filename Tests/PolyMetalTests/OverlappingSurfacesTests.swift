@@ -429,6 +429,7 @@ final class OverlappingSurfacesTests: XCTestCase {
         let mask = MaterialResource(name: "Cut-out", baseColorFactor: [0, 0, 0, 0], alphaMode: .mask(cutoff: 0.5))
         let red = MaterialResource(name: "Emitter", baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 0, 0])
         let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var reference: [UInt8]?
         for grouped in [false, true] {
             // Every camera ray crosses the interiors of 48 transparent masks
             // before reaching the red triangle at z = -3. Only spacing changes.
@@ -456,6 +457,14 @@ final class OverlappingSurfacesTests: XCTestCase {
             XCTAssertEqual(tile.beauty.count, 256)
             XCTAssertTrue(tile.beauty.allSatisfy { $0.x > 0.95 && $0.y < 0.01 && $0.z < 0.01 },
                           "Every ray should see the red emitter, triples=\(grouped)")
+            var quick = settings
+            quick.enableAOVExport = false
+            quick.maxBounces = 2
+            let frame = try MetalPathTracer(device: device).renderFrame(packet: packet, width: 16, height: 16, settings: quick)
+            let bytes = Array(frame.rgba8SRGBBytes)
+            XCTAssertGreaterThan(bytes[0], 64)
+            if let reference { XCTAssertTrue(reference == bytes) }
+            reference = bytes
         }
     }
 
@@ -474,6 +483,20 @@ final class OverlappingSurfacesTests: XCTestCase {
             let expected = pow(0.75, Double(count))
             XCTAssertLessThan(simd_reduce_max(abs(ratio - SIMD3(repeating: expected))), 0.002,
                               "\(count) sheets spaced \(gap) transmitted \(ratio), expected \(expected)")
+        }
+    }
+
+    func testMixedShadowStackUsesOneCutoffRegardlessOfTraversalOrder() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let clear = try meanShadow([], device: device, settings: settings, realistic: false)
+        let half = MaterialResource(name: "Half", baseColorFactor: [1, 1, 1, 0.5], alphaMode: .blend)
+        let dark = MaterialResource(name: "Dark", baseColorFactor: [1, 1, 1, 0.99], alphaMode: .blend)
+        let glass = MaterialResource(name: "Clear", baseColorFactor: [1, 1, 1, 1], transmissionFactor: 1)
+        for order in [[half, dark, glass], [glass, dark, half], [dark, glass, half]] {
+            let sheets = order.map { ($0, 30.0) }
+            let ratio = try meanShadow(sheets, device: device, settings: settings, realistic: false) / clear
+            XCTAssertLessThan(simd_reduce_max(abs(ratio - SIMD3(repeating: 0.005))), 0.0001)
         }
     }
 

@@ -438,6 +438,31 @@ final class TransportPassTests: XCTestCase {
                 XCTAssertEqual(Double(sum) / (24 * 24), Double(reference[c]), accuracy: 1.5, "Frame, panel at \(distance) m, channel \(c)")
             }
         }
+        // Two panels on the same ray must use their own distances, even
+        // when a panel ignores shadows. Each light group is measured alone.
+        scene.objects[lamp.id] = nil
+        scene.objectOrder = [window.id]
+        for (i, distance) in [0.5, 1.0].enumerated() {
+            var light = LightData(kind: .area(width: 0.5, height: 0.5), intensity: .pi / 8, castsShadows: i == 0)
+            light.shaping.group = i == 0 ? "Near" : "Far"
+            let object = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                                     transform: CameraMath.cameraWorldTransform(eye: [0, 0, -distance], target: .zero),
+                                     kind: .light(light))
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+        }
+        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 1, enableDenoiser: false, enableAOVExport: true, sceneGlow: false)
+        var output: PathTraceTile?
+        _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+        let tile = try XCTUnwrap(output)
+        for (i, key) in ["Combined_Near", "Combined_Far"].enumerated() {
+            let pixels = try XCTUnwrap(tile.passes[key])
+            let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+            let expected = cases[i].1 * (0.5 / (1.01 * 1.01))
+            for c in 0..<3 { XCTAssertEqual(mean[c], expected[c], accuracy: 0.002, key) }
+        }
     }
 
     func testPortableAreaRadianceSeenThroughGlass() throws {
