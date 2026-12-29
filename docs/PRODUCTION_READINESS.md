@@ -4,11 +4,11 @@ A shot is ready when it survives editing, reopen, rendering and delivery for its
 
 | Challenge | Reproduced | Next acceptance test |
 | --- | --- | --- |
-| [Hypercar in motion](CHALLENGE_CAR.md) | Blender 5.3 received all 39 meshes. All 200 wheel and brake transforms per reader matched the analytic motion. GLB now requires approval to drop the carbon weave and intake pattern. | Bake every affected part, check the delivered reflections in motion and compare a revised shot after a return trip. |
+| [Hypercar in motion](CHALLENGE_CAR.md) | A six-part bake preserved 39 meshes, 8 images and all 200 wheel and brake transforms. Blender checked 10,220 patterned triangle centers. | Rebuild the five lights and world in Blender, inspect the baked finishes under moving reflections and test resizing. |
 | [Watch macro](CHALLENGE_WATCH.md) | Four MCP renders at 800 × 450. Detail on the near and far dial improved by 27.0% and 27.3% against opposite focus, measured by agreement with pinhole gradients. | The saved-camera receipt passed on M4 and M1. Verify the native UI, scripting and an animated transition. |
 | [Lounge relighting](CHALLENGE_LOUNGE.md) | The two saved lighting edits reduced mean encoded luma from 107.0 to 97.8 to 66.6. An invalid edit left the second save intact. | Resolve repeatability below, then compare converged daylight and lamp-only renders with matched scene materials. |
-| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the independent terrain test. Growth, partial realization and undo survived the workflow. Release evaluated one million nested placements and refused 1,001,000. | Measure interactive frame times and peak GPU memory while editing and scrubbing, then deliver a real scene to a second application. |
-| [Mira character motion](CHALLENGE_CHARACTER.md) | After Blender save and reopen, 8,778 joint positions and 3,144 sampled hair and skirt points stayed within 0.001 mm of the source. A deliberate 10 mm error failed. | Review deformations over time, contacts, shading and an edited return trip. This generated fixture uses mesh hair. |
+| [Autumn Island](CHALLENGE_ENVIRONMENT.md) | All 860 roots passed the terrain check. Blender recovered 645 and 731 trees, with stable placements and colors. | Verify animation delivery and editing at scale. The two snapshots freeze growth and Blender created 558 and 633 mesh variants. |
+| [Mira character motion](CHALLENGE_CHARACTER.md) | A 20° wrist edit survived export back from Blender, native import and reopen. Errors stayed below 0.0016 mm at 153 edited and 8,625 unchanged joint positions. | Check contacts, rig controls and shading. Blender renamed the body and dropped tiny skirt weights. |
 
 The four workstreams now share these shots. Rendering checks quality and repeatability. Modeling checks dimensions, assembly and edits. Procedural evaluation checks growth, animation and scale. Exchange checks the receiving application's result and explicit losses. Measure end-to-end authoring time, interactive response and memory in both apps before ranking them. Native UI, MCP and scripting still need equivalent edit, persistence and rejection checks.
 
@@ -16,7 +16,7 @@ The four workstreams now share these shots. Rendering checks quality and repeata
 
 The original probes and Release renders used `ee0c3f245`. The GLB fix was rechecked on `e833284f9` with 59 focused tests, both transfer challenges and the tracked Debug CLI. The Watch receipt correction on `02eb59db8` passed all four focused camera tests. The five before/after PNG pairs were byte-identical and the saved-camera receipt now agrees with the explicit settings. The M1 mini Release retest on `3c862665e` confirmed f/2.8 at 4.907331250282581 m after reopen. Its saved-camera, explicit-override and pre-fix 640 × 360 PNGs were byte-identical. The original package was unchanged.
 
-The two patterned materials are still plain after explicit approval. Only the Intakes bake has been checked in Blender. The primary character project was outside this exercise.
+The initial Intakes bake was extended to every affected car part in `04d06033e`. Direct export still drops live patterns after explicit loss approval. The primary character project was outside this exercise.
 
 One M4 Pro Release library run measured 7.97 ms to evaluate 100,000 nested instances, 8.30 ms to edit the crown and 1.95 ms for bark. One million took 61.56 ms with 351,584,256 peak resident bytes for the process. This is a CPU evaluation measurement. It excludes drawing, interactive latency and export.
 
@@ -49,6 +49,18 @@ python=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
 Hypercar has 106,988 triangles after the rim correction. Watch has 119,423. Both use one neutral metal. Lounge has 111,288 triangles and uses neutral plaster with only the rectangular daylight panel active. Two unfiltered renders per engine use 800 × 560, 256 samples, eight bounces, indirect clamp 10 and a black world. MacPoly starts at samples 0 and 8,192. Cycles uses seeds 6041 and 6042.
 
 The comparison divides the RMS difference between mean linear RGB frames by the RMS of the Cycles pair mean. Within-engine pair differences use the same denominator and show the scale of sampling variation. The signed bias compares overall mean RGB. Cycles is a reference with sampling error. These controls do not measure full-material appearance, equal-quality speed or artistic preference.
+
+## M4 Pro isolated comparison
+
+The rerun used the same Release CLI at `ee0c3f245` (SHA-256 prefix `2a56d948582d`) and regenerated neutral controls. Blender and MacPoly ran serially. The earlier suite was suspended for this measurement, then resumed. During the 114-second window, 148 process checks found no competing test or renderer in the monitored set. The normal desktop and unrelated CPU work remained active. All 12 EXRs passed validation. Times are seconds per render, including image writing but excluding launch. The two observations per engine show the spread, especially for Watch.
+
+| Neutral shot | MacPoly trials | Cycles 5.3 trials | Relative RMS | Estimated repeatable RMS | Mean RGB bias |
+| --- | --- | --- | ---: | ---: | ---: |
+| Hypercar | 7.23, 10.89 | 2.93, 2.85 | 6.42% | 2.27% | +1.93% |
+| Watch | 14.82, 22.58 | 3.15, 2.61 | 2.84% | 1.12% | +0.83% |
+| Lounge | 9.59, 9.99 | 4.88, 5.07 | 3.95% | 1.34% | −0.11% |
+
+Cycles finished faster on each pair at the same sample count. Equal-quality speed remains unmeasured. Estimate the repeatable component by subtracting one quarter of each engine's squared within-pair relative RMS from the squared between-means relative RMS, then taking the square root if positive. This assumes independent sampling errors. With only two trials, uncertainty remains. The [Watch region analysis](CHALLENGE_WATCH.md) identifies a bright discrepancy on the chapter ring and a darker one on the crown. A uniform exposure correction would move at least one the wrong way.
 
 ## First M4 Pro results
 

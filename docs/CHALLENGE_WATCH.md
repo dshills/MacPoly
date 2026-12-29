@@ -59,4 +59,24 @@ For each channel, subtract one quarter of the sum of the two within-engine squar
 
 The probe projects 119,423 triangles to pixel centers with perspective-correct depth. Median distance error against both MacPoly depth passes was below 0.000022 m. Silhouettes can mix surfaces within one pixel. Even keeping only pixels whose 5 × 5 neighborhood belongs to the chapter ring, the mean difference is +2.12%. Opposite signs on the ring and crown argue against a uniform exposure correction.
 
-**Next measurement.** Both splits independently ranked the 32 × 32 patch starting at (576, 192) highest by absolute mean RGB difference. Coordinates start at the top left. Ranking uses only complete grid cells, excluding the bottom 16 rows. The patch contains 729 chapter ring and 246 bezel pixels. Split biases are +9.27% and +8.52%. No ideal mirror direction there intersects a facing area light rectangle. This check uses interpolated normals and ignores occlusion. Rough reflections can still reach the lights. Compare direct-only and full transport on this patch at higher samples before changing shading. These controls do not establish which engine is correct or measure the original materials, focus blur or denoiser.
+Both splits independently ranked the 32 × 32 patch starting at (576, 192) highest by absolute mean RGB difference. Coordinates start at the top left. Ranking uses only complete grid cells, excluding the bottom 16 rows. The patch contains 729 chapter ring and 246 bezel pixels. Split biases are +9.27% and +8.52%. No ideal mirror direction there intersects a facing area light rectangle. This check uses interpolated normals and ignores occlusion. Rough reflections can still reach the lights. These controls do not establish which engine is correct or measure the original materials, focus blur or denoiser.
+
+### Direct and indirect light at 2,048 samples
+
+Use the original [neutral Watch controls](PRODUCTION_READINESS.md) as the registration reference. Run serially on a free GPU. The second command replays the receipts, checksums and linear EXR measurements without rendering.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$py" -B Scripts/Parity/challenge_watch_patch.py "$root/pair-Watch" .build/watch-patch
+"$py" -B Scripts/Parity/challenge_watch_patch.py "$root/pair-Watch" .build/watch-patch --check-only
+```
+
+Two held-out renders per engine used the same camera and crop at 2,048 samples each. The M4 Pro run used the Release CLI at `ee0c3f245`, Blender 5.3 and the original full-frame controls. Each cropped render had to align better at (576, 192) than at all eight neighboring offsets. Registration uses depth on Metal and linear RGB on Cycles. The probe multiplies the Cycles glossy passes by glossy color and checks that both engines' direct and indirect layers reconstruct their own combined RGB.
+
+| Linear mean, 32 × 32 | Cycles | MacPoly | Gap as % of Cycles combined |
+| --- | ---: | ---: | ---: |
+| Direct | 0.006221 | 0.006223 | +0.016% |
+| Indirect | 0.008742 | 0.009905 | +7.769% |
+| Combined | 0.014963 | 0.016128 | +7.785% |
+
+MacPoly was brighter in both held-out comparisons (+7.55% and +8.02%). Indirect light accounts for about 99.8% of the mean difference here. This is a local finding on a neutral metal control. Next vary bounce depth and compare energy at each step before adjusting any material or lighting model.
