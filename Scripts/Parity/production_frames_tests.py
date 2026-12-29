@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from production_frames import validate, verify_crop, verify_repeat
+from production_frames import run, validate, verify_crop, verify_repeat
 from window_filter import compare
 
 
@@ -63,6 +63,27 @@ class ProductionFrames(unittest.TestCase):
         self.assertEqual([(p["x"], p["y"]) for p in result["firstChanges"]],
                          [(2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (0, 2), (1, 2), (2, 2)])
 
+    def testNormalDriverKeepsBothSizesAndCheckpointCrops(self):
+        commands = []
+
+        def render(args, *, stdout, **kwargs):
+            path = args[args.index("--output")+1]
+            self.assertEqual(args[args.index("--spp")+1], "4")
+            self.assertNotIn("--sample-start", args)
+            self.assertEqual("--checkpoint-dir" in args, "--crop" in args)
+            commands.append(path.stem)
+            stdout.write(b'{"documentHash":"doc","warnings":[]}')
+
+        with tempfile.TemporaryDirectory() as folder, patch("production_frames.subprocess.run", side_effect=render), \
+             patch("production_frames.validate", return_value=dict(elapsedMilliseconds=10)), \
+             patch("production_frames.decode", return_value=bytes(range(64))), \
+             patch("production_frames.verify_crop") as check_crop, patch("production_frames.print"):
+            run(Path(__file__), "HypercarStudioReveal", Path(folder)/"new", 3)
+            self.assertEqual(check_crop.call_count, 4)
+        self.assertEqual(commands, ["1920-full", "1920-crop", "1920-resume", "3840-full", "3840-crop",
+                                    "3840-resume", "1920-repeat-0", "3840-repeat-0", "3840-repeat-1",
+                                    "1920-repeat-1", "1920-repeat-2", "3840-repeat-2"])
+
     def testResumeRequiresEveryTile(self):
         metrics = dict(totalTiles=4, completedTiles=4, resumedTiles=4, retriedTiles=0,
                        denoiseMilliseconds=0, elapsedMilliseconds=12)
@@ -79,6 +100,87 @@ class ProductionFrames(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(dict(receipt, result=dict(receipt["result"], metrics={**metrics, field: changed})),
                              path, (97, 89), 64, True)
+
+
+class HypercarEdge(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name) / "frames"
+        self.cli = Path(folder.name) / "mock-cli"
+        self.cli.write_bytes(b"mock")
+        self.rgba = bytes(range(256))*1024
+        self.invalid = {}
+        self.calls = []
+        for target, effect in (("subprocess.run", self.render), ("decode", self.decode), ("print", None)):
+            mock = patch("production_frames." + target, side_effect=effect)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def render(self, args, *, env, check, stdout, stderr):
+        self.assertTrue(check)
+        path = args[args.index("--output")+1]
+        self.assertEqual(args[:2], [self.cli, "render-tiles"])
+        self.assertEqual(args[2].name, "HypercarStudioReveal.macpoly")
+        self.assertEqual(args[3:], ["--engine", "metal", "--frame", "0", "--width", "1920", "--height", "1080",
+                                   "--spp", "1", "--bounces", "4", "--tile-size", "256", "--no-denoise",
+                                   "--json", "--output", path, "--crop", "1024,256,256,256", "--sample-start", "2"])
+        path.write_bytes(b"test")
+        self.calls.append(path.name)
+        metrics = dict(totalTiles=1, completedTiles=1, resumedTiles=0, retriedTiles=0,
+                       elapsedMilliseconds=10, denoiseMilliseconds=0)
+        result = dict(engine="metal", width=256, height=256, sampleStart=2, samplesPerPixel=1, metrics=metrics)
+        if len(self.calls) > 1:
+            for key, value in self.invalid.items():
+                (metrics if key in metrics else result)[key] = value
+        receipt = dict(status="ok", errors=[], warnings=[], documentHash="doc", result=result,
+                       outputs=[dict(frame=0, path=str(path), bytes=4)])
+        stdout.write(json.dumps(receipt).encode())
+
+    def decode(self, path, width, height):
+        self.assertEqual((width, height), (256, 256))
+        return self.rgba
+
+    def testFreshLaunches(self):
+        run(self.cli, "HypercarStudioReveal", self.out, 11, edge=True)
+        self.assertEqual(self.calls, ["1920-edge-full.png"] + [f"1920-edge-repeat-{i}.png" for i in range(11)])
+        report = json.loads((self.out / "report.json").read_bytes())
+        self.assertEqual(report["hypercarEdge"]["target"], [1212, 295])
+        self.assertEqual(len(report["renders"]), 12)
+        for row in report["renders"].values():
+            self.assertEqual(row["targetRGBA"], [240, 241, 242, 243])
+            self.assertEqual(row["crop"], [1024, 256, 256, 256])
+
+    def testOneLevelChangeReportsAbsolutePosition(self):
+        changed = bytearray(self.rgba)
+        changed[(39*256+188)*4+1] -= 1
+        with patch("production_frames.decode", side_effect=[self.rgba, changed, self.rgba]):
+            with self.assertRaisesRegex(ValueError, "Nonrepeatable pixels"):
+                run(self.cli, "HypercarStudioReveal", self.out, 3, edge=True)
+        self.assertEqual(len(self.calls), 2)
+        detail = json.loads((self.out / "1920-edge-repeat-0-diff.json").read_bytes())
+        self.assertEqual(detail["firstChanges"], [dict(x=1212, y=295, fullRGBA=[240, 241, 242, 243],
+                                                      repeatRGBA=[240, 240, 242, 243])])
+        self.assertEqual(detail["target"], detail["firstChanges"][0])
+        self.assertEqual(detail["boundsInclusive"], dict(left=1212, top=295, right=1212, bottom=295))
+        self.assertFalse((self.out / "report.json").exists())
+
+    def testRejectWrongRepeatReceipt(self):
+        for key, value in (("sampleStart", 0), ("samplesPerPixel", 4), ("resumedTiles", 1),
+                           ("retriedTiles", 1), ("denoiseMilliseconds", 1), ("width", 1920)):
+            with self.subTest(key=key):
+                self.calls.clear()
+                self.invalid = {key: value}
+                with self.assertRaises(ValueError):
+                    run(self.cli, "HypercarStudioReveal", self.out / key, 1, edge=True)
+                self.assertEqual(len(self.calls), 2)
+
+    def testRejectWrongSceneOrRepeatCount(self):
+        for scene, count, edge in (("P10-Solstice", 3, True), ("HypercarStudioReveal", 0, True),
+                                   ("HypercarStudioReveal", 11, False)):
+            with self.assertRaises(ValueError):
+                run(self.cli, scene, self.out, count, edge)
+        self.assertFalse(self.out.exists())
 
 
 class GlassControl(unittest.TestCase):
