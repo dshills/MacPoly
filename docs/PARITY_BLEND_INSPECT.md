@@ -75,6 +75,7 @@ The animated panel combines the six shared slots with [custom split normals](PAR
 The [linked geometry cases](PARITY_BLEND.md#linked-objects-and-meshes) use a local cube called Anchor and an external triangle with three custom corner normals. Blender 5.3 authors and reopens the original scenes before the conversion checks. The probe compares online and offline inventories and checks that refusal leaves no destination.
 
 - In `LinkedObject.blend`, the source names RemotePanel from Palette.blend. With approval, the converted package contains only Anchor. This holds with and without library access.
+- In `LinkedCollection.blend`, LocalStand displays RemoteSet from Palette.blend. Blender’s evaluated scene shows RemotePanel as an instance, even though only the collection is listed as a linked resource in the file. The review names LocalStand, RemoteSet and Palette.blend. Approved conversion keeps Anchor and the empty LocalStand. The triangle and its custom normals stay in Blender.
 - In `LinkedMesh.blend`, the local object LocalPanel uses RemoteShape from Palette.blend. Approval and library access still leave conversion blocked. The message directs the user to make the mesh local in Blender.
 
-The shared-slot probe checks the source IDs and CLI outcomes independently. The controller probe repeats both inspections and checks the same approval decisions through the native controller, CLI, MCP and Python.
+The shared-slot probe checks the source IDs and CLI outcomes independently. The controller probe repeats the online and offline inspections and checks the same approval decisions through the native controller, CLI, MCP and Python.

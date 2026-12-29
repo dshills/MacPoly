@@ -111,6 +111,22 @@ final class BlendProjectTests: XCTestCase {
         }
     }
 
+    func testLinkedCollectionReviewRequiresAnActiveInstanceAndCollectionID() throws {
+        let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
+        try writer.block("ID","ID",9_200_001,["name":.str("GRPanels"),"lib":.i(42)])
+        try writer.block("ID","ID",9_200_002,["name":.str("OBPanel"),"lib":.i(42)])
+        let archive = try BlendArchive(writer.encode())
+        // A missing library descriptor still allows the source name to be shown.
+        XCTAssertEqual(try archive.linkedCollectionLoss(owner:"Stand",flags:256,collection:9_200_001),
+                       "Object “Stand” uses linked collection “Panels”. Instanced geometry and any custom normals stay in Blender.")
+        for flags in [0,16,512] {
+            XCTAssertNil(try archive.linkedCollectionLoss(owner:"Stand",flags:flags,collection:9_200_001))
+        }
+        for address: UInt64 in [0,42,9_200_002] {
+            XCTAssertNil(try archive.linkedCollectionLoss(owner:"Stand",flags:256,collection:address))
+        }
+    }
+
     func testUnsupportedVersionAndArchitecture() throws {
         try rejected(Data("BLENDER-v410".utf8),contains:"Unsupported Blender version")
         try rejected(Data("BLENDER17-01v0600".utf8),contains:"Unsupported Blender version")

@@ -16,6 +16,9 @@ def check(ok, detail):
         raise RuntimeError(str(detail))
 
 
+GEOMETRY_IDS = {"LinkedObject": "OBRemotePanel", "LinkedMesh": "MERemoteShape", "LinkedCollection": "GRRemoteSet"}
+
+
 def blender(mode, root):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import blender_guard  # noqa: F401
@@ -65,7 +68,7 @@ def blender(mode, root):
                     faceSlots=[p.material_index for p in a.data.polygons])
 
     check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
-    if mode in ("LinkedObject", "LinkedMesh"):
+    if mode in GEOMETRY_IDS:
         # The scene file only stores the link. Inspect the actual Blender
         # source separately to establish what the unresolved ID represents.
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -75,7 +78,11 @@ def blender(mode, root):
         mesh.normals_split_custom_set([(0, .6, .8)] * 3)
         remote = bpy.data.objects.new("RemotePanel", mesh)
         palette = root / "Palette.blend"
-        bpy.data.libraries.write(str(palette), {remote}, fake_user=True)
+        instance = mode == "LinkedCollection"
+        if instance:
+            group = bpy.data.collections.new("RemoteSet")
+            group.objects.link(remote)
+        bpy.data.libraries.write(str(palette), {group if instance else remote}, fake_user=True)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.mesh.primitive_cube_add(size=1)
         anchor = bpy.context.object
@@ -84,16 +91,32 @@ def blender(mode, root):
         with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
             if whole:
                 imported.objects = ["RemotePanel"]
+            elif instance:
+                imported.collections = ["RemoteSet"]
             else:
                 imported.meshes = ["RemoteShape"]
-        obj = imported.objects[0] if whole else bpy.data.objects.new("LocalPanel", imported.meshes[0])
+        if instance:
+            obj = bpy.data.objects.new("LocalStand", None)
+            obj.instance_type = "COLLECTION"
+            obj.instance_collection = imported.collections[0]
+        else:
+            obj = imported.objects[0] if whole else bpy.data.objects.new("LocalPanel", imported.meshes[0])
         bpy.context.scene.collection.objects.link(obj)
         save(mode)
         scene = load(mode)
-        name = "RemotePanel" if whole else "LocalPanel"
+        name = "LocalStand" if instance else ("RemotePanel" if whole else "LocalPanel")
         check(sorted(scene.objects.keys()) == ["Anchor", name], "wrong source objects")
         obj = scene.objects[name]
-        check(bool(obj.library) == whole and obj.data.library and obj.data.name == "RemoteShape", "wrong link type")
+        if instance:
+            check(obj.type == "EMPTY" and not obj.library and obj.instance_type == "COLLECTION" and
+                  obj.instance_collection.name == "RemoteSet" and obj.instance_collection.library.name == "Palette.blend",
+                  "wrong collection instance")
+            visible = [(i.parent.name, i.object.name) for i in bpy.context.evaluated_depsgraph_get().object_instances
+                       if i.is_instance]
+            check(visible == [("LocalStand", "RemotePanel")], visible)
+            obj = obj.instance_collection.objects["RemotePanel"]
+        check(bool(obj.library) == (whole or instance) and obj.data.library and obj.data.name == "RemoteShape",
+              "wrong link type")
         check(obj.data.has_custom_normals and len(obj.data.corner_normals) == 3 and
               all(math.dist(n.vector, (0, .6, .8)) < 5e-5 for n in obj.data.corner_normals), "wrong library normals")
         check(not scene.objects["Anchor"].data.library, "unexpected library for local mesh")
@@ -540,6 +563,9 @@ def check_library(reference, native, root):
 
 
 def geometry_warning(mode):
+    if mode == "LinkedCollection":
+        return ("Object “LocalStand” uses linked collection “RemoteSet” from “Palette.blend”. "
+                "Instanced geometry and any custom normals stay in Blender.")
     if mode == "LinkedObject":
         return ("Linked object “RemotePanel” from “Palette.blend” stays in Blender, including any geometry "
                 "and custom normals. If it is an armature, library access can copy its rest data.")
@@ -547,9 +573,19 @@ def geometry_warning(mode):
             "Conversion cannot import linked meshes, even with library access. Make the mesh local in Blender first.")
 
 
+def geometry_objects(package, mode):
+    objects = json.loads((package / "scene.json").read_text())["objects"]
+    expected = {"Anchor": "mesh"}
+    if mode == "LinkedCollection":
+        expected["LocalStand"] = "empty"
+    check(len(objects) == len(expected) and {o["name"]: o["kind"] for o in objects} == expected and
+          all(bool(o.get("meshID")) == (o["name"] == "Anchor") for o in objects), objects)
+    return sorted(expected)
+
+
 def check_geometry(reference, native, root):
     results = {}
-    for mode in ("LinkedObject", "LinkedMesh"):
+    for mode, linked_id in GEOMETRY_IDS.items():
         folder = root / mode
         folder.mkdir()
         expected = reference(mode, folder)
@@ -559,8 +595,8 @@ def check_geometry(reference, native, root):
         losses = inventory["conversionLosses"]
         check(len(losses) == 2 and geometry_warning(mode) in losses, losses)
         linked = [r["id"] for r in inventory["resources"] if r["linked"]]
-        name = "OB" + expected["object"] if expected["linkedObject"] else "ME" + expected["mesh"]
-        check(linked == [name], linked)
+        check(linked == [linked_id], linked)
+        converted = None
         package = folder / "Declined.macpoly"
         native("convert", source, package, code=4)
         check(not package.exists(), "published an unapproved linked scene")
@@ -570,18 +606,17 @@ def check_geometry(reference, native, root):
                 check(json.loads(native("inspect", source)) == inventory, "inspection relied on a library")
             package = folder / ("Authorized.macpoly" if grant else "Offline.macpoly")
             options = ("--library-root", folder) if grant else ()
-            if expected["linkedObject"]:
+            if mode != "LinkedMesh":
                 read = json.loads(native("convert", source, package, "--accept-losses", *options))
                 check(read == inventory, "inventory changed after conversion")
-                objects = json.loads((package / "scene.json").read_text())["objects"]
-                check(len(objects) == 1 and objects[0]["name"] == "Anchor" and objects[0]["meshID"], objects)
+                converted = geometry_objects(package, mode)
             else:
                 native("convert", source, package, "--accept-losses", *options, code=3)
                 check(not package.exists(), "published a broken linked mesh")
         check(source.read_bytes() == source_bytes and offline.read_bytes() == library_bytes and not library.exists(),
               "linked inputs changed")
         results[mode] = dict(source=expected, losses=losses, offlineInventoryMatched=True,
-                             convertedObjects=["Anchor"] if expected["linkedObject"] else None)
+                             convertedObjects=converted)
     return results
 
 

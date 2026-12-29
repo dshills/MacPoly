@@ -148,6 +148,12 @@ public struct BlendProject {
                     if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
                         losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
                     }
+                    if block.code == "OB", record.layout.fields["transflag"] != nil,
+                       record.layout.fields["dup_group"] != nil,
+                       let loss = try a.linkedCollectionLoss(owner:String(owner.dropFirst(2)),
+                            flags:record.short("transflag"), collection:record.pointer("dup_group")) {
+                        losses.insert(loss)
+                    }
                     if block.code == "OB", try record.short("type") == 1 {
                         meshUsers[try record.pointer("data"),default:[]].append(block.scope)
                     }
@@ -365,6 +371,20 @@ public struct BlendProject {
         var result = copy.inventory
         result.remappedPaths = remap?.edits.map(\.path)
         return result
+    }
+}
+
+extension BlendArchive {
+    // Blender 5.3 instance_type COLLECTION sets bit 8 of Object.transflag.
+    // The saved object may retain dup_group even when instancing is off.
+    func linkedCollectionLoss(owner:String, flags:Int, collection:UInt64) throws -> String? {
+        guard flags & 256 != 0, collection != 0,
+              let block = try? target(collection,scope:-1), block.code == "ID" else { return nil }
+        let stub = try record(block)
+        guard stub.layout.name == "ID" else { return nil }
+        let name = try stub.string("name")
+        guard name.hasPrefix("GR") else { return nil }
+        return "Object “\(owner)” uses linked collection \(stub.linkedLabel(name)). Instanced geometry and any custom normals stay in Blender."
     }
 }
 

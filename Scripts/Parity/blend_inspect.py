@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from keyboard import ROOT, build_probe
-from blend_shared_slots import geometry_warning
+from blend_shared_slots import GEOMETRY_IDS, geometry_objects, geometry_warning
 
 
 def require(ok, message):
@@ -152,10 +152,8 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     measurements = {}
     for name, package in targets.items():
         call(cli, "validate", package, "--json")
-        if source.stem == "LinkedObject":
-            objects = json.loads((package / "scene.json").read_text())["objects"]
-            require(len(objects) == 1 and objects[0]["name"] == "Anchor" and objects[0]["meshID"], objects)
-            measurements[name] = dict(objects=["Anchor"])
+        if source.stem in GEOMETRY_IDS:
+            measurements[name] = dict(objects=geometry_objects(package, source.stem))
         else:
             measurements[name] = check_package(package, source.stem == "Hidden")
 
@@ -183,7 +181,7 @@ def run(derived, blender, work):
     shared = work / "Shared"
     shared.mkdir()
     result = check_fixture(cli, probe, blender, shared, "Library")
-    for mode in ("Hidden", "Panel", "LinkedObject", "LinkedMesh"):
+    for mode in ("Hidden", "Panel", *GEOMETRY_IDS):
         case = work / mode
         case.mkdir()
         if mode in ("Hidden", "Panel"):
@@ -215,8 +213,8 @@ def check_fixture(cli, probe, blender, work, mode):
     inventory = json.loads(call(cli, "blend", "inspect", source))
     require(inventory["sourceSHA256"] == hashlib.sha256(original).hexdigest(), "CLI inspected another fixture")
     losses = inventory["conversionLosses"]
-    if mode in ("LinkedObject", "LinkedMesh"):
-        linked_ids = ("OBRemotePanel",) if mode == "LinkedObject" else ("MERemoteShape",)
+    if mode in GEOMETRY_IDS:
+        linked_ids = (GEOMETRY_IDS[mode],)
         require(len(losses) == 2 and geometry_warning(mode) in losses, losses)
     elif mode == "Hidden":
         linked_ids = ("MAGreen",)

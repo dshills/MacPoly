@@ -11,6 +11,7 @@ Choose **Inspect Blender Project** to examine the first 1,000 resources and any 
 | What Blender links | What happens on conversion |
 | --- | --- |
 | An entire object | The review names the object and its library when available. Linked geometry and any custom normals stay in Blender. With other local content, an approved conversion can succeed without the linked object. A linked armature can supply rest data with a folder grant. |
+| A collection instanced by a local object | The review names the object, collection and available library ID. An empty that displays the collection converts to an empty. Its instanced geometry and any custom normals stay in Blender, even with a folder grant. |
 | Mesh data used by a local object | The review names the local user and linked mesh. Conversion stops even with loss approval and a folder grant. Make the mesh local in Blender and inspect the new file before converting again. |
 
 An external object reference can identify the object without revealing its type, mesh name or normal data. A warning about possible omitted geometry does not mean inspection found custom normals inside the library.
