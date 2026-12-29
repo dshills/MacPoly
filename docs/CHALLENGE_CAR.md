@@ -152,3 +152,7 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 "$py" -B Scripts/Parity/challenge_bounces.py "$SWEEP" .build/unfiltered --cli "$cli" --unfiltered --render
 "$py" -B Scripts/Parity/challenge_bounce_regions.py "$SWEEP/pair-Hypercar" .build/depth .build/unfiltered .build/blocks --cli "$cli" --render
 ```
+
+### Stricter stopping experiment
+
+Changing only the calibrated luminance floor to 0.01 reduced the underside deficits to 2.70% and 1.65% on the two crops. A full-frame trial on the first 1,024-sample range reported a graphics reset. The renderer recovered all 35 tiles with one retry. The benchmark correctly rejected its timing and the pair was discontinued. For diagnosis only, the recovered frame measured 4.616% RMS against default Cycles and 4.092% against unfiltered Cycles. The unchanged control measured 4.506% and 4.240%. The experiment was excluded from the production renderer and the timing table.

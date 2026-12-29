@@ -131,3 +131,13 @@ At `0647f9cdc`, directed-edge and mixed-interior checks share one query site. Ea
 On the mini, two warmed raw 1600 × 900 trials in reverse order averaged 21.650 s with the previous shader and 19.719 s with shared traversal (−8.92%). Tracing took 19.468 and 19.443 s. All 20 forced-reference probes and the raw and denoised repeats matched. This used the retained interleaved Release host with shader `40632cbc59c0`. Simply removing the interior check had changed the tabletop by one green level in a warm-up and was rejected.
 
 M4 Pro full-frame raw checks matched decoded pixels on Lounge, Watch and Hypercar. Timing varied with load and warm-up. The M1 improvement is specific to this shot and device.
+
+## Avoiding replay on flat walls
+
+The mixed-hit mask now checks a narrower condition for triangles lying in exactly the same axis-aligned plane. It projects their inset interiors on perpendiculars to both triangles' edges. A separation must exceed projected rounding allowances plus 0.0005 local units to skip the pair. Tilted pairs, close margins and pairs beyond the refinement budget keep the broad-phase decision.
+
+For the 111,288-triangle neutral Lounge, an independent mask calculation agreed on every triangle. Only six BackWall triangles lost their mixed flags. The two DriedGrass pairs still qualify for replay. Estimated primary camera coverage dropped from 78,688 to 8,925 pixels out of 448,000. That projection estimates mask coverage, not the number of indirect rays saved.
+
+On the M1 mini, two warm raw pairs at 1600 × 900 and 16 samples ran in reverse order against the previous shared query. Mean wall time fell from 19.848 s to 19.340 s (2.56%). Mean tracing time fell from 19.581 s to 19.081 s. Both runs favored the refinement. Raw pixels, warm-ups and 20 nearer-hit captures across 53 channels matched. This measurement used the row kernel with the same shader (`40632cbc`) on both builds. Wavefront timing remains unverified. The earlier 8.92% and this 2.56% come from separate comparisons.
+
+The M4 Pro repeated all five Lounge locations three times and checked two Watch and six Hypercar rays. Raw full frames on all three scenes matched the earlier controls.
