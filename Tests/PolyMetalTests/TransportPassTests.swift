@@ -489,6 +489,81 @@ final class TransportPassTests: XCTestCase {
         XCTAssertThrowsError(try window(renderer, calibrated: false, indirectClamp: 1))
     }
 
+    func testSecondaryMetalPanelRetainsIndirectEnergyAtClampTen() throws {
+        let renderer = try tracer(), profile = try rampFilmProfile()
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        scene.filmColor = profile
+
+        // Camera between parallel conductors. It sees the near mirror at z=0, then the
+        // satin metal at z=2. Only the latter faces the emitting side of the panel.
+        let card = try MeshHandle.buildFromRaw(
+            positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
+        scene.meshes[card.meshID] = card
+        func metal(_ name: String, roughness: Double, pose: Transform) {
+            let material = MaterialResource(baseColorFactor: [1,1,1,1], metallicFactor: 1, roughnessFactor: roughness)
+            let item = SceneObject(name: name, collectionID: scene.rootCollectionID, transform: pose,
+                                   kind: .mesh(.init(meshID: card.meshID, materialSlots: [material.id])))
+            scene.materials[material.id] = material
+            scene.objects[item.id] = item
+            scene.objectOrder.append(item.id)
+        }
+        metal("Mirror", roughness: 0.05, pose: .identity)
+        metal("Satin", roughness: 0.26, pose: CameraMath.cameraWorldTransform(eye: [0,0,2], target: [0,0,3]))
+        let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: [0,0,1], target: [0,0,2]),
+            kind: .light(.init(kind: .area(width: 4, height: 4), intensity: 16 * .pi)))
+        scene.objects[lamp.id] = lamp
+        scene.objectOrder.append(lamp.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let camera = CameraOverride.lookAt(eye: [0,0,0.5], target: .zero, projection: .orthographic(width: 0.04), aspectRatio: 1)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
+        var settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 2, enableDenoiser: false,
+                                          enableAOVExport: true, sceneGlow: false, bounceLimit: 10)
+        func tile() throws -> PathTraceTile {
+            var output: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+            return try XCTUnwrap(output)
+        }
+
+        // Radiance = 16π/(π × 16) = 1. At normal incidence the inscribed disk subtends
+        // atan(2). GGX reflects tan²(θ/2)/(tan²(θ/2) + α²) = 98.8% of its draws into
+        // that cone, with α=0.26² and Smith G ≥ 0.995. Allow for the first mirror's
+        // finite width and sampling. A uniform panel draw alone peaks at 16/(4πα²)
+        // ≈ 279, so clamping those draws to ten discards much of this ordinary light.
+        let result = try tile()
+        for key in ["Beauty", "Glossy", "Indirect", "Direct"] {
+            let pixels = try XCTUnwrap(key == "Beauty" ? result.beauty : result.passes[key])
+            let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+            for c in 0..<3 {
+                if key == "Direct" {
+                    XCTAssertEqual(mean[c], 0, accuracy: 0.0001)
+                } else {
+                    XCTAssertGreaterThan(mean[c], 0.94, key)
+                    XCTAssertLessThan(mean[c], 1.03, key)
+                }
+            }
+        }
+        // A frame without pass buffers can use the wavefront path.
+        settings.enableAOVExport = false
+        let frame = try renderer.renderFrame(packet: packet, width: 24, height: 24, settings: settings)
+        let white = profile.displayRGBA8([SIMD4<Float>(repeating: 1)], premultiplied: true)
+        for c in 0..<3 {
+            let sum = stride(from: c, to: frame.rgba8SRGBBytes.count, by: 4).reduce(0) { $0 + Int(frame.rgba8SRGBBytes[$1]) }
+            XCTAssertEqual(Double(sum) / (24 * 24), Double(white[c]), accuracy: 2)
+        }
+        // The cap still applies to both individual estimates, even for this lobe.
+        settings.enableAOVExport = true
+        settings.bounceLimit = 0.1
+        let capped = try tile().beauty
+        let mean = capped.reduce(.zero, +) / Float(capped.count)
+        XCTAssertGreaterThan(mean.x, 0.08)
+        XCTAssertLessThanOrEqual(mean.x, 0.201)
+    }
+
     func testAreaRadianceSeenThroughGlass() throws {
         try checkWindow(tracer())
     }
