@@ -53,6 +53,45 @@ Changing the camera reused zero tiles from the old view. The check then substitu
 
 This tests graceful CLI cancellation on a CPU preview. Sudden power loss, GPU recovery and interactive cancellation remain separate checks.
 
+## Restarting a Metal render on the M1 mini
+
+The mini ran Lounge at 1600 × 900, 16 samples, six bounces, 256-pixel tiles and default denoising on its retained H Release executable (`f86d61e6…`, shader `40632cbc…`). These are single launch-to-exit observations on an earlier build. They establish the value of preserving work on this scene.
+
+| Case | Wall time | Verified tiles reused |
+| --- | ---: | ---: |
+| No checkpoints | 25.756 s | 0 |
+| Populate an empty cache | 25.946 s | 0 |
+| Restart after SIGINT | 16.231 s | 10 of 28 |
+| Reuse complete cache | 0.490 s | 28 of 28 |
+
+SIGINT after 10.068 s left the ten completed tiles and no staged or final PNG. The restart preserved all ten payloads and saved 9.525 s of waiting compared with starting from scratch without checkpoints. Including the interrupted attempt, the total was 26.299 s. The full cache took 80.64 MB. All four exports matched byte for byte and after independent RGBA decoding. Both complete caches passed all 28 checksum checks.
+
+## Sequence delivery and render history
+
+Build the MacPolyCLI scheme in Release with DerivedData in `.build/DerivedData`. Use a fresh output folder for each [sequence check](../Scripts/Parity/production_sequence.swift).
+
+```sh
+p=.build/DerivedData/Build/Products/Release
+xcrun swiftc -parse-as-library -O -swift-version 6 -target arm64-apple-macos15.0 \
+  -module-cache-path .build/SequenceModules -I "$p" -I Sources/PolyGeometry/include -L "$p" Scripts/Parity/production_sequence.swift \
+  -lPolyJobs -lPolyExchange -lPolyMetal -lPolyStorage -lPolyAutomation \
+  -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ -lz -o .build/sequence-probe
+MACPOLY_SIMULATE_NO_METAL=1 .build/sequence-probe windmill .build/windmill-preview
+MACPOLY_SIMULATE_NO_METAL=1 .build/sequence-probe progress .build/progress-probe
+```
+
+The runner now keeps verified paths in frame order and reuses them between frame publications. The clock includes rendering, progress delivery, PNG writes and manifest updates. It excludes preflight and a second preflight that checks whether every output can be reused. The M4 Pro comparison used the same optimized probe with the PolyJobs libraries before and after `ab35862cb`. Each pair alternated which build ran first.
+
+| Workload | Runs per build | Old median | New median |
+| --- | ---: | ---: | ---: |
+| Windmill CPU, 48 animated frames, 256 × 144, one sample, two bounces, 673 updates | 18 | 1.409 s | 1.369 s |
+| Simulated renderer, 120 frames, 50 progress calls per frame, 6,241 updates including job events | 6 | 1.790 s | 1.047 s |
+
+A separate Python check compared each PNG with its manifest SHA-256 and its counterpart in every run. All 3,168 files matched and each sequence contained distinct frames. The simulated case improved in all six pairs. Windmill improved in 10 of 18 pairs. Its first six pairs had an 8.1% slower median and the next twelve a 6.9% faster median. Treat the scene timing as inconclusive. The simulated result measures savings in a busy queue and says nothing about Metal ray tracing speed.
+
+With Debug libraries built, run `bash Scripts/Parity/challenge_render_history.sh`. The [history check](../Scripts/Parity/challenge_render_history.swift) runs the app manager and queue headlessly with a simulated render backend and a stand-in for the unrelated delivery panel. It checks that cleared rows stay cleared when more jobs arrive, late progress cannot revive a terminal row, and pending submissions count as unfinished work. It exercises cancellation, errors and concurrent submissions. A separate CPU tile test checks cancellation during the last tile write or progress callback, including reuse. Interactive app termination and GPU cancellation on this revision still need separate verification.
+
+
 ## Neutral lighting controls
 
 Use Blender 5.3 with Metal. Build MacPolyCLI in Release first. The script requires fresh directories and checks the source fingerprints, evaluated geometry, camera, panels, reopened package, reference JSON, receipts, EXR channels and the sample schedules.
