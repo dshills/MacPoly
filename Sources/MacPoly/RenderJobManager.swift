@@ -89,6 +89,8 @@ public final class RenderJobManager {
     private(set) var resetNotices: [RenderJobID: GraphicsResetNotice] = [:]
 
     private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var finishedIDs = Set<RenderJobID>()
+    @ObservationIgnored private var firstUpdates: [RenderJobID: CheckedContinuation<Void, Never>] = [:]
     private var movieExportTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(queue: RenderJobQueue = RenderJobQueue()) {
@@ -107,12 +109,17 @@ public final class RenderJobManager {
     }
 
     private func applyProgressUpdate(_ progress: RenderJobProgress) {
+        // A terminal event is final, even after Clear Finished removes its row.
+        guard !finishedIDs.contains(progress.id) else { return }
+        if progress.state.isTerminal { finishedIDs.insert(progress.id) }
         noteReset(in: progress)
         if let idx = jobs.firstIndex(where: { $0.id == progress.id }) {
             jobs[idx] = progress
         } else {
             jobs.insert(progress, at: 0)
         }
+
+        firstUpdates.removeValue(forKey: progress.id)?.resume()
 
         if let mIdx = movieExports.firstIndex(where: { $0.renderJobID == progress.id }),
            !movieExports[mIdx].isTerminal {
@@ -205,8 +212,12 @@ public final class RenderJobManager {
             }
 
             let jobID = try await queue.submit(effectiveRequest, backend: backendOverride)
-            let snapshotList = await queue.allJobs()
-            self.jobs = snapshotList.reversed()
+            // The queue publishes .queued before submit succeeds. Let that ordered
+            // stream install the row before the caller announces it. Replacing the
+            // list with queue history would restore cleared rows and stale states.
+            if !finishedIDs.contains(jobID) && !jobs.contains(where: { $0.id == jobID }) {
+                await withCheckedContinuation { firstUpdates[jobID] = $0 }
+            }
             return jobID
         } catch {
             lastSubmissionError = error.localizedDescription
