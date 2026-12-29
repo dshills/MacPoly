@@ -2,6 +2,46 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## Surface pipeline archives
+
+Release packaging at `e4776854d` adds a read-only Metal binary archive alongside the compiled raster library. The [generator](../Scripts/compile_pipelines.swift) shares [the function constants and render descriptors](../Sources/PolyMetal/SurfacePipeline.swift) with live rendering. It reopens the serialized file and asks Metal to reject any pipeline that would require compilation. The 25 states cover ordinary and stage lighting, lamps, two ink variants and three reflection variants. No shader source or material setting changed.
+
+The archive targets the **packaging GPU**. Different devices or drivers may compile at runtime. With no GPU the helper returns 77 and packaging retains the library. With no Metal tools, runtime source compilation remains available. The app and its bundled command-line helper use the same resources. Standalone clients retain their own bundle lookup. MacPoly never writes to the archive at runtime. Rebuild the app before staging because an older executable with matching shader text can ignore the new resource.
+
+- The M4 Pro verified all 25 states. Initial generation took 25.7 seconds. The final staged archive was 16,310,640 bytes.
+- The M1 mini independently built an archive of 15,978,896 bytes using retained sources. All 25 states passed strict lookup in a fresh process. An eight-state control correctly missed all 17 extra states. Its retained app could not load the new archive, so end-to-end tests of the updated executable on M1 remain open.
+- The packaged layout test loaded all 25 states and the same probe in standalone layout selected embedded source. Focused tests cover a missing archive, an unreadable archive, an unarchived variant, helper location and unchanged frame output.
+
+The disposable M4 Release app and bundled CLI `ca20325cd99e` passed local signature verification. The CLI and dSYM shared a UUID. The packaged archive passed all 25 strict lookups and the packaged fallback test. The bundled CLI reproduced all 25 raster exports across the five projects, 24 additional Mira exports and five four-sample path-traced frames exactly. This was a local ad-hoc signing check. Distribution signing, installation and testing the new executable on other hardware remain separate.
+
+### Cold compilation and warm launches
+
+Eight M4 Pro trials used unique vertex and fragment names with a matching precompiled library, in archive, control, control, archive order twice. A test copy of the catalog loaded each renamed library directly. The table gives medians in milliseconds from four processes per method. Archive creation was outside the timer. Every archived trial also passed strict lookup for all eight states. A separate stock-name trial with warm caches measured roughly 3 ms of overhead for opening the archive.
+
+| Setup step | Library alone | With archive |
+| --- | ---: | ---: |
+| Load library and ordinary catalog, fresh names | 1558 | 185 |
+| Request stage after ordinary setup, fresh names | 1574 | 145 |
+| Load library and ordinary catalog, warm names | 5.8 | 8.8 |
+
+Stage preparation can overlap the ordinary catalog in the editor. The isolated figures should not be added to predict panel latency. A separate compiler concurrency experiment reported a limit of 14 tasks under either setting and showed no consistent speedup. The app leaves the system preference unchanged.
+
+### Native Quick Render comparison
+
+Both runs used the same Debug app code, isolated homes, asynchronous preparation and a 768 × 432 panel. The first observed run for each project is separated from five additional pairs in alternating order. Numbers are milliseconds from benchmark entry to the first draft, including document setup. The Release build was running concurrently and OS caches were not cleared. First observations can share earlier projects' shader specializations.
+
+| Project | First, standard | First, archive | Warm median, standard | Warm median, archive |
+| --- | ---: | ---: | ---: | ---: |
+| Watch | 4465 | 1918 | 650 | 639 |
+| Lounge | 471 | 1995 | 480 | 467 |
+| Hypercar | 511 | 685 | 554 | 521 |
+| Autumn Island | 1657 | 442 | 293 | 407 |
+| Mira | 5791 | 1948 | 1653 | 1636 |
+
+All 60 drafts matched their project baseline. All 60 refinements matched the independent replay anchors. Of the 25 warm pairs, 14 drafts and 13 refinements arrived earlier with the archive. The median paired savings were 11 ms and 9 ms respectively. These results support a cold compilation improvement. They do not establish a general warm speedup or resolve the intermittent Mira variation.
+
+To repeat the packaged archive check, set `MACPOLY_SURFACE_BUNDLE` to the absolute path of a locally staged MacPoly.app containing both compiled resources. Run `PolyMetalTests.StageTests/testPackagedSurfaceArchiveAndFallback` on the packaging GPU. Run `python3 -B Scripts/test_compile_shaders.py` for tool discovery, missing GPU and incomplete staging checks.
+
 ## Release launch and the Mira triangle control
 
 The Release CLI at `ac85e2247` strips local symbols after writing its dSYM and before code signing. The built executable shrank from 91,541,184 to 64,508,160 bytes. The executable and dSYM UUIDs matched. In 12 counterbalanced pairs of newly ad-hoc signed copies, every first `--version` launch improved. The paired median saving was 143 ms. Warm results depended on order. In the five-project comparison, all 100 raster exports, 36 additional Mira launches and five traced frames matched. Typical render times moved in both directions.
