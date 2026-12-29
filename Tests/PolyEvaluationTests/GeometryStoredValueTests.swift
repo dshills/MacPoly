@@ -507,6 +507,19 @@ final class GeometryStoredValueTests: XCTestCase {
         try checkSolarField(slotsPerWing: 250, rackCount: 200, subsetOnly: 49_993..<50_009)
     }
 
+    func testW05MillionSharedPanelsWithBoundedRealization() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_W05_1M"] == "1" else {
+            throw XCTSkip("Set MACPOLY_W05_1M=1 to check 1,000,000 nested placements.")
+        }
+        // One extra rack exceeds the production placement limit before expansion.
+        let slice = 499_993..<500_009
+        XCTAssertThrowsError(try checkSolarField(slotsPerWing: 500, rackCount: 1_001, subsetOnly: slice)) { error in
+            guard case PolyCoreError.geometryFailure(.limitExceeded, let message, _) = error,
+                  message.contains("Placement") else { return XCTFail("Unexpected placement refusal: \(error)") }
+        }
+        try checkSolarField(slotsPerWing: 500, rackCount: 1_000, subsetOnly: slice)
+    }
+
     private func checkSolarField(slotsPerWing: Int, rackCount: Int, subsetOnly: Range<Int>? = nil) throws {
         var graph = Chain()
         let index = GeometryFieldProgram(nodes: [.init("i", .index)], outputs: ["value": "i"])
@@ -551,9 +564,10 @@ final class GeometryStoredValueTests: XCTestCase {
             XCTAssertTrue(result.instanceSets.allSatisfy { $0.depth == 2 })
             XCTAssertEqual(Set(result.instanceSets.map { ObjectIdentifier($0.prototype) }).count, 1)
             let layers = try XCTUnwrap(result.held?.rows.layers)
-            let remaining = result.instanceSets.flatMap(\.placements)
-            guard remaining.count == indices.count else { return XCTFail("Unexpected shared panel count \(remaining.count)") }
-            for (p, i) in zip(remaining, indices) {
+            // Iterate the batches directly. A second flattened million-panel array costs 112 MB.
+            let count = result.instanceSets.reduce(0) { $0 + $1.placements.count }
+            guard count == indices.count else { return XCTFail("Unexpected shared panel count \(count)") }
+            for (p, i) in zip(result.instanceSets.lazy.flatMap(\.placements), indices) {
                 let (side, rack, slot) = address(i)
                 let m = p.localMatrix.columns
                 guard p == copies[i], m.0 == [Float(2 * side), 0, 0, 0],
@@ -607,6 +621,8 @@ final class GeometryStoredValueTests: XCTestCase {
             let kept = all.filter { !slice.contains($0) }
             try checkShared(subset, kept)
             try checkMesh(subset, Array(slice), "W05")
+            // Each 2 × 1/8 × 1 panel contributes positive volume even after reflection.
+            XCTAssertEqual(subset.mesh.signedVolume, Double(slice.count) / 4, accuracy: 1e-6)
             let payload = shared.instanceSets.reduce(0) { $0 + $1.placementBytes }
             print("W05 shared \(copies.count), placement bytes \(payload), retained \(kept.count), triangle limit \(limit)")
             return

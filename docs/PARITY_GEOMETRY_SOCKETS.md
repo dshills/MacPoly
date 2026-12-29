@@ -297,7 +297,20 @@ MACPOLY_W05_100K=1 Scripts/focused_cpu.sh --narrow --jobs 2 \
   PolyEvaluationTests.GeometryStoredValueTests/testW05HundredThousandSharedPanelsWithBoundedRealization
 ```
 
-On `81cc3eb85` with the additional test, the 99,984 remaining placements kept their IDs, transforms, shared prototype and values. The 16 realized panels had 128 vertices, 192 edges and 96 faces. The largest local coordinate error was 7.22 × 10⁻⁹ model units. The placement arrays held 11,200,000 bytes of records. A standalone Debug XCTest repeat took 2.197 seconds with a maximum resident set size of 122,716,160 bytes reported by `/usr/bin/time -l`. Timing and memory are observations only. This check covers shared geometry and a bounded subset. Full realization, a Blender comparison at this size, rendering and one million placements remain untested.
+On `81cc3eb85` with the additional test, the 99,984 remaining placements kept their IDs, transforms, shared prototype and values. The 16 realized panels had 128 vertices, 192 edges and 96 faces. The largest local coordinate error was 7.22 × 10⁻⁹ model units. The placement arrays held 11,200,000 bytes of records. A standalone Debug XCTest repeat took 2.197 seconds with a maximum resident set size of 122,716,160 bytes reported by `/usr/bin/time -l`. Timing and memory are observations only. This check covers shared geometry and a bounded subset. Full realization, a Blender comparison at this size and rendering remain untested.
+
+### W05 at the million-placement limit
+
+The opt-in CPU test uses 1,000 racks with 500 panels per wing. It also checks that an extra rack triggers the production placement limit before the nested copies expand. The test leaves the evaluator budgets unchanged.
+
+```sh
+MACPOLY_W05_1M=1 Scripts/focused_cpu.sh --narrow --jobs 2 \
+  PolyEvaluationTests.GeometryStoredValueTests/testW05MillionSharedPanelsWithBoundedRealization
+```
+
+On `1853cfe64` with the additional test, all 1,000,000 placements shared one prototype at depth two. All IDs were unique. The checks covered every matrix, including 500,000 reflections, and the Rack, Slot, Side and Gain values. Under a 192-triangle budget, realizing indices 499,993 through 500,008 produced 16 panels with 128 vertices, 192 edges and 96 faces. Their signed volume was 4 within 10⁻⁶. The largest local coordinate error was 7.22 × 10⁻⁹ model units. The other 999,984 placements kept their IDs, transforms and values.
+
+The standalone Debug test took 20.912 seconds, including the refusal, both evaluations and all comparisons. Its peak resident set was 727,449,600 bytes (macOS `wait4`). Placement records alone held 112,000,000 bytes. This check covers the stored values and a bounded realization. The [Release terrain measurements](PARITY.md#w05-local-measurements) use a separate scene and workload. Full realization, export, GPU rendering and a Blender comparison of the million-panel field remain untested.
 
 ### When only one branch stores a name
 
