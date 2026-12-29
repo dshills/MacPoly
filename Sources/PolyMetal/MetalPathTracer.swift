@@ -684,7 +684,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let halfBatchSize = sampleStride == 2 && cleaner == nil && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v25" : (packet.realisticSurfaces ? "v25-surfaces" : "v17"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v26" : (packet.realisticSurfaces ? "v26-surfaces" : "v18"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, readback: readback, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -857,6 +857,14 @@ public final class MetalPathTracer: @unchecked Sendable {
         static func paths(for work: Int, memory: UInt64) -> Int {
             let most = memory < 12 << 30 ? 131_072 : memory < 24 << 30 ? 262_144 : 524_288
             return [32_768, 65_536, 131_072, 262_144].first { $0 >= work && $0 <= most } ?? most
+        }
+
+        /// A panel can add both a light and a glossy shadow ray per path.
+        /// The wavefront kernels process whole rows. A partial row would silently lose light.
+        static func stripCapacity(width: Int, paths: Int, shadows: Int, lights: Int, shaped: Bool) -> Int? {
+            let perPath = 2 * max(shaped ? 4 : 1, min(ShaderConstants.maxLights, lights))
+            let limit = min(paths, shadows / perPath)
+            return limit >= width ? limit : nil
         }
 
         init?(device: any MTLDevice, maxPaths: Int) {
@@ -2484,14 +2492,17 @@ public final class MetalPathTracer: @unchecked Sendable {
            passes == nil,
            verifySamples == 0,
            let wfPipes = pipelines.wavefront,
-           let wfBufs = sharedWavefrontBuffers ?? acquireWavefrontBuffers(work: Int(frameUniforms.width) * (rowRange?.count ?? Int(frameUniforms.height)) * max(1, sampleCount)) {
+           let wfBufs = sharedWavefrontBuffers ?? acquireWavefrontBuffers(work: Int(frameUniforms.width) * (rowRange?.count ?? Int(frameUniforms.height)) * max(1, sampleCount)),
+           let stripCapacity = WavefrontBuffers.stripCapacity(
+               width: Int(frameUniforms.width), paths: wfBufs.maxPaths, shadows: wfBufs.maxShadowRays,
+               lights: Int(prepared.lightCount), shaped: prepared.lightShapes != nil) {
             let ownsBuffers = (sharedWavefrontBuffers == nil)
             var releasedOnError = false
             do {
                 try encodeWavefrontSample(
                     commandBuffer: commandBuffer,
                     wfPipes: wfPipes,
-                    wfBufs: wfBufs,
+                    wfBufs: wfBufs, maxPathsPerStrip: stripCapacity,
                     needs: needs,
                     prepared: prepared,
                     frameUniforms: frameUniforms,
@@ -2625,7 +2636,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     private func encodeWavefrontSample(
         commandBuffer: any MTLCommandBuffer,
         wfPipes: WavefrontPipelines,
-        wfBufs: WavefrontBuffers,
+        wfBufs: WavefrontBuffers, maxPathsPerStrip: Int,
         needs: TracingKernel.Needs,
         prepared: PreparedScene,
         frameUniforms: PTFrameUniforms,
@@ -2659,11 +2670,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let batch = max(1, sampleCount)
         let step = max(1, sampleStep)
 
-        // Bounce 0 traces shadow rays inline, so shadowQueue is only used on bounces >= 1 (<= 1-2 rays/active path).
+        // Bounce 0 traces shadow rays inline, so shadowQueue is only used on bounces >= 1.
         let isCalibrated = frameUniforms.passInfo.w != 0
-        // The most shadow rays that a path can add in one step: two for each light it looks at. A full queue would lose light.
-        let perPath = 2 * max(prepared.lightShapes == nil ? 1 : 4, min(ShaderConstants.maxLights, Int(prepared.lightCount)))
-        let maxPathsPerStrip = max(1, min(wfBufs.maxPaths, wfBufs.maxShadowRays / perPath))
         // Split sample batch into sub-batches if a single row * batch would overflow shadowQueue or path pool.
         let subBatchCap = max(1, min(batch, maxPathsPerStrip / max(1, width)))
         let maxRowsPerStrip = max(1, maxPathsPerStrip / max(1, width * subBatchCap))

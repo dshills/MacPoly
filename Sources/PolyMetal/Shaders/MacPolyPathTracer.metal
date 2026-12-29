@@ -1273,6 +1273,10 @@ inline float3 ptSurfaceFresnel(float vh, float3 color, float metallic, float ior
     return mix(float3(dielectric), ptFresnelSchlick(vh, color), metallic);
 }
 
+inline bool ptClampedGloss(bool calibrated, float limit, float roughness, float transmission, uint masks) {
+    return calibrated && limit > 0.0f && roughness < 0.32f && transmission == 0.0f && (masks & 1u) == 0u;
+}
+
 // Limit only the individual indirect estimate. Scaling all components by
 // the same factor preserves hue, and leaves the path throughput untouched.
 inline float3 ptIndirect(float3 value, float limit, float survival) {
@@ -5824,10 +5828,11 @@ kernel void pathtrace_rows_kernel(
             if (kShapedLights) choice = ptChooseLights(lightExtra, lights, params.lightCount, sm.lightMask, units, worldP, N, bounce == 0u ? 8u : 4u,
                                                      params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
             uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
-            // On indirect bounces (bounce >= 1), importance-sample a single light proportional to its
-            // unshadowed irradiance estimate (Weighted Reservoir Sampling). 100% unbiased and cuts
-            // indirect shadow rays by N×.
-            bool singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u) && params.sampling.z == 0u;
+            // A rare light choice and a uniform panel draw can both put ordinary
+            // reflections above the indirect clamp. Keep the selected lights and
+            // pair each panel draw with a visible-normal draw on glossy surfaces.
+            bool clampedGloss = ptClampedGloss(calibrated, limit, roughness, transmission, params.hasAlphaMask);
+            bool singleIndirect = !clampedGloss && (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u) && params.sampling.z == 0u;
             uint chosenRound = 0u;
             float indirectLightWeight = 1.0f;
             if (singleIndirect) {
@@ -5910,7 +5915,7 @@ kernel void pathtrace_rows_kernel(
                 // Combine with the uniform emitter sample by the power heuristic.
                 float areaPDF = 0.0f;
                 bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
-                    roughness < (bounce == 0u ? 0.32f : 0.14f) &&
+                    roughness < (bounce == 0u || clampedGloss ? 0.32f : 0.14f) &&
                     mat.maps.closure.x == 0.0f && mat.maps.closure.z == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
                     all(sheenColor == float3(0.0f));
                 float3 L;
@@ -8359,6 +8364,7 @@ kernel void wf_shade(
     bool hasNextShadowCheck = false;
     uint maxRounds = 0u;
     bool singleIndirect = false;
+    bool clampedGloss = false;
     uint chosenRound = 0u;
     float indirectLightWeight = 1.0f;
     PTLightChoice choice;
@@ -8702,7 +8708,8 @@ kernel void wf_shade(
                                         bounce == 0u ? 8u : 4u, params.lightCount > lightExtra[3] ? rngNextFloat(rng) : 0.0f);
             }
             uint rounds = kShapedLights && choice.some ? choice.count : params.lightCount;
-            singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u);
+            clampedGloss = ptClampedGloss(calibrated, limit, roughness, transmission, params.hasAlphaMask);
+            singleIndirect = !clampedGloss && (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u);
             if (singleIndirect) {
                 float wArr[16];
                 float totalW = 0.0f;
@@ -8792,7 +8799,7 @@ kernel void wf_shade(
                 if (intensity > 0.0f) {
                     float areaPDF = 0.0f;
                     bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
-                        roughness < (bounce == 0u ? 0.32f : 0.14f) &&
+                        roughness < (bounce == 0u || clampedGloss ? 0.32f : 0.14f) &&
                         aniso == 0.0f && fiberRough == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                     float3 L = float3(0.0f, 1.0f, 0.0f);
                     float attenuation = 1.0f;

@@ -27,6 +27,19 @@ func rampFilmProfile() throws -> FilmColorConfiguration {
 }
 
 final class PathTraceTileTests: XCTestCase {
+    func testShadowQueueMustFitAWholeWavefrontRow() {
+        func capacity(_ width: Int, lights: Int = 16, shaped: Bool = false) -> Int? {
+            MetalPathTracer.WavefrontBuffers.stripCapacity(
+                width: width, paths: 32_768, shadows: 131_072, lights: lights, shaped: shaped)
+        }
+        XCTAssertEqual(capacity(4096), 4096)
+        XCTAssertNil(capacity(4097))
+        XCTAssertNil(capacity(8192))
+        XCTAssertEqual(capacity(8192, lights: 8), 8192)
+        XCTAssertEqual(capacity(8192, lights: 1, shaped: true), 16_384)
+        XCTAssertNil(capacity(32_769, lights: 1))
+    }
+
     func testPNGReadbackMatchesCompleteTilesAndRestoresAllPlanes() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires hardware Metal ray tracing.")
@@ -428,8 +441,8 @@ final class PathTraceTileTests: XCTestCase {
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
         // Seed stale Metal tiles from before the coincident shadow and embedded panel corrections.
-        let (old, new) = cpu ? ("v5", "v6") : ("v16", "v17")
-        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v24", "v25")
+        let (old, new) = cpu ? ("v5", "v6") : ("v17", "v18")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v25", "v26")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [
