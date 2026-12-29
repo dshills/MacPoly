@@ -129,6 +129,9 @@ extension BlendProject {
                 let ref = try r.pointer("data")
                 if meshes[ref] == nil {
                     let block = try a.target(ref,scope:-1)
+                    if block.code == "ID", let reason = try a.record(block).linkedMeshRefusal(owner:label) {
+                        throw ExchangeError.invalidInput(reason)
+                    }
                     try BlendLimits.check(block.code == "ME","Missing mesh for \(label).")
                     let source = try a.record(block)
                     let (handle,slots) = try source.mesh(materials:materials,cornersLeft:&cornersLeft)

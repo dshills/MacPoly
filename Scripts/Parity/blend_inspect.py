@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from keyboard import ROOT, build_probe
+from blend_shared_slots import geometry_warning
 
 
 def require(ok, message):
@@ -129,6 +130,16 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     require("tools.run" in python("no-tools", allow=False), "Missing conversion permission refusal")
     require(not any(work.rglob("*.macpoly")), "Conversion refusal created a package")
 
+    if source.stem == "LinkedMesh":
+        # Loss approval and folder access cannot provide a local mesh.
+        call(probe, source, targets["Native"], code=1)
+        call(cli, "blend", "convert", source, targets["CLI"], *flags, code=3)
+        blocked, = mcp(cli, call, ("convert_blend", dict(settings, acceptLosses=True)))
+        require(blocked["isError"] and geometry_warning(source.stem) in blocked["content"][0]["text"], blocked)
+        python("blocked")
+        require(not any(work.rglob("*.macpoly")), "Created a package for an unavailable mesh")
+        return dict(refused=list(targets), offlineRefused=True, previewRefused=True)
+
     native = json.loads(call(probe, source, targets["Native"]))
     require(native["inspection"] == inspection and native["folderCancel"] == "unchanged"
             and Path(native["destination"]) == targets["Native"], "Native review, folder Cancel or destination differed")
@@ -141,7 +152,12 @@ with macpoly.script("Convert linked materials", needs=["tools.run"]) as scene:
     measurements = {}
     for name, package in targets.items():
         call(cli, "validate", package, "--json")
-        measurements[name] = check_package(package, source.stem == "Hidden")
+        if source.stem == "LinkedObject":
+            objects = json.loads((package / "scene.json").read_text())["objects"]
+            require(len(objects) == 1 and objects[0]["name"] == "Anchor" and objects[0]["meshID"], objects)
+            measurements[name] = dict(objects=["Anchor"])
+        else:
+            measurements[name] = check_package(package, source.stem == "Hidden")
 
     def fingerprints():
         return {p.relative_to(work): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -167,10 +183,11 @@ def run(derived, blender, work):
     shared = work / "Shared"
     shared.mkdir()
     result = check_fixture(cli, probe, blender, shared, "Library")
-    for mode in ("Hidden", "Panel"):
+    for mode in ("Hidden", "Panel", "LinkedObject", "LinkedMesh"):
         case = work / mode
         case.mkdir()
-        (case / "Palette.blend").write_bytes((shared / "Palette.blend").read_bytes())
+        if mode in ("Hidden", "Panel"):
+            (case / "Palette.blend").write_bytes((shared / "Palette.blend").read_bytes())
         result[mode.lower()] = check_fixture(cli, probe, blender, case, mode)
     return result
 
@@ -198,12 +215,15 @@ def check_fixture(cli, probe, blender, work, mode):
     inventory = json.loads(call(cli, "blend", "inspect", source))
     require(inventory["sourceSHA256"] == hashlib.sha256(original).hexdigest(), "CLI inspected another fixture")
     losses = inventory["conversionLosses"]
-    if mode == "Hidden":
-        linked_names = ("Green",)
+    if mode in ("LinkedObject", "LinkedMesh"):
+        linked_ids = ("OBRemotePanel",) if mode == "LinkedObject" else ("MERemoteShape",)
+        require(len(losses) == 2 and geometry_warning(mode) in losses, losses)
+    elif mode == "Hidden":
+        linked_ids = ("MAGreen",)
         require(len(losses) == 2 and any(line.startswith("Mesh Mask ") and "hidden" in line
                                           and 'slot 1 (DATA) “Green”' in line for line in losses), losses)
     else:
-        linked_names = ("Green", "Border")
+        linked_ids = ("MAGreen", "MABorder")
         if mode == "Panel":
             require(len(losses) == 5 and any(line.startswith("Mesh Tile has custom split normals.") for line in losses)
                     and any("Object transform actions" in line for line in losses), losses)
@@ -229,7 +249,7 @@ def check_fixture(cli, probe, blender, work, mode):
         text = json.loads(call(probe, source))["inspection"]
         warning_text, separator, resources = text.partition("\n\n")
         require(separator and warning_text.splitlines() == losses, ("Different native review", text[:1400]))
-        require(all(f"MA{name}  ·  ID  (linked)" in resources for name in linked_names),
+        require(all(f"{name}  ·  ID  (linked)" in resources for name in linked_ids),
                 "Missing linked resource rows")
         require(before == files() and original == source.read_bytes() and library == palette.read_bytes(),
                 "Inspection modified a project or wrote a copy")

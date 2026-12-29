@@ -67,6 +67,50 @@ final class BlendProjectTests: XCTestCase {
         XCTAssertTrue(try BlendProject(source:source,data:bytes).inventory.conversionLosses.isEmpty)
     }
 
+    func testLinkedObjectIsOmittedButLinkedMeshBlocksConversion() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        doc.objects = [cube.id:cube]
+        doc.objectOrder = [cube.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [cube.id]
+        doc.renderSettings.activeCameraID = nil
+        let source = URL(fileURLWithPath:"Linked.blend")
+        let plan = BlendSavePlan(doc)
+        let writer = BlendWriter(plan:plan)
+        // ID references deliberately lack a readable library descriptor. They
+        // still tell us the object or mesh name, never the object's subtype.
+        let objectID = 9_200_001, meshID = 9_200_002
+        try writer.block("ID","ID",objectID,["name":.str("OBRemote"),"lib":.i(42)])
+        try writer.block("ID","ID",meshID,["name":.str("MEPanel"),"lib":.i(42)])
+        var bytes = try writer.encode()
+        let linked = try BlendProject(source:source,data:bytes)
+        let losses = linked.inventory.conversionLosses
+        XCTAssertTrue(losses.contains { $0.hasPrefix("Linked object “Remote” stays in Blender") })
+        XCTAssertFalse(losses.contains { $0.contains("linked mesh") || $0.contains("has custom split normals") })
+        XCTAssertThrowsError(try linked.convert())
+        let copy = try linked.convert(acceptLosses:true)
+        XCTAssertEqual(copy.objects.values.map(\.name),[cube.name])
+        XCTAssertEqual(copy.meshes.count,1)
+
+        // A local user directly referencing the mesh stub cannot be converted.
+        let archive = linked.archive
+        let block = try archive.target(UInt64(XCTUnwrap(plan.addresses[cube.id])),scope:-1)
+        let offset = try archive.record(block).field("data",size:8)
+        var address = Data()
+        address.blendInt(meshID,8)
+        bytes.replaceSubrange(offset..<(offset+8),with:address)
+        let unavailable = try BlendProject(source:source,data:bytes)
+        let reason = try XCTUnwrap(unavailable.inventory.conversionLosses.first { $0.contains("linked mesh") })
+        XCTAssertTrue(reason.hasPrefix("Object “\(cube.name)” uses linked mesh “Panel”."))
+        XCTAssertTrue(reason.contains("Make the mesh local in Blender first."))
+        for root in [nil,source.deletingLastPathComponent()] {
+            XCTAssertThrowsError(try unavailable.convert(acceptLosses:true,libraryRoot:root)) { error in
+                guard case ExchangeError.invalidInput(let detail, _) = error else { return XCTFail("Expected missing mesh refusal") }
+                XCTAssertEqual(detail,reason)
+            }
+        }
+    }
+
     func testUnsupportedVersionAndArchitecture() throws {
         try rejected(Data("BLENDER-v410".utf8),contains:"Unsupported Blender version")
         try rejected(Data("BLENDER17-01v0600".utf8),contains:"Unsupported Blender version")

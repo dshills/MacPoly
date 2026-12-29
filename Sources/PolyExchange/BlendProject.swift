@@ -106,6 +106,11 @@ public struct BlendProject {
                     excludedMaterials[block.address] = String(name.dropFirst(2))
                 }
                 if linked || type == "Library" { losses.insert("Links remain external. Slot warnings assume no library access. An authorized root can copy direct armature rest data and static material values.") }
+                if linked, !overrides, name.hasPrefix("OB"), type == "ID" || type == "Object" {
+                    // An OB stub does not reveal whether the source is a mesh,
+                    // an armature or another object. Never infer its contents.
+                    losses.insert("Linked object \(id.linkedLabel(name)) stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data.")
+                }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
                 case "bAction": losses.insert("Object transform actions share one timeline. Animated parent offsets become editable empties. Euler, fixed-axis angle and quaternion curves become sampled shortest-arc keys. A single full-strength Hold strip per object and seamless repeats including partial cycles become timed keys. One actor with Nothing strips keeps its compatible NLA layers. Bake unsupported strips, actions and drivers before conversion. Unassigned actions stay in Blender.")
@@ -228,7 +233,17 @@ public struct BlendProject {
         }
         // The material blocks and enabled rig modifiers may follow their users.
         for (ref,users) in meshUsers {
-            guard let block = try? a.target(ref,scope:-1), block.code == "ME" else { continue }
+            guard let block = try? a.target(ref,scope:-1) else { continue }
+            if block.code == "ID" {
+                let stub = try a.record(block)
+                for scope in users {
+                    if let owner = owners[scope], let reason = try stub.linkedMeshRefusal(owner:String(owner.dropFirst(2))) {
+                        losses.insert(reason)
+                    }
+                }
+                continue
+            }
+            guard block.code == "ME" else { continue }
             let mesh = try a.record(block)
             guard mesh.layout.name == "Mesh" else { continue }
             let name = String(try mesh.nested("id").string("name").dropFirst(2))
@@ -350,6 +365,25 @@ public struct BlendProject {
         var result = copy.inventory
         result.remappedPaths = remap?.edits.map(\.path)
         return result
+    }
+}
+
+extension BlendRecord {
+    // Use the library ID stored in this archive, never the external path or
+    // file. A missing library descriptor should not prevent source review.
+    fileprivate func linkedLabel(_ id:String) -> String {
+        let label = "“\(id.dropFirst(2))”"
+        guard let block = try? archive.target(pointer("lib"),scope:-1), block.code == "LI",
+              let name = try? archive.record(block).nested("id").string("name"),
+              name.hasPrefix("LI"), name.count > 2 else { return label }
+        return label + " from “\(name.dropFirst(2))”"
+    }
+
+    func linkedMeshRefusal(owner:String) throws -> String? {
+        guard layout.name == "ID" else { return nil }
+        let name = try string("name")
+        guard name.hasPrefix("ME") else { return nil }
+        return "Object “\(owner)” uses linked mesh \(linkedLabel(name)). Conversion cannot import linked meshes, even with library access. Make the mesh local in Blender first."
     }
 }
 

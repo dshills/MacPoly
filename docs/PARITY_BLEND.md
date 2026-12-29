@@ -4,6 +4,17 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
+## Linked objects and meshes
+
+[Inspect the Blender project](PARITY_BLEND_INSPECT.md) before converting. The native review, CLI, MCP and Python read link names from the source file without opening the referenced library. A library folder grant covers direct armature rest data and supported static material values. It does not import linked geometry.
+
+| What Blender links | What happens on conversion |
+| --- | --- |
+| An entire object | The review names the object and its library when available. Linked geometry and any custom normals stay in Blender. With other local content, an approved conversion can succeed without the linked object. A linked armature can supply rest data with a folder grant. |
+| Mesh data used by a local object | The review names the local user and linked mesh. Conversion stops even with loss approval and a folder grant. Make the mesh local in Blender and inspect the new file before converting again. |
+
+An external object reference can identify the object without revealing its type, mesh name or normal data. A warning about possible omitted geometry does not mean inspection found custom normals inside the library.
+
 ## Custom split normals
 
 When Blender 5.3 stores custom split normals on a mesh, the [inspection and conversion routes](PARITY_BLEND_INSPECT.md) now name that mesh once, even if several objects share it. Conversion needs loss approval. MacPoly recalculates shading normals from the geometry, smooth faces and sharp edges. Keep the original Blender file to preserve artist-authored corner directions. A UV layer named `custom_normal` does not trigger the warning.

@@ -69,3 +69,12 @@ The conversion check requires all four routes to refuse a missing requested libr
 The probe repeats inspection, refusal and conversion on a second fixture. Both objects override the DATA default on mesh Mask. Inspection should warn once about the hidden Green in slot 1. All four routes must keep the two Green materials distinct. Left uses the local value (0.125, 0.25, 0.875, 1), Right has an explicit empty override and the underlying mesh uses the authorized library value (0.125, 0.5, 0.25, 1). The [shared-slot probe](PARITY_BLEND.md#editing-a-shared-material-after-export) separately switches Left to DATA in Blender and reopens the saved edit.
 
 The animated panel combines the six shared slots with [custom split normals](PARITY_BLEND.md#custom-split-normals). The four routes must agree on all five warnings, including one for the shared Tile mesh and one for animation. The test repeats the offline library, approval and overwrite refusals and checks all twelve material bindings after conversion. A separate headless Blender check measures the change in shading normals and samples the motion before and after a material edit.
+
+### Linked geometry
+
+The [linked geometry cases](PARITY_BLEND.md#linked-objects-and-meshes) use a local cube called Anchor and an external triangle with three custom corner normals. Blender 5.3 authors and reopens the original scenes before the conversion checks. The probe compares online and offline inventories and checks that refusal leaves no destination.
+
+- In `LinkedObject.blend`, the source names RemotePanel from Palette.blend. With approval, the converted package contains only Anchor. This holds with and without library access.
+- In `LinkedMesh.blend`, the local object LocalPanel uses RemoteShape from Palette.blend. Approval and library access still leave conversion blocked. The message directs the user to make the mesh local in Blender.
+
+The shared-slot probe checks the source IDs and CLI outcomes independently. The controller probe repeats both inspections and checks the same approval decisions through the native controller, CLI, MCP and Python.

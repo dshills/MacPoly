@@ -65,6 +65,40 @@ def blender(mode, root):
                     faceSlots=[p.material_index for p in a.data.polygons])
 
     check(bpy.app.version[:2] == (5, 3), bpy.app.version_string)
+    if mode in ("LinkedObject", "LinkedMesh"):
+        # The scene file only stores the link. Inspect the actual Blender
+        # source separately to establish what the unresolved ID represents.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        mesh = bpy.data.meshes.new("RemoteShape")
+        mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+        mesh.polygons[0].use_smooth = True
+        mesh.normals_split_custom_set([(0, .6, .8)] * 3)
+        remote = bpy.data.objects.new("RemotePanel", mesh)
+        palette = root / "Palette.blend"
+        bpy.data.libraries.write(str(palette), {remote}, fake_user=True)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        anchor = bpy.context.object
+        anchor.name, anchor.data.name = "Anchor", "LocalShape"
+        whole = mode == "LinkedObject"
+        with bpy.data.libraries.load(str(palette), link=True) as (_, imported):
+            if whole:
+                imported.objects = ["RemotePanel"]
+            else:
+                imported.meshes = ["RemoteShape"]
+        obj = imported.objects[0] if whole else bpy.data.objects.new("LocalPanel", imported.meshes[0])
+        bpy.context.scene.collection.objects.link(obj)
+        save(mode)
+        scene = load(mode)
+        name = "RemotePanel" if whole else "LocalPanel"
+        check(sorted(scene.objects.keys()) == ["Anchor", name], "wrong source objects")
+        obj = scene.objects[name]
+        check(bool(obj.library) == whole and obj.data.library and obj.data.name == "RemoteShape", "wrong link type")
+        check(obj.data.has_custom_normals and len(obj.data.corner_normals) == 3 and
+              all(math.dist(n.vector, (0, .6, .8)) < 5e-5 for n in obj.data.corner_normals), "wrong library normals")
+        check(not scene.objects["Anchor"].data.library, "unexpected library for local mesh")
+        (root / (mode + ".json")).write_text(json.dumps(dict(object=name, mesh=obj.data.name, linkedObject=whole)))
+        return
     if mode == "Collision":
         # The same ID name in two archives and locally denotes three materials.
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -505,6 +539,52 @@ def check_library(reference, native, root):
                 offlineInventoryMatched=True, nativeAssignmentsMatched=True, authorized=authorized, hidden=hidden, panel=panel)
 
 
+def geometry_warning(mode):
+    if mode == "LinkedObject":
+        return ("Linked object “RemotePanel” from “Palette.blend” stays in Blender, including any geometry "
+                "and custom normals. If it is an armature, library access can copy its rest data.")
+    return ("Object “LocalPanel” uses linked mesh “RemoteShape” from “Palette.blend”. "
+            "Conversion cannot import linked meshes, even with library access. Make the mesh local in Blender first.")
+
+
+def check_geometry(reference, native, root):
+    results = {}
+    for mode in ("LinkedObject", "LinkedMesh"):
+        folder = root / mode
+        folder.mkdir()
+        expected = reference(mode, folder)
+        source, library = folder / (mode + ".blend"), folder / "Palette.blend"
+        source_bytes, library_bytes = source.read_bytes(), library.read_bytes()
+        inventory = json.loads(native("inspect", source))
+        losses = inventory["conversionLosses"]
+        check(len(losses) == 2 and geometry_warning(mode) in losses, losses)
+        linked = [r["id"] for r in inventory["resources"] if r["linked"]]
+        name = "OB" + expected["object"] if expected["linkedObject"] else "ME" + expected["mesh"]
+        check(linked == [name], linked)
+        package = folder / "Declined.macpoly"
+        native("convert", source, package, code=4)
+        check(not package.exists(), "published an unapproved linked scene")
+        for grant in (True, False):
+            if not grant:
+                offline = library.rename(folder / "Palette.offline")
+                check(json.loads(native("inspect", source)) == inventory, "inspection relied on a library")
+            package = folder / ("Authorized.macpoly" if grant else "Offline.macpoly")
+            options = ("--library-root", folder) if grant else ()
+            if expected["linkedObject"]:
+                read = json.loads(native("convert", source, package, "--accept-losses", *options))
+                check(read == inventory, "inventory changed after conversion")
+                objects = json.loads((package / "scene.json").read_text())["objects"]
+                check(len(objects) == 1 and objects[0]["name"] == "Anchor" and objects[0]["meshID"], objects)
+            else:
+                native("convert", source, package, "--accept-losses", *options, code=3)
+                check(not package.exists(), "published a broken linked mesh")
+        check(source.read_bytes() == source_bytes and offline.read_bytes() == library_bytes and not library.exists(),
+              "linked inputs changed")
+        results[mode] = dict(source=expected, losses=losses, offlineInventoryMatched=True,
+                             convertedObjects=["Anchor"] if expected["linkedObject"] else None)
+    return results
+
+
 def main():
     script = Path(__file__).resolve()
     parser = argparse.ArgumentParser()
@@ -523,11 +603,11 @@ def main():
                 raise RuntimeError(f"{command} returned {result.returncode}\n{result.stdout[-1200:]}\n{result.stderr[-1000:]}")
             return result.stdout
 
-        def reference(mode):
+        def reference(mode, folder=root):
             run(args.blender, "-b", "--factory-startup", "--disable-autoexec", "--offline-mode", "-t", "1",
-                "--python-exit-code", "1", "--python", script, "--", mode, root,
+                "--python-exit-code", "1", "--python", script, "--", mode, folder,
                 env=dict(os.environ, **profile, BLENDER_USER_RESOURCES=str(root / "resources"), OMP_NUM_THREADS="1"))
-            return json.loads((root / (mode + ".json")).read_text())
+            return json.loads((folder / (mode + ".json")).read_text())
 
         def native(*arguments, code=0):
             return run(args.cli.resolve(), "blend", *arguments, env=dict(profile, PATH="/nonexistent"), code=code)
@@ -577,7 +657,7 @@ def main():
                                        Right=[["DATA", paint or "Enamel"], ["OBJECT", "Trim"]]), links)
             check(copy[stage] == links[stage], copy)
         report = dict(version=baseline["version"], build=baseline["build"], results=results,
-                      library=check_library(reference, native, root),
+                      library=check_library(reference, native, root), geometry=check_geometry(reference, native, root),
                       linkChanges=dict(source=links, returned=copy, losses=losses, refusedWithoutApproval=False),
                       cliSHA256=hashlib.sha256(args.cli.read_bytes()).hexdigest(),
                       refusedWithoutApproval=True, conversionLosses=read["conversionLosses"], saveLosses=write["losses"])
