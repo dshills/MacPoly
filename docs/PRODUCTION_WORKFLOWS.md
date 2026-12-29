@@ -2,6 +2,31 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## Release launch and the Mira triangle control
+
+The Release CLI at `ac85e2247` strips local symbols after writing its dSYM and before code signing. The built executable shrank from 91,541,184 to 64,508,160 bytes. The executable and dSYM UUIDs matched. In 12 counterbalanced pairs of newly ad-hoc signed copies, every first `--version` launch improved. The paired median saving was 143 ms. Warm results depended on order. In the five-project comparison, all 100 raster exports, 36 additional Mira launches and five traced frames matched. Typical render times moved in both directions.
+
+When packaging a Release app, [the staging helper](../Scripts/compile_shaders.py) looks for a matching Metal compiler and linker. It checks the staged source against the checkout and the complete embedded literal in both binaries before compiling Metal 2.4 with safe math. Missing tools leave runtime compilation available. A stale source, unexpected library or compiler error stops staging. The loader at `ee0ead0f8` now checks for all seven previously omitted fixed kernels before selecting a library.
+
+The table shows medians in milliseconds for four trials per method per device. The order was offline, runtime, runtime, offline, repeated twice. Each trial used a warmed device and fresh function names. Times exclude offline compilation. Combined medians use the sum from each trial. The M4 renamed the fixed entry points as well as the mesh and surface functions. The mini used its retained instrumented code, renamed only mesh and surface functions and omitted the four stage pipelines. Compare methods within each device.
+
+| Device | Shader source | Library | Ordinary pipelines | Combined |
+| --- | --- | ---: | ---: | ---: |
+| M4 Pro | Runtime | 604 | 1522 | 2114 |
+| M4 Pro | Precompiled | 48 | 1502 | 1550 |
+| M1 mini | Runtime | 734 | 2080 | 2814 |
+| M1 mini | Precompiled | 0.19 | 2060 | 2060 |
+
+These numbers isolate setup. They do not establish an end-to-end preview improvement. The mini's first instrumented precompiled launch took 14.4 seconds, with uncontrolled caches. Its later 12 launches had a 342 ms median compared with an earlier runtime median of 344 ms. One of 13 PNGs differed by one level across five pixels. The mini did not receive the new executable.
+
+A disposable copy of the M4 Release app at `ee0ead0f8` passed strict local signature verification after staging and re-signing. A probe given the app bundle confirmed the precompiled library and 30 exact Mira renders. The bundled helper matched all 20 exports across five projects. Its library origin was not separately instrumented. The standalone CLI `541bf4a56fe4` matched 19 of 20 raster images, all 24 additional Mira trials and five four-sample traced images. The outlier differed only at (602,149) and (601,151), with peak channel change 22. Both pixels exactly matched the triangle control below.
+
+### Why the normal-width change stays experimental
+
+For the orthographic Mira wrist shot, software coverage at 1/256-pixel precision placed all 149 intermittent raw-width pixels and all 1218 changed finished pixels within 2 × 2 groups touching a face's adjacent indexed triangle. This supports sensitivity to how the GPU groups neighboring fragments. It does not prove the compiler's implementation.
+
+The new triangle control reconstructs adjacent normals on the current triangle's interpolation plane. It reproduced its own M4 image 200 times but failed the stock comparison at 1218 pixels, with peak change 54. The ordinary diagnostic yielded 80 identical normal images and two width outliers in 80 images. On the mini, two otherwise inert discard conditions each produced the same repeatable image in 97 launches, changing 1354 stock pixels. Production keeps the original shading and exact references.
+
 ## Stage startup and Mira shading investigation
 
 The local renderer at `9505b80cc` compiles the ordinary scene shaders first for offscreen use. A viewport requests stage lighting in its background preparation, including when a thumbnail has populated the catalog already. The viewport checks readiness without waiting for the stage lock. An initial viewport load submits both sets concurrently. Subsequent callers share the resulting pipeline objects.
@@ -439,6 +464,8 @@ python3 -B Scripts/Parity/workflow_startup.py --reference "$out/verified-panel" 
 
 Use a previously verified full replay folder with all five projects and `replay.json` for the reference. The analyzer compares all drafts to the first baseline draft for each project and each refinement to its saved replay anchor. Supply pairs in baseline then candidate order even when the candidate ran first. For the two built-in projects alone, add `--scene CinematicWatchMacro --scene MidCenturyLounge`. The report gives milliseconds and retains outliers.
 
+An RGBA mismatch writes a per-launch `mismatch.json` and the benchmark finishes the other scheduled scenes. It then writes `mismatches.json`, exits with failure and withholds `launch.json`. Changed shots and invalid receipts still stop immediately.
+
 For Release launch timing, first capture a reference set with a known-good CLI. The scene directories under pass `1` should contain `open.png` and `result.json` from a verified render with the same camera, document, clip, frame, size and sample count. Use a previously reviewed set as the initial reference. Keep the same framed Mira package in every pass. The tool never blesses a new baseline automatically.
 
 ```sh
@@ -472,6 +499,12 @@ For the derivative control use a fresh output folder and the same verified refer
 
 ```sh
 "$out/planes" "$out/framed/Source.macpoly" "$out/shading-run" "$rgba" 200 --shading
+```
+
+Run the isolated triangle control on the same unperturbed orthographic Mira fixture. It writes `stock` and `triangle` as raw 768 × 432 RGBA8 and retains differing repeats. The command fails on reference drift even if every repeat agrees.
+
+```sh
+"$out/planes" "$out/framed/Source.macpoly" "$out/triangle-run" "$rgba" 200 --triangle
 ```
 
 For the Blender numeric controls, create only disposable conversion files and record the explicit lighting and material losses.
