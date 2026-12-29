@@ -5,6 +5,35 @@ import PolyGeometry
 import XCTest
 
 final class BlendSaveTests: XCTestCase {
+    func testScalarGraphDoesNotReplacePrincipledTermsWithClosureDefaults() throws {
+        let bytes = try BlendWriter(plan:.init(DocumentSnapshot.makeDefault())).encode()
+        let archive = try BlendArchive(bytes)
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "MA" })
+        var base = try BlendSurfaceRecord(archive.record(block))
+        base.material.roughnessFactor = 0.25
+        base.material.metallicFactor = 0.875
+        base.material.clearcoatFactor = 0.5
+        let graph = ShaderNodeGraph(name:"Roughness group")
+        var plain = base
+        plain.retainGroupIfEquivalent(graph)
+        XCTAssertEqual(plain.material.shaderGraph,graph)
+        XCTAssertEqual(plain.losses,base.losses)
+
+        for key in [\MaterialResource.transmissionFactor, \.ior, \.anisotropy, \.subsurfaceFactor] {
+            var extended = base
+            extended.material[keyPath:key] = key == \.ior ? 1.75 : 0.75
+            let expected = extended.material
+            extended.retainGroupIfEquivalent(graph)
+            XCTAssertEqual(extended.material,expected)
+            XCTAssertEqual(extended.losses.count,base.losses.count + 1)
+        }
+        var glowing = base
+        glowing.material.emissiveFactor = [0.25,0,0]
+        glowing.retainGroupIfEquivalent(graph)
+        XCTAssertNil(glowing.material.shaderGraph)
+        XCTAssertTrue(glowing.losses.contains { $0.contains("Scalar groups become constant") })
+    }
+
     func testSkinLossIsSpecificToProfiles() {
         var mat = MaterialResource(name: "Surface")
         let plain = BlendSurface.losses(mat)

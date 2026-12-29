@@ -29,6 +29,19 @@ with macpoly.script("Check linked materials", needs=["tools.run"]) as scene:
         print(warning)
 ```
 
+## Principled materials with scalar groups
+
+Use **File → Inspect Blender Project… → Convert to MacPoly…**, MCP `convert_blend` or Python `scene.tools.convert_blend`. Review the material warnings before accepting losses. A static Value node inside a reusable group can drive Roughness, Metallic or Alpha. An ordinary brass surface keeps that group editable. The Principled Alpha input controls coverage independently of the color swatch's alpha.
+
+A four-input material graph would reset a nondefault IOR, transmission, emission, anisotropy or subsurface weight. In those cases the warning names the material and conversion copies the group's scalar into the editable material instead. Muted or animated groups and mismatched group outputs stay in Blender. Unsupported linked inputs such as a driven IOR are reported separately.
+
+The following CPU check creates and reopens nine materials in Blender, compares five sets of constant inputs against exact values, and checks the warnings, approval gate and saved packages through the CLI, MCP and Python. It does not render the materials.
+
+```sh
+python3 -B Scripts/Parity/production_material.py \
+  --products .build/DerivedData/Build/Products/Debug --output .build/principled.json
+```
+
 ## Scene Time Stretching
 
 In **File → Inspect Blender Project…**, MCP `inspect_blend` or Python `scene.tools.inspect_blend`, look for the scene name and Blender’s **Old** and **New** settings in the conversion losses. The inspection controls still show the original key times for source-copy edits. The conversion routes below use the same timing rules after approval.
