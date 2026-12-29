@@ -72,3 +72,37 @@ done
 ```
 
 See the [calibrated reflection and camera follow-up](PARITY_GGX.md) for the subsequent estimator and checkpoint changes.
+
+## Checking the saved Solstice scene independently
+
+Use a new output directory for each command. The saved export reads the tracked package, verifies its semantic hash against [Calibrated.json](milestones/Calibrated.json) and writes the evaluated camera, lights, geometry and materials. Authoring a fresh scene can change bevel geometry. Keep the archived convergence inputs separate.
+
+```sh
+py=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+cli=.build/DerivedData/Build/Products/Release/macpoly
+bash Scripts/Parity/solstice.sh .build/saved-solstice Release saved
+"$py" -B Scripts/Parity/studio_batches_tests.py
+"$py" -B Scripts/Parity/studio_partition.py "$cli" .build/solstice-metal
+"$py" -B Scripts/Parity/studio_partition.py "$cli" .build/solstice-cpu --engine cpu --half 1
+```
+
+The Metal check renders samples 0–127 and 128–255 separately, then all 256 together. Every linear RGB value in Combined, Direct, Indirect, Emission and Volume must agree with the mean of the two blocks within `1e-5 + 1e-5 × abs(mean)`. The check also requires opaque alpha, additive reconstruction, distinct blocks, complete float32 passes and zero retries or reused tiles. The fixed budget ends before Metal can adaptively stop individual pixels. The small CPU check exercises the same arithmetic with two samples. A shared error in lighting can survive all of these checks.
+
+### Why a black semicircle deserves investigation
+
+The blue-green arch above the right plant consists of two meshes, Vault and Alcove. Their front faces share material, outward normal and depth at z = −4.375 m. An independent ray from pixel (620, 150) intersects both faces at the same distance. A ray through (620, 100) hits only Vault at the front. Both patches face the studio lights.
+
+The check compares the lower patch `[585,650) × [135,190)` to the upper patch `[585,650) × [72,107)`, with coordinates from the top left. Every lower mean RGB channel must retain more than half the corresponding upper channel. This catches the black semicircle even if the sample blocks agree. It leaves every pixel in the full-frame error calculation.
+
+| Control at 800 × 560 | Lower mean linear RGB | Black pixels of 3,575 |
+| --- | --- | ---: |
+| Cycles CPU, original depths | 0, 0, 0 | 3,575 |
+| Cycles CPU, Vault 1 mm closer | 0.1005, 0.3422, 0.3093 | 0 |
+| Cycles CPU, Vault 1 mm farther | 0.1005, 0.3421, 0.3092 | 0 |
+| MacPoly Release Metal, original depths | 0.1012, 0.3434, 0.3095 | 0 |
+
+The comparison used MacPoly `480fcdabd` and Blender 5.3.0. For the three controls, use a scratch copy of the studio reconstruction with Cycles on CPU, 32 samples, seed 2201 and eight bounces. Change only the Z coordinate of each Vault point in separate copies of the exported JSON by 0, +0.001 or −0.001 m. A separate direct-light test retained the black patch after removing custom normals. Disabling shadow casting on both overlapping objects restored illumination. The evidence points to mutual shadowing at coincident depths. Recreating the blackout in MacPoly would give the wrong lighting.
+
+The first Cycles Metal attempt stopped during a GPU recovery. Two fresh 256-sample Cycles CPU frames with seeds 2201 and 2202 differed by 4.72% relative RMS, above the 0.5% convergence limit. Against their mean, the unfiltered 256-sample MacPoly Metal image measured 10.76% relative RMS, 0.90234 AgX SSIM and zero alpha disagreement. The cap, glass and shadow regions measured 10.97%, 10.97% and 4.03%. These figures are diagnostic only. The original reference files, masks and acceptance thresholds remain unchanged.
+
+One early MacPoly trial retried a tile and was rejected. Two subsequent clean runs produced identical whole-frame EXRs. The maximum absolute Combined difference between split and whole was 0.00001049 for Metal and 0.000000954 for the two-sample CPU check.

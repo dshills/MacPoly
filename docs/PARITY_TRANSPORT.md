@@ -432,3 +432,30 @@ All 24 full-frame repeats matched, covering 124,416,000 decoded pixels. All eigh
 | P10 Solstice | 1.17 s (0.96–1.19) | 3.66 s (3.58–3.94) |
 
 The later CPU display-plane change is covered by the focused Debug checks above. These Metal measurements were taken before that change. Exact repetition tests stability within a renderer and device. The four production frames do not have matched Cycles references.
+
+#### Hypercar repeat investigation at `480fcdabd`
+
+The two M1 Macs exposed variation that the M4 Pro checks missed. All three used the same Release source. The M1 Pro and M4 Pro passed the crop and checkpoint checks at both sizes. These timings include process launch. The machines had different loads, so use the times as observations on each machine.
+
+| Metal GPU | Resolution | Median repeat time | Exact repeats |
+| --- | --- | ---: | ---: |
+| M1 mini | 1920 × 1080 | 4.02 s | 2 of 3 |
+| M1 Pro | 1920 × 1080 | 2.12 s | 1 of 3 |
+| M1 Pro | 3840 × 2160 | 7.63 s | 0 of 3 |
+| M4 Pro | 1920 × 1080 | 1.07 s | 3 of 3 |
+| M4 Pro | 3840 × 2160 | 3.08 s | 3 of 3 |
+
+The M1 Pro used ImageIO for RGBA decoding. The initial check stopped on a mismatch. A separate diagnostic run recorded all six repeats and retained each failure. One or two pixels changed per failing frame. Maximum channel differences reached 4 levels at 1080p and 6 at 4K. The updated [driver](../Scripts/Parity/production_frames.py) still stops at the first mismatch, saving the change count, largest channel difference, inclusive bounds and up to eight decoded RGBA pairs in a `*-diff.json` file.
+
+Both M1 machines changed pixel (1212, 295) at 1080p. On the mini, twelve fresh launches per single-sample index isolated the difference to index 2. Five gave opaque black and seven gave (57, 59, 64, 255). The other three indices were stable. On the M1 Pro, ten four-sample EXR launches split evenly into two groups. Only that pixel varied. Its normal, position and linear lighting passes changed before display conversion. Twelve single-sample M4 Pro launches were identical across every EXR channel.
+
+To isolate that pixel, render fresh crops without checkpoints and inspect (188, 39) from the top left. Compare floats before display conversion. Repeat without `--passes` and use PNG for the display check.
+
+```sh
+dir=$(mktemp -d "$PWD/.build/hypercar-tile.XXXXXX")
+for i in {1..12}; do
+  .build/DerivedData/Build/Products/Release/macpoly render-tiles Examples/HypercarStudioReveal.macpoly \
+    --engine metal --frame 0 --width 1920 --height 1080 --tile-size 256 --crop 1024,256,256,256 \
+    --spp 1 --sample-start 2 --bounces 4 --no-denoise --passes --output "$dir/$i.exr" --json > "$dir/$i.json"
+done
+```
