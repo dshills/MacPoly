@@ -81,12 +81,22 @@ final class OverlappingSurfacesTests: XCTestCase {
         try checkCrossing(device, split: true)
     }
 
-    private func checkCrossing(_ device: MTLDevice, split: Bool) throws {
-        // In the interior of both faces, one plane is at depth 2 and
+    func testSameSlotCrossingNearOneEdgeResolvesBothStartingFaces() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        try checkCrossing(device, split: false, nearEdge: true)
+    }
+
+    private func checkCrossing(_ device: MTLDevice, split: Bool, nearEdge: Bool = false) throws {
+        // Both faces cover the ray. One plane is at depth 2 and
         // the other is at 2 + x/16. The nearer face switches at x = 0.
+        // At y=0 the flat triangle's apex weight is 11/16384 (0.000671)
+        // in the near-edge case. The slanted face has weights near 1/3.
+        let h = 11.0 / 4096.0
         let vertices: [SIMD3<Double>] = [
             [0, 2, -2], [-1, -1, -1.9375], [1, -1, -2.0625],
-            [0, 3, -2], [-2, -2, -2], [2, -2, -2]
+            [0, nearEdge ? 4 - h : 3, -2], [-2, nearEdge ? -h : -2, -2], [2, nearEdge ? -h : -2, -2]
         ]
         let mesh = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [3, 3],
                                                faceVertexIndices: [0, 1, 2, 3, 4, 5], faceMaterialSlots: [0, split ? 1 : 0]).get().mesh
@@ -122,9 +132,24 @@ final class OverlappingSurfacesTests: XCTestCase {
             \(call)
         }
         """
+        // In a single slot both faces enter the ray. Supply the actual
+        // barycentrics for either initial primitive. The query still tests
+        // the other face against the acceleration structure.
+        let forceEither = """
+        {
+            hit.primitive_id = gid.y & 1u;
+            bool flatFace = hit.primitive_id == 1u;
+            float base = flatFace ? 1.0f - 11.0f / 16384.0f : 2.0f / 3.0f;
+            float dx = r.origin.x / (flatFace ? 2.0f : 1.0f);
+            hit.triangle_barycentric_coord = 0.5f * float2(base - dx, base + dx);
+            hit.distance = as_type<float>(as_type<uint>(2.0f) - (gid.x == 2u ? 1u : 0u));
+            \(call)
+        }
+        """
+        let forced = nearEdge ? forceEither : forceSloped
         let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: setup)
-            .replacingOccurrences(of: call, with: forceSloped)
-        XCTAssertTrue(source.contains(forceSloped))
+            .replacingOccurrences(of: call, with: forced)
+        XCTAssertTrue(source.contains(forced))
         let options = MTLCompileOptions()
         options.languageVersion = .version3_1
         options.mathMode = .safe
@@ -133,6 +158,18 @@ final class OverlappingSurfacesTests: XCTestCase {
         var result: PathTraceTile?
         _ = try tracer.renderTiles(packet: scene, settings: settings, plan: .init(width: 16, height: 16)) { result = $0 }
         let tile = try XCTUnwrap(result)
+        if nearEdge {
+            // At x=±2^-21 the exact depth gap is 2^-25, so both round to 2.
+            // Column 2 instead reports the seed one Float step closer.
+            for pixel in [0, 1, 2, 16, 17, 18] {
+                let column = pixel % 16
+                let flat = column == 0 || pixel == 18
+                let expected = flat ? SIMD3<Float>(0, 0, 1) : simd_normalize(SIMD3<Float>(1, 0, 16))
+                XCTAssertLessThan(simd_distance(tile.normal[pixel], SIMD4(expected, 1)), 0.001, "pixel \(pixel)")
+                XCTAssertEqual(tile.depth[pixel], column == 2 ? Float(2).nextDown : 2)
+            }
+            return
+        }
         XCTAssertEqual(tile.normal[0].z, 1, accuracy: 0.001)
         XCTAssertEqual(tile.normal[0].x, 0, accuracy: 0.001)
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)

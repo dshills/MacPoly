@@ -13,7 +13,7 @@ from verify import file_hash
 
 
 # Full-frame coordinates from the top left, followed by the zero-based sample index.
-SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1), (1631, 1552, 0), (3187, 159, 3))
+SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1), (1631, 1552, 0), (3187, 159, 3), (351, 1551, 1))
 WATCH = tuple((x, y, sample) for x, y in ((1967, 1324), (2023, 536)) for sample in range(4))
 COMPONENTS = {
     "RGBA": "Combined CryptoObject00 CryptoMaterial00",
@@ -96,6 +96,14 @@ def run(cli, out, repeats, watch=False, crossing=False, adjacent=False):
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     require(not any(row["changedBits"] for row in report["samples"]),
             f"Nonrepeatable passes, see {out / 'report.json'}")
+
+    if scene == "HypercarStudioReveal":
+        # Object and material are the same on both faces. The independently
+        # identified entry face has a different half-float normal from the exit.
+        fold = next(row["baselineBits"] for row in report["samples"]
+                    if (row["x"], row["y"], row["sampleStart"]) == (351, 1551, 1))
+        require((fold["ViewLayer.ObjectID.ID"], fold["ViewLayer.MaterialID.ID"], fold["ViewLayer.Normal.X"]) ==
+                ("00000011", "00000006", "3c99c000"), "Expected the entry face at the Hypercar fold")
 
     if crossing or adjacent:
         # A consistently wrong winner also passes a repeat-only test.

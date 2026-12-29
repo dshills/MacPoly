@@ -3733,7 +3733,8 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
                          thread uint& part, device const PTMaterial* materials, device const PTVertex* verts, device const uint* indices,
                          device const PTSubmeshMeta* submeshes, thread intersector<triangle_data, instancing>::result_type& hit) {
     PTSubmeshMeta sm = submeshes[part];
-    if (ptEdgeWeight(hit.triangle_barycentric_coord) <= 0.001f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
+    float weight = ptEdgeWeight(hit.triangle_barycentric_coord);
+    if (weight <= 1e-6f || ptOverlaps(sm, hit.primitive_id, submeshes)) return;
     uint depth = as_type<uint>(hit.distance);
     r.min_distance = max(r.min_distance, as_type<float>(depth - 4u));
     r.max_distance = min(r.max_distance, as_type<float>(depth + 4u));
@@ -3758,8 +3759,13 @@ inline void ptPrimaryInterior(ray r, instance_acceleration_structure tlas, devic
             if (reported == depth) observed = true;
             continue;
         }
-        if ((reported != depth && (reported != depth + 1u || geometry == originalGeometry)) ||
-            ptEdgeWeight(q.get_candidate_triangle_barycentric_coord()) <= 0.001f) continue;
+        if (reported != depth && (reported != depth + 1u || geometry == originalGeometry)) continue;
+        // A thin fold can put one face in the edge band and the other
+        // outside it. Compare these only at identical depth in one slot.
+        // Leave true seams and pairs inside the band to ptResolveEdge.
+        float otherWeight = ptEdgeWeight(q.get_candidate_triangle_barycentric_coord());
+        if (min(weight, otherWeight) <= 0.001f &&
+            (geometry != originalGeometry || otherWeight <= 1e-6f || max(weight, otherWeight) <= 0.001f)) continue;
         // Primitive indices start again at zero in each material slot.
         // Do not displace a masked or blended layer before alpha testing.
         uint candidate = inst.submeshBaseIndex + geometry;

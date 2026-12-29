@@ -24,6 +24,7 @@ class ReflectedSamples(unittest.TestCase):
         self.cli.write_bytes(b"test")
         self.calls = []
         self.extra_metrics = {}
+        self.fold_normal = 0x3C99C000
 
     def render(self, args, *, stdout, check, **kwargs):
         self.assertTrue(check)
@@ -42,6 +43,10 @@ class ReflectedSamples(unittest.TestCase):
         path = args[args.index("--output") + 1]
         channels = self.planes()
         channels["ViewLayer.Depth.Z"][:] = int(crop.split(",")[0])
+        if crop == "351,1551,1,1":
+            channels["ViewLayer.ObjectID.ID"][:] = 17
+            channels["ViewLayer.MaterialID.ID"][:] = 6
+            channels["ViewLayer.Normal.X"].view(np.uint32)[:] = self.fold_normal
         if crossing:
             channels["ViewLayer.ObjectID.ID"][:] = 15
             channels["ViewLayer.MaterialID.ID"][:] = self.material
@@ -70,8 +75,14 @@ class ReflectedSamples(unittest.TestCase):
             probe.run(self.cli, self.out, 2)
         self.assertEqual(self.calls, [(crop, sample) for crop, sample in (
             ("3189,1016,1,1", 0), ("1903,2108,1,1", 0), ("2674,1020,1,1", 1),
-            ("1631,1552,1,1", 0), ("3187,159,1,1", 3)) for _ in range(3)])
+            ("1631,1552,1,1", 0), ("3187,159,1,1", 3), ("351,1551,1,1", 1)) for _ in range(3)])
         self.assertEqual(json.loads((self.out / "report.json").read_bytes())["channels"], 53)
+
+    def testRepeatableWrongFoldFaceFails(self):
+        self.fold_normal = 0x3C99E000
+        with patch.object(probe.subprocess, "run", side_effect=self.render):
+            with self.assertRaisesRegex(ValueError, "entry face"):
+                probe.run(self.cli, self.out, 1)
 
     def testWatchChecksEverySampleAndBothCoordinates(self):
         with patch.object(probe.subprocess, "run", side_effect=self.render) as launch:

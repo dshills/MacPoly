@@ -677,3 +677,13 @@ On the M4 Pro, 48 alternating Release launches compared the PNG change against `
 | Watch | 384 | 2.306 | 1.865 |
 
 The main change is at grids above the old cutoff. At tile 320, median time blocked on output fell from 626 to 162 ms on Hypercar and from 624 to 154 ms on Watch. Default-grid results varied. Separate runs stopped on a GPU reset in a candidate Hypercar frame and a retried baseline Watch tile. Both recovered files matched their references, and neither interrupted run contributes to this table.
+
+### Hypercar fold at (351, 1551)
+
+At 3840 × 2160, frame 0, sample 1, the M1 Pro returned either triangle 24 or 25 on object 17 with material 6 at depth word `409e50d4`. Normal X and linear RGB varied. The triangles share an edge, yet the ray passes through the interiors of both. Their minimum barycentric weights straddle 0.001. This prevented either of the previous comparisons from handling the pair.
+
+[The captured geometry](../Scripts/Parity/reflections.swift) gives an entry at 4.947366300247606 and an exit at 4.947366993107740 using the original float inputs and double-precision arithmetic. For equal depth in one material slot, a mixed pair now uses the plane correction when both weights exceed 0.000001. Both faces inside the edge band still use the edge resolver. The reported depth remains unchanged.
+
+The Metal regression forces both initial primitive IDs, swaps the true winner by moving the ray across two planes and checks a one-step depth separation. [The repeat probe](../Scripts/Parity/reflected_samples.py) checks all 53 channels and the entry normal. Repeatability alone would let a consistently wrong exit pass.
+
+The M1 Pro matched the entry state in 16 independent 256 × 256 crops and four full 4K EXRs agreed pixel for pixel. The mini repeated 16 single pixels, six larger crops and five Watch controls. These were isolated Release worker tests with the candidate shader supplied separately. Previously saved Metal tiles, shutter results and traced deliveries have distinct identities so the exit shading cannot be reused.
