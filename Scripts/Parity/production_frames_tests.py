@@ -1,9 +1,12 @@
 """Negative controls for the delivery and filter comparisons."""
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from production_frames import validate, verify_crop
+from production_frames import validate, verify_crop, verify_repeat
 from window_filter import compare
 
 
@@ -15,6 +18,50 @@ class ProductionFrames(unittest.TestCase):
         for wrong in (region[:-1], region[:-1] + b"\x00", rgba[0:8] + rgba[20:28]):
             with self.assertRaises(ValueError):
                 verify_crop(rgba, 5, 2, 1, 2, 2, wrong)
+
+    def testMatchingRepeatSkipsDecodeAndDiagnostic(self):
+        with tempfile.TemporaryDirectory() as folder, patch("production_frames.decode") as decode:
+            verify_repeat(Path(folder), 1, 1, 0, bytes(4), "same", "same")
+            decode.assert_not_called()
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def testChangedBaselineCannotProduceMisleadingDiagnostic(self):
+        with tempfile.TemporaryDirectory() as folder, patch("production_frames.decode", return_value=bytes(4)):
+            with self.assertRaisesRegex(ValueError, "Baseline changed"):
+                verify_repeat(Path(folder), 1, 1, 0, bytes(4), "original", "different")
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def failedRepeat(self, full, repeat, width):
+        with tempfile.TemporaryDirectory() as folder, patch("production_frames.decode", return_value=full) as decode:
+            out = Path(folder)
+            height = len(full) // (width*4)
+            with self.assertRaisesRegex(ValueError, "Nonrepeatable pixels.*repeat-2-diff.json"):
+                verify_repeat(out, width, height, 2, repeat, hashlib.sha256(full).hexdigest(),
+                              hashlib.sha256(repeat).hexdigest())
+            decode.assert_called_once_with(out / f"{width}-full.png", width, height)
+            return json.loads((out / f"{width}-repeat-2-diff.json").read_bytes())
+
+    def testOneLevelAlphaChangeFailsAndPersists(self):
+        full = bytes(range(60))
+        result = self.failedRepeat(full, full[:-1] + bytes([58]), 5)
+        self.assertEqual(result["changedPixels"], 1)
+        self.assertEqual(result["maxChannelDelta"], 1)
+        self.assertEqual(result["boundsInclusive"], dict(left=4, top=2, right=4, bottom=2))
+        self.assertEqual(result["firstChanges"], [
+            dict(x=4, y=2, fullRGBA=[56, 57, 58, 59], repeatRGBA=[56, 57, 58, 58])])
+
+    def testMultipleChannelsCountOnceAndBoundsIncludeUnlistedPixels(self):
+        full = bytes(7*5*4)
+        repeat = bytearray(full)
+        for index in range(9, 17):
+            repeat[index*4:index*4+4] = bytes([1, 2, 3, 4])
+        repeat[29*4] = 255
+        result = self.failedRepeat(full, repeat, 7)
+        self.assertEqual(result["changedPixels"], 9)
+        self.assertEqual(result["maxChannelDelta"], 255)
+        self.assertEqual(result["boundsInclusive"], dict(left=0, top=1, right=6, bottom=4))
+        self.assertEqual([(p["x"], p["y"]) for p in result["firstChanges"]],
+                         [(2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (0, 2), (1, 2), (2, 2)])
 
     def testResumeRequiresEveryTile(self):
         metrics = dict(totalTiles=4, completedTiles=4, resumedTiles=4, retriedTiles=0,

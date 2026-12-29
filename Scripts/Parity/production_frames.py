@@ -41,6 +41,45 @@ def verify_crop(full, width, x, y, w, h, crop):
     return hashlib.sha256(crop).hexdigest()
 
 
+def verify_repeat(out, width, height, index, pixels, full_hash, repeat_hash):
+    if repeat_hash == full_hash:
+        return
+
+    # Only a failed repeat needs the baseline pixels again. Keep the examples bounded
+    # even when every pixel differs and include alpha in the same strict comparison.
+    stem = f"{width}-repeat-{index}"
+    baseline = out / f"{width}-full.png"
+    full = decode(baseline, width, height)
+    require(hashlib.sha256(full).hexdigest() == full_hash, "Baseline changed since capture")
+    require(len(pixels) == len(full), "Incomplete repeat")
+    count = maximum = 0
+    left, top, right, bottom = width, height, -1, -1
+    examples = []
+    pairs = zip(struct.iter_unpack("4B", full), struct.iter_unpack("4B", pixels))
+    for offset, (before, after) in enumerate(pairs):
+        if before == after:
+            continue
+        y, x = divmod(offset, width)
+        count += 1
+        maximum = max(maximum, max(abs(a-b) for a, b in zip(before, after)))
+        left, top = min(left, x), min(top, y)
+        right, bottom = max(right, x), max(bottom, y)
+        if len(examples) < 8:
+            examples.append(dict(x=x, y=y, fullRGBA=before, repeatRGBA=after))
+
+    detail = dict(full=baseline.name, repeat=stem + ".png", width=width, height=height,
+                  fullRGBASHA256=full_hash, repeatRGBASHA256=repeat_hash,
+                  changedPixels=count, maxChannelDelta=maximum, origin="top-left, zero-based",
+                  boundsInclusive=dict(left=left, top=top, right=right, bottom=bottom),
+                  firstChanges=examples)
+    path = out / f"{stem}-diff.json"
+    with path.open("x") as stream:
+        json.dump(detail, stream, indent=2)
+        stream.write("\n")
+    raise ValueError(f"Nonrepeatable pixels at {width} on run {index}, {count} changed, "
+                     f"max channel delta {maximum}, bounds ({left},{top})–({right},{bottom}), see {path}")
+
+
 def validate(receipt, path, size, tile, resumed):
     result = receipt["result"]
     w, h = size
@@ -103,16 +142,18 @@ def run(cli, scene, out, repeats):
         for name in ("crop", "resume"):
             part = capture(w, h, name, region)
             verify_crop(full, w, *region, part)
+        del full
     # Each repeat launches a new CLI process and builds fresh acceleration structures.
     timings = {1920: [], 3840: []}
     for index in range(repeats):
         for w in ([1920, 3840] if index % 2 == 0 else [3840, 1920]):
             label = f"repeat-{index}"
-            capture(w, w*9//16, label)
+            pixels = capture(w, w*9//16, label)
             trial = report["renders"][f"{w}-{label}"]
             timings[w].append(trial["wallSeconds"])
-            require(trial["rgbaSHA256"] == report["renders"][f"{w}-full"]["rgbaSHA256"],
-                    f"Nonrepeatable pixels at {w} on run {index}")
+            verify_repeat(out, w, w*9//16, index, pixels,
+                          report["renders"][f"{w}-full"]["rgbaSHA256"], trial["rgbaSHA256"])
+            del pixels
     if repeats:
         report["medianWallSeconds"] = {w: median(times) for w, times in timings.items()}
     require(hashlib.sha256(cli.read_bytes()).hexdigest() == digest, "CLI changed")
