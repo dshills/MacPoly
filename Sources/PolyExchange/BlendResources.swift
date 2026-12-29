@@ -21,24 +21,14 @@ extension BlendRecord {
 
     /// Only the linked material output is considered. Retain direct numeric
     /// inputs and one-level reusable scalar groups on the Principled surface.
-    func surface() throws -> (graph: ShaderNodeGraph, scalars: [UInt64:Double])? {
+    func surface(root: BlendRecord, address: UInt64) throws -> (graph: ShaderNodeGraph, scalars: [UInt64:Double])? {
         guard try pointer("nodetree") != 0 else { return nil }
         let tree = try archive.record(target("nodetree"))
         guard tree.layout.name == "bNodeTree", try hasStaticInputs(), try tree.hasStaticInputs() else { return nil }
         let links = try tree.list("links",expected:"bNodeLink")
-        var root: BlendRecord?, destination: UInt64?
-        for (_,link) in links where try link.int("flag") & 16 == 0 {
-            let to = try archive.record(link.target("tonode"))
-            guard try to.string("idname") == "ShaderNodeOutputMaterial",
-                  try archive.record(link.target("tosock")).string("name") == "Surface" else { continue }
-            let from = try archive.record(link.target("fromnode"))
-            guard root == nil, try from.string("idname") == "ShaderNodeBsdfPrincipled" else { return nil }
-            root = from
-            destination = try link.pointer("fromnode")
-        }
-        guard let root, let destination else { return nil }
+        // The surface reader already resolved the active output and any reroutes.
         var bindings = [UInt64:BlendRecord]()
-        for (_,link) in links where try link.int("flag") & 16 == 0 && link.pointer("tonode") == destination {
+        for (_,link) in links where try link.int("flag") & 16 == 0 && link.pointer("tonode") == address {
             bindings[try link.pointer("tosock")] = link
         }
         let known = ["Base Color":"color","Roughness":"roughness","Metallic":"metallic","Alpha":"opacity"]

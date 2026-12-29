@@ -8,7 +8,8 @@ import bpy
 root = Path(sys.argv[-1])
 source = root / "Brass.blend"
 bpy.ops.wm.read_factory_settings(use_empty=True)
-for name in ("Direct", "Glass", "Brass", "IOR", "Glow", "Muted", "Animated", "OtherSocket", "Linked"):
+outputs = ("ActiveGroup", "InactiveGroup", "Disconnected", "MutedSurface", "Mixed", "MixedDisconnected", "Cycles")
+for name in ("Direct", "Glass", "Brass", "IOR", "Glow", "Muted", "Animated", "OtherSocket", "Linked", *outputs):
     bpy.ops.mesh.primitive_cube_add()
     material = bpy.data.materials.new(name)
     if not material.node_tree:
@@ -49,12 +50,55 @@ for name in ("Direct", "Glass", "Brass", "IOR", "Glow", "Muted", "Animated", "Ot
     instance.mute = name == "Muted"
     tree.links.new(instance.outputs[1 if name == "OtherSocket" else 0], inputs["Roughness"])
 
+    if name in outputs:
+        material.diffuse_color = (0.75, 0.5, 0.25, 1)
+        material.metallic, material.roughness = 0.5, 0.375
+        original = tree.nodes["Material Output"]
+        if name == "Cycles":
+            original.target = "CYCLES"
+            continue
+        alternate = tree.nodes.new("ShaderNodeOutputMaterial")
+        if name.startswith("Mixed"):
+            alternate.target = "CYCLES"
+        if name not in ("Disconnected", "MixedDisconnected"):
+            second = tree.nodes.new("ShaderNodeBsdfPrincipled")
+            second.inputs["Base Color"].default_value = (0.125, 0.25, 0.5, 1)
+            second.inputs["Metallic"].default_value = 0.125
+            second.inputs["Roughness"].default_value = 0.25
+            second.inputs["IOR"].default_value = 1.75
+            link = tree.links.new(second.outputs[0], alternate.inputs["Surface"])
+            link.is_muted = name == "MutedSurface"
+        alternate.is_active_output = True
+        if name == "ActiveGroup":
+            original.is_active_output = True
+
 bpy.ops.wm.save_as_mainfile(filepath=str(source), compress=False)
 bpy.ops.wm.open_mainfile(filepath=str(source), use_scripts=False)
 values = {}
 for obj in bpy.context.scene.objects:
     mat = obj.active_material
-    inputs = mat.node_tree.nodes["Principled BSDF"].inputs
+    output = mat.node_tree.get_output_node("CYCLES")
+    if mat.name in outputs:
+        general = mat.node_tree.get_output_node("ALL")
+        if mat.name.startswith("Mixed"):
+            assert general and general != output
+        elif mat.name == "Cycles":
+            assert general is None
+        else:
+            assert general == output
+        assert output.is_active_output
+        links = output.inputs["Surface"].links
+        if mat.name in ("Disconnected", "MixedDisconnected"):
+            assert not links
+            continue
+        if mat.name == "MutedSurface":
+            assert links[0].is_muted
+            continue
+        if mat.name == "Mixed":
+            assert links[0].from_node.inputs["IOR"].default_value == 1.75
+            assert general.inputs["Surface"].links[0].from_node.inputs["IOR"].default_value == 1.5
+            continue
+    inputs = output.inputs["Surface"].links[0].from_node.inputs
     rough = inputs["Roughness"]
     if rough.is_linked:
         group = rough.links[0].from_node

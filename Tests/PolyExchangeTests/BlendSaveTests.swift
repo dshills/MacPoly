@@ -5,6 +5,36 @@ import PolyGeometry
 import XCTest
 
 final class BlendSaveTests: XCTestCase {
+    func testOnlySurfaceLinkOnAnInactiveOutputCannotSupplyTheMaterial() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.materials.keys.first)
+        scene.materials[id]?.transmissionFactor = 0.875
+        scene.materials[id]?.ior = 1.75
+        let bytes = try BlendWriter(plan:.init(scene)).encode()
+        let archive = try BlendArchive(bytes)
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "MA" })
+        let material = try archive.record(block)
+        let tree = try archive.record(material.target("nodetree"))
+        let output = try XCTUnwrap(tree.list("nodes",expected:"bNode").first {
+            try $0.1.string("idname") == "ShaderNodeOutputMaterial"
+        }?.1)
+        let flag = try output.field("flag")
+        let original = try material.linkedMaterial()
+        XCTAssertEqual(original.transmissionFactor,0.875)
+        XCTAssertEqual(original.ior,1.75)
+
+        // Keep the only Surface link but remove its output's active bit.
+        var inactive = bytes
+        inactive[flag] &= ~64
+        let changed = try BlendArchive(inactive)
+        let record = try changed.record(block)
+        let surface = try BlendSurfaceRecord(record)
+        XCTAssertTrue(surface.losses.contains { $0.contains("Viewport factors") })
+        XCTAssertEqual(surface.material.transmissionFactor,0)
+        XCTAssertEqual(surface.material.ior,1.5)
+        XCTAssertThrowsError(try record.linkedMaterial())
+    }
+
     func testScalarGraphDoesNotReplacePrincipledTermsWithClosureDefaults() throws {
         let bytes = try BlendWriter(plan:.init(DocumentSnapshot.makeDefault())).encode()
         let archive = try BlendArchive(bytes)
