@@ -146,7 +146,7 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// A repeat boundary starts the next cycle. The strip's very last tick retains
-    /// the authored finish key, unless an adjacent strip starts at that exact tick.
+    /// the authored finish key when the layer selects this strip at a join.
     fileprivate func sample(_ tick: Int64, tweak: Bool) -> ActionSample? {
         guard tick >= start, tick <= end, start < end, sourceStart <= sourceEnd,
               (1...4096).contains(repeats), tweak || !muted else { return nil }
@@ -183,6 +183,9 @@ public struct ActionLayer: Sendable, Hashable, Codable, Identifiable {
     public var muted: Bool
     public var solo: Bool
     public var strips: [ActionStrip]
+    /// At a shared tick, Blender NLA gives the ending strip priority.
+    /// Omitted in native and legacy layers, which prefer the starting strip.
+    public var preferEndingStrip: Bool?
     public init(id: UUID = UUID(), name: String, muted: Bool = false, solo: Bool = false, strips: [ActionStrip]) {
         self.id = id
         self.name = name
@@ -380,10 +383,13 @@ public extension AnimationClip {
         for layer in action.layers {
             let tweaking = action.tweakStripID != nil
             guard tweaking || (!layer.muted && (!solo || layer.solo)) else { continue }
-            let adjacent = !tweaking && layer.strips.contains { !$0.muted && $0.start == tick }
+            let preferEnd = layer.preferEndingStrip == true
+            let adjacent = !tweaking && layer.strips.contains {
+                !$0.muted && (preferEnd ? $0.end : $0.start) == tick
+            }
             for strip in layer.strips {
                 if tweaking && action.tweakStripID != strip.id { continue }
-                if adjacent && strip.end == tick { continue }
+                if adjacent && (preferEnd ? strip.start : strip.end) == tick { continue }
                 if let sample = strip.sample(tick, tweak: tweaking) { result.append(sample) }
             }
         }
