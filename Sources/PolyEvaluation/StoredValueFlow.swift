@@ -205,18 +205,28 @@ final class StoredValueFlow {
 
     typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
-    // Pick the domain and scalar type independently. A whole-number tag on
-    // the first input must not round away a fraction on the other input.
+    // Pick the domain and type independently to preserve detail from either input.
     private static let domainPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
 
-    private static func joinedScalar(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType? {
-        guard a.numeric || a == .bool, b.numeric || b == .bool else { return nil }
+    private static func joinedType(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType {
+        if a == .color || b == .color { return .color }
+        if a == .vec3 || b == .vec3 { return .vec3 }
         if a == .float || b == .float { return .float }
         if a == .int || b == .int { return .int }
         return .bool
     }
 
-    /// Append mesh values in geometry order. Vector and color conflicts keep the first mesh type.
+    // Widen only while combining layers. Typed field reads still require a compatible source.
+    private static func joinedValue(_ value: NodeValue, as type: GeometryFieldType) -> NodeValue {
+        if value.fieldType == type { return value }
+        if type == .color { return .color(value.pointColor) }
+        if type == .vec3, let scalar = value.converted(to: .float)?.floatValue {
+            return .vec3(SIMD3(repeating: scalar))
+        }
+        return value.converted(to: type) ?? .nothing(type)
+    }
+
+    /// Append mesh values in geometry order.
     static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
         var kinds: [String: (domain: GeometryFieldDomain, type: GeometryFieldType)] = [:]
         func include(_ name: String, _ domain: GeometryFieldDomain, _ type: GeometryFieldType) {
@@ -225,12 +235,8 @@ final class StoredValueFlow {
                 kinds[name] = (target, type)
                 return
             }
-            if let scalar = joinedScalar(first.type, type) {
-                let promote = domainPriority[target, default: 0] > domainPriority[first.domain, default: 0]
-                kinds[name] = (promote ? target : first.domain, scalar)
-            } else if domain == .instance && first.domain == .face {
-                kinds[name] = (target, first.type)
-            }
+            let promote = domainPriority[target, default: 0] > domainPriority[first.domain, default: 0]
+            kinds[name] = (promote ? target : first.domain, joinedType(first.type, type))
         }
         for part in parts {
             for (name, layer) in part.values?.layers ?? [:] { include(name, layer.domain, layer.column.type ?? .float) }
@@ -257,7 +263,7 @@ final class StoredValueFlow {
             var part = 0
             result[name] = .init(domain: domain, column: try .make(type, count: total) { i in
                 while i >= ends[part] { part += 1 }
-                return columns[part][i - (part > 0 ? ends[part - 1] : 0)].converted(to: type) ?? .nothing(type)
+                return joinedValue(columns[part][i - (part > 0 ? ends[part - 1] : 0)], as: type)
             })
         }
         return result
@@ -288,11 +294,11 @@ final class StoredValueFlow {
                 }
                 guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
                 let initial = first.column.type ?? .float
-                let type = Self.joinedScalar(initial, layer.column.type ?? .float) ?? initial
+                let type = Self.joinedType(initial, layer.column.type ?? .float)
                 let ids = first.rows.ids + layer.rows.ids
                 result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
                     let value = i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count]
-                    return value.converted(to: type) ?? .nothing(type)
+                    return Self.joinedValue(value, as: type)
                 })
             }
             if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }

@@ -451,8 +451,11 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
-    func testJoiningScalarLayersChoosesTypeAndDomainIndependently() throws {
+    func testJoiningLayersChoosesTypeAndDomainIndependently() throws {
         let cube = MeshHandle.cube(), other = MeshHandle.cube()
+        let vector = NodeValue.vec3([0.25, 0.5, 0.75])
+        let color = NodeValue.color([0.875, 0.25, 0.5, 0.625])
+        let opaque = NodeValue.color([0.25, 0.5, 0.75, 1])
         // The more precise type and the more detailed domain may come from opposite inputs.
         let inputs: [(NodeValue, NodeValue, NodeValue, NodeValue)] = [
             (.bool(true), .int(7), .int(1), .int(7)),
@@ -460,7 +463,17 @@ final class GeometryStoredValueTests: XCTestCase {
             (.int(-2), .float(5.25), .float(-2), .float(5.25)),
             (.float(5.25), .int(-2), .float(5.25), .float(-2)),
             (.int(-2), .int(7), .int(-2), .int(7)),
-            (.bool(true), .bool(false), .bool(true), .bool(false))
+            (.bool(true), .bool(false), .bool(true), .bool(false)),
+            (.bool(true), vector, .vec3(.one), vector),
+            (.bool(false), color, .color([0, 0, 0, 1]), color),
+            (.float(0.125), vector, .vec3([0.125, 0.125, 0.125]), vector),
+            (.float(-0.25), color, .color([-0.25, -0.25, -0.25, 1]), color),
+            (.int(3), vector, .vec3([3, 3, 3]), vector),
+            (.int(3), color, .color([3, 3, 3, 1]), color),
+            (vector, color, opaque, color),
+            (color, vector, color, opaque),
+            (vector, .vec3([-0.5, 2, 4]), vector, .vec3([-0.5, 2, 4])),
+            (color, opaque, color, opaque)
         ]
         for (face, vertex, expectedFace, expectedVertex) in inputs {
             let a = StoredMeshValues(mesh: cube, layers: ["Tag": .init(domain: .face, column: .uniform(face))])
@@ -478,6 +491,53 @@ final class GeometryStoredValueTests: XCTestCase {
                     XCTAssertEqual((0..<count).map { layer.column[$0] }, expected)
                 }
             }
+        }
+    }
+
+    func testTypedReadDoesNotPromoteAnUnjoinedLayer() throws {
+        for (value, requested) in [(NodeValue.float(0.25), GeometryFieldType.vec3),
+                                   (.int(3), .color), (.vec3([0.25, 0.5, 0.75]), .color),
+                                   (.color([0.875, 0.25, 0.5, 0.625]), .vec3)] {
+            var chain = Chain()
+            chain.add(.primitiveCube)
+            chain.add(.storeValue, ["name": .string("Tag")],
+                      .init(nodes: [.init("tag", .constant, value: value)], outputs: ["value": "tag"]))
+            chain.add(.storeValue, ["name": .string("Copy")],
+                      .init(nodes: [.stored("read", "Tag", requested)], outputs: ["value": "read"]))
+            XCTAssertThrowsError(try chain.run()) { error in
+                XCTAssertTrue("\(error)".contains("Tag") && "\(error)".contains("on Stored Value"), "\(error)")
+            }
+        }
+    }
+
+    func testMixedInstanceTintKeepsVectorAndAuthoredAlpha() throws {
+        let vector = SIMD3<Double>(0.25, 0.5, 0.75)
+        let color = SIMD4<Double>(0.875, 0.25, 0.5, 0.625)
+        for reverse in [false, true] {
+            var chain = Chain()
+            let cube = chain.add(.primitiveCube, ["size": .float(1)])
+            let line = chain.add(.curveLine, ["end": .vec3([3, 0, 0])], from: [])
+            let sites = chain.add(.curveToPoints, ["count": .int(2)], from: [(line, "Curve", "Curve")])
+            let pair = chain.add(.instanceOnPoints, ["alignNormal": .bool(false)],
+                                 from: [(sites, "Points", "Points"), (cube, "Geometry", "Instance")])
+            func store(_ x: Double, _ value: NodeValue) -> NodeID {
+                chain.add(.transform, ["translation": .vec3([x, 0, 0])], from: [(pair, "Geometry", "Geometry")])
+                return chain.add(.storeValue, ["name": .string("Tint"), "on": .string("instance")],
+                                 .init(nodes: [.init("tag", .constant, value: value)], outputs: ["value": "tag"]))
+            }
+            let left = store(-6, .vec3(vector)), right = store(6, .color(color))
+            chain.add(.joinGeometry, from: [(reverse ? right : left, "Geometry", "GeometryA"),
+                                           (reverse ? left : right, "Geometry", "GeometryB")])
+            let joined = try chain.run()
+            let opaque = SIMD4(vector, 1)
+            XCTAssertEqual(joined.held?.rows.layers["Tint"]?.column,
+                           .colors(reverse ? [color, color, opaque, opaque] : [opaque, opaque, color, color]))
+            chain.add(.realizeInstances, ["start": .int(1), "count": .int(2)])
+            chain.add(.realizeInstances)
+            let result = try chain.run()
+            let expected = result.mesh.vertices.map { $0.position.x < 0 ? opaque : color }
+            XCTAssertEqual(expected.count, 32)
+            XCTAssertEqual(result.held?.mesh?.layers["Tint"]?.column, .colors(expected))
         }
     }
 

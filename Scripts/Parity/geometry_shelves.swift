@@ -49,14 +49,21 @@ struct ShelvesProbe {
             if name == "Level" && layer.column.type != .float {
                 throw PolyCoreError.invalidOperation("Expected a floating-point Level attribute")
             }
+            if name == "Axis" && layer.column.type != .vec3 {
+                throw PolyCoreError.invalidOperation("Expected a vector Axis attribute")
+            }
+            if name == "Coat" && layer.column.type != .color {
+                throw PolyCoreError.invalidOperation("Expected a color Coat attribute")
+            }
             return layer.column
         }
         let rows = try mesh.vertices.enumerated().map { i, v in
             var row = [v.position.x, v.position.y, v.position.z]
             for label in labels {
                 if let c = label[i].colorValue { row += [c.x, c.y, c.z, c.w] }
+                else if let axis = label[i].vec3Value { row += [axis.x, axis.y, axis.z] }
                 else if let value = label[i].floatValue { row.append(value) }
-                else { throw PolyCoreError.invalidOperation("Expected a numeric or color shelf tag") }
+                else { throw PolyCoreError.invalidOperation("Expected a numeric, vector or color shelf tag") }
             }
             return row
         }

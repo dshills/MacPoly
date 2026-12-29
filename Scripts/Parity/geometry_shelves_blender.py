@@ -32,7 +32,10 @@ def capture(layout, reverse, staged):
     def store(source, name, value=None, domain="INSTANCE"):
         tag = new("GeometryNodeStoreNamedAttribute")
         tag.domain = domain
-        tag.data_type = "FLOAT_COLOR" if name == "Tint" else ("INT" if value is None else "FLOAT")
+        if isinstance(value, tuple):
+            tag.data_type = "FLOAT_VECTOR" if len(value) == 3 else "FLOAT_COLOR"
+        else:
+            tag.data_type = "INT" if value is None else "FLOAT"
         tag.inputs["Name"].default_value = name
         link(source, tag.inputs["Geometry"])
         if value is None:
@@ -58,6 +61,10 @@ def capture(layout, reverse, staged):
             branch = store(branch, "Side", value)
         elif layout == "mixed":
             branch = store(branch, "Level", None if x < 0 else 5.25)
+        elif layout == "scalarVector":
+            branch = store(branch, "Axis", None if x < 0 else (0.25, 0.5, 0.75))
+        elif layout == "vectorColor":
+            branch = store(branch, "Coat", (0.25, 0.5, 0.75) if x < 0 else (0.875, 0.25, 0.5, 0.625))
         elif layout == "color":
             if x < 0:
                 branch = store(branch, "Tint", (0.25, 0.5, 0.75, 0.625))
@@ -88,6 +95,14 @@ def capture(layout, reverse, staged):
         names = ("Level", "Bank")
         if mesh.attributes["Level"].data_type != "FLOAT":
             raise ValueError("Expected a floating-point Level attribute")
+    elif layout == "scalarVector":
+        names = ("Axis", "Bank")
+        if mesh.attributes["Axis"].data_type != "FLOAT_VECTOR":
+            raise ValueError("Expected a vector Axis attribute")
+    elif layout == "vectorColor":
+        names = ("Coat", "Bank")
+        if mesh.attributes["Coat"].data_type != "FLOAT_COLOR":
+            raise ValueError("Expected a color Coat attribute")
     labels = [mesh.attributes[k] for k in names]
     if any(attr.domain != "POINT" for attr in labels):
         raise ValueError("Expected vertex tags")
@@ -96,12 +111,17 @@ def capture(layout, reverse, staged):
         row = list(v.co)
         for attr in labels:
             item = attr.data[v.index]
-            row.extend(item.color if attr.data_type == "FLOAT_COLOR" else [item.value])
+            if attr.data_type == "FLOAT_COLOR":
+                row.extend(item.color)
+            elif attr.data_type == "FLOAT_VECTOR":
+                row.extend(item.vector)
+            else:
+                row.append(item.value)
         rows.append(row)
     return dict(edges=len(mesh.edges), faces=len(mesh.polygons), rows=rows)
 
 
 root = Path(sys.argv[-1])
-data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed")
+data = [capture(layout, reverse, staged) for layout in ("paired", "single", "disjoint", "color", "mixed", "scalarVector", "vectorColor")
         for reverse in (False, True) for staged in (False, True)]
 (root / "blender.json").write_text(json.dumps(dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), cases=data)))

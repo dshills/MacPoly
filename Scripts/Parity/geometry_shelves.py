@@ -11,7 +11,8 @@ from motion import mcp
 
 
 LABELS = {"paired": ["Slot", "Side", "Bank"], "single": ["Left", "Right", "Bank"],
-          "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"]}
+          "disjoint": ["Left", "Right", "Bank"], "color": ["Tint", "Bank"], "mixed": ["Level", "Bank"],
+          "scalarVector": ["Axis", "Bank"], "vectorColor": ["Coat", "Bank"]}
 CASES = list(product(LABELS, (False, True), (False, True)))
 
 
@@ -50,6 +51,8 @@ def graph(layout, reverse, staged):
                 add("storeValue", branch, on="instance", name="Tint")
             elif layout == "mixed":
                 add("storeValue", branch, on="instance", name="Level", value=5.25)
+            elif layout in ("scalarVector", "vectorColor"):
+                add("storeValue", branch, on="instance", name=LABELS[layout][0])
             else:
                 add("storeValue", branch, on="instance", name="Side" if layout == "paired" else branch, value=side)
             wire("Move " + branch, branch)
@@ -90,11 +93,18 @@ def edits(steps):
     calls = [("geo_nodes_edit_graph", dict(object="Cube", steps=steps))]
     for step in steps:
         name = step.get("name")
-        if name in ("Slots", "Banks") or (name == "Left" and step["settings"]["name"] == "Level"):
+        label = step.get("settings", {}).get("name")
+        if name in ("Slots", "Banks") or (name == "Left" and label in ("Level", "Axis")):
             field = dict(id="i", op="index", inputs={}, muted=False)
-        elif step.get("settings", {}).get("name") == "Tint":
-            rgba = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
-            field = dict(id="i", op="constant", inputs={}, muted=False, value={"color": {"_0": rgba}})
+        elif label in ("Tint", "Axis", "Coat"):
+            if label == "Tint":
+                value = [0.25, 0.5, 0.75, 0.625] if name == "Left" else [1, 1, 1, 1]
+            elif label == "Coat" and name == "Right":
+                value = [0.875, 0.25, 0.5, 0.625]
+            else:
+                value = [0.25, 0.5, 0.75]
+            kind = "vec3" if len(value) == 3 else "color"
+            field = dict(id="i", op="constant", inputs={}, muted=False, value={kind: {"_0": value}})
         else:
             continue
         program = dict(version=1, groups=[], sockets=[], nodes=[field], outputs=dict(value="i"))
@@ -145,6 +155,10 @@ def check(cases, route):
                 tags = [0.25, 0.5, 0.75, 0.625, bank] if x < 0 else [0, 0, 0, 0, bank]
             elif layout == "mixed":
                 tags = [slot if x < 0 else 5.25, bank]
+            elif layout == "scalarVector":
+                tags = [slot, slot, slot, bank] if x < 0 else [0.25, 0.5, 0.75, bank]
+            elif layout == "vectorColor":
+                tags = [0.25, 0.5, 0.75, 1, bank] if x < 0 else [0.875, 0.25, 0.5, 0.625, bank]
             else:
                 tags = [slot, side, bank] if layout == "paired" else [left, right, bank]
             for dx, y, z in product((-0.5, 0.5), repeat=3):

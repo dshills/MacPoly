@@ -279,8 +279,23 @@ The shelf probe adds four color graphs for both socket orders and both realizati
 
 ### Joining whole numbers and fractions
 
-When two inputs store the same scalar name, **Join Geometry** and **Realize Instances** now preserve fractions in either socket order. A number takes precedence over a whole number, and either takes precedence over a yes/no value. Yes becomes 1 and no becomes 0. On meshes the output domain is chosen separately, in order of priority from face corners to vertices, edges and faces. A realized instance contributes a vertex value. Vector and color conflicts keep their existing behavior.
+When two inputs store the same scalar name, **Join Geometry** and **Realize Instances** now preserve fractions in either socket order. A number takes precedence over a whole number, and either takes precedence over a yes/no value. Yes becomes 1 and no becomes 0. On meshes the output domain is chosen separately, in order of priority from face corners to vertices, edges and faces. A realized instance contributes a vertex value.
 
 In the shelf assembly, use **Store Value** on copies after each **Transform**. Call both values `Level`. Give the left store an **Index** field and the right store a constant 5.25. Keep `Bank` on the outer points. Swap the **Join Geometry** inputs and repeat with both realization modes. Previously the integer input on A rounded 5.25 to 5. Each bank should keep 0 and 1 on its two left boxes and 5.25 on both right boxes.
 
 The [shelf probe](../Scripts/Parity/geometry_shelves.py) uses `geo_nodes_edit_graph` for the stores and `geo_nodes_edit_fields` for the index, with `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields` in Python. Its four mixed cases check all 64 vertices per graph after reopening. The [CPU tests](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) also check the joined instance column before realization and split the two middle copies from the outer two.
+
+### Joining vectors and colors
+
+When same-name attributes meet in **Join Geometry** or **Realize Instances**, a color takes precedence over a vector and a vector takes precedence over a scalar. A scalar fills all three components. A vector supplies red, green and blue in XYZ order. Both acquire alpha 1 when widened to a color. Authored colors keep their alpha, and values outside the range 0 to 1 survive the join.
+
+In the shelf assembly, use **Store Value** on instances after each **Transform**. Keep the outer `Bank` field. Try each pair below in both socket orders, realizing everything together or first realizing one level. The [probe](../Scripts/Parity/geometry_shelves.py) creates each graph with MCP `geo_nodes_edit_graph` and sets the fields with `geo_nodes_edit_fields`. The Python equivalents are `scene.tools.geo_nodes_edit_graph` and `scene.tools.geo_nodes_edit_fields`.
+
+| Name | Left field | Right field | Expected result on each bank |
+| --- | --- | --- | --- |
+| `Axis` | Index | Vector (0.25, 0.5, 0.75) | Left vectors (0, 0, 0) and (1, 1, 1). Both right vectors stay unchanged. |
+| `Coat` | Vector (0.25, 0.5, 0.75) | Color (0.875, 0.25, 0.5, 0.625) | Left colors (0.25, 0.5, 0.75, 1). Both right colors retain alpha 0.625. |
+
+These eight graphs check every component at all 64 vertices after reopening. The [CPU tests](../Tests/PolyEvaluationTests/GeometryStoredValueTests.swift) also combine face values with vertex or instance values and check the joined instance rows before partial realization.
+
+The widening rule applies only when combining stored layers. **Stored Value** still rejects reading a scalar as a vector or color, a vector as a color, or a color as a vector. A prototype’s own layer still supplies its values ahead of an instance tag. Copying onto points and reading curve fields retain their existing type rules.
