@@ -129,6 +129,13 @@ public extension DocumentSnapshot {
             for l in settings.layers.indices {
                 for strip in settings.layers[l].strips where ids.contains(strip.id) && strip.start < tick && tick < strip.end {
                     let halves = try strip.split(at: tick)
+                    // A repeat snaps to a cycle boundary. On a Blender layer
+                    // the left half owns this new join instead of restarting.
+                    let seam = halves.0.end
+                    if strip.repeats > 1, settings.layers[l].preferEndingStrip == true,
+                       strip.sourceTick(at: seam) != halves.0.sourceTick(at: seam) {
+                        throw fail("Splitting this repeat would change the pose at the cut. Leave the strip whole or bake its motion first.")
+                    }
                     let at = try place(strip.id).strip
                     settings.layers[l].strips.replaceSubrange(at...at, with: [halves.0, halves.1])
                     cut.insert(halves.1.id)

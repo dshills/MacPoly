@@ -53,6 +53,8 @@ When one strip ends on the frame another begins in the same Blender NLA track, B
 
 The `JoinReplace`, `JoinAdd` and `JoinFade` probes use the same linear action twice on frames 3–11 and 11–19. At frame 11, X is 9 in all three cases. At 11.25, X is 1.25 for Replace and Add, and 0.3125 with the incoming one-frame fade. Use **File → Inspect Blender Project… → Convert to MacPoly…**, MCP `convert_blend` or Python `scene.tools.convert_blend` with the same source and approval as above.
 
+**Split at Playhead** snaps a repeating strip to a cycle boundary. If the ending strip would play a different source time at that boundary, MacPoly refuses the whole selection. Leave the repeat intact or bake the motion first. The same check applies to MCP `animation_strips` with operation `split` and Python `scene.tools.animation_strips(operation="split", strips=ids, frame=frame)`.
+
 ## Delta transforms
 
 The review names any local object whose delta location, active delta rotation or delta scale blocks conversion. Approving losses cannot bake a transform. In a separate Blender copy, bake the affected object's deltas into its ordinary transforms, reset the deltas to neutral and check its world position and orientation. Save and inspect the copy again. Check animated objects across the timeline.
