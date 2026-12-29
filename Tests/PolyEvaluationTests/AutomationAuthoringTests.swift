@@ -221,6 +221,40 @@ final class AutomationAuthoringTests: XCTestCase {
         XCTAssertEqual(plan.selection.selectedObjectIDs, [cube])
     }
 
+    func testLargeGridFillDistinguishesInvalidRimsFromGrowthLimits() throws {
+        let tube = MeshHandle.cylinder(segments: 3000, capEnds: false)
+        let duct = SceneObject(name: "Duct", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: tube.meshID)))
+        let base = try DocumentReducer.apply(command: .addObject(object: duct, mesh: tube), to: scene, selection: .init()).get().snapshot
+        let top = Set(tube.vertices.filter { $0.position.y > 0 }.map(\.id))
+        let rim = tube.edges.enumerated().compactMap { i, edge in top.contains(edge.v0) && top.contains(edge.v1) ? i : nil }
+        XCTAssertEqual(rim.count, 3000)
+        func fill(_ edges: [Int], _ span: Int) throws -> AutomationPlan {
+            try plan([["op": "mesh.edit", "id": duct.id.uuidString, "operation": "gridFill",
+                       "edges": edges, "settings": ["span": span]]], base)
+        }
+        // Omitting one edge cannot produce a rectangular patch at any span.
+        // An over-budget estimate must not hide the invalid selection.
+        for span in [0, 1, 750] {
+            XCTAssertThrowsError(try fill(Array(rim.dropLast()), span)) {
+                XCTAssertEqual(($0 as? AutomationError)?.code, .invalid)
+                XCTAssertTrue($0.localizedDescription.contains("even loop"), $0.localizedDescription)
+            }
+        }
+        for span in [0, 750] {
+            XCTAssertThrowsError(try fill(rim, span)) {
+                XCTAssertEqual(($0 as? AutomationError)?.code, .limit)
+            }
+        }
+        for span in [1, 1499] {
+            let command = try XCTUnwrap(fill(rim, span).command)
+            let result = try DocumentReducer.apply(command: command, to: base, selection: .init()).get().snapshot
+            let filled = try XCTUnwrap(result.meshes[tube.meshID])
+            XCTAssertEqual(filled.faceCount, tube.faceCount + 1499)
+            XCTAssertEqual(filled.vertexCount, tube.vertexCount)
+            XCTAssertTrue(filled.validate().isValid)
+        }
+    }
+
     func testGrowthIsBoundedBeforeWorkStarts() throws {
         // A 3,000-edge border could add 562,500 quads, even on a thin strip.
         let strip = MeshHandle.plane(segX: 1499)
