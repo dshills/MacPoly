@@ -798,7 +798,8 @@ public final class DocumentEditorState {
         refreshScene(deferred: false, trackingCAD: true)
     }
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false) {
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false,
+                              checkRealization: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
@@ -918,6 +919,19 @@ public final class DocumentEditorState {
         )
         showedPaint = painted != nil || drafted != nil
         showedShapeStage = staged != nil
+        // A selected copy that became mesh now belongs to the host. Require
+        // positive evidence from this host so a hidden or filtered copy keeps
+        // its selection. Rebuild the selection overlays before publishing.
+        if checkRealization, !hasActivePreview, !isPlaying, scriptDraft == nil, !packet.hasBlockingErrors,
+           let id = selection.activePlacementID, let host = selection.activeObjectID,
+           packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true,
+           !packet.instanceBatches.contains(where: { $0.prototype.objectID == host && $0.placements.contains { $0.stableID == id } }) {
+            var selected = selection
+            selected.activePlacementID = nil
+            history.updateSelection(selected)
+            reevaluateScene()
+            return
+        }
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -1285,9 +1299,7 @@ public final class DocumentEditorState {
             lastAction.remember(joiningPrevious ? nil : action, step: history.newestStep)
             // An agent's step does not open the card in front of the person. The key for the card still does.
             if author != nil { lastAction.closedStep = history.newestStep }
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (
                 snapshot: history.committedSnapshot,
                 selection: history.currentSelection,
@@ -1322,9 +1334,7 @@ public final class DocumentEditorState {
             } else {
                 statusBannerMessage = nil
             }
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return true
 
         case .requiresConfirmation(let warning):
@@ -1364,7 +1374,7 @@ public final class DocumentEditorState {
     }
 
     func showCommittedScene() {
-        reevaluateScene()
+        refreshScene(deferred: false, checkRealization: history.lastChanges?.domains.contains(.modifiers) == true)
         onCommittedRevisionChanged?(history.committedSnapshot)
         onDirtyStateChanged?(history.isDirty)
     }
@@ -1459,9 +1469,7 @@ public final class DocumentEditorState {
         if case .success = history.undo() {
             // The message told about a step that may just have gone.
             statusBannerMessage = nil
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
         }
     }
 
@@ -1478,9 +1486,7 @@ public final class DocumentEditorState {
         if case .success = history.redo() {
             // The message told about a step that may just have gone.
             statusBannerMessage = nil
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
         }
     }
 
@@ -1500,9 +1506,7 @@ public final class DocumentEditorState {
         }
         switch history.undo() {
         case .success:
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (snapshot: history.committedSnapshot, selection: history.currentSelection)
         case .failure(let error):
             throw error
@@ -1523,9 +1527,7 @@ public final class DocumentEditorState {
         }
         switch history.redo() {
         case .success:
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (snapshot: history.committedSnapshot, selection: history.currentSelection)
         case .failure(let error):
             throw error
@@ -1538,8 +1540,9 @@ public final class DocumentEditorState {
             cancelGizmoPreview()
             cancelModalSession()
         }
+        // A live agent can restore the user's selection from before a graph edit.
         history.updateSelection(newSelection)
-        reevaluateScene()
+        refreshScene(deferred: false, checkRealization: true)
     }
 
     private func isGeometryEditingCommand(_ command: DocumentCommand) -> Bool {

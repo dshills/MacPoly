@@ -1,5 +1,6 @@
 import AppKit
-import MacPoly
+@testable import MacPoly
+import PolyAutomation
 import PolyCore
 import PolyEvaluation
 import PolyMetal
@@ -23,6 +24,9 @@ struct Visibility {
         for scale in [1, 2] {
             try await checkWheel(hypercar, scale: scale)
             for reflected in [false, true] {
+                for frontFirst in [false, true] {
+                    try await checkOverlap(scale: scale, reflected: reflected, frontFirst: frontFirst)
+                }
                 for realize in [false, true] {
                     try await check(scale: scale, reflected: reflected, realize: realize)
                 }
@@ -121,6 +125,169 @@ struct Visibility {
         try require(editor.committedSnapshot.semanticHash() == moved.semanticHash(), "\(label) redo changed scene")
         try click(before, rear.id)
         try click(after, host.id)
+        print("PASS \(label)")
+    }
+
+    /// One host has both a regular mesh and retained copies. Their object ID
+    /// is identical, so object-level checks alone cannot detect a wrong hit.
+    static func checkOverlap(scale: Int, reflected: Bool, frontFirst: Bool) async throws {
+        let label = "scale=\(scale) reflected=\(reflected) frontFirst=\(frontFirst) partial realization"
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID
+        let end = SIMD3<Double>(0.75, 0, frontFirst ? -2 : 2)
+        let line = GeometryNode(name: "Line", kind: .curveLine, parameters: ["start": .vec3(-end), "end": .vec3(end)])
+        let points = GeometryNode(name: "Places", kind: .curveToPoints, parameters: [
+            "mode": .string("count"), "count": .int(3), "upright": .bool(false)])
+        let box = GeometryNode(name: "Box", kind: .primitiveCube, parameters: ["size": .vec3([1.2, 2, 1])])
+        let copies = GeometryNode(name: "Boxes", kind: .instanceOnPoints, parameters: ["alignNormal": .bool(false)])
+        let output = GeometryNode(name: "Output", kind: .groupOutput)
+        var graph = GeometryNodeGraph(nodes: [line, points, box, copies, output], links: [
+            NodeLink(fromNodeID: line.id, fromSocket: "Curve", toNodeID: points.id, toSocket: "Curve"),
+            NodeLink(fromNodeID: points.id, fromSocket: "Points", toNodeID: copies.id, toSocket: "Points"),
+            NodeLink(fromNodeID: box.id, fromSocket: "Geometry", toNodeID: copies.id, toSocket: "Instance"),
+            NodeLink(fromNodeID: copies.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry")
+        ], formatVersion: 2)
+        let sign = reflected ? -1.0 : 1.0
+        let cube = MeshHandle.cube(size: .one)
+        let host = SceneObject(name: "Boxes", collectionID: root, transform: Transform(scale: [sign * 1.5, 0.5, 1]),
+                               kind: .mesh(.init(meshID: cube.meshID, geometryGraph: graph)))
+        scene.meshes[cube.meshID] = cube
+        scene.objects[host.id] = host
+        scene.objectOrder = [host.id]
+        scene.collections[root]?.objectIDs = [host.id]
+        let camera = EditorCameraState(yaw: 0, pitch: 0, distance: 8, isOrthographic: true, orthoWidth: 8)
+        let pointer = try await Pointer(scene: scene, camera: camera, scale: scale, label: label)
+        let editor = pointer.editor
+        defer { editor.closeEvaluation() }
+        func placements() throws -> [RenderPlacement] {
+            guard let packet = editor.currentPacket, !packet.hasBlockingErrors else {
+                throw PolyCoreError.invalidOperation("\(label) missing placement packet")
+            }
+            return packet.instanceBatches.filter { $0.prototype.objectID == host.id }.flatMap(\.placements)
+        }
+
+        // Pin the opaque stable IDs once by their authored positions. Never
+        // use the live pick table to derive expected visibility after edits.
+        let initial = try placements()
+        let ids = initial.map(\.stableID)
+        try require(ids.count == 3 && Set(ids).count == 3, "\(label) expected three distinct placements")
+        for (placement, center) in zip(initial, [-end, .zero, end]) {
+            let p = placement.localMatrix.columns.3
+            try require(simd_distance(SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)), center) < 1e-6,
+                        "\(label) wrong placement order")
+        }
+
+        // At 100 points per unit, box centers are 112.5 points apart
+        // and each half-width is 90. Both ±55 samples hit two boxes.
+        func picks(partial: Bool, moved: Bool = false) throws {
+            let current = try placements().map(\.stableID)
+            try require(current == (partial ? [ids[0], ids[2]] : ids), "\(label) changed placement IDs")
+            let middle = partial ? nil : ids[1]
+            let x = moved ? 500.0 : 400.0, y = moved ? 150.0 : 300.0
+            func click(_ offset: Double, _ placement: UInt64?) throws {
+                try pointer.click(NSPoint(x: x + sign * offset, y: y), host.id, placement: placement)
+            }
+            try pointer.click(NSPoint(x: x + sign * 215, y: y), nil)
+            try click(-150, ids[0])
+            try click(-55, frontFirst ? ids[0] : middle)
+            try click(55, frontFirst ? middle : ids[2])
+            try click(150, ids[2])
+            try click(0, middle)
+        }
+        let original = editor.snapshot.semanticHash()
+        let wasDirty = editor.isDirty
+        try picks(partial: false)
+        let selected = editor.selection
+        var meshSelection = selected
+        meshSelection.activePlacementID = nil
+        let query = "print(bpy.context.active_object.name)"
+        try require(!editor.canMoveSelection && (try? PythonConsole.prepare(query, snapshot: editor.snapshot,
+                     selection: selected)) == nil, "\(label) expected copy restrictions")
+        try graph.insertRealization(start: 1, count: 1)
+        let edit = DocumentCommand.setGeometryGraph(objectID: host.id, graph: graph)
+        // During a preview, leaving the frame or cancelling must not discard
+        // the placement that belongs to the committed graph.
+        try editor.history.beginPreview(label: "Realize middle box").get()
+        _ = try editor.history.updatePreview(command: edit).get()
+        editor.reevaluateScene()
+        editor.currentFrame = 1
+        try require(editor.selection == selected && editor.history.currentSelection == selected &&
+                    editor.currentPacket?.realizedSources[host.id]?.first?.stableID == ids[1],
+                    "\(label) preview lost the selection or did not realize the middle box")
+        editor.history.cancelPreview()
+        editor.currentFrame = 0
+        try require(editor.selection == selected && editor.snapshot.semanticHash() == original &&
+                    editor.isDirty == wasDirty && editor.history.undoCount == 0,
+                    "\(label) cancelling the graph preview left a change")
+
+        // The last copy survives this edit even though it changes array index.
+        try pointer.click(NSPoint(x: 400 + sign * 150, y: 300), host.id, placement: ids[2])
+        let other = editor.selection
+        editor.setGeometryGraph(graph, for: host.id)
+        try require(editor.selection == other && editor.history.undoCount == 1, "\(label) lost a surviving copy")
+        editor.performUndo()
+        try pointer.click(NSPoint(x: 400, y: 300), host.id, placement: ids[1])
+        if frontFirst {
+            let result = try editor.executeCommand(edit, author: "Probe")
+            try require(result.selection == meshSelection, "\(label) automated edit returned a stale placement")
+            // Build Together restores the person's prior selection after an agent edit.
+            editor.setSelectionDirectly(selected)
+        } else {
+            editor.setGeometryGraph(graph, for: host.id)
+        }
+        let partial = editor.committedSnapshot
+        func checkMeshSelection() throws {
+            try require(editor.selection == meshSelection && editor.history.currentSelection == meshSelection &&
+                        editor.canMoveSelection && editor.history.undoCount == 1, "\(label) stale placement after realization")
+            let remaining = try placements()
+            try require(remaining.count == 2 && remaining.allSatisfy(\.isSelected) &&
+                        editor.currentPacket?.realizedSources[host.id]?.map(\.stableID) == [ids[1]],
+                        "\(label) stale selection overlay or wrong realized box")
+            let console = try PythonConsole.prepare(query, snapshot: editor.snapshot, selection: editor.selection)
+            try require(console.output == "Boxes\n" && console.edits.isEmpty, "\(label) incorrect console selection")
+        }
+        try checkMeshSelection()
+        try picks(partial: true)
+
+        // Escape a move with the middle mesh selected, then commit it.
+        for cancel in [true, false] {
+            editor.setActiveGizmoTool(.translate)
+            try pointer.mouse(.leftMouseDown, NSPoint(x: 435, y: 265))
+            try require(editor.activeGizmoDrag?.handle == .xyPlane, "\(label) missed XY handle")
+            let target = NSPoint(x: 535, y: 115)
+            try pointer.mouse(.leftMouseDragged, target)
+            try require(editor.hasActivePreview && editor.snapshot.objects[host.id].map {
+                simd_distance($0.transform.translation, [1, 1.5, 0]) < 1e-6
+            } == true && editor.committedSnapshot.semanticHash() == partial.semanticHash(), "\(label) incorrect preview")
+            if cancel { try pointer.escape() }
+            try pointer.mouse(.leftMouseUp, target)
+            try require(!editor.hasActivePreview && editor.history.undoCount == (cancel ? 1 : 2), "\(label) wrong history")
+            if cancel {
+                try require(editor.snapshot.semanticHash() == partial.semanticHash(), "\(label) Escape changed scene")
+                try picks(partial: true)
+            }
+        }
+        let moved = editor.committedSnapshot.semanticHash()
+        try require(editor.committedSnapshot.objects[host.id].map {
+            simd_distance($0.transform.translation, [1, 1.5, 0]) < 1e-6
+        } == true, "\(label) wrong committed translation")
+        try pointer.click(NSPoint(x: 400, y: 300), nil)
+        try picks(partial: true, moved: true)
+        editor.performUndo()
+        try require(editor.snapshot.semanticHash() == partial.semanticHash(), "\(label) failed move undo")
+        try picks(partial: true)
+        editor.performUndo()
+        try require(editor.snapshot.semanticHash() == original && editor.selection == selected &&
+                    editor.isDirty == wasDirty && editor.history.undoCount == 0 && editor.history.redoCount == 2,
+                    "\(label) failed graph undo")
+        try picks(partial: false)
+        editor.performRedo()
+        try require(editor.snapshot.semanticHash() == partial.semanticHash(), "\(label) failed graph redo")
+        try checkMeshSelection()
+        try picks(partial: true)
+        editor.performRedo()
+        try require(editor.snapshot.semanticHash() == moved, "\(label) failed move redo")
+        try picks(partial: true, moved: true)
         print("PASS \(label)")
     }
 

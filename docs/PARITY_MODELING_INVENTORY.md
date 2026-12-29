@@ -191,3 +191,17 @@ The probe first presses Escape during a full YZ drag. It checks the scene conten
 The probe then commits the full move and undoes it. With one redo entry pending, it cancels a half-distance drag (111 points right and 66 up). Redo must still restore the full move. The probe repeats the four picks at each step using the native viewport handlers in a hidden window, with the same limitations as the reflected-copy check.
 
 Both display scales passed on the M4 Pro, including 48 production-scene picks across the two scales. The eight reflected-copy cases also passed in the same run.
+
+### Picking overlapping copies after partial realization
+
+Create three boxes on a line from (−0.75, 0, −2) to (0.75, 0, 2). Each box measures 1.2 × 2 × 1 in the host's local coordinates. In **Geometry Nodes**, use **Curve to Points** with a count of 3, turn off **Keep Upright** and turn off **Follow Point Direction** in **Instance on Points**. Name the host Boxes and scale it by (1.5, 0.5, 1). Select the middle copy. Set up **Realize Instances** with **Start** 1, turn off **All remaining placements** and enter **Count** 1. Connect it before the output.
+
+The equivalent MCP call is `geo_nodes_realize` with `{"object":"Boxes","start":1,"count":1}`. In a Python session with `tools.run`, use `scene.tools.geo_nodes_realize(object="Boxes", start=1, count=1)`.
+
+The selected middle box becomes part of the host mesh. **Move to Collection** and the Python console can use the host immediately. Undo brings back the middle copy and its selection. Redo selects the host again. If the last copy was selected instead, it keeps the same stable ID even though its position in the remaining list changes.
+
+The [viewport probe](../Scripts/Parity/visibility.swift) uses the same camera width and display scales as the reflected Object Info check. Viewed along −Z, the box centers are 112.5 points apart and each half-width is 90 points. The click 55 points left of center must hit the middle box in front of the first. The click 55 points right of center must hit the last box in front of the middle. The probe also reverses the depths and mirrors the host independently. Object IDs alone cannot distinguish the three boxes, so it checks the selected placement ID on each click.
+
+The probe repeats the picks after a cancelled move, a completed move of (1, 1.5, 0), two undos and two redos. It also checks a graph preview across a frame change, cancellation, the command used by automation and restoration of a prior selection. These checks use synthetic events in a hidden Debug viewport.
+
+On the M4 Pro, all eight combinations passed at 1× and 2×, including 408 clicks. Before the repair, all eight kept a stale placement ID after the selected box became mesh. A separate local check sent the same partial realization through the MCP registry with an editor-backed test host and through the Python client with the app’s script runner. Both allowed immediate use of the host in the console. A negative MCP start index left the scene, history and selection unchanged.
