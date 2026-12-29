@@ -1,4 +1,4 @@
-"""Repeat three 4K Hypercar reflection samples with Blender's bundled Python."""
+"""Repeat five 4K Hypercar reflection samples with Blender's bundled Python."""
 import argparse
 import json
 import os
@@ -13,7 +13,7 @@ from verify import file_hash
 
 
 # Full-frame coordinates from the top left, followed by the zero-based sample index.
-SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1))
+SAMPLES = ((3189, 1016, 0), (1903, 2108, 0), (2674, 1020, 1), (1631, 1552, 0), (3187, 159, 3))
 COMPONENTS = {
     "RGBA": "Combined CryptoObject00 CryptoMaterial00",
     "RGB": "Albedo Direct Indirect Glossy Transmission Emission Volume Shadow Diffuse",
@@ -80,7 +80,7 @@ def run(cli, out, repeats):
         report["samples"].append(dict(x=x, y=y, sampleStart=sample, baselineBits=baseline,
                                       changedBits=changes, changedPasses=passes))
         print(f"({x},{y}) sample {sample}, {len(changes)}/{repeats} repeats changed", *passes, flush=True)
-    require(len(surfaces) == len(SAMPLES), "Expected three distinct primary hits")
+    require(len(surfaces) == len(SAMPLES), "Expected five distinct primary hits")
     require(file_hash(cli) == report["cliSHA256"], "CLI changed")
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     require(not any(row["changedBits"] for row in report["samples"]),

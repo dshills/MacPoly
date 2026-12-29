@@ -511,15 +511,15 @@ At `7f09ab5b1` all three pixels first varied at two bounces. The primary hits st
 
 | Pixel | Instance / submesh | Candidates | Metal depth (m) | Independent Double reconstruction |
 |---|---|---|---:|---|
-| (3189, 1016) | 15 / 15 | 849, 862 | 2.964106798 | Both faces point toward the ray. Only 849 contains the reconstructed intersection. |
+| (3189, 1016) | 15 / 15 | 849, 862 | 2.964106798 | Both faces point toward the ray. Only 862 contains the intersection when local vertices are transformed in Double. |
 | (1903, 2108) | 32 / 58 | 25, 168 | 1.109705210 | The ray enters 168 and exits 25. |
 | (2674, 1020) | 12 / 12 | 1155, 1474 | 2.560124159 | The ray just misses the rim. When Metal reports both faces, only 1474 faces the ray. |
 
-The [independent CPU calculation](../Scripts/Parity/reflections.swift) takes captured Float origins, directions and transformed vertices, then solves for plane distance and barycentric coordinates in Double. It checks both triangle orders. Rounding the transformed vertices can affect coverage at a silhouette. A reported miss stays a miss.
+The [independent CPU calculation](../Scripts/Parity/reflections.swift) captures the camera-relative ray, model matrix and local vertices as Float and transforms and intersects in Double. It checks both triangle orders. A negative control at (3189, 1016) reproduces an error in the earlier calculation. Rounding each world vertex to Float before solving reverses containment and selects 849. The calculation using the original mesh agrees with the independent rational solve on the M1 Pro. A reported miss stays a miss.
 
-The previous camera rule also applies to reflected hits outside a surface, before any cutout or portal traversal. It still requires bit-identical distance, a reversed edge with identical endpoint positions and the same instance and submesh. For two entering faces, both opposite barycentric weights must be at most 0.000001. The face closer to perpendicular to the ray is less sensitive to roundoff. Its world normal wins, with primitive ID breaking an exact angular tie. The wider 0.001 band still handles entry against exit. The wavefront tracer queues possible ties before alpha sampling, including scenes without any coplanar layers. Metal checkpoint versions advance to v8 and v16.
+The previous camera rule also applies to reflected hits outside a surface, before any cutout or portal traversal. It still requires bit-identical distance, a reversed edge with identical endpoint positions and the same instance and submesh. For two entering faces, both opposite barycentric weights must be at most 0.000001. The first version used the less grazing normal. The current rule measures the ray's side of the shared edge, with the same endpoint as origin in either traversal order. Only an exact zero falls back to the less grazing normal and then primitive ID. The wider 0.001 band still handles entry against exit. The wavefront tracer queues possible ties before alpha sampling, including scenes without any coplanar layers. The first rule used Metal checkpoints v8 and v16. The current rule uses v10 and v18, including shutter samples.
 
-The first experiment handled entry against exit alone. It stabilized two pixels but (3189, 1016) still split five launches to three. The final [sample check](../Scripts/Parity/reflected_samples.py) compares all 53 decoded EXR channels bit for bit in fresh processes. Run from the repository root with fresh output folders.
+The first experiment handled entry against exit alone. It stabilized two pixels but (3189, 1016) still split five launches to three. The expanded [sample check](../Scripts/Parity/reflected_samples.py) compares all 53 decoded EXR channels bit for bit in fresh processes. Run from the repository root with fresh output folders.
 
 ```sh
 xcrun swift Scripts/Parity/reflections.swift
@@ -534,12 +534,30 @@ Release measurements used the renderer changes applied to `7f09ab5b1` and the em
 
 On the M1 Pro, all 36 EXR launches matched at their respective locations. All six 4K full captures matched (median repeat 7.453 s) and all four 1080p captures matched (2.101 s). Both 4K crops matched their region in the full image, with all 12 tiles restored on resume. All 48 runs completed without warnings or retries.
 
-On the M4 Pro, 36 EXR launches and 31 wing crops matched. Four scenes at two resolutions passed all 24 full-frame comparisons, eight crops and eight restarts in complete runs. An earlier 4K Lounge repeat retried one tile. Its PNG was byte-identical to the original, but it failed the no-retry requirement and was excluded. A fresh run passed. An exploratory comparison with an earlier shader prototype also found two mismatched Watch tiles, one on the original renderer at 4K and one on the prototype at 1080p. These affected tens of thousands of pixels. The final Watch comparisons passed, but the cause of those earlier tile failures remains unconfirmed.
+On the M4 Pro, 36 EXR launches and 31 wing crops matched. Four scenes at two resolutions passed all 24 full-frame comparisons, eight crops and eight restarts in complete runs. An earlier 4K Lounge repeat retried one tile. Its PNG was byte-identical to the original, but it failed the no-retry requirement and was excluded. A fresh run passed. An exploratory comparison with an earlier shader prototype also found two mismatched Watch tiles, one on the original renderer at 4K and one on the prototype at 1080p. These affected tens of thousands of pixels. The Watch comparison passed on that build. See the subsequent fault injection results below.
 
 ## Watch tile recovery for color output
 
-In two saved M4 Pro Watch frames, one 256 × 256 tile differed in each frame. In a diagnostic copy of each original shader, forcing misses on the first two camera samples reproduced all 65,200 wrong pixels of the 1080p tile at (256, 0). At 4K, missing camera sample 1 reproduced 41,113 of the 45,896 wrong pixels at (1024, 1792). Allowing any subset of misses across four bounces of that sample matched 64,217 of the 65,536 tile pixels including unchanged pixels. Both zero-mask controls matched the clean images. This implicates missing hits. It leaves 1,319 pixels unexplained and does not identify a driver fault.
+In two saved M4 Pro Watch frames, one 256 × 256 tile differed in each frame. In a diagnostic copy of each original shader, forcing misses on the first two camera samples reproduced all 65,200 wrong pixels of the 1080p tile at (256, 0). At 4K, missing camera sample 1 reproduced 41,113 of the 45,896 wrong pixels at (1024, 1792). Allowing any subset of misses across four bounces of that sample matched 64,217 of the 65,536 tile pixels including unchanged pixels. Both zero-mask controls matched the clean images. Adding missed shadow queries on the same sample explained a further 1,043 pixels. The best match per pixel still leaves 276 differences in tile rows 54 through 117. This experiment does not establish a single sequence of failures or identify a driver fault.
 
 All tiled Metal renders with geometry now compare accepted primary hits against a separate replay, even when the only output is a PNG. A mismatch retries the tile with smaller dispatches. Persistent mismatches stop publication and checkpointing. The replay cannot detect a secondary-only discrepancy or the same error in both passes. Memory budgeting includes the replay buffers. Metal versions v9 and v17 invalidate earlier checkpoints, including shutter samples.
 
 An injected primary miss reached the color consumer on the old path. The focused tests check recovery, refusal and checkpoint safety with and without pass export, plus 35 samples at strides one and two. In alternating Release captures with the same shader, eight Watch frames at 1080p on M1 mini and eight Hypercar frames at 4K on M1 Pro matched within each set. Median warm wall time rose from 3.52 to 3.76 seconds and from 7.466 to 7.790 seconds respectively. Neither machine reproduced the spontaneous fault.
+
+On the M4 Pro, 32 alternating Release launches of Watch and Hypercar at 1080p and 4K produced identical decoded pixels for each scene and size with and without the visibility check. Warm 4K wall time increased from 2.428 to 2.619 seconds for Watch and 2.543 to 2.744 seconds for Hypercar. These are medians of the last three launches per build. At the two Watch crop locations an injected loss of two primary samples on the original dispatch recovered in one retry, matching clean RGBA. Losing those samples on every retry stopped the CLI with code 6 and wrote neither image nor checkpoint.
+
+## Two entering faces at the same Metal depth
+
+The M1 mini identified two lighting changes in HypercarStudioReveal at 3840 × 2160. An instrumented shader showed the primary surface and direct lighting stayed fixed. Independent intersections used captured ray and model data before world vertex rounding.
+
+| Pixel and sample | Geometry evidence | Result |
+|---|---|---|
+| (1631, 1552), 0 | At bounce 2, face 62 enters about 0.000000118 m before face 87 exits. | Retain 62. |
+| (3187, 159), 3 | At bounce 1, the minimum barycentric weights are +0.000002171 for 762 and −0.000005681 for 765. | Restore 762, the more grazing entry. |
+| (3189, 1016), 0 | At bounce 1, face 849 is outside by 0.000005455. Only 862 contains the ray. | Select 862. |
+
+With the revised shader alongside a private Release CLI, six launches per sample matched all 53 channels for each of the five cases, split between the mini and Pro. Three full 4K renders on the mini and four on the Pro matched within each set. Compared with the prior normal-based rule, both Macs changed only (3187, 159) and (3189, 1016). The synthetic Metal test forces the wrong starting face on either side of a crease and checks rays that start inside separately.
+
+On the M4 Pro, 40 fresh Release EXR launches were repeatable. The five samples matched the previous M4 shader across all 53 channels. At (1631, 1552) the M4 second reflected ray starts a few Float steps away from the M1 ray. Reconstructing this ray independently gives minimum weights of −0.000210 and −0.0000638. It misses both triangles, consistent with the recorded M4 miss. Repeating the same build on one device does not establish identical radiance between GPU generations.
+
+The four Release scenes at 1080p and 4K passed 24 full-frame repeats, eight crops and eight checkpoint resumes. Each full image matched its earlier M4 reference byte for byte after decoding. The 31 wing crops also agreed.

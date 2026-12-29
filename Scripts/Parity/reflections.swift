@@ -1,7 +1,8 @@
 // Run with xcrun swift Scripts/Parity/reflections.swift. No GPU or project libraries.
-// HypercarStudioReveal, frame 0, 3840 x 2160, first reflected ray. Capture the
-// ray and transformed triangle vertices from the M1 Pro as Float. Reconstruct
-// plane intersections in Double, independently of Metal's reported hit weights.
+// HypercarStudioReveal, frame 0, 3840 x 2160, M1 Pro and M1 mini.
+// Each capture holds a ray, the xyz of four model columns and two local
+// triangles. Apply the captured Float values in Double. Transforming into
+// Float first can put the ray on the wrong side of the common edge.
 import simd
 
 typealias Vector = SIMD3<Double>
@@ -29,8 +30,28 @@ func check(_ pixel: String, _ ids: (Int, Int), _ metalDepth: Float, _ expected: 
            _ expectedEntry: Int, _ data: [SIMD3<Float>]) {
     let v = data.map { Vector($0) }
     let origin = v[0], direction = v[1]
-    let left = Face(id: ids.0, vertices: Array(v[2...4]))
-    let right = Face(id: ids.1, vertices: Array(v[5...7]))
+    let basis = simd_double3x3(columns: (v[2], v[3], v[4]))
+    let vertices = v.dropFirst(6).map { basis * $0 + v[5] }
+    let left = Face(id: ids.0, vertices: Array(vertices[0...2]))
+    let right = Face(id: ids.1, vertices: Array(vertices[3...5]))
+    if ids.0 == 87 {
+        // Same pixel and sample on M4 Pro. The previous reflection starts
+        // a few Float ULPs away. Both planes now miss their triangles.
+        let otherOrigin = Vector(SIMD3<Float>(-1.85901141, -1.25899994, -3.37900639))
+        let otherDirection = Vector(SIMD3<Float>(0.168991834, 0.98386842, -0.0586914197))
+        for face in [left, right] {
+            let hit = face.intersectPlane(origin: otherOrigin, direction: otherDirection)
+            precondition(hit.distance > 0 && hit.leastWeight < -0.00006)
+        }
+    }
+    if ids.0 == 849 {
+        // Negative control. Rounding after translation reverses containment.
+        for face in [left, right] {
+            let rounded = Face(id: face.id, vertices: face.vertices.map { Vector(SIMD3<Float>($0)) })
+            let plane = rounded.intersectPlane(origin: origin, direction: direction)
+            precondition((plane.leastWeight >= 0) == (face.id == 849))
+        }
+    }
     // Exactly one reversed edge, even at a split in the shading normals.
     let shared = left.vertices.indices.filter { i in
         right.vertices.indices.contains { j in
@@ -40,8 +61,15 @@ func check(_ pixel: String, _ ids: (Int, Int), _ metalDepth: Float, _ expected: 
     precondition(shared.count == 1)
     for order in [[left, right], [right, left]] {
         let planes = order.map { ($0.id, $0.intersectPlane(origin: origin, direction: direction)) }
-        for (_, hit) in planes {
-            precondition(abs(hit.distance - Double(metalDepth)) <= 4 * Double(metalDepth.ulp))
+        for (id, hit) in planes {
+            if id == 762 {
+                // The shallow ray reaches this plane 17.50 Float ULPs beyond
+                // the hardware tie. Check against the exact rational solve.
+                precondition(abs(hit.distance - 1.490680397064098) < 1e-12)
+                precondition(abs(hit.leastWeight - 2.1711327135e-6) < 1e-12)
+            } else {
+                precondition(abs(hit.distance - Double(metalDepth)) <= 4 * Double(metalDepth.ulp))
+            }
             precondition(abs(hit.leastWeight) < 0.000025)
         }
         let onSurface = planes.filter { $0.1.leastWeight >= 0 }.sorted { $0.1.distance < $1.1.distance }
@@ -57,42 +85,88 @@ func check(_ pixel: String, _ ids: (Int, Int), _ metalDepth: Float, _ expected: 
             // device reports two coincident hits, only one faces the ray.
             precondition(onSurface.isEmpty && planes.filter { $0.1.facing < 0 }.count == 1)
         }
-        let preferred = planes.min { $0.1.facing < $1.1.facing }!
+        let preferred = onSurface.first ?? planes.first { $0.1.facing < 0 }!
+        if expected == .oneFace {
+            let morePerpendicular = planes.min { $0.1.facing < $1.1.facing }!
+            precondition(morePerpendicular.0 != preferred.0)
+        }
         precondition(preferred.0 == expectedEntry && preferred.1.facing < 0)
         print(pixel, "order", order.map(\.id), "intersections", onSurface.map { $0.0 },
               "preferred if Metal reports both", preferred.0)
     }
 }
 
-check("3189,1016 sample 0", (849, 862), 2.964106798, .oneFace, 849, [
+check("3189,1016 sample 0", (849, 862), 2.964106798, .oneFace, 862, [
     [-4.73428106, -1.37875867, -11.3914394],
     [-0.381232262, 0.109810196, -0.917934477],
-    [-5.86429405, 3.79999971, -14.1122952],
-    [-5.87910271, -1.36000001, -14.0881968],
-    [-5.86429405, -1.36000001, -14.1122952],
-    [-5.87822819, 3.79999971, -14.1706543],
-    [-5.86429405, 3.79999971, -14.1122952],
-    [-5.86429405, -1.36000001, -14.1122952]
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [-3.75, -1.38, -4.75],
+    [-2.11429429, 5.17999983, -9.36229515],
+    [-2.12910271, 0.0199999996, -9.33819675],
+    [-2.11429429, 0.0199999996, -9.36229515],
+    [-2.12822843, 5.17999983, -9.4206543],
+    [-2.11429429, 5.17999983, -9.36229515],
+    [-2.11429429, 0.0199999996, -9.36229515]
 ])
 
-check("1903,2108 sample 0", (25, 168), 1.109705210, .entryAndExit, 168, [
+check("1903,2108 sample 0", (25, 168), 1.10970521, .entryAndExit, 168, [
     [-2.10117817, -1.25899994, -2.58679461],
     [-0.603921771, 0.240649223, -0.75984627],
-    [-2.85530877, -0.959669948, -3.43000007],
-    [-2.76982594, -0.989016473, -3.43000007],
-    [-2.77783418, -1.00440001, -3.43000007],
-    [-2.77783418, -1.00440001, -3.43000007],
-    [-2.76982594, -0.989016473, -3.43000007],
-    [-2.76982594, -0.989016473, -3.41799998]
+    [2.22044605e-16, -1, 0],
+    [2.22044605e-16, 0, 1],
+    [-1, -2.22044605e-16, 2.22044605e-16],
+    [-2.95000005, -0.904999971, -3.43000007],
+    [0.0546699986, 0, -0.0946912169],
+    [0.0840165094, 0, -0.180173993],
+    [0.0993999988, 0, -0.172165856],
+    [0.0993999988, 0, -0.172165856],
+    [0.0840165094, 0, -0.180173993],
+    [0.0840165094, 0.0120000001, -0.180173993]
 ])
 
 check("2674,1020 sample 1", (1155, 1474), 2.560124159, .miss, 1474, [
     [-2.83194089, -0.675663888, -5.11125135],
     [0.653695643, -0.228245214, -0.721516609],
-    [-1.06421614, -1.27499998, -6.86730099],
-    [-1.16081762, -1.25999999, -6.96137047],
-    [-1.07599592, -1.25999999, -6.85801506],
-    [-1.07599592, -1.25999999, -6.85801506],
-    [-1.16081762, -1.25999999, -6.96137047],
-    [-1.31670094, -1.25999999, -6.82823372]
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [-3.75, -1.38, -4.75],
+    [2.68578386, 0.104999997, -2.11730123],
+    [2.58918238, 0.119999997, -2.21137071],
+    [2.67400408, 0.119999997, -2.10801482],
+    [2.67400408, 0.119999997, -2.10801482],
+    [2.58918238, 0.119999997, -2.21137071],
+    [2.43329906, 0.119999997, -2.07823372]
+])
+
+check("1631,1552 sample 0 bounce 2", (87, 62), 3.22413492, .entryAndExit, 62, [
+    [-1.85901177, -1.25899994, -3.37900615],
+    [0.168991834, 0.98386842, -0.0586914085],
+    [0.939692616, -0.342020154, 0],
+    [0.342020154, 0.939692616, 0],
+    [0, 0, 1],
+    [-1.45000005, 1.91999996, -4.75],
+    [0.127071068, 0.0470710695, -3.19000006],
+    [0.129999995, 0.0399999991, 3.19000006],
+    [0.129999995, 0.0399999991, -3.19000006],
+    [0.129999995, 0.0399999991, -3.19000006],
+    [0.129999995, 0.0399999991, 3.19000006],
+    [0.129999995, 0.00999999978, 3.19000006]
+])
+
+check("3187,159 sample 3", (762, 765), 1.49067831, .oneFace, 762, [
+    [-5.96398354, 1.13547528, -14.0663548],
+    [0.712165356, -0.692045212, -0.117872879],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [-3.75, -1.38, -4.75],
+    [-0.49438715, 5.17999983, -9.54357529],
+    [-1.15237403, 5.17999983, -9.49206543],
+    [-1.15237403, 0.0199999996, -9.49206543],
+    [-1.15237403, 5.17999983, -9.49206543],
+    [-1.1738739, 0.0199999996, -9.51044369],
+    [-1.15237403, 0.0199999996, -9.49206543]
 ])

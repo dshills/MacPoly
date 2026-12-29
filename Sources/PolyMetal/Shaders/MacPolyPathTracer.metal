@@ -3748,10 +3748,23 @@ inline void ptResolveEdge(ray r, instance_acceleration_structure tlas, device co
         if (any(verts[sm.vertexOffset + indices[j + (k + 1u) % 3u]].positionAndU.xyz != b) ||
             any(verts[sm.vertexOffset + indices[j + (k + 2u) % 3u]].positionAndU.xyz != a)) continue;
         float3 d = verts[sm.vertexOffset + indices[j + k]].positionAndU.xyz;
-        // An entry beats an exit. For two entries prefer the less grazing
-        // plane, whose ray intersection is better conditioned.
         float candidate = ptEdgeFacing(cross(a - b, d - b), normals, r.direction);
-        if (candidate >= 0.0f || candidate > facing || (candidate == facing && id >= best)) continue;
+        if (candidate >= 0.0f) continue;
+        if (facing < 0.0f) {
+            // Two entries. Evaluate which side of the shared edge contains
+            // the ray. Use the same anchor in either traversal order. Keep
+            // the small residual by subtracting the translation first.
+            bool forward = a.x != b.x ? a.x < b.x : (a.y != b.y ? a.y < b.y : a.z < b.z);
+            float3 anchor = forward ? a : b;
+            float3x3 basis = float3x3(inst.modelMatrix[0].xyz, inst.modelMatrix[1].xyz, inst.modelMatrix[2].xyz);
+            float3 edge = basis * (forward ? b - a : a - b);
+            float3 delta = (r.origin - inst.modelMatrix[3].xyz) - basis * anchor;
+            float3 offset = fma(r.direction, float3(hit.distance), delta);
+            float side = dot(cross(edge, offset), r.direction);
+            if (determinant(basis) < 0.0f) side = -side;
+            if (!forward) side = -side;
+            if (side < 0.0f || (side == 0.0f && (candidate > facing || (candidate == facing && id >= best)))) continue;
+        }
         facing = candidate;
         best = id;
         hit.primitive_id = id;

@@ -73,7 +73,7 @@ final class OverlappingSurfacesTests: XCTestCase {
         XCTAssertGreaterThan(abs(tile.normal[1].x), 0.05)
     }
 
-    func testReflectedSharedEdgeUsesLessGrazingEntryWithoutCoplanarLayers() throws {
+    func testReflectedSharedEdgeFollowsRayOnBothSidesWithoutCoplanarLayers() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a ray-tracing Metal GPU.")
         }
@@ -92,7 +92,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             cameraOverride: .lookAt(eye: .zero, target: [0, 0, -1], aspectRatio: 1), aspectRatio: 1)
 
         // Send every surviving path along a known secondary ray. Simulate
-        // the grazing hit in both the fast intersection and the tie replay.
+        // a wrong face at both the fast intersection and the tie replay.
         // The odd paths start inside and must keep that hit.
         let launch = "uint packedFlags = 1u"
         let hit = "uint instIdx = hit.instance_id;"
@@ -118,6 +118,16 @@ final class OverlappingSurfacesTests: XCTestCase {
                     break;
                 }
                 """)
+        try checkEdge(device, packet, source, evenGreen: true)
+        // Move to the more grazing side and force the other starting face.
+        // Always preferring the more perpendicular face fails this case.
+        let opposite = source
+            .replacingOccurrences(of: "nextOrigin = float3(0x1p-20f", with: "nextOrigin = float3(-0x1p-20f")
+            .replacingOccurrences(of: "hit.primitive_id = 0u;", with: "hit.primitive_id = 1u;")
+        try checkEdge(device, packet, opposite, evenGreen: false)
+    }
+
+    private func checkEdge(_ device: any MTLDevice, _ packet: RenderPacket, _ source: String, evenGreen: Bool) throws {
         let options = MTLCompileOptions()
         options.languageVersion = .version3_1
         options.mathMode = .safe
@@ -132,7 +142,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             let difference = Int(bytes[i * 4 + 1]) - Int(bytes[i * 4])
             if difference > 100 { green += 1 }
             if difference < -100 { red += 1 }
-            if abs(difference) > 100 { XCTAssertEqual(difference > 0, i.isMultiple(of: 2)) }
+            if abs(difference) > 100 { XCTAssertEqual(difference > 0, i.isMultiple(of: 2) == evenGreen) }
         }
         XCTAssertGreaterThan(red, 64)
         XCTAssertGreaterThan(green, 64)

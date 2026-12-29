@@ -103,9 +103,9 @@ public enum TemporalTransport {
         let compared = try span.map { (open: try packet(at: $0.before), close: try packet(at: $0.after)) }
         var vectors: TemporalVectors?
         let calibrated = opening.calibratedLighting || plan.calibrated
-        // Do not resume unaudited Metal tiles across the shutter.
+        // Keep the shared-edge side test consistent across the shutter.
         let realistic = calibrated || opening.realisticSurfaces
-        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v17" : "v9")
+        let revision = backend == "cpu" ? (realistic ? "v13" : "v6") : (realistic ? "v18" : "v10")
         let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
         // A clear pane can enter the frame after the shutter opens.
         let cpuWindow = (calibrated || opening.realisticSurfaces) && plan.indirectClamp == nil
