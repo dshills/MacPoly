@@ -4758,6 +4758,16 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
 }
 
 #endif
+// RGBA16Float texture stores round toward zero on Apple GPUs. A half
+// cast rounds to nearest, so move any overshoot one half step toward zero.
+// Decrementing the sign-magnitude representation handles both signs.
+inline float4 ptStoredGuide(float4 value) {
+    half4 h = half4(value);
+    ushort4 bits = as_type<ushort4>(h);
+    bits -= ushort4(abs(float4(h)) > abs(value)) & ushort4(1);
+    return float4(as_type<half4>(bits));
+}
+
 kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
@@ -4881,6 +4891,13 @@ kernel void pathtrace_rows_kernel(
     bool wroteAny = false;
     for (uint sIdx = 0u; sIdx < batchCount; ++sIdx) {
     const uint curSample = params.sampleIndex + sIdx;
+    // Consecutive tile samples used to round-trip both guides through
+    // RGBA16Float at every dispatch. Keep those rounding points, including
+    // the variance estimate that determines adaptive termination.
+    if (sIdx > 0u && visibilityMode == 1u && batchStep == 1u) {
+        accAlbedo = ptStoredGuide(accAlbedo);
+        accNormal = ptStoredGuide(accNormal);
+    }
     if (!verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));

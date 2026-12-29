@@ -15,8 +15,12 @@ final class PrimaryVisibilityTests: XCTestCase {
         // sample. The 128-wide tile recovers when split into 32-row commands.
         // The smaller tile has a persistent error, even on split dispatches.
         let injected = """
-        if (visibilityMode != 2u && bounce == 0u && params.sampleIndex == 3u &&
-            (params.width < 100u || (params.width == 128u && firstRow == 0u && gid.y >= 42u))) didHit = false;
+        if (visibilityMode != 2u && bounce == 0u && sample == 3u &&
+            (params.width == 73u || (params.width == 128u && firstRow == 0u && gid.y >= 42u))) didHit = false;
+        if (visibilityMode == 1u && params.width == 80u && bounce == 0u && sample == 3u && sIdx == 3u)
+            didHit = !didHit;
+        if (visibilityMode == 2u && params.width == 48u && localPixel.z == 31u && sample == 31u)
+            didHit = !didHit;
         if (visibilityMode == 2u && params.width == 288u && sample == 3u &&
             gid.x + 1u == params.width && gid.y + 1u == params.height) didHit = !didHit;
         \(marker)
@@ -31,6 +35,21 @@ final class PrimaryVisibilityTests: XCTestCase {
         let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
         for export in [false, true] {
             try checkPublication(broken: broken, tracer: tracer, packet: packet, export: export)
+        }
+
+        // The 48-wide tile flips bit 31 during replay. The 80-wide tile
+        // flips the fourth hit inside a color batch with eight-layer replay.
+        // Both must recover by restarting the full sample range.
+        for side in [48, 80] {
+            let small = PathTraceTilePlan(width: side, height: side, sampleStart: 23, calibrated: true)
+            let settings = PathTracerSettings(samplesPerPixel: 35, maxBounces: 2, enableDenoiser: false)
+            var expected: PathTraceTile?, result: PathTraceTile?
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: small) { expected = $0 }
+            let metrics = try broken.renderTiles(packet: packet, settings: settings, plan: small) { result = $0 }
+            XCTAssertEqual(metrics.retriedTiles, 1)
+            let before = try XCTUnwrap(expected), after = try XCTUnwrap(result)
+            XCTAssertTrue(before.beauty == after.beauty && before.rgba8 == after.rgba8)
+            XCTAssertTrue(before.albedo == after.albedo && before.normal == after.normal && before.depth == after.depth)
         }
     }
 
@@ -69,6 +88,42 @@ final class PrimaryVisibilityTests: XCTestCase {
         XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: trailing,
             consume: { _ in XCTFail("Late verification failure escaped.") })) {
             XCTAssertTrue($0 is PrimaryVisibilityMismatch, $0.localizedDescription)
+        }
+    }
+
+    func testColorBatchMatchesSingleDispatchGuidesAndAdaptiveTail() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        var scene = DocumentSnapshot.makeDefault()
+        let plan = PathTraceTilePlan(width: 107, height: 91, tileSize: 96, cropX: 9, cropY: 7,
+                                     cropWidth: 85, cropHeight: 77, sampleStart: 23, transparentBackground: true)
+        for blended in [false, true] {
+            if blended {
+                for id in Array(scene.materials.keys) {
+                    scene.materials[id]?.alphaMode = .blend
+                    scene.materials[id]?.baseColorFactor.w = 0.45
+                }
+            }
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 107.0 / 91)
+            func render(_ quick: Bool) throws -> PathTraceTile {
+                // Keep shader specialization and all outputs identical.
+                tracer.usesQuickKernels = quick
+                let settings = PathTracerSettings(samplesPerPixel: 35, maxBounces: 2,
+                                                  enableDenoiser: false, enableAOVExport: false)
+                var result: PathTraceTile?
+                let metrics = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { result = $0 }
+                XCTAssertEqual(metrics.retriedTiles, 0)
+                return try XCTUnwrap(result)
+            }
+            let batched = try render(true), individual = try render(false)
+            XCTAssertTrue(individual.depth.contains { $0 > 0 })
+            XCTAssertTrue(batched.rgba8 == individual.rgba8)
+            XCTAssertTrue(batched.beauty == individual.beauty)
+            XCTAssertTrue(batched.albedo == individual.albedo)
+            XCTAssertTrue(batched.normal == individual.normal)
+            XCTAssertTrue(batched.depth == individual.depth)
         }
     }
 

@@ -2902,6 +2902,79 @@ extension PolyMetalTests {
 }
 
 extension PolyMetalTests {
+    func testTiledPNGMatchesSynchronousStripsAcrossPartialBands() throws {
+        let width = 1021, height = 563
+        var state: UInt32 = 247
+        var input = [UInt8](repeating: 0, count: width * height * 4)
+        for i in input.indices {
+            state = state &* 1664525 &+ 1013904223
+            input[i] = UInt8(state >> 24)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        func encode(_ step: Int, stop: Bool = false) throws -> Data {
+            let url = directory.appendingPathComponent(UUID().uuidString + ".png")
+            let writer = try TilePNG(url: url, width: width, height: height)
+            XCTAssertThrowsError(try writer.append(x: 0, y: 0, width: 0, height: 1, rgba: []))
+            for y in stride(from: 0, to: height, by: 97) {
+                let h = min(97, height - y)
+                for x in stride(from: 0, to: width, by: step) {
+                    let w = min(step, width - x)
+                    var bytes = [UInt8]()
+                    for row in y..<(y + h) {
+                        let start = 4 * (width * row + x)
+                        bytes.append(contentsOf: input[start..<(start + 4 * w)])
+                    }
+                    try writer.append(x: x, y: y, width: w, height: h, rgba: bytes)
+                }
+                if stop {
+                    XCTAssertThrowsError(try writer.finish())
+                    return Data()
+                }
+            }
+            try writer.finish()
+            return try Data(contentsOf: url)
+        }
+        let reference = try encode(width)
+        XCTAssertTrue(try decodePNGInfo(reference).rgba == input)
+        for step in [128, 256, 509] {
+            XCTAssertTrue(try encode(step) == reference)
+        }
+        _ = try encode(127, stop: true)
+    }
+
+    func testTilePNGDrainsCancellationAndKeepsWriteFailures() throws {
+        enum Failure: Error { case write }
+        for mode in ["background", "synchronous", "abandon"] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let reached = DispatchSemaphore(value: 0)
+            var output: TilePNG? = try TilePNG(url: url, width: 64, height: mode == "synchronous" ? 16 : 32) { file, data in
+                if data.dropFirst(4).prefix(4).elementsEqual("IDAT".utf8) {
+                    reached.signal()
+                    throw Failure.write
+                }
+                try file.write(contentsOf: data)
+            }
+            func send(_ x: Int) throws {
+                try output?.append(x: x, y: 0, width: 32, height: 16, rgba: .init(repeating: 9, count: 32 * 16 * 4))
+            }
+            try send(0)
+            if mode == "synchronous" {
+                XCTAssertThrowsError(try send(32)) { XCTAssertTrue($0 is Failure) }
+            } else {
+                try send(32)
+            }
+            if mode != "abandon" {
+                XCTAssertThrowsError(try output?.finish()) { XCTAssertTrue($0 is Failure) }
+            }
+            output = nil
+            XCTAssertEqual(reached.wait(timeout: .now()), .success)
+        }
+    }
+
     func testParallelPNGPreservesEveryPixelAcrossPartialBands() throws {
         let width = 1021, height = 563
         var state: UInt32 = 421

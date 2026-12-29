@@ -996,10 +996,16 @@ public final class MetalPathTracer: @unchecked Sendable {
         // windows of 32 samples before publishing pixels or a checkpoint.
         let audit = try (tile != nil && prepared.hasGeometry)
             ? PrimaryVisibilityAudit(device: device, pixels: pixelCount) : nil
-        let multiSampleAllowed = tile?.halfBatchSize != nil || (tile == nil && prepared.volumes == nil && !settings.enableAOVExport)
+        // Keep color-only samples in registers. TraceWork still bounds each
+        // command in pixel-samples. Avoid splitting a tile just to batch it.
+        // Larger tiles and visibility retries use the original dispatches.
+        let batchColor = usesQuickKernels && audit != nil && tile?.sampleStride == 1 && tile?.cleaner == nil &&
+            prepared.volumes == nil && !skin && !settings.enableAOVExport && pixelBudget > 64 * 64 &&
+            pixelCount <= pixelBudget / 4
+        let multiSampleAllowed = batchColor || tile?.halfBatchSize != nil || (tile == nil && prepared.volumes == nil && !settings.enableAOVExport)
         // Several samples in one dispatch are quicker. Then rows alone keep a command small, see `TraceWork`.
         let candidateBatch = tile?.halfBatchSize ?? (multiSampleAllowed ? (pixelBudget <= 64 * 64 ? 2 : 8) : max(1, min(4, pixelBudget / pixelCount)))
-        let batchSize = audit != nil && candidateBatch == 3 ? 2 : candidateBatch
+        let batchSize = batchColor ? 4 : (audit != nil && candidateBatch == 3 ? 2 : candidateBatch)
         // Limit work even when one sample exceeds the command budget. The
         // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
         let rows = pixelCount <= pixelBudget ? height : max(1, pixelBudget / width)
@@ -1117,7 +1123,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                     // fresh commands. Primary-only work is cheaper than transport
                     // but the size is bounded even on dense geometry.
                     let dense = pixelBudget <= 64 * 64
-                    let step = dense || (tile?.sampleStride ?? 1) > 1 ? 1 : max(1, min(8, pixelBudget * 4 / (width * rows)))
+                    // A small tile can replay its entire 32-bit history at once.
+                    // Keep the original pixel-sample limit for each dispatch.
+                    let layers = batchColor && pixelCount <= pixelBudget / 8 ? 32 : 8
+                    let step = dense || (tile?.sampleStride ?? 1) > 1 ? 1 : max(1, min(layers, pixelBudget * 4 / (width * rows)))
                     let rowsPerBuffer = dense ? rows : max(1, pixelBudget * 8 / (step * width))
                     var expected = 0
                     for sample in stride(from: first, to: batchEnd, by: step) {

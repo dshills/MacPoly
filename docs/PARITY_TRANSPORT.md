@@ -600,3 +600,24 @@ The synthetic crossing test sends rays to either side of two planes whose depths
 On each M1 Mac, three fresh 4K Watch frames matched within the set. The M1 Pro crop and 16-tile restart agreed with the full image. Reconstructing the other changed samples confirmed the nearer triangle at all four. The new choices were 259 at (2019, 541), 34 at (1997, 542), 131 at (1018, 1032) and 380 at (697, 468) in the 1080p frame.
 
 The M4 Pro passed 40 Watch sample launches and 32 alternating Watch and Hypercar full-frame launches. Only (2023, 536) changed in the four scene and resolution combinations. An earlier baseline Watch frame retried one tile and matched the clean frame. That run was excluded. The combined Debug build used the embedded shader. The Release comparisons used a private copy of the prior CLI with the exact new Metal source alongside it. The warm 4K trace medians changed by less than 1% on the M4, but wall times varied substantially between launches. The separate primary visibility check still has a cost.
+
+## Equal-time rendering with independent visibility checks
+
+Small color tiles can trace four consecutive samples together when the full batch fits the command budget. The same camera rays still run through a separate visibility check before a tile can reach a consumer or a checkpoint. Up to 32 layers fit in one replay for small tiles. A retry reverts to individual dispatches. Pass exports, denoiser halves, skin, volumes and large tiles retain their existing paths.
+
+The albedo and normal guides normally pass through half-float textures between samples. Their store rounding also affects the variance estimate that stops sampling. The batch reproduces that rounding between samples. A test compares all guides, linear beauty, depth and display bytes against the same shader with batching off, including blended materials, sample start 23 and a 35-sample tail. Injected faults exercise the fourth sample inside a batch and bit 31 of a full replay.
+
+For tiled PNGs the CPU can compress one finished band while the next renders. At most one additional band of up to 4 MiB is pending. Compression uses the same ordered deflate stream. The writer waits on cancellation and before closing the file, and propagates deferred write failures. Output milliseconds measure time spent in the output calls. Compression running concurrently with tracing is included in elapsed time. Compare total wall time separately from GPU tracing time.
+
+### M4 Pro comparison with 744494a66
+
+The Release probe used four alternating two-second trials on the 48 × 48 glass room. The reference is the mean of 24 held-out Cycles renders at 8,192 samples each. All RGB values matched at fixed work across 12 pairs of 64-sample frames.
+
+| Median at two seconds | Previous | Revised |
+|---|---:|---:|
+| Samples per pixel | 4,656 | 5,088 |
+| Relative RMSE | 1.3092% | 1.2703% |
+| Mean light | 0.00663967 | 0.00663914 |
+| Horizontal grain | 0.00006271 | 0.00005984 |
+
+All four starting ranges had lower relative error. This is a small-scene measurement. For full frames, 48 Release launches of HypercarStudioReveal and CinematicWatchMacro at 1080p and 4K produced identical PNG bytes by scene and size. Each used four samples, four bounces, 256-pixel tiles and no denoising. Earlier timing attempts that retried a tile were excluded. The recovered images matched. Alternating executables introduced substantial startup variation, so report both the renderer's elapsed time and whole-process wall time.
