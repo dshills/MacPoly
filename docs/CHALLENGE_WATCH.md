@@ -29,3 +29,9 @@ M4 Pro, Debug CLI built at `ee0c3f245`, challenge checkout `8196e738a`. All four
 Swapping the near and far images in disposable copies while matching the byte counts failed the focus check. Replacing the near image with the center image failed the duplicate check.
 
 **Delivery gap.** The [scene recipe](../Scripts/examples/scenes/CinematicWatchMacro.py) sets f/2.8 with a target about 4.907 m away. Its [camera helper](../Scripts/examples/scenes/parts_product.py) keeps those settings for generation. The tracked project has neither value saved in the camera or render settings. This check supplies explicit overrides and rounds the center distance to 4.90 m. Reopening with defaults, keyframed transitions, final resolution, denoised highlights and comparison with Cycles remain open.
+
+## Save the focus and verify the receipt
+
+Add `--saved-camera` to both the render and replay commands for a five-frame check. The probe saves a disposable copy via `camera_edit` and `scene_save` with the same f/2.8 and 4.9 m settings as the central dial test. A fresh MCP session opens the copy and calls `render_frame` with neither lens override. Its reported lens must match the camera and its decoded pixels must match the explicit override exactly. The regular path-traced frame receipt uses the evaluated camera, preserving each per-picture override independently.
+
+On the M1 mini before the correction, a separate 640 × 360 test using the recipe's precise 4.907331250282581 m focus reproduced the override image byte for byte while reporting a pinhole and 6 m. The tracked source example remains unchanged.

@@ -7083,6 +7083,8 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
             }
 
+            // Resolve the receipt against the same evaluated camera (including cuts and focus targets).
+            var lens = ptSettings
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
                 clipID: clipID,
@@ -7092,7 +7094,8 @@ internal struct MCPToolRegistry: Sendable {
                 height: height,
                 pathTracerSettings: ptSettings,
                 transparent: transparent,
-                region: region
+                region: region,
+                capture: { lens = ptSettings.focused(by: $0.activeCamera) }
             )
 
             var savedPath: String? = nil
@@ -7123,8 +7126,8 @@ internal struct MCPToolRegistry: Sendable {
                 "denoise": .bool(ptSettings.enableDenoiser),
                 "sceneGlow": .bool(ptSettings.sceneGlow),
                 "tameDots": .double(ptSettings.bounceLimit),
-                "apertureFStop": .double(ptSettings.apertureFStop),
-                "focusDistance": .double(ptSettings.focusDistance),
+                "apertureFStop": .double(lens.apertureFStop),
+                "focusDistance": .double(lens.focusDistance),
                 "frame": .int(Int64(frame)),
                 "shadingMode": .string(ShadingMode.pathTraced.rawValue),
                 "transparent": .bool(output.transparent),

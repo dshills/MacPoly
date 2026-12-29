@@ -12,13 +12,23 @@ SETTINGS = dict(width=800, height=450, camera="MacroBokehCam", frame=0, engine="
 SHOTS = {"sharp": (0, 4.9), "dial": (2.8, 4.9), "near": (2.8, 4.15), "far": (2.8, 5.65)}
 
 
-def render(cli, out):
+def render(cli, out, saved_camera):
     out.mkdir(parents=True)
     for label, (stop, focus) in SHOTS.items():
         args = dict(SETTINGS, apertureFStop=stop, focusDistance=focus, outputPath=str(out / (label + ".png")))
         result, = mcp(cli, WATCH, [("render_frame", args)])
         (out / (label + ".json")).write_text(json.dumps(dict(args=args, result=result), indent=2))
         print(label, flush=True)
+    if saved_camera:
+        stop, focus = SHOTS["dial"]
+        copy = out / "Focused.macpoly"
+        mcp(cli, WATCH, [
+            ("camera_edit", dict(action="set", camera=SETTINGS["camera"], blur=True,
+                                 fStop=stop, focusDistance=focus)),
+            ("scene_save", dict(path=str(copy), saveCopy=True))])
+        args = dict(SETTINGS, outputPath=str(out / "saved.png"))
+        result, = mcp(cli, copy, [("render_frame", args)])
+        (out / "saved.json").write_text(json.dumps(dict(args=args, result=result), indent=2))
 
 
 def dial_regions():
@@ -63,7 +73,7 @@ def gradient(image, region):
             for d in (4, 4*SETTINGS["width"])]
 
 
-def check(out):
+def check(out, saved_camera):
     images, report = {}, {}
     width, height = SETTINGS["width"], SETTINGS["height"]
     for label, (stop, focus) in SHOTS.items():
@@ -79,6 +89,17 @@ def check(out):
                 f"{label} incomplete render")
         images[label] = decode(path, width, height)
         require(images[label][3::4] == b"\xff" * (width*height), f"{label} unexpected transparency")
+    if saved_camera:
+        record = json.loads((out / "saved.json").read_text())
+        result = record["result"]
+        expected = dict(SETTINGS, outputPath=str(out / "saved.png"))
+        require(record["args"] == expected, "Expected a saved camera without lens overrides")
+        require((result["apertureFStop"], result["focusDistance"]) == SHOTS["dial"] and
+                result["camera"] == SETTINGS["camera"], "Wrong evaluated lens in receipt")
+        require(result["samplesRendered"] == SETTINGS["spp"] and
+                result["byteCount"] == (out / "saved.png").stat().st_size and
+                decode(out / "saved.png", width, height) == images["dial"],
+                "Reopened camera differs from explicit focus")
     require(len(set(images.values())) == len(images), "Focus change produced duplicate frames")
     for label, region in dial_regions().items():
         require(len(region) >= 3000, f"{label} insufficient dial pixels")
@@ -106,7 +127,8 @@ if __name__ == "__main__":
     p.add_argument("cli", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--check-only", action="store_true")
+    p.add_argument("--saved-camera", action="store_true")
     args = p.parse_args()
     if not args.check_only:
-        render(args.cli, args.out.resolve())
-    check(args.out.resolve())
+        render(args.cli, args.out.resolve(), args.saved_camera)
+    check(args.out.resolve(), args.saved_camera)
