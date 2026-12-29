@@ -120,7 +120,8 @@ os.write(2, {END!r})
             return 0.01, stamp+0.2, [(stamp, START.replace(b"40", frame)+END)], stamp+0.1
 
         observe_cli.side_effect = sample
-        validated.return_value = (dict(rgba="baseline"), 0.1)
+        anchor = dict(document="doc", camera="camera", clip="clip", rgba="baseline")
+        validated.return_value = (anchor, 0.1)
         with patch("builtins.print"):
             run(cli, self.root / "out", self.root, self.root, 3)
         report = json.loads((self.root / "out/launch.json").read_text())
@@ -130,9 +131,20 @@ os.write(2, {END!r})
         self.assertEqual(report["samplesMS"]["Watch"][0]["toFirstProgress"], 3000)
         self.assertEqual(report["medianMS"]["Watch"]["toFirstProgress"], 300)
         self.assertEqual(report["medianMS"]["Watch"]["render"], 100)
-        validated.side_effect = [validated.return_value]*5 + [(dict(rgba="changed"), 0.1)]
-        with self.assertRaisesRegex(ValueError, "RGBA changed"):
+        changed = (dict(anchor, rgba="changed"), 0.1)
+        validated.side_effect = [validated.return_value]*5 + [changed] + [validated.return_value]*3 + [changed]
+        with patch("builtins.print"), self.assertRaisesRegex(ValueError, "RGBA changed"):
             run(cli, self.root / "mismatch", self.root, self.root, 1)
+        failed = self.root / "mismatch"
+        self.assertFalse((failed / "launch.json").exists())
+        report = json.loads((failed / "mismatches.json").read_text())
+        self.assertEqual([r["scene"] for r in report["mismatches"]], ["Watch", "Hypercar"])
+        self.assertTrue((failed / "1/Watch/mismatch.json").exists())
+        self.assertTrue((failed / "1/Hypercar/timings.json").exists())
+        validated.side_effect = [validated.return_value]*5 + [(dict(anchor, camera="other"), 0.1)]
+        with self.assertRaisesRegex(ValueError, "camera"):
+            run(cli, self.root / "wrong-shot", self.root, self.root, 1)
+        self.assertFalse((self.root / "wrong-shot/1/Lounge").exists())
 
 
 if __name__ == "__main__":

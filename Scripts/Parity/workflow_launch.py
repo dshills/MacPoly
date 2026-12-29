@@ -120,6 +120,7 @@ def run(cli, out, mira, reference, repeats):
     anchors = {name: validate(reference / name, frame, clip, reference=True)[0]
                for name, _, frame, clip in scenes}
     records = {name: [] for name in anchors}
+    mismatches = []
     for index in range(repeats):
         for name, source, frame, clip in (scenes if index % 2 == 0 else reversed(scenes)):
             home = out / str(index+1) / name
@@ -130,13 +131,22 @@ def run(cli, out, mira, reference, repeats):
                 cmd.extend(["--clip", clip])
             observed = observe(cmd, home)
             identity, elapsed = validate(home, frame, clip)
-            require(identity == anchors[name], f"Document, camera, clip or RGBA changed in {home}")
+            expected = anchors[name]
+            require(all(identity[k] == expected[k] for k in ("document", "camera", "clip")),
+                    f"Document, camera or clip changed in {home}")
+            if identity["rgba"] != expected["rgba"]:
+                # Preserve the rest of the scheduled coverage, never publish a passing launch report.
+                mismatches.append(dict(scene=name, run=index+1, expected=expected["rgba"], actual=identity["rgba"]))
+                write_json(home / "mismatch.json", mismatches[-1])
             ms = phases(*observed, frame, elapsed)
             write_json(home / "timings.json", ms)
             records[name].append(ms)
             print(index+1, name, "wall / first progress / render / tail (ms)",
                   *(round(ms[k], 1) for k in ("wall", "toFirstProgress", "render", "completionToExit")), flush=True)
     require(digest(cli) == build, "CLI changed")
+    if mismatches:
+        write_json(out / "mismatches.json", dict(cliSHA256=build, reference=str(reference), mismatches=mismatches))
+        raise ValueError(f"RGBA changed on {len(mismatches)} launches. See {out / 'mismatches.json'}")
     medians = {name: {k: median(row[k] for row in rows) for k in rows[0]} for name, rows in records.items()}
     write_json(out / "launch.json", dict(cliSHA256=build, reference=str(reference), anchors=anchors,
                                         samplesMS=records, medianMS=medians, notes=[
