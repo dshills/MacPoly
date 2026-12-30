@@ -45,17 +45,22 @@ Now try the shot from the flower’s point of view. Orbit into position, choose 
 
 [Open the project](Examples/Hummingbird.macpoly) · [See how the wings move](Scripts/examples/scenes/Hummingbird.py) · [Pull focus during a shot](docs/HELP.md#frame-a-shot-with-a-camera)
 
-## Give Theo a wink
+## Kai in motion
 
 <p align="center">
-  <a href="https://dshills.github.io/MacPoly/motion/Theo-wink.mp4">
-    <img width="420" src="docs/assets/Theo-wink.png" alt="Theo in close-up with his left eye closed and the lashes resting against his cheek">
+  <a href="https://macpoly.org/#character-studio">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/reel/Kai-run-still.webp">
+      <img width="900" src="docs/assets/reel/Kai-run.webp" alt="Three phases of Kai’s running stride in blue and gold dots. Both feet of the gold figure are off the ground.">
+    </picture>
   </a>
 </p>
 
-Open **File → Character Studio…**, choose **Theo** and turn on **Surface → Portrait materials**. In **Expression → Performance**, give him a blink as he waves. Open just his right eye again. Scrub back a few frames and watch the lashes follow his left eyelid.
+Follow the gold figure. When do both feet leave the ground? This point-cloud study shows three moments from the same run at half speed.
 
-[Watch the wink](https://dshills.github.io/MacPoly/motion/Theo-wink.mp4) · [Try the three poses](docs/studio/portrait.md) · [Explore Character Studio](docs/CHARACTER_STUDIO.md)
+[Download Kai’s Run draft](https://macpoly.org/studio/Kai-run.mpcharacter). In MacPoly, choose **File → Character Studio…**, click **Open** and select the draft. Scrub through **Run** to find the airborne frames. Switch **Motion** to **Walk** and watch how the weight shifts from one foot to the other.
+
+[Compare Run, Walk and Jump](https://macpoly.org/#character-studio) · [Try windblown strands](docs/CHARACTER_STUDIO.md#windblown-strands) · [Explore Character Studio](docs/CHARACTER_STUDIO.md#create-and-edit)
 
 ## Seven turns in, two turns out
 
@@ -165,7 +170,7 @@ Run `Scripts/focused_cpu.sh --list-bundles` for supported CPU bundles. The separ
 | **Model** | [Build a box in five minutes](docs/HELP.md#4-build-a-box-in-five-minutes) · [Edit a mesh](docs/MESH_EDITING.md) · [Modifiers](docs/MODIFIERS.md) · [Geometry nodes](docs/GEOMETRY_NODES.md) |
 | **Sculpt** | [Brushes and masks](docs/SCULPT_TOOLS.md) · [Retopology](docs/RETOPOLOGY.md) · [Shape keys](docs/SHAPE_KEYS.md) |
 | **Paint** | [Lay out UVs](docs/UV_EDITING.md) · [Paint on the model](docs/TEXTURE_PAINTING.md) · [Material nodes](docs/MATERIAL_NODES.md) · [Wear and dirt](docs/WEAR_AND_DIRT.md) |
-| **Characters** | [Make a portrait](docs/studio/portrait.md) · [Style hair](docs/HAIR.md) · [Try Natural v1](docs/CHARACTER_STUDIO.md#check-movement-in-clothes) · [Export a rigged GLB](docs/studio/portrait.md#keep-the-version-you-need) |
+| **Characters** | [Animate Kai](#kai-in-motion) · [Style hair](docs/HAIR.md) · [Try Natural v1](docs/CHARACTER_STUDIO.md#check-movement-in-clothes) · [Export a rigged GLB](docs/CHARACTER_STUDIO_MCP.md#review-a-rigged-glb) |
 | **Animate** | [Rig and pose](docs/CHARACTER_POSING.md) · [Motion from video](docs/MOVES_FROM_VIDEO.md) · [Edit keyframes](docs/ANIMATION_EDITING.md) · [Cloth](docs/CLOTH.md) · [Rigid bodies](docs/RIGID_BODIES.md) |
 | **Film** | [Frame a shot](docs/HELP.md#frame-a-shot-with-a-camera) · [Render a movie](docs/HELP.md#set-up-a-shot-and-render) · [Cut picture and sound](docs/PARITY_SEQUENCER.md) |
 | **Share** | [Asset library](docs/ASSET_LIBRARY.md) · [Export to another app](docs/HELP.md#export-to-another-app) · [Blender projects](docs/PARITY_BLEND.md) |
