@@ -312,6 +312,8 @@ final class AnimationCurveEditingTests: XCTestCase {
         for target in [TrackTarget.objectScale(scene.box), .jointScale(scene.rig, scene.bone)] {
             let scale = try scene.curve(target)
             XCTAssertThrowsError(try scene.edit(.modifiers(scale.id, [shift])))
+            let channel = ActionChannel(trackID: scale.id, modifiers: [shift])
+            XCTAssertThrowsError(try scene.reduce(.setAction(clipID: scene.clip, settings: .init(channels: [channel]))))
         }
     }
 
