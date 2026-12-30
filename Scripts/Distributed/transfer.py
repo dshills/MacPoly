@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""One opt-in transfer to a pre-paired worker. The Swift coordinator owns the lease."""
+import argparse
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import ssl
+import subprocess
+import sys
+import time
+
+CHUNK = 4 << 20
+ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+class Connection:
+    def __init__(self, config, epoch, heartbeat=None):
+        self.heartbeat = heartbeat
+        self.config = config
+        self.epoch = str(epoch)
+        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.tls.minimum_version = ssl.TLSVersion.TLSv1_3
+        # The certificate is the paired identity. The LAN address can change.
+        self.tls.check_hostname = False
+        self.tls.load_verify_locations(cafile=config["peer"])
+        self.tls.load_cert_chain(config["cert"], config["key"])
+        self.peer = ssl.PEM_cert_to_DER_cert(Path(config["peer"]).read_text())
+
+    def request(self, method, path, data=None, binary=False):
+        conn = http.client.HTTPSConnection(self.config["host"], self.config["port"], context=self.tls, timeout=15)
+        try:
+            conn.connect()
+            require(conn.sock.getpeercert(binary_form=True) == self.peer, "Worker certificate changed")
+            conn.request(method, "/v1/" + path, body=data, headers={"X-MacPoly-Epoch": self.epoch})
+            reply = conn.getresponse()
+            maximum = CHUNK if binary else 1 << 20
+            body = reply.read(maximum + 1)
+            require(reply.status == 200, f"Worker refused operation ({reply.status})")
+            require(0 < len(body) <= maximum, "Invalid reply length")
+            if self.heartbeat:
+                Path(self.heartbeat).touch(mode=0o600)
+            return body if binary else json.loads(body)
+        finally:
+            conn.close()
+
+    def info(self):
+        info = self.request("GET", "info")
+        require(info["version"] == 1 and info["profile"] == "surface-1" and
+                info["backend"] == "metal" and info["workerID"] == self.config["id"] and
+                info["build"] == self.config["build"], "Worker identity or profile mismatch")
+        return info
+
+    def transfer(self, args):
+        start = time.monotonic()
+        info = self.info()
+        require(not info["busy"], "Worker busy")
+        package = Path(args.package)
+        manifest = package / "scene.json"
+        require(not manifest.is_symlink() and manifest.stat().st_size <= 8 << 20, "Bad manifest")
+        scene = manifest.read_bytes()
+        require(hashlib.sha256(scene).hexdigest() == args.digest, "Reviewed scene changed")
+        inspect = subprocess.run([args.cli, "distributed", "inspect", str(manifest)],
+                                 capture_output=True, check=True, timeout=20)
+        inventory = json.loads(inspect.stdout)
+        require(inventory["scene"] == args.digest, "Reviewed scene changed")
+        files, size = inventory["blobs"], inventory["filmBytes"]
+        require(sum(files.values()) + size <= info["maxBytes"], "Worker transfer budget exceeded")
+        path = f"jobs/{args.job}/attempts/{args.attempt}/"
+        offered = False
+        done = False
+        try:
+            offer = self.request("PUT", path + "scene", scene)
+            offered = True
+            require(offer["scene"] == args.digest and offer["filmBytes"] == size, "Wrong task response")
+            missing = offer["missing"]
+            require(len(missing) == len(set(missing)) and set(missing) <= files.keys(), "Unexpected asset request")
+            uploaded = 0
+            for name in missing:
+                file = package / "blobs" / name
+                require(not file.is_symlink() and file.is_file() and file.stat().st_size == files[name],
+                        "Changed asset length")
+                # Hash the very bytes being sent. Never allow a peer to choose a local file.
+                with file.open("rb") as stream:
+                    blob = stream.read(files[name] + 1)
+                require(hashlib.sha256(blob).hexdigest() == name, "Changed asset")
+                for offset in range(0, len(blob), CHUNK):
+                    chunk = blob[offset:offset + CHUNK]
+                    response = self.request("PUT", path + f"blobs/{name}/{offset}", chunk)
+                    require(response["received"] == offset + len(chunk), "Incorrect chunk receipt")
+                    uploaded += len(chunk)
+            tracing = time.monotonic()
+            self.request("POST", path + "start")
+            while True:
+                status = self.request("GET", path + "status")
+                if status["state"] == "ready":
+                    break
+                require(status["state"] == "running", "Worker failed to render")
+                time.sleep(min(2, 0.1 + (time.monotonic() - tracing) / 20))
+            returning = time.monotonic()
+            require(status["filmBytes"] == size, "Incorrect film size")
+            sha = hashlib.sha256()
+            output = Path(args.output)
+            with output.open("xb") as stream:
+                try:
+                    for offset in range(0, size, CHUNK):
+                        chunk = self.request("GET", path + f"film/{offset}", binary=True)
+                        require(len(chunk) == min(CHUNK, size - offset), "Incomplete result")
+                        sha.update(chunk)
+                        stream.write(chunk)
+                    require(status["filmSHA256"] == sha.hexdigest(), "Incorrect film digest")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                except BaseException:
+                    output.unlink(missing_ok=True)
+                    raise
+            done = True
+            return dict(sha256=sha.hexdigest(), scene=args.digest, workerID=info["workerID"],
+                        epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
+                        prepareSeconds=tracing-start, renderSeconds=returning-tracing,
+                        returnSeconds=time.monotonic()-returning)
+        finally:
+            if offered:
+                try:
+                    if not done:
+                        self.request("POST", path + "cancel")
+                    self.request("POST", path + "release")
+                except Exception:
+                    # The server also expires abandoned leases and purges their cache.
+                    print("Worker cleanup pending lease expiry", file=sys.stderr)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("operation", choices=["info", "transfer", "purge"])
+    for key in ("config", "job", "epoch"):
+        p.add_argument("--" + key, required=True)
+    for key in ("attempt", "cli", "package", "digest", "output", "heartbeat"):
+        p.add_argument("--" + key)
+    args = p.parse_args()
+    require(ID.fullmatch(args.job) and ID.fullmatch(args.epoch), "Invalid job or epoch")
+    config = json.loads(Path(args.config).read_text())
+    require(ID.fullmatch(config["id"]), "Invalid worker ID")
+    conn = Connection(config, args.epoch, args.heartbeat)
+    if args.operation == "info":
+        result = conn.info()
+    elif args.operation == "purge":
+        result = conn.request("POST", f"jobs/{args.job}/purge")
+    else:
+        require(args.attempt and ID.fullmatch(args.attempt), "Invalid attempt")
+        result = conn.transfer(args)
+    print(json.dumps(result, allow_nan=False))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main()
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"Transfer failed: {error}", file=sys.stderr)
+        sys.exit(1)
