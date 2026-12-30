@@ -46,7 +46,7 @@ struct Material {
 };
 
 struct Mesh {
-    Bytes positions, uv, indices;
+    Bytes positions, uv, indices, normals;
     size_t triangles;
 };
 
@@ -56,29 +56,43 @@ struct Instance {
 };
 
 class BlobStore {
-    File directory;
+    std::unique_ptr<File> directory;
+    std::map<std::string, Bytes> embedded;
     std::map<std::string, std::vector<uint8_t>> cache;
     size_t remaining = 512U << 20;
 public:
-    explicit BlobStore(const File& root) : directory(root.directory("blobs")) {}
+    std::map<std::string, size_t> inventory;
+    explicit BlobStore(const File* root, std::map<std::string, Bytes> builtin)
+        : embedded(std::move(builtin)) {
+        if (root) directory.reset(new File(root->directory("blobs")));
+    }
+    bool inspecting() const { return !directory && embedded.empty(); }
 
     Bytes get(JSON source, const char* name, size_t length) {
         auto key = string(field(source, name));
         require(key.size() == 64 && key.find_first_not_of("0123456789abcdef") == std::string::npos,
                 "Invalid digest");
-        auto [it, missing] = cache.try_emplace(key);
+        auto [entry, missing] = inventory.emplace(key, length);
+        require(entry->second == length, "Blob declared with incompatible lengths");
         if (missing) {
             require(length <= remaining, "Blob budget exceeded");
-            it->second = directory.readFile(key.c_str(), length, true);
-            require(digest(it->second) == key, "Blob digest mismatch");
+            if (directory) {
+                auto& bytes = cache[key];
+                bytes = directory->readFile(key.c_str(), length, true);
+                require(digest(bytes) == key, "Blob digest mismatch");
+            }
             remaining -= length;
         }
-        require(it->second.size() == length, "Blob declared with incompatible lengths");
-        return it->second;
+        if (inspecting()) return {};
+        if (directory) return cache.at(key);
+        auto bytes = embedded.at(key);
+        require(bytes.size() == length && digest(bytes) == key, "Corrupt embedded fixture");
+        return bytes;
     }
 
     Bytes floats(JSON source, const char* name, size_t count) {
         auto data = get(source, name, count * 4);
+        if (inspecting()) return {};
         for (size_t i = 0; i < count; ++i)
             require(std::isfinite(scalar<float>(data, i)), "Nonfinite float in blob");
         return data;
@@ -95,18 +109,25 @@ inline Matrix affine(JSON value) {
     return m;
 }
 
+struct Light { RGB position, color; double intensity; };
+
 struct Scene {
     BlobStore blobs;
     size_t width, height;
     int64_t tick, frame, fpsNumerator, fpsDenominator;
     bool transparent;
+    unsigned samples, bounces;
+    double nearClip, farClip;
+    std::vector<Light> lights;
     RGB environment;
     Matrix view, projection;
     std::vector<Material> materials;
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
 
-    Scene(const File& root, JSON scene) : blobs(root) {
+    Scene(const File& root, JSON scene) : Scene(&root, scene) {}
+    Scene(const File* root, JSON scene, std::map<std::string, Bytes> embedded = {})
+        : blobs(root, std::move(embedded)) {
         keys(scene, {"version", "profile", "shot", "frame", "tick", "fps", "width", "height",
                      "samples", "bounces", "transparent", "camera", "environment", "lights",
                      "materials", "meshes", "instances"});
@@ -128,8 +149,8 @@ struct Scene {
         require(fpsNumerator >= fpsDenominator && fpsNumerator <= 120 * fpsDenominator, "Invalid rate");
         width = integer(field(scene, "width"), 16, 4096);
         height = integer(field(scene, "height"), 16, 4096);
-        integer(field(scene, "samples"), 1, 4096);
-        integer(field(scene, "bounces"), 1, 16);
+        samples = integer(field(scene, "samples"), 1, 4096);
+        bounces = integer(field(scene, "bounces"), 1, 16);
         auto alpha = field(scene, "transparent");
         require(json_object_is_type(alpha, json_type_boolean), "Expected transparent flag");
         transparent = json_object_get_boolean(alpha);
@@ -141,16 +162,17 @@ struct Scene {
         projection = vector<16>(field(camera, "projection"));
         require(projection[0] > 0 && projection[5] > 0 && projection[11] == -1 &&
                 projection[15] == 0 && projection[14] != 0, "Invalid perspective projection");
-        auto near = number(field(camera, "near"));
-        require(number(field(camera, "focalMM")) > 0 && near > 0 && number(field(camera, "far")) > near,
+        nearClip = number(field(camera, "near"));
+        farClip = number(field(camera, "far"));
+        require(number(field(camera, "focalMM")) > 0 && nearClip > 0 && farClip > nearClip,
                 "Invalid camera");
         auto lights = field(scene, "lights");
         for (size_t i = 0, n = count(lights, 65536); i < n; ++i) {
             auto light = at(lights, i);
             keys(light, {"position", "color", "intensity"});
-            vector<3>(field(light, "position"));
-            color(light, "color");
+            auto position = vector<3>(field(light, "position"));
             double intensity = number(field(light, "intensity"));
+            this->lights.push_back({position, color(light, "color"), intensity});
             require(intensity >= 0 && intensity <= 1e12, "Invalid light intensity");
         }
 
@@ -178,12 +200,12 @@ struct Scene {
             size_t vertices = integer(field(src, "count"), 1, 8000000);
             size_t triangles = integer(field(src, "triangles"), 1, 8000000);
             auto positions = blobs.floats(src, "positions", 3 * vertices);
-            blobs.floats(src, "normals", 3 * vertices);
+            auto normals = blobs.floats(src, "normals", 3 * vertices);
             auto uvs = blobs.floats(src, "uvs", 2 * vertices);
             auto indices = blobs.get(src, "indices", 12 * triangles);
-            for (size_t j = 0; j < 3 * triangles; ++j)
+            for (size_t j = 0; !blobs.inspecting() && j < 3 * triangles; ++j)
                 require(scalar<uint32_t>(indices, j) < vertices, "Invalid vertex index");
-            meshes.push_back({positions, uvs, indices, triangles});
+            meshes.push_back({positions, uvs, indices, normals, triangles});
         }
 
         auto objects = field(scene, "instances");

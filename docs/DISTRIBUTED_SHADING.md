@@ -67,7 +67,7 @@ The camera jitter never advances the path RNG. The first ordinary hit consumes o
 
 Use [MaterialResource](../Sources/PolyCore/Resources.swift) defaults with opaque base color C. Metallic, transmission, clearcoat, emission and sheen are zero. Index of refraction 1.5 gives F0=0.04. Roughness 0.5 gives GGX slope a=0.25. Use componentwise RGB products and luminance Y from weights (0.2126, 0.7152, 0.0722).
 
-For a front-facing hit, evaluate each primary point light. Let d = lamp position − P, r² = max(d·d, 1e−4), L = d/√r², v = max(N·V, 1e−4) and l = max(N·L, 0). Skip attenuation ≤1e−6 or l ≤1e−4. Shadow visibility is zero for a blocker between 0.001 and max(√r²−0.002, 0.001) meters. Use H = normalize(V+L), h = max(N·H,0) and the following direct response.
+Evaluate each primary point light on front-facing hits and either side of qualifying open meshes. The CUDA adapter mirrors the position welding and boundary length test from [OpenSurfaces](../Sources/PolyMetal/OpenSurfaces.swift). Let d = lamp position − P, r² = max(d·d, 1e−4), L = d/√r², v = max(N·V, 1e−4) and l = max(N·L, 0). Skip attenuation ≤1e−6 or l ≤1e−4. Shadow visibility is zero for a blocker between 0.001 and max(√r²−0.002, 0.001) meters. Use H = normalize(V+L), h = max(N·H,0) and the following direct response.
 
 ```text
 F(t) = 0.04 + 0.96 × clamp(1−t,0,1)^5
@@ -92,7 +92,7 @@ For scattering, set `A = max(F(v),1e−4)`, `B = max(Y(C × (1−F(v))),1e−4)`
 
 ## Misses and accumulation
 
-A primary miss contributes the specified background at alpha one, or black at zero alpha for a transparent film. An opaque hit has alpha one. A secondary miss adds throughput times 0.25 times the [studio dome](../Sources/PolyMetal/HDRILoader.swift), even at zero ambient intensity. For the unrotated dome use a 256 × 128 linear RGBA16Float equirectangular texture sampled bilinearly at mip zero. Use u = atan2(z,x)/(2π)+0.5, or 0.5 at a pole, and v = acos(clamp(y,−1,1))/π. Repeat u and clamp v to the edge. A future CUDA worker must match the baked dome texels or use the same generated lookup. Compare the lookup and an indirect-only fixture before qualifying that worker.
+A primary miss contributes the specified background at alpha one, or black at zero alpha for a transparent film. An opaque hit has alpha one. A secondary miss adds throughput times 0.25 times the [studio dome](../Sources/PolyMetal/HDRILoader.swift), even at zero ambient intensity. For the unrotated dome use a 256 × 128 linear RGBA16Float equirectangular texture sampled bilinearly at mip zero. Use u = atan2(z,x)/(2π)+0.5, or 0.5 at a pole, and v = acos(clamp(y,−1,1))/π. Repeat u and clamp v to the edge. The CUDA worker embeds Metal’s exact FP16 texels, exported by [StudioDome](../Scripts/Distributed/StudioDome.swift). Compare the lookup and an indirect-only fixture before qualifying that worker.
 
 Replace nonfinite sample radiance with black and clamp negative channels to zero. When the peak exceeds 25, multiply all channels by 25/peak. This per-sample guard precedes averaging. Do not clamp the resulting film to display range.
 

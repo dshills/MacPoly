@@ -1,0 +1,362 @@
+// Surface-1 paths, matched to the uncalibrated Metal tracer. See
+// docs/DISTRIBUTED_SHADING.md for the sampling and transport contract.
+#include <cuda_runtime.h>
+#include "GPU.h"
+#include <optix_device.h>
+
+extern "C" {
+__constant__ mp::Params params;
+}
+
+namespace {
+constexpr float pi = 3.14159265358979323846f;
+constexpr float slope = .25f; // squared roughness
+constexpr float epsilon = .001f;
+constexpr unsigned seed = 0x9e3779b9u;
+
+__device__ float3 operator+(float3 a, float3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+__device__ float3 operator-(float3 a, float3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+__device__ float3 operator-(float3 v) { return {-v.x, -v.y, -v.z}; }
+__device__ float3 operator*(float3 a, float3 b) { return {a.x*b.x, a.y*b.y, a.z*b.z}; }
+__device__ float3 operator*(float3 a, float s) { return {a.x*s, a.y*s, a.z*s}; }
+__device__ float3 operator/(float3 a, float s) { return {a.x/s, a.y/s, a.z/s}; }
+__device__ float3 rgb(float4 c) { return {c.x, c.y, c.z}; }
+__device__ float4 rgba(float3 c, float a) { return {c.x, c.y, c.z, a}; }
+__device__ float dot(float3 a, float3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+__device__ float3 cross(float3 a, float3 b) {
+    return {a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x};
+}
+__device__ float peak(float3 v) { return fmaxf(v.x, fmaxf(v.y, v.z)); }
+__device__ bool valid(float3 v) { return isfinite(v.x) && isfinite(v.y) && isfinite(v.z); }
+__device__ float3 unit(float3 v, float3 fallback) {
+    float d = dot(v, v);
+    return d > 1.e-12f && isfinite(d) ? v * rsqrtf(d) : fallback;
+}
+__device__ float luminance(float3 c) { return dot(c, {.2126f, .7152f, .0722f}); }
+__device__ float fract(float x) { return x - floorf(x); }
+__device__ float3 blend(float3 a, float3 b, float w) { return a + (b - a)*w; }
+__device__ float4 blend(float4 a, float4 b, float w) {
+    return rgba(blend(rgb(a), rgb(b), w), a.w + (b.w - a.w)*w);
+}
+
+__device__ unsigned pcg(unsigned v) {
+    unsigned a = v * 747796405u + 2891336453u;
+    unsigned b = ((a >> ((a >> 28) + 4)) ^ a) * 277803737u;
+    return b ^ (b >> 22);
+}
+__device__ float draw(unsigned& state) {
+    state = pcg(state);
+    return float(state & 0xffffffu) / 16777216.f;
+}
+__device__ unsigned initialState(unsigned x, unsigned y, unsigned s) {
+    return pcg(x + y*4099u + s*104729u + seed*65537u + 17u);
+}
+__device__ float2 jitter(unsigned x, unsigned y, unsigned s) {
+    unsigned p = pcg(x*1973u + y*9277u + seed*26699u + 911u);
+    // Round separately even if nvcc otherwise contracts multiply-adds.
+    float u = __fadd_rn(float(p & 65535u) / 65536.f, __fmul_rn(float(s+1), .7548776662466927f));
+    float v = __fadd_rn(float(p >> 16) / 65536.f, __fmul_rn(float(s+1), .5698402909980532f));
+    return {fract(u), fract(v)};
+}
+__device__ float3 unproject(float x, float y, float z) {
+    const float* m = params.invVP;
+    float3 p{m[0]*x + m[4]*y + m[8]*z + m[12],
+             m[1]*x + m[5]*y + m[9]*z + m[13],
+             m[2]*x + m[6]*y + m[10]*z + m[14]};
+    float w = m[3]*x + m[7]*y + m[11]*z + m[15];
+    return p / (fabsf(w) > 1.e-6f ? w : 1.f);
+}
+__device__ float3 camera(unsigned x, unsigned y, float2 offset) {
+    float nx = 2.f*((float(x)+offset.x)/params.width) - 1.f;
+    float ny = 1.f - 2.f*((float(y)+offset.y)/params.height);
+    float3 v = unproject(nx, ny, 1.f) - unproject(nx, ny, 0.f);
+    float d = dot(v, v);
+    return d > 1.e-12f && isfinite(d) ? v * __fdiv_rn(1.f, __fsqrt_rn(d)) : float3{0,0,-1};
+}
+
+// Bilinear filtering at texel centers. Color maps repeat on both axes,
+// while the studio dome clamps latitude to its first and last rows.
+struct Axis { unsigned a, b; float weight; };
+__device__ Axis axis(float uv, unsigned size, bool repeat) {
+    float q = isfinite(uv) ? uv : 0.f;
+    float p = (repeat ? fract(q) : __saturatef(q))*size - .5f;
+    int i = int(floorf(p));
+    unsigned a = i < 0 ? (repeat ? size-1 : 0) : unsigned(i);
+    unsigned b = i+1 >= int(size) ? (repeat ? 0 : size-1) : unsigned(i+1);
+    return {a, b, p - floorf(p)};
+}
+__device__ float linear(unsigned char value) {
+    float s = float(value) / 255.f;
+    return s <= .04045f ? s / 12.92f : powf((s+.055f)/1.055f, 2.4f);
+}
+__device__ float3 decode(uchar4 c) { return {linear(c.x), linear(c.y), linear(c.z)}; }
+__device__ float3 decode(float4 c) { return rgb(c); }
+template<typename T>
+__device__ float3 bilinear(const T* image, unsigned w, Axis x, Axis y) {
+    float3 a = blend(decode(image[y.a*w+x.a]), decode(image[y.a*w+x.b]), x.weight);
+    float3 b = blend(decode(image[y.b*w+x.a]), decode(image[y.b*w+x.b]), x.weight);
+    return blend(a, b, y.weight);
+}
+__device__ float3 albedo(const mp::Material& material, float2 uv) {
+    float3 c = material.color;
+    if (material.pixels) {
+        c = c * bilinear(material.pixels, material.width, axis(uv.x, material.width, true),
+                         axis(uv.y, material.height, true));
+    }
+    return {__saturatef(c.x), __saturatef(c.y), __saturatef(c.z)};
+}
+__device__ float3 dome(float3 d) {
+    float u = (d.x == 0 && d.z == 0) ? .5f : atan2f(d.z, d.x)/(2*pi) + .5f;
+    float v = acosf(fmaxf(-1.f, fminf(d.y, 1.f))) / pi;
+    return bilinear(params.dome, 256, axis(u, 256, true), axis(v, 128, false));
+}
+
+struct Hit {
+    bool found, exterior;
+    unsigned instance, primitive;
+    float2 bary;
+    float distance;
+    float3 position, geometric, normal, color;
+};
+__device__ Hit& payload() {
+    auto p = (static_cast<unsigned long long>(optixGetPayload_1()) << 32) | optixGetPayload_0();
+    return *reinterpret_cast<Hit*>(p);
+}
+
+// Both kinds of trace originate in raygen. For opaque shadows assume a hit
+// unless the miss program clears the flag; no shading program runs on a blocker.
+__device__ __forceinline__ bool trace(Hit& hit, float3 origin, float3 direction,
+                                      float nearT, float farT, bool shadow) {
+    auto pointer = reinterpret_cast<unsigned long long>(&hit);
+    unsigned lo = unsigned(pointer), hi = unsigned(pointer >> 32);
+    unsigned flags = OPTIX_RAY_FLAG_DISABLE_ANYHIT;
+    if (shadow) flags |= OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT;
+    hit.found = shadow;
+    optixTrace(params.world, origin, direction, nearT, farT, 0.f, OptixVisibilityMask(255),
+               flags, 0, 1, 0, lo, hi);
+    return hit.found;
+}
+} // namespace
+
+extern "C" __global__ void __miss__trace() {
+    payload().found = false;
+}
+
+extern "C" __global__ void __closesthit__trace() {
+    Hit& hit = payload();
+    hit.found = true;
+    hit.instance = optixGetInstanceId();
+    hit.primitive = optixGetPrimitiveIndex();
+    hit.bary = optixGetTriangleBarycentrics();
+    if (params.mode == 2) return;
+
+    const auto& instance = params.instances[hit.instance];
+    const auto& mesh = params.meshes[instance.mesh];
+    uint3 tri = mesh.indices[hit.primitive];
+    float u = hit.bary.x, v = hit.bary.y, w = fmaxf(0.f, 1.f-u-v);
+    float2 a = mesh.uvs[tri.x], b = mesh.uvs[tri.y], c = mesh.uvs[tri.z];
+    hit.color = albedo(params.materials[instance.material], {a.x*w+b.x*u+c.x*v, a.y*w+b.y*u+c.y*v});
+    if (params.mode == 1) return;
+
+    float3 p = mesh.positions[tri.x], q = mesh.positions[tri.y], r = mesh.positions[tri.z];
+    hit.position = optixTransformPointFromObjectToWorldSpace(p*w + q*u + r*v);
+    hit.distance = optixGetRayTmax();
+    // Subtract locally, then normalize at unit scale to preserve small triangles.
+    float3 face = cross(optixTransformVectorFromObjectToWorldSpace(q-p),
+                        optixTransformVectorFromObjectToWorldSpace(r-p));
+    float major = peak({fabsf(face.x), fabsf(face.y), fabsf(face.z)});
+    float3 ng = unit(face / fmaxf(major, 1.e-30f), {0,1,0});
+    if (instance.parity < 0) ng = -ng;
+    float3 view = -optixGetWorldRayDirection();
+    bool front = dot(view, ng) > 0.f;
+    hit.exterior = front || mesh.open;
+    hit.geometric = front ? ng : -ng;
+    float3 n = mesh.normals[tri.x]*w + mesh.normals[tri.y]*u + mesh.normals[tri.z]*v;
+    n = unit(optixTransformNormalFromObjectToWorldSpace(n), ng);
+    if (dot(n, hit.geometric) < 0) n = -n;
+    hit.normal = dot(n, view) < 1.e-4f ? hit.geometric : n;
+}
+
+namespace {
+__device__ float fresnel(float cosine) {
+    float x = __saturatef(1.f-cosine), xx = x*x;
+    return .04f + .96f*(xx*xx*x);
+}
+__device__ float smithLambda(float cosine) {
+    float c2 = fmaxf(cosine*cosine, 1.e-6f);
+    float t2 = fmaxf(1.f-c2, 0.f) / c2;
+    return .5f*(sqrtf(1.f + slope*slope*t2) - 1.f);
+}
+__device__ float3 brdf(const Hit& hit, float3 view, float3 light, float nl) {
+    float nv = fmaxf(dot(hit.normal, view), 1.e-4f);
+    float3 halfWay = unit(view+light, hit.normal);
+    float nh = fmaxf(dot(hit.normal, halfWay), 0.f);
+    float denom = nh*nh*(slope*slope-1.f) + 1.f;
+    float d = slope*slope / fmaxf(pi*denom*denom, 1.e-7f);
+    float g = 1.f / (1.f + smithLambda(nv) + smithLambda(nl));
+    float f = fresnel(dot(halfWay, view));
+    float spec = d*g*f / fmaxf(4.f*nv*nl, 1.e-5f);
+    return (hit.color * (1.f-f)) * (1.f/pi) + float3{spec, spec, spec};
+}
+
+// After the first scatter, sample one lamp in manifest order. The profile
+// permits up to 16. An all-dark set consumes no random dimension.
+__device__ float chooseLamp(const Hit& hit, unsigned& rng, unsigned& chosen) {
+    float weights[16];
+    float total = 0;
+    for (unsigned i = 0; i < params.lightCount; ++i) {
+        const auto& lamp = params.lights[i];
+        float3 delta = lamp.position - hit.position;
+        float d2 = fmaxf(dot(delta, delta), 1.e-3f);
+        float facing = fmaxf(dot(hit.normal, delta * rsqrtf(d2)), .05f);
+        weights[i] = (luminance(lamp.color) * lamp.intensity / d2) * facing;
+        total += weights[i];
+    }
+    if (total <= 0.f) return 0.f;
+    float target = draw(rng) * total, sum = 0;
+    for (unsigned i = 0; i < params.lightCount; ++i) {
+        if (weights[i] <= 0.f) continue;
+        chosen = i;
+        sum += weights[i];
+        if (target <= sum) break;
+    }
+    return total / fmaxf(weights[chosen], 1.e-30f);
+}
+__device__ void direct(const Hit& hit, float3 view, float3 origin, float3 weight,
+                       unsigned bounce, unsigned& rng, float3& radiance) {
+    unsigned first = 0, count = params.lightCount;
+    float share = 1;
+    if (bounce && count > 1) {
+        share = chooseLamp(hit, rng, first);
+        if (share == 0) return;
+        count = 1;
+    }
+    for (unsigned i = first; i < first+count; ++i) {
+        const auto& lamp = params.lights[i];
+        if (lamp.intensity <= 0) continue;
+        float3 delta = lamp.position - hit.position;
+        float d2 = fmaxf(dot(delta, delta), 1.e-4f);
+        float distance = sqrtf(d2), attenuation = 1.f/d2;
+        float3 light = delta / distance;
+        float nl = dot(hit.normal, light);
+        if (attenuation <= 1.e-6f || nl <= 1.e-4f) continue;
+        Hit shadow;
+        if (trace(shadow, origin, light, epsilon, fmaxf(distance - 2*epsilon, epsilon), true)) continue;
+        float3 response = brdf(hit, view, light, nl) * nl;
+        radiance = radiance + weight * response * (lamp.color * share) * (lamp.intensity * attenuation);
+    }
+}
+
+// Heitz visible GGX normals. Preserve the disk radius near grazing angles
+// as in Metal sampleGGXVNDF, avoiding subtraction of near-equal squares.
+__device__ float3 visibleNormal(float3 view, float u, float w) {
+    float3 h = unit({slope*view.x, slope*view.y, view.z}, {0,0,1});
+    float len2 = h.x*h.x + h.y*h.y;
+    float3 t = len2 > 1.e-7f ? float3{-h.y, h.x, 0} * rsqrtf(len2) : float3{1,0,0};
+    float3 b = cross(h, t);
+    float radius = sqrtf(u), phi = 2*pi*w;
+    float x = radius*cosf(phi), y = radius*sinf(phi);
+    float e = .5f*len2/(1.f+h.z), s = 1.f-e;
+    float d = 1.f-u, height = sqrtf(d+y*y), gap = height-y;
+    float z2 = s*(d + e*gap*gap);
+    y = e*height + s*y;
+    float3 n = t*x + b*y + h*sqrtf(fmaxf(0.f, z2));
+    return unit({slope*n.x, slope*n.y, fmaxf(0.f, n.z)}, {0,0,1});
+}
+__device__ bool scatter(const Hit& hit, unsigned bounce, unsigned& rng,
+                        float3& direction, float3& weight) {
+    float3 n = hit.normal, ng = hit.geometric, view = -direction;
+    float nv = fmaxf(dot(n, view), 1.e-4f);
+    float f = fresnel(nv);
+    float spec = fmaxf(f, 1.e-4f);
+    float diffuse = fmaxf(luminance(hit.color * (1.f-f)), 1.e-4f);
+    float probability = fminf(.95f, fmaxf(.08f, spec/(spec+diffuse)));
+    float3 up = fabsf(n.y) < .99f ? float3{0,1,0} : float3{1,0,0};
+    float3 tangent = unit(cross(up, n), {1,0,0}), bitangent = cross(n, tangent);
+    float choice = draw(rng);
+    float u = draw(rng);
+    float w = draw(rng);
+    if (choice < probability) {
+        float3 h = visibleNormal({dot(view, tangent), dot(view, bitangent), nv}, u, w);
+        h = unit(tangent*h.x + bitangent*h.y + n*h.z, n);
+        float vh = dot(view, h);
+        direction = h*(2.f*vh) - view;
+        float nl = dot(n, direction);
+        if (nl <= 1.e-4f || dot(ng, direction) <= 0) return false;
+        float lv = smithLambda(nv);
+        float ratio = (1.f+lv) / (1.f+lv+smithLambda(nl));
+        weight = weight * (fresnel(vh) * ratio * (1.f/probability));
+    } else {
+        float radius = sqrtf(u), phi = 2*pi*w;
+        direction = unit(tangent*(radius*cosf(phi)) + bitangent*(radius*sinf(phi)) + n*sqrtf(1.f-u), n);
+        float elevation = dot(ng, direction);
+        if (elevation <= 0.f) direction = unit(direction + ng*(.05f-elevation), ng);
+        float3 h = unit(view + direction, n);
+        float3 color = hit.color * (1.f - fresnel(dot(view, h)));
+        weight = weight * (color * (1.f/(1.f-probability)));
+    }
+    float high = peak(weight);
+    if (!valid(weight) || high <= 1.e-5f) return false;
+    if (bounce >= 3) {
+        float chance = fminf(.95f, fmaxf(.05f, high));
+        if (draw(rng) > chance) return false;
+        weight = weight / chance;
+    }
+    return true;
+}
+
+__device__ float4 diagnostic(float3 direction) {
+    Hit hit;
+    if (!trace(hit, params.eye, direction, params.nearClip, params.farClip, false)) {
+        if (params.mode == 1 && !params.transparent) return rgba(params.environment, 1.f);
+        return {};
+    }
+    if (params.mode == 1) return rgba(hit.color, 1.f);
+    if (params.mode == 2) return {float(hit.instance+1), float(hit.primitive+1), hit.bary.x, hit.bary.y};
+    return rgba(hit.normal, 1.f);
+}
+
+__device__ float4 beauty(float3 direction, unsigned rng) {
+    float3 origin = params.eye, weight{1,1,1}, radiance{};
+    for (unsigned bounce = 0; bounce < params.bounces; ++bounce) {
+        Hit hit;
+        if (!trace(hit, origin, direction, bounce ? epsilon : params.nearClip,
+                   bounce ? 1.e6f : params.farClip, false)) {
+            if (bounce) radiance = radiance + weight*(dome(direction)*.25f);
+            else if (params.transparent) return {};
+            else radiance = params.environment;
+            break;
+        }
+        origin = hit.position + hit.geometric * fmaxf(epsilon, hit.distance*1.e-4f);
+        if (hit.exterior) direct(hit, -direction, origin, weight, bounce, rng, radiance);
+        if (bounce+1 == params.bounces || !scatter(hit, bounce, rng, direction, weight)) break;
+    }
+    if (!valid(radiance)) radiance = {};
+    radiance = {fmaxf(0.f, radiance.x), fmaxf(0.f, radiance.y), fmaxf(0.f, radiance.z)};
+    float high = peak(radiance);
+    if (high > 25.f) radiance = radiance * (25.f/high);
+    return rgba(radiance, 1.f);
+}
+} // namespace
+
+extern "C" __global__ void __raygen__trace() {
+    uint3 pixel = optixGetLaunchIndex();
+    unsigned x = pixel.x, y = pixel.y;
+    if (x >= params.width || y >= params.height) return;
+    float4& output = params.film[y*params.width+x];
+    if (params.mode) {
+        output = diagnostic(camera(x, y, {.5f, .5f}));
+        return;
+    }
+    float4 block{};
+    for (unsigned i = 0; i < params.sampleCount; ++i) {
+        unsigned s = params.sampleStart + i;
+        float4 value = beauty(camera(x, y, jitter(x, y, s)), initialState(x, y, s));
+        block = i == 0 ? value : blend(block, value, 1.f/float(i+1));
+    }
+    if (params.sampleStart) {
+        float share = float(params.sampleCount) / float(params.sampleStart + params.sampleCount);
+        block = blend(output, block, share);
+    }
+    output = block;
+}

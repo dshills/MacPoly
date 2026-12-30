@@ -84,6 +84,21 @@ class Diagnostic(unittest.TestCase):
             **{k: scene[k] for k in ("tick", "frame", "fps", "width", "height")}})
         return lambda x, y: struct.unpack_from("<4f", film, 16 * (16 * y + x))
 
+    def test_inspect_before_upload(self):
+        manifest = self.root / "scene.json"
+        files = {path.name: path.stat().st_size for path in (self.root / "blobs").iterdir()}
+        (self.root / "blobs").rename(self.root / "offline")
+        def inspect():
+            manifest.write_text(json.dumps(self.scene, sort_keys=True, separators=(",", ":")))
+            return subprocess.run([BINARY, "distributed", "inspect", manifest], capture_output=True, timeout=10)
+        self.assertEqual(json.loads(inspect().stdout), dict(scene=digest(manifest.read_bytes()),
+                                                          filmBytes=4096, blobs=files))
+        self.scene["lights"] *= 17
+        self.assertEqual(inspect().returncode, 1)
+        self.scene["lights"] = []
+        self.scene["meshes"][0]["indices"] = self.scene["meshes"][0]["positions"]
+        self.assertEqual(inspect().returncode, 1)
+
     def test_project(self):
         pixel = self.invoke(self.scene)
         self.assertEqual(pixel(4, 4), (1, 0, 0, 1))

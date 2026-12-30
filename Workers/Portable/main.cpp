@@ -1,6 +1,6 @@
 // Offline surface-1 interchange diagnostic. Deliberately unlit so UV, color and
 // transform errors can be isolated from any particular integrator.
-#include "Scene.hpp"
+#include "Replay.hpp"
 #include "NvidiaProbe.hpp"
 #include <iostream>
 
@@ -131,6 +131,17 @@ int main(int argc, char** argv) {
         bool passed = nvidia::probe(report.get());
         std::cout << json_object_to_json_string_ext(report.get(), JSON_C_TO_STRING_PLAIN) << '\n';
         return passed ? 0 : 1;
+    }
+    if ((argc == 2 && std::string_view(argv[1]) == "--self-test") ||
+        (argc >= 2 && std::string_view(argv[1]) == "distributed")) {
+        try {
+            require(argc != 2 || std::string_view(argv[1]) == "--self-test", "Missing action");
+            distributed(argc, argv);
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << '\n';
+            return 1;
+        }
     }
     if (argc != 3 || std::string_view(argv[1]) == "--probe-nvidia") {
         std::cerr << "Usage: macpoly-portable <scene-directory> <output.rgba> | --probe-nvidia\n";

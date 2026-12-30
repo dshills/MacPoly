@@ -40,7 +40,7 @@ The command writes one JSON object. Check its top-level status and process exit 
 | BLOCKED | 1 | Read cuda.error, cuda.devices[].error and optix.error for details. Check driver visibility, permissions and free GPU memory. |
 | PREFLIGHT_ONLY | 0 | All visible CUDA devices returned memory readings and the OptiX query entry point was found. |
 
-Every result has enabled and qualified set to false. Exit 2 means incorrect usage.
+Every probe result has enabled and qualified set to false. Exit 2 means incorrect usage.
 
 The probe uses the system loader for libcuda.so.1 and libnvoptix.so.1 without
 an SDK dependency. It calls cuInit, reads the driver API version, enumerates
@@ -49,11 +49,48 @@ The memory query temporarily retains the device primary context. Free memory
 is a snapshot after context initialization. The driver API version does not
 identify an installed CUDA toolkit or runtime version.
 
-The OptiX check only locates optixQueryFunctionTable. SDK ABI negotiation,
-a real ray launch and hardware qualification remain pending. CTest uses a
+The OptiX check only locates optixQueryFunctionTable. The optional renderer below separately checks the ABI and launches real rays. CTest uses a
 simulated driver for success, failure and cleanup cases. Run the command
 separately to inspect real hardware.
 
 See the [CUDA driver API](https://docs.nvidia.com/cuda/cuda-driver-api/),
 [device attributes](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html)
 and [NVIDIA OptiX loader](https://github.com/NVIDIA/optix-dev/blob/main/include/optix_stubs.h).
+
+## CUDA and OptiX worker
+
+Build on Linux x86-64 with GCC 13, CUDA Toolkit 12.8.1, OptiX headers 8.1.0
+(NVIDIA optix-dev tag v8.1.0 at 50021ea0af6d41609a97777ceebbdf1e1d34efe7),
+Python 3, a working driver, OpenSSL, pkg-config and json-c development headers.
+The CPU build stays independent of CUDA. From the repository root run
+
+```sh
+cmake -S Workers/Portable -B .build/rtx -DCMAKE_BUILD_TYPE=Release \
+  -DMACPOLY_OPTIX=ON -DCUDAToolkit_ROOT="$CUDA_ROOT" -DOPTIX_INCLUDE_DIR="$OPTIX_ROOT/include"
+cmake --build .build/rtx --parallel 3
+ctest --test-dir .build/rtx --output-on-failure
+bin=.build/rtx/macpoly-portable
+"$bin" --self-test
+out=$(mktemp -d)
+for mode in albedo ids normals replay; do
+  name=$mode
+  if [ "$mode" = replay ]; then name=chart; fi
+  "$bin" distributed "$mode" Fixtures/Distributed/Chart "$out/$name.rgba"
+done
+python3 Scripts/Distributed/check-rtx.py "$out"
+```
+
+The executable embeds its PTX, chart, four-sample M1 film and Metal studio dome.
+The build checks the fixed inputs by SHA-256. The dome comes from
+[StudioDome.swift](../../Scripts/Distributed/StudioDome.swift) using the same
+link flags as ProofScene. The reference is the byte-identical result from both
+M1 workers for the committed chart. The self-test renders it on device zero
+and compares linear RGB and alpha before the network worker can start.
+Select a GPU with CUDA_VISIBLE_DEVICES. Use a separate process per device.
+
+The commands above reserve new output paths. IDs are one-based instance and
+triangle indices followed by triangle barycentrics. Normals are oriented
+world-space shading normals with a hit flag. Diagnostic modes use pixel centers.
+Beauty uses the absolute sampler and returns premultiplied linear Float32 RGBA.
+No scene can supply executable code. The adapter supports up to sixteen standard
+point lights and requires equal dimensions for all texture images.
