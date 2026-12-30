@@ -9,9 +9,12 @@ from auricle import HEAD, EAR, STARTS
 from verify import load, sample
 
 
-def affected(delta):
+def affected(delta, nasal):
     chunks = []
-    for start, (rows, cols, _) in [(0, HEAD), *[(s, EAR) for s in STARTS]]:
+    grids = [(0, HEAD)]
+    if not nasal:
+        grids.extend((s, EAR) for s in STARTS)
+    for start, (rows, cols, _) in grids:
         grid = np.arange(rows*cols).reshape(rows, cols) + start
         a, b = grid[:-1], grid[1:]
         quad = np.stack([a, b, np.roll(b, 1, 1), np.roll(a, 1, 1)], axis=-1)
@@ -22,11 +25,14 @@ def affected(delta):
     return np.concatenate(chunks)
 
 
-def check(name):
+def check(name, nasal=False):
     saved = Path(name)
     original = Path('..') / name
     old, new = [load(d / 'base') for d in (original, saved)]
-    expected = old + load(original / 'pinna') + load(original / 'throat')
+    if nasal:
+        expected = old + load(original / 'ridge')
+    else:
+        expected = old + load(original / 'pinna') + load(original / 'throat')
     if np.linalg.norm(expected-new, axis=1).max() > .000201:
         raise ValueError("Unexpected neutral geometry change")
     tracks = json.loads((saved / 'tracks.json').read_text())
@@ -45,7 +51,7 @@ def check(name):
     # Buried ear roots must still sit inside the temple, including at isolated
     # endpoints. Intersect the actual grid, independently of the fitted surface.
     gap = min(sample(new + field).min() for field in fields)
-    triangles = affected(new-old)
+    triangles = affected(new-old, nasal)
     verts = np.unique(triangles)
     indices = np.searchsorted(verts, triangles)
     a, b = old[verts], new[verts]
@@ -80,5 +86,6 @@ def check(name):
 
 
 if __name__ == '__main__':
-    for name in sys.argv[1:]:
-        check(name)
+    nasal = sys.argv[1:2] == ["--nasal"]
+    for name in sys.argv[2 if nasal else 1:]:
+        check(name, nasal)

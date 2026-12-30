@@ -222,3 +222,34 @@ The saved results retain all 66 keys. Open a project from the new **Projects** d
 | Jaw and pinna | `shape_key_set_weight` with `{"object":"Head II","shapeKey":"Jaw and pinna","weight":0.65}` | `scene.tools.shape_key_set_weight(object="Head II", shape_key="Jaw and pinna", weight=0.65)` |
 
 The builder verifies transaction history and saved scene identity. After reopening each project it compares the saved performance, checks the ear attachments and tests both possible triangle splits across the affected grid cells at integer and half frames. The checks cover the saved take at the fitted weights. They do not certify every possible combination of sliders.
+
+## Nasal curvature study
+
+This offline experiment starts from the same four private Detail projects as Auricle.
+It leaves the starter gallery untouched. It needs the exact neutral views, the local
+[credited head scan](../../Portrait/CREDIT.md) with its license, the matching release libraries,
+and Python with NumPy, SciPy and OpenCV. Use a new output directory.
+
+```sh
+PRODUCTS="$releaseProducts" PYTHON="$python" bash Scripts/Iona/HeadStudy/Cartilage/run.sh "$detail" "$scanFolder" "$newFolder"
+```
+
+The fit measures the tip of the left-facing profile and projects a limited region of the scan
+on a tilted plane to include the underside. It fits that curvature between the character's
+bridge and cheeks. Where the rendered outline already follows the reference, the center is
+protected. All four use the same rules. No scan color or complete scan geometry is included.
+Keep the generated credit and license files with the study.
+
+After reopening each package, the builder tests both possible triangle splits through
+145 samples of the stored performance. These checks cannot measure resemblance or
+the shape of the hidden nasal cavity. The outline is one constraint among many and the
+underside may still appear flat in profile. The study is separate from the default gallery.
+
+To try a softer result, open the fitted project. Choose **File → Character Studio → Scene
+portrait → Sculpt → Nose**, set **Nose planes** to **65%**, then **Apply to Scene**.
+This adjusts the entire existing shape including earlier work on the bridge. Use the
+source project for a matched before view. MCP uses `shape_key_set_weight` with
+`{"object":"Head II","shapeKey":"Nose planes","weight":0.65}`. In a script with
+`tools.run`, use `scene.tools.shape_key_set_weight(object="Head II", shape_key="Nose planes", weight=0.65)`.
+The study adds no control, tool or file version. Fitting these four inputs is a developer
+experiment only.

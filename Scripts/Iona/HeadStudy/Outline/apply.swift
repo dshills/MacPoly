@@ -8,7 +8,9 @@ let args = CommandLine.arguments
 let src = URL(fileURLWithPath: args[1])
 let dst = URL(fileURLWithPath: args[2])
 try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
-for n in args.dropFirst(3) {
+let nasal = args.dropFirst(3).first == "--nasal"
+let channels = nasal ? [("ridge", "Nose planes")] : [("pinna", "Helix span"), ("throat", "Jaw and pinna")]
+for n in args.dropFirst(nasal ? 4 : 3) {
   try autoreleasepool {
     let read = try PackageReader().read(at: src.appendingPathComponent(n + ".macpoly"))
     let scene = read.snapshot
@@ -22,7 +24,7 @@ for n in args.dropFirst(3) {
     precondition(
       !FileManager.default.fileExists(atPath: out.path) && verts.count == 199795
         && !read.requiresRepair && !scene.isReadOnly)
-    for (file, name) in [("pinna", "Helix span"), ("throat", "Jaw and pinna")] {
+    for (file, name) in channels {
       let raw = try Data(contentsOf: URL(fileURLWithPath: n + "/" + file))
       let idx = keys.firstIndex { $0.name == name }!
       precondition(raw.count == verts.count * 24 && keys[idx].weight == 1)
@@ -46,7 +48,7 @@ for n in args.dropFirst(3) {
     }
     let tx = TransactionHistory(initialSnapshot: scene)
     let edit = tx.commit(
-      command: .setShapeKeys(objectID: id, keys: keys, label: "Fit ear and jaw contours"))
+      command: .setShapeKeys(objectID: id, keys: keys, label: nasal ? "Fit nasal curvature" : "Fit ear and jaw contours"))
     guard edit.isCommitted else {
       print(edit)
       exit(1)
