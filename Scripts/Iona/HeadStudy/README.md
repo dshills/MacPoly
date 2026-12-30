@@ -16,6 +16,27 @@ On a saved study with **Brow finesse**, **Eye • rest**, **Surface • volume**
 bash Scripts/Iona/HeadStudy/check.sh "$debugProducts" "$portrait" --finish
 ```
 
+## Eyelid contact on the four private portraits
+
+Select a portrait in **File → Character Studio…**, use MCP `scene_new` with e.g. `template="kenji"`, or use `macpoly script run <script.py> --template kenji`. Play the active take. The iris should remain visible through the narrowing aperture until the lids meet. Closure happens at frame 17 for Kenji and Evan, 15 for Amara and 16 for Priya. The [same sculpt operations](../../../docs/CHARACTER_STUDIO_MCP.md#tune-brows-and-lids-on-a-fitted-head) remain available across all three hosts. The 66th shape, **Lid contact**, follows **Blink** through a property driver and stays off the sculpt panel. There is no extra artist slider, recipe field or new tool.
+
+The original 65-key projects are local inputs. The builder verifies their manifests before using their specific face grid, lash indices and optical layers. With matching optimized libraries, NumPy and SciPy available locally, run from the checkout root. Both destination folders must be new.
+
+```sh
+PRODUCTS="$releaseProducts" PYTHON=python3 bash Scripts/Iona/HeadStudy/LidContact/run.sh "$study37" "$study38"
+bash Scripts/Iona/prepare-starters.sh --contact "$study38"
+```
+
+It measures the closed-lid depth, spreads the outer fold adjustment in physical space, moves each whole lash with its root, and estimates clearance across a grid of gaze values. The optical surfaces move forward during partial closure. The correction is zero at rest and full closure. This is a fitted corrective for these four heads, not a collision solver. The fixed rest thumbnails come from the matching input study. For a different topology or take, remeasure and check new renders before approving any kit.
+
+The builder reopens all four projects and checks the native driver, undo/redo, unchanged clips, materials and grooms. It samples both eyes at 145 times on each take. The depth checks compare optical sheets to the white and closed face surfaces in the forward direction. They do not certify arbitrary edits. Re-run the [gallery checks](../README.md#local-portrait-gallery) with `MACPOLY_CHECK_CONTACT=1` on the native probe and `--contact` as the last argument to each `check-starters.py` command. For the editable controls run
+
+```sh
+bash Scripts/Iona/HeadStudy/check.sh "$debugProducts" "$study38/Projects/Kenji.macpoly" --contact
+```
+
+For body attachment, compile `BodyCheck.swift` as in `../Ensemble/check.sh`, set `MACPOLY_CHECK_CONTACT=1` on that probe, and pass `--contact` to `Ensemble/hosts.py`. The native check uses the reopened body's active take. Earlier studies retain their original shape counts and test modes.
+
 ## Mapped skin in Phase XIX
 
 Open one of the fitted head studies, choose **File → Character Studio… → Scene portrait… → Skin** and turn on **Path trace** to see the scattering. Subsurface scales the diffusion mask. Roughness scales the green channel of the finish map. Pore detail scales the normal map. Try 0.57, 0.86 and 0.75 respectively. **Original** shows the stored material. **Reset skin** discards this panel’s edits while retaining any staged sculpt work. Review and **Apply to Scene** for one undoable edit.

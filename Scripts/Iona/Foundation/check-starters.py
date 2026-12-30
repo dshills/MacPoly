@@ -13,6 +13,17 @@ expected = {
 }
 
 
+if sys.argv[3:] == ["--contact"]:
+    expected = {
+        "kenji": "370dc83a0d7cac5c7508687fb04c6afd35c723295b83efa698bd888d9ee99b92",
+        "amara": "65403ce42139ad306b62e680cc8c6997beac4cbce4259165c18c9d799e165ab2",
+        "priya": "145a79be158fb23bcd15d2bc4847a2cc54e12d456f2d2cc617a8dcc86a46942e",
+        "evan": "c24b3723351c43b16250da05a0cb6e14c36099ad488e4b8242a6dba5b624c81f",
+    }
+elif sys.argv[3:]:
+    raise SystemExit("Expected an optional --contact")
+
+
 def mcp(cli):
     with subprocess.Popen([cli, "mcp", "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:

@@ -26,9 +26,24 @@ import PolyEvaluation
        if case let .shapeKeyWeight(body,shape)=track.target, body==id {return shape}
        return nil
     })
-    let finish = args.contains("--finish")
+    let contact = args.contains("--contact")
+    let finish = contact || args.contains("--finish")
     let target = finish ? "Brow finesse" : "Cheek compression lines"
-    precondition(keys.count == (finish ? 53 : 45) && keys.count+animated.count==names.count)
+    precondition(keys.count == (finish ? 53 : 45) && keys.count + animated.count + (contact ? 1 : 0) == names.count)
+    if contact {
+        let lid = data.shapeKeys.first { $0.name == "Lid contact" }!
+        let blink = data.shapeKeys.first { $0.name == "Blink" }!
+        let path = AnimatedPath(id.rawValue, .shapeWeight, element: lid.id.rawValue)
+        let drivers = s.propertyAnimation!.drivers.filter { $0.target == path }
+        precondition(drivers.count == 1 && drivers[0].variables["w"] ==
+                     AnimatedPath(id.rawValue, .shapeWeight, element: blink.id.rawValue))
+        precondition(!animated.contains(lid.id) && !keys.contains { $0.id == lid.id })
+        let sample = AnimationEvaluator.evaluate(snapshot: s, clipID: s.shownClip!.id, frame: Int(args[4])!)
+        let w = sample.shapeKeyWeights[blink.id] ?? 0
+        let actual = sample.shapeKeyWeights[lid.id] ?? 0
+        precondition(abs((3 + 5.35*w)*w*w*(1-w) - actual) < 1e-9)
+        print("Blink", w, "Lid contact", actual)
+    }
     if finish {
         let ordered = ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"]
         precondition(pane.baseCount == 49 && Array(keys[45..<49].map(\.name)) == ordered)
@@ -106,6 +121,7 @@ import PolyEvaluation
     let index=reference.firstIndex{$0.id==keys[i].id}!
     reference[index].weight=0.65
     precondition(edited.objects[id]!.kind.meshData!.shapeKeys==reference && edited.clips==s.clips)
+    precondition(edited.propertyAnimation == s.propertyAnimation)
     print("Native base",edited.semanticHash());fflush(stdout)
     editor.performUndo();precondition(editor.committedSnapshot.semanticHash()==original)
     editor.performRedo();precondition(editor.committedSnapshot.semanticHash()==edited.semanticHash())
