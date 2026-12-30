@@ -21,7 +21,10 @@ import PolyStorage
         let editor = DocumentEditorState(initialSnapshot: scene)
         let pane = try StudioScenePortrait(editor)
         let id = pane.person
-        precondition(pane.canAttachBody && pane.keys.count == 45)
+        let contact = ProcessInfo.processInfo.environment["MACPOLY_CHECK_CONTACT"] == "1"
+        let expected = contact ? 53 : 45
+        precondition(pane.canAttachBody && pane.keys.count == expected)
+        if contact { precondition(pane.photoIndices.count == 4) }
         pane.set(0, pane.values[0] == 0.25 ? 0.5 : 0.25)
         precondition(pane.changed && !pane.canAttachBody)
         let refused = await pane.addBody()
@@ -75,7 +78,22 @@ import PolyStorage
         let saved = try PackageReader().read(at: output)
         precondition(!saved.requiresRepair && saved.snapshot.semanticHash() == digest)
         let reopened = try StudioScenePortrait(DocumentEditorState(initialSnapshot: saved.snapshot))
-        precondition(reopened.person == id && reopened.keys.count == 45 && !reopened.offersBody)
+        precondition(reopened.person == id && reopened.keys.count == expected && !reopened.offersBody)
+        if contact {
+            let blink = attached.shapeKeys.first { $0.name == "Blink" }!.id
+            let correction = attached.shapeKeys.first { $0.name == "Lid contact" }!.id
+            let take = saved.snapshot.shownClip!
+            var peak = 0.0
+            for frame in 0...take.endFrame {
+                let pose = AnimationEvaluator.evaluate(snapshot: saved.snapshot, clipID: take.id, frame: frame)
+                let w = pose.shapeKeyWeights[blink] ?? 0
+                let value = pose.shapeKeyWeights[correction] ?? 0
+                precondition(abs(value - (3 + 5.35*w)*w*w*(1-w)) < 1e-10)
+                peak = max(peak, value)
+            }
+            precondition(peak > 0.1)
+            print("Reopened body take", take.name, "peak lid correction", peak)
+        }
         precondition(reopened.eyes != nil && reopened.skin != nil)
         print("PASS", source.lastPathComponent, "native press, pending edit refusal, grooms, face, rig, undo/redo and reopen")
     }

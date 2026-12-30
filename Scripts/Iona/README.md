@@ -6,6 +6,10 @@ This is a local character and lighting fixture. Start from the v7 Headland draft
 
 For a local build, run `bash Scripts/Iona/prepare-starters.sh /path/to/Head-XXII` from the checkout before building the MacPoly app. The input contains Kenji, Evan, Amara and Priya, each with `Name.macpoly` and `After-Studio.png` under its own name. The script copies these into the ignored `LocalAssets/CharacterStudio` folder. It refuses to replace a previous set. Xcode embeds this folder under `Resources/CharacterStudio/Starters`. Builds without the local projects still offer the procedural body presets. The unmodified master projects and pictures stay private.
 
+For the [blink-corrected kits](HeadStudy/README.md#eyelid-contact-on-the-four-private-portraits), use `bash Scripts/Iona/prepare-starters.sh --contact /path/to/Studio-38` in a checkout without staged assets. Keep the old kits in a separate checkout. Copies edited by the artist open as ordinary documents.
+
+For the [Detail gallery](HeadStudy/README.md#detail-gallery), run `bash Scripts/Iona/prepare-starters.sh --detail /path/to/Studio-47`. This stages the four matching project and picture pairs in a separate ignored directory. The app build prefers that directory when present. Each featured name accepts the original, Contact and Detail fingerprints.
+
 Open **File → Character Studio…** on a fresh scene. Press a portrait to open an untitled copy or choose **Full-body presets**. See [MCP and script equivalents](../../docs/CHARACTER_STUDIO_MCP.md#start-a-portrait-project). Each approved file is checked against its own content fingerprint before starting a document. Save edits as a new `.macpoly` project.
 
 For local verification with testable Debug products, compile `Foundation/StarterCheck.swift` like `PortraitCheck.swift` below. Put the executable beside MacPoly.app and use the isolated home and offscreen settings below. Run once per lowercase name, optionally passing an existing output directory as a second argument for gallery snapshots. Collect the four runs in one log. Run `python3 Scripts/Iona/Foundation/check-starters.py native LOG`, then repeat with `mcp` and `scripts` in place of `native` and the path to the CLI in place of LOG. For the storage checks, link `Foundation/StarterRoundTrip.swift` with PolyStorage, PolyCore and PolyGeometry. Run it beside the app with an empty directory for its four saved projects.
@@ -17,7 +21,9 @@ Use `--acting` to include the fitted edits followed by [performance controls](..
 
 Use `--style` to continue through wardrobe, shared hair settings and an editable breeze. This runs [the native panel](Ensemble/StyleCheck.swift) on Kenji, then [MCP and Python](Ensemble/style.py) for each performance. Open the resulting Styled.macpoly and compare its original performance and Portrait breeze at the same frame. The strands move most around frame 23 of the supplied takes.
 
-Use `--look` for the full sequence through [Film preview and Orbit](../../docs/CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). This adds an offscreen control check and four local MCP and Python image comparisons using ffmpeg. For a shorter replay on existing styled projects, run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/styled /new/output/directory`. Use `Name/Styled.macpoly` or `Name/Name.macpoly` for each input.
+Use `--look` for the full sequence through [Film preview and Orbit](../../docs/CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). This adds an offscreen control check and four local MCP and Python image comparisons using ffmpeg. Use a Metal ray tracing Mac for the Traced checks. For standalone heads, run LookCheck with the project, a new output directory and `--standalone`. Run `look.py CLI PROJECTS NEW_OUTPUT Evan Amara Kenji Priya --standalone --native EVAN_OUTPUT` with the matching four packages. It checks Traced and Film against the generated Python client and compares both modes and Scene against the first native capture. For a shorter replay on existing styled projects, run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/styled /new/output/directory`. Use `Name/Styled.macpoly` or `Name/Name.macpoly` for each input.
+
+To test Film before adding a body, build `Ensemble/LookCheck.swift` as in the --look check. Run it with a standalone Head II project, a fresh capture directory and `--standalone`. Then run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/Projects /fresh/comparisons Priya --standalone --native /path/to/capture` with the same first character. These checks expect a Front camera, frames through 23 and default post-processing. They verify that a custom grade starts outside Film, the Film switch leaves no edit and the rendered pixels match between all three hosts.
 
 Build `Ensemble/LookProof.swift` with the same libraries as `Ensemble/Proof.swift`. Pass one styled project and a fresh directory to capture the scene and film previews at frame 30. Add `--orbit` for a 96-frame loop around that pose, numbered from 000.
 
@@ -874,7 +880,7 @@ locks, rejected settings, history and restoration after reopening.
 ### Portrait finishing
 
 Open the fitted project and choose **File → Character Studio → Scene
-portrait → Path trace**. The large preview uses 32 samples, three bounces
+portrait → Path trace** (**Refine** on Head II). The large preview uses 32 samples, three bounces
 and a 640 × 800 frame. Select **1024 × 1280** to trace the larger picture,
 then **Save PNG** to save the displayed result. These settings belong
 to the current inspection. The scene, Quick previews, thumbnails, EXR

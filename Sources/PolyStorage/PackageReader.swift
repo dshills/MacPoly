@@ -229,7 +229,9 @@ public struct PackageReader: Sendable {
             unknownOptionalJSON: &unknownOptionalJSON,
             limits: limits,
             rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue),
-            indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue)
+            indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue),
+            standaloneIndexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.standaloneIndexedShapes.rawValue),
+            compactShapeIDsDeclared: manifest.requiredFeatures.contains(PackageFeature.compactShapeIDs.rawValue)
         )
         allUnknownsLossless = allUnknownsLossless && decodedScene.losslessUnknowns
 
@@ -743,6 +745,30 @@ public enum StudioStarter: String, CaseIterable, Sendable {
         }
     }
 
+    // Local builds may carry the newer fitted set. Keep the original gallery
+    // valid, and still reject a different sitter or a modified private kit.
+    var contactFingerprint: String? {
+        switch self {
+        case .kenji: "370dc83a0d7cac5c7508687fb04c6afd35c723295b83efa698bd888d9ee99b92"
+        case .evan: "c24b3723351c43b16250da05a0cb6e14c36099ad488e4b8242a6dba5b624c81f"
+        case .amara: "65403ce42139ad306b62e680cc8c6997beac4cbce4259165c18c9d799e165ab2"
+        case .priya: "145a79be158fb23bcd15d2bc4847a2cc54e12d456f2d2cc617a8dcc86a46942e"
+        case .iona: nil
+        }
+    }
+
+    // The Detail set uses the later complexion maps and matching lenses
+    // across all three views. Keep earlier locally staged sets readable.
+    var detailFingerprint: String? {
+        switch self {
+        case .kenji: "9cdec42b27b78c444c269a1e2b4f95229a41834a0dfb38cf79df08512cde66f7"
+        case .evan: "b9fb0cb50e19169322ed75e7c9133407184d3f508f31fc984d80794c0c31306c"
+        case .amara: "ccda83faefb260ca32d7502968ab7f087850d9f9e16e839fb25f2b3f72b55eaa"
+        case .priya: "ba492099aa9cffb90c54860dee80242e6b7b2946d40e43b7cd5d37f072e8f09c"
+        case .iona: nil
+        }
+    }
+
     public var preview: URL? { resource("png") }
     public var project: URL? { resource("macpoly") }
 
@@ -782,7 +808,10 @@ public extension PackageReader {
 
     internal static func portraitCopy(of loaded: PackageLoadResult, starter: StudioStarter, name: String?) throws -> DocumentSnapshot {
         var scene = loaded.snapshot
-        guard !scene.isReadOnly, !loaded.requiresRepair, scene.semanticHash() == starter.fingerprint else {
+        func accepts(_ digest: String) -> Bool {
+            digest == starter.fingerprint || digest == starter.contactFingerprint || digest == starter.detailFingerprint
+        }
+        guard !scene.isReadOnly, !loaded.requiresRepair, accepts(scene.semanticHash()) else {
             throw PolyCoreError.invalidOperation("The local \(starter.title) portrait is damaged or belongs to a different version. Open a saved portrait instead.")
         }
         scene.documentID = DocumentID()

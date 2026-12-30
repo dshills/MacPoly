@@ -578,13 +578,14 @@ extension MCPToolRegistry {
         MCPToolSchema(name: "character_studio_add",
                       description: "Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.", inputSchema: studioAddFields),
         MCPToolSchema(name: "character_studio_edit",
-                      description: "Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.",
+                      description: "Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.",
                       inputSchema: studioSchemas.first { $0.name == "character_studio_review" }!.inputSchema)
     ]
 
     static let studioSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let target = S.string("Body or armature name or UUID from character_studio_inspect.")
+        let portraitTarget = S.string("Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.")
         var face = faceSchemas.first?.inputSchema["properties"]?.objectValue ?? [:]
         face.removeValue(forKey: "character")
         return [
@@ -689,17 +690,19 @@ extension MCPToolRegistry {
                 description: "Prepare a Studio figure or fit a body to an existing portrait. Review the state and placement with the person before character_studio_apply.",
                 inputSchema: studioAddFields),
             MCPToolSchema(name: "character_studio_inspect",
-                description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.",
-                inputSchema: S.object(properties: ["character": target])),
+                description: "List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.",
+                inputSchema: S.object(properties: ["character": portraitTarget])),
             MCPToolSchema(name: "character_studio_review",
-                description: "Preview an editable Character Studio change, including portrait controls, hair and a new performance on a fitted Head II character. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
+                description: "Preview an editable Character Studio change, including Head II skin relighting, paired photo fitting on a Head II mesh or Iona, and portrait controls, hair or a performance on a fitted character. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
                 inputSchema: S.object(properties: [
-                    "character": target,
+                    "character": portraitTarget,
                     "portrait": portraitFields,
                     "groom": groomFields,
                     "performance": performanceFields,
-                    "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
-                    "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
+                    "relightSkin": S.boolean("Legacy toggle. True selects even from source, false restores source. Review separately with character only."),
+                    "skinLightMode": S.string("Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first.", enumValues: PortraitSkinLight.Mode.allCases.map(\.rawValue)),
+                    "frontPhoto": S.string("Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone."),
+                    "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
                     "hairRoots": S.string("Fitted strand hair. Multiply the current palette at the roots by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
                     "hairTips": S.string("Fitted strand hair. Multiply the current palette at the tips by this sRGB #RRGGBB tint, white for unchanged. Omit to keep."),
@@ -733,6 +736,65 @@ extension MCPToolRegistry {
         let character: ObjectID?
         let command: DocumentCommand
         var lockChecks: [ObjectID] = []
+    }
+
+    /// A study can be edited before fitting a body. Recognize the same controls as
+    /// the native panel, even after the artist has renamed the portrait.
+    private struct StudioHead {
+        let object: SceneObject
+
+        init?(_ item: SceneObject) {
+            guard let data = item.kind.meshData,
+                  !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty else { return nil }
+            object = item
+        }
+
+        func identity(in scene: DocumentSnapshot) -> JSONValue {
+            .object(["portrait": .string(object.name), "portraitID": .string(object.id.uuidString),
+                     "locked": .bool(scene.effectiveLocked(objectID: object.id))])
+        }
+
+        static func shapes(_ keys: [ShapeKey]) -> JSONValue {
+            .array(keys.map { key in
+                .object(["name": .string(key.name), "id": .string(key.id.uuidString), "weight": .double(key.weight),
+                         "minimum": .double(key.range.lowerBound), "maximum": .double(key.range.upperBound),
+                         "muted": .bool(key.isMuted), "solo": .bool(key.isSolo)])
+            })
+        }
+
+        static func photoFit(_ id: ObjectID, in scene: DocumentSnapshot) -> JSONValue? {
+            // Inspection is useful even when an artist has customized or locked a
+            // key and replacement is prohibited. Leave those keys in shapeKeys.
+            guard let keys = try? StudioPhotoFit.validatedKeys(in: scene, person: id), !keys.isEmpty else { return nil }
+            return .array(keys.map { key in
+                let peak = key.vertexDeltas.values.reduce(0.0) { max($0, simd_length($1)) }
+                return .object(["shape": .string(key.name), "id": .string(key.id.uuidString), "weight": .double(key.weight),
+                                "vertices": .int(Int64(key.vertexDeltas.count)), "peakMM": .double(peak * 1000)])
+            })
+        }
+
+        func state(in scene: DocumentSnapshot) -> JSONValue {
+            var face = [String: JSONValue]()
+            face["photoFit"] = Self.photoFit(object.id, in: scene)
+            var result: [String: JSONValue] = [
+                "portraitID": .string(object.id.uuidString), "face": .object(face),
+                "shapeKeys": Self.shapes(object.kind.meshData?.shapeKeys ?? [])
+            ]
+            if let light = PortraitSkinLight(in: scene, portrait: object.id) {
+                result["relightSkin"] = .bool(light.enabled)
+                result["skinLightMode"] = .string(light.mode.rawValue)
+            }
+            return .object(result)
+        }
+
+        func inspect(in scene: DocumentSnapshot) -> JSONValue {
+            var result = identity(in: scene).objectValue ?? [:]
+            result["documentID"] = .string(scene.documentID.uuidString)
+            result["revision"] = .int(Int64(clamping: scene.revision))
+            result["readOnly"] = .bool(scene.isReadOnly)
+            result["state"] = state(in: scene)
+            return .object(result)
+        }
     }
 
     /// A native body carries its armature, including when the face has no saved FigureShape.
@@ -855,26 +917,15 @@ extension MCPToolRegistry {
                 }
                 if let iris = appearance.irisColor { face["irisColor"] = .from(iris) }
                 face["cranialDepthMM"] = .double(depth.millimeters)
-                let fitted = Set(StudioPhotoFit.ids(body.id))
-                let offsets = keys.filter { fitted.contains($0.id) }
-                if !offsets.isEmpty {
-                    face["photoFit"] = .array(offsets.map { key in
-                        let peak = key.vertexDeltas.values.reduce(0.0) { max($0, simd_length($1)) }
-                        return .object(["shape": .string(key.name), "vertices": .int(Int64(key.vertexDeltas.count)),
-                                        "peakMM": .double(peak * 1000)])
-                    })
-                }
+                face["photoFit"] = StudioHead.photoFit(body.id, in: scene)
             }
+            if let portraitID { face["photoFit"] = StudioHead.photoFit(portraitID, in: scene) }
             face["sliders"] = .array(controls.map { slider in
                 .object(["name": .string(slider.name), "x": .double(slider.value.x), "y": .double(slider.value.y)])
             })
             var result: [String: JSONValue] = [
                 "measurements": try measurements(in: scene), "scale": .from(body.transform.scale), "face": .object(face),
-                "shapeKeys": .array(keys.map { key in
-                    .object(["name": .string(key.name), "id": .string(key.id.uuidString), "weight": .double(key.weight),
-                             "minimum": .double(key.range.lowerBound), "maximum": .double(key.range.upperBound),
-                             "muted": .bool(key.isMuted), "solo": .bool(key.isSolo)])
-                })
+                "shapeKeys": StudioHead.shapes(keys)
             ]
             if let portraitID {
                 var sliders = [String: JSONValue]()
@@ -889,6 +940,10 @@ extension MCPToolRegistry {
                     sliders["skinTone"] = .double(look.skinTone)
                 }
                 result["portraitID"] = .string(portraitID.uuidString)
+                if let light = PortraitSkinLight(in: scene, portrait: portraitID) {
+                    result["relightSkin"] = .bool(light.enabled)
+                    result["skinLightMode"] = .string(light.mode.rawValue)
+                }
                 result["portrait"] = .object(sliders)
                 if let hair = PortraitHair(in: scene, portrait: portraitID) {
                     result["groom"] = .object([
@@ -937,7 +992,8 @@ extension MCPToolRegistry {
 
 extension MCPToolRegistry {
     func handleStudio(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let args = args.filter { !$0.value.isNull || (tool == "character_studio_preview" && $0.key == "portraitMaterials") }
+        let relighting = tool == "character_studio_review" && (args.keys.contains("relightSkin") || args.keys.contains("skinLightMode"))
+        let args = relighting ? args : args.filter { !$0.value.isNull || (tool == "character_studio_preview" && $0.key == "portraitMaterials") }
         if let schema = Self.studioSchemas.first(where: { $0.name == tool })?.inputSchema,
            let problem = Self.mistyped(.object(args), schema, "arguments") {
             throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
@@ -967,15 +1023,18 @@ extension MCPToolRegistry {
                 return try await publishReview(StudioWork.run { try prepareAddition(args, in: scene) })
             case "character_studio_inspect":
                 if args["character"] == nil {
-                    let list = scene.objectOrder.compactMap { scene.objects[$0] }.compactMap { StudioFigure($0, in: scene) }
+                    let items = scene.objectOrder.compactMap { scene.objects[$0] }
+                    let list = items.compactMap { StudioFigure($0, in: scene) }
+                    let portraits = items.compactMap(StudioHead.init)
                     return .json(.object(["characters": .array(list.map { .object($0.identity(in: scene)) }),
+                                          "portraits": .array(portraits.map { $0.identity(in: scene) }),
                                           "readOnly": .bool(scene.isReadOnly)]))
                 }
-                let figure = try studioFigure(requireString("character", in: args), in: scene)
-                return .json(try figure.inspect(in: scene))
+                let name = try requireString("character", in: args)
+                if let head = try studioHead(name, in: scene) { return .json(head.inspect(in: scene)) }
+                return .json(try studioFigure(name, in: scene).inspect(in: scene))
             case "character_studio_review":
-                let figure = try studioFigure(requireString("character", in: args), in: scene)
-                return try publishReview(reviewStudio(args, figure: figure, in: scene))
+                return try publishReview(reviewStudio(args, in: scene))
             case "character_studio_apply":
                 return try await applyStudio(args, in: scene)
             default: throw MCPToolGuide.unknownTool(tool)
@@ -1007,38 +1066,60 @@ extension MCPToolRegistry {
         guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil || orbiting else {
             throw Self.refused("Give portraitCharacter with an inspection, light or orbit setting.")
         }
-        let figure = try studioFigure(character, in: scene)
-        let fitted = figure.portraitID.flatMap { head in
-            PortraitProportions(in: scene, portrait: head) != nil ? head : nil
+        // Only these two preview paths support a standalone Head II.
+        let traced = inspection?.stringValue == "traced"
+        let preview = traced || inspection?.stringValue == "film"
+        let subject: ObjectID
+        let portraitID: ObjectID?
+        if preview, let head = try studioHead(character, in: scene) {
+            subject = head.object.id
+            portraitID = subject
+        } else {
+            let figure = try studioFigure(character, in: scene)
+            subject = figure.body.id
+            portraitID = figure.portraitID
         }
         var copy = scene
-        if inspection?.stringValue == "film" {
-            guard args["engine"] == nil || args["engine"]?.stringValue?.lowercased() == "raster",
-                  args["shadingMode"] == nil || args["shadingMode"]?.stringValue == "sceneLit",
+        if preview {
+            let engine: RenderEngineKind = traced ? .pathTracer : .raster
+            let mode: ShadingMode = traced ? .pathTraced : .sceneLit
+            guard try renderEngineKind(args, or: engine) == engine,
+                  args["shadingMode"] == nil || args["shadingMode"]?.stringValue == mode.rawValue,
                   args["viewLight"] == nil, lighting == nil, args["portraitFinish"] == nil,
                   args["aovDir"] == nil, Self.tracingProperties.keys.allSatisfy({ args[$0] == nil }),
                   scene.compositeGraph?.isActive != true else {
-                throw Self.refused("Film uses sceneLit raster with the scene lights. Omit tracing options, light overrides and the compositor.")
+                throw Self.refused(traced ?
+                    "Traced uses the pathtracer with the scene lights. Omit tracing options, light overrides and the compositor." :
+                    "Film uses sceneLit raster with the scene lights. Omit tracing options, light overrides and the compositor.")
+            }
+            if traced {
+                guard args["size"] == nil, args["region"] == nil, args["samples"] == nil,
+                      args["width"] == nil || args["width"]?.intValue == StudioPortraitFilm.width,
+                      args["height"] == nil || args["height"]?.intValue == StudioPortraitFilm.height,
+                      args["transparent"] == nil || args["transparent"]?.boolValue == false,
+                      args["estimateOnly"] == nil || args["estimateOnly"]?.boolValue == false else {
+                    throw Self.refused("Traced is a complete opaque 512 × 640 preview. Omit size, region, samples and estimates.")
+                }
             }
             guard let view = args["camera"]?.stringValue, !view.isEmpty,
                   let take = args["clip"]?.stringValue, !take.isEmpty,
                   try resolveObject(view, in: scene).kind.cameraData != nil else {
-                throw Self.refused("Give an explicit camera and clip for Film.")
+                throw Self.refused("Give an explicit camera and clip for the portrait preview.")
             }
             _ = try resolveClip(take, in: scene)
-            guard let head = fitted else { throw Self.refused("Film requires a fitted Head II portrait.") }
+            guard let head = portraitID else { throw Self.refused("Preview requires a Head II portrait.") }
             copy = try StudioPortraitFilm.preview(in: scene, portrait: head)
         } else if let inspection {
             guard let mode = inspection.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
-                throw Self.refused("Choose film, bare, clay or bareClay for portraitMode.")
+                throw Self.refused("Choose traced, film, bare, clay or bareClay for portraitMode.")
             }
-            copy = try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
+            copy = try StudioCranialDepth.inspection(in: scene, person: subject,
                                                      hideHair: mode != "clay", clay: mode != "bare")
         }
         if let lighting {
             guard let name = lighting.stringValue, let light = StudioPortraitLighting(rawValue: name),
                   args["viewLight"] == nil, let take = args["clip"]?.stringValue, !take.isEmpty,
-                  inspection != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                  inspection != nil || StudioCranialDepth(in: scene, person: subject) != nil else {
                 throw Self.refused("Choose a fitted portrait, a clip and studio, sun or side lighting. Omit viewLight.")
             }
             let id = try resolveClip(take, in: scene).id
@@ -1046,7 +1127,8 @@ extension MCPToolRegistry {
         }
         if orbiting {
             guard let view = args["camera"]?.stringValue, let take = args["clip"]?.stringValue, !take.isEmpty,
-                  fitted != nil || inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                  inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: subject) != nil ||
+                  portraitID.flatMap({ PortraitProportions(in: scene, portrait: $0) }) != nil else {
                 throw Self.refused("Give a fitted portrait, Front or Gaze front camera and explicit clip.")
             }
             func angle(_ name: String, or fallback: Double) throws -> Double {
@@ -1061,13 +1143,29 @@ extension MCPToolRegistry {
         return copy
     }
 
-    private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
+    private func studioHead(_ name: String, in scene: DocumentSnapshot) throws -> StudioHead? {
         let word = name.lowercased()
-        let matches = scene.objectOrder.compactMap { scene.objects[$0] }.filter { object in
+        let heads = scene.objectOrder.compactMap { scene.objects[$0] }
+            .filter { $0.id.uuidString.lowercased() == word || $0.name.lowercased() == word }
+            .compactMap(StudioHead.init)
+        guard let head = heads.first else { return nil }
+        guard heads.count == 1, matchingBodies(name, in: scene).isEmpty else {
+            throw Self.refused("That name is ambiguous. Use one portraitID from character_studio_inspect.")
+        }
+        return head
+    }
+
+    private func matchingBodies(_ name: String, in scene: DocumentSnapshot) -> [SceneObject] {
+        let word = name.lowercased()
+        return scene.objectOrder.compactMap { scene.objects[$0] }.filter { object in
             guard let id = object.kind.meshData?.skinBinding?.skeletonID, let rig = scene.skeletons[id],
                   rig.carrier?.objectID == object.id else { return false }
             return [object.id.uuidString, id.uuidString, object.name.lowercased(), rig.name.lowercased()].contains(word)
         }
+    }
+
+    private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
+        let matches = matchingBodies(name, in: scene)
         guard matches.count == 1, let body = matches.first, let figure = StudioFigure(body, in: scene) else {
             throw MCPToolError(code: "INVALID_CHARACTER", message: "‘\(name)’ must identify exactly one human body with its own armature.",
                                suggestedAction: "Call character_studio_inspect without arguments and use a characterID.")
@@ -1208,9 +1306,82 @@ extension MCPToolRegistry {
         ])
     }
 
-    private func reviewStudio(_ args: [String: JSONValue], figure: StudioFigure, in scene: DocumentSnapshot) throws -> Proposal {
-        let id = figure.body.id
+    private func reviewPhotos(_ args: [String: JSONValue], name: String, in scene: DocumentSnapshot) throws -> Proposal {
+        guard args.count == 3, let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue else {
+            throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
+        }
+        func photo(_ name: String) throws -> CGImage {
+            let items = scene.referencePictures.filter { $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
+            guard items.count == 1, let picture = items.first, let image = scene.images[picture.imageID], !image.isMissingOrCorrupt else {
+                throw Self.refused("Use one existing reference picture name or ID per view.")
+            }
+            return try StudioPhotoFit.read(image.encodedBytes)
+        }
+
+        return try reviewPortrait(name, in: scene) { person in
+            guard let data = scene.objects[person]?.kind.meshData else { throw Self.refused("Choose a portrait mesh.") }
+            let fit = try StudioPhotoFit.fit(in: scene, person: person, front: photo(front), profile: photo(side))
+            return StudioPhotoFit.command(fit, for: person, existing: data.shapeKeys)
+        }
+    }
+
+    // Edit the visible head even when the caller selected its carrier. Iona's
+    // photo controls live directly on its carrier.
+    private func reviewPortrait(_ name: String, in scene: DocumentSnapshot,
+                                edit: (ObjectID) throws -> DocumentCommand) throws -> Proposal {
+        let person: ObjectID, character: ObjectID
+        if let head = try studioHead(name, in: scene) {
+            person = head.object.id
+            character = person
+        } else {
+            let figure = try studioFigure(name, in: scene)
+            character = figure.body.id
+            person = figure.portraitID ?? character
+        }
+        for id in [character, person] where scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+        let command = try edit(person)
+        let preview = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        guard preview.objects[person] != scene.objects[person] || preview.materials != scene.materials else {
+            throw Self.refused("The portrait already matches this edit.")
+        }
+        func state(_ snapshot: DocumentSnapshot) throws -> JSONValue {
+            if let item = snapshot.objects[character] {
+                if let head = StudioHead(item) { return head.state(in: snapshot) }
+                if let body = StudioFigure(item, in: snapshot) { return try body.state(in: snapshot) }
+            }
+            throw Self.refused("The portrait is no longer available.")
+        }
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: character,
+                                  command: command, lockChecks: [person])
+        return Proposal(review: review, details: ["before": try state(scene), "after": try state(preview)])
+    }
+
+    private func reviewStudio(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> Proposal {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        let name = try requireString("character", in: args)
+        if args["relightSkin"] != nil || args["skinLightMode"] != nil {
+            guard args.count == 2 else {
+                throw Self.refused("Review one skin lighting setting with character alone.")
+            }
+            return try reviewPortrait(name, in: scene) { portrait in
+                guard let item = scene.objects[portrait], StudioHead(item) != nil,
+                      let light = PortraitSkinLight(in: scene, portrait: portrait) else {
+                    throw Self.refused("Choose a Head II portrait with skinLightMode in its inspected state.")
+                }
+                if let value = args["skinLightMode"]?.stringValue, let mode = PortraitSkinLight.Mode(rawValue: value) {
+                    return try light.command(in: scene, portrait: portrait, mode: mode)
+                }
+                guard let enabled = args["relightSkin"]?.boolValue else {
+                    throw Self.refused("Choose source, even, detail or softLids, or give relightSkin a true or false value.")
+                }
+                return try light.command(in: scene, portrait: portrait, enabled: enabled)
+            }
+        }
+        if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
+            return try reviewPhotos(args, name: name, in: scene)
+        }
+        let figure = try studioFigure(name, in: scene)
+        let id = figure.body.id
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
         if let groom = args["groom"] {
@@ -1221,24 +1392,8 @@ extension MCPToolRegistry {
             guard args.count == 2 else { throw Self.refused("Review a portrait performance separately from other edits.") }
             return try reviewPerformance(performance, figure: figure, in: scene)
         }
-        var photoFit: [ShapeKey]?
         let lipFinish = args["lipTint"] != nil || args["lipGloss"] != nil
         let styling = ["hairRoots", "hairTips", "hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
-        if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
-            guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
-                  args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil, args["portrait"] == nil,
-                  args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling, !lipFinish else {
-                throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
-            }
-            func photo(_ name: String) throws -> CGImage {
-                let items = scene.referencePictures.filter { $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
-                guard items.count == 1, let picture = items.first, let image = scene.images[picture.imageID] else {
-                    throw Self.refused("Use one existing reference picture name or ID per view.")
-                }
-                return try StudioPhotoFit.read(image.encodedBytes)
-            }
-            photoFit = try StudioPhotoFit.fit(in: scene, person: id, front: photo(front), profile: photo(side))
-        }
         let target = args["heightMeters"]?.doubleValue
         if let target, !(0.1...20).contains(target) { throw Self.refused("heightMeters goes from 0.1 to 20.") }
         var commands = [DocumentCommand](), lockChecks = [ObjectID]()
@@ -1248,7 +1403,6 @@ extension MCPToolRegistry {
             }
             commands += try portraitChanges(patch, figure: figure, in: scene, lockChecks: &lockChecks)
         }
-        if let photoFit { commands.append(StudioPhotoFit.command(photoFit, for: id, existing: data.shapeKeys)) }
         if let face = args["face"]?.objectValue {
             guard face["character"] == nil else { throw Self.refused("Give character only at the top level.") }
             try Self.checkSettings(of: "character_face", in: face)
@@ -1377,7 +1531,7 @@ extension MCPToolRegistry {
         if args["portrait"] != nil {
             lockChecks += scene.garments(on: id).filter { scene.objects[$0] != preview.objects[$0] }
         }
-        guard before != after || (photoFit != nil && preview.objects[id] != scene.objects[id]) else { throw Self.refused("These settings already match the character.") }
+        guard before != after else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
         let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id,
                                   command: .batch(commands: commands, label: label), lockChecks: lockChecks)
@@ -1407,7 +1561,11 @@ extension MCPToolRegistry {
         let made: StudioCharacter.Result
         if let portrait {
             place = args["translation"]?.vec3Value ?? .zero
-            made = try draft.makeWithPortrait(portrait.id, in: scene, at: place)
+            if args["recipe"] == nil {
+                made = try StudioCharacter.makePortraitBody(portrait.id, in: scene, at: place)
+            } else {
+                made = try draft.makeWithPortrait(portrait.id, in: scene, at: place)
+            }
         } else {
             draft.name = draft.sceneName(in: scene)
             place = args["translation"]?.vec3Value ?? Self.figurePlace(in: scene, height: draft.height, turn: 0)
@@ -1494,7 +1652,8 @@ extension MCPToolRegistry {
 
     func runStudioCopyTool(_ name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
-            let args = arguments.filter { !$0.value.isNull }
+            let relighting = name == "character_studio_edit" && (arguments.keys.contains("relightSkin") || arguments.keys.contains("skinLightMode"))
+            let args = relighting ? arguments : arguments.filter { !$0.value.isNull }
             guard let schema = Self.studioCopySchemas.first(where: { $0.name == name })?.inputSchema,
                   args.keys.allSatisfy({ schema["properties"]?[$0] != nil }) else { throw Self.refused("Unknown Studio script setting.") }
             if let problem = Self.mistyped(.object(args), schema, "arguments") { throw Self.refused(problem) }
@@ -1505,8 +1664,7 @@ extension MCPToolRegistry {
             } else if name == "character_studio_add" {
                 proposal = try await StudioWork.run { try prepareAddition(args, in: scene) }
             } else {
-                let figure = try studioFigure(requireString("character", in: args), in: scene)
-                proposal = try reviewStudio(args, figure: figure, in: scene)
+                proposal = try reviewStudio(args, in: scene)
             }
             try Task.checkCancellation()
             let command = proposal.review.command

@@ -13,6 +13,24 @@ expected = {
 }
 
 
+if sys.argv[3:] == ["--contact"]:
+    expected = {
+        "kenji": "370dc83a0d7cac5c7508687fb04c6afd35c723295b83efa698bd888d9ee99b92",
+        "amara": "65403ce42139ad306b62e680cc8c6997beac4cbce4259165c18c9d799e165ab2",
+        "priya": "145a79be158fb23bcd15d2bc4847a2cc54e12d456f2d2cc617a8dcc86a46942e",
+        "evan": "c24b3723351c43b16250da05a0cb6e14c36099ad488e4b8242a6dba5b624c81f",
+    }
+elif sys.argv[3:] == ["--detail"]:
+    expected = {
+        "amara": "ccda83faefb260ca32d7502968ab7f087850d9f9e16e839fb25f2b3f72b55eaa",
+        "evan": "b9fb0cb50e19169322ed75e7c9133407184d3f508f31fc984d80794c0c31306c",
+        "kenji": "9cdec42b27b78c444c269a1e2b4f95229a41834a0dfb38cf79df08512cde66f7",
+        "priya": "ba492099aa9cffb90c54860dee80242e6b7b2946d40e43b7cd5d37f072e8f09c",
+    }
+elif sys.argv[3:]:
+    raise SystemExit("Expected an optional --contact or --detail")
+
+
 def mcp(cli):
     with subprocess.Popen([cli, "mcp", "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:

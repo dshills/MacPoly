@@ -634,6 +634,74 @@ final class TransportPassTests: XCTestCase {
         XCTAssertLessThanOrEqual(mean.x, 0.201)
     }
 
+    func testOffAxisHairPreservesCalibratedAreaReflectionInGlass() throws {
+        let renderer = try tracer()
+        let ior = 1.376, side = 0.2, power = 0.5
+        let pane = try MeshHandle.buildFromRaw(
+            positions: [[-1,-1,0], [1,-1,0], [1,1,0], [-1,1,0]],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        scene.meshes[pane.meshID] = pane
+        let root = scene.rootCollectionID
+        let lamp = SceneObject(name: "Panel", collectionID: root, transform: Transform(translation: [0,0,1]),
+            kind: .light(.init(kind: .area(width: side, height: side), intensity: power, castsShadows: true)))
+        scene.objects[lamp.id] = lamp
+        scene.objectOrder = [lamp.id]
+        func addPane(_ material: MaterialResource, at position: SIMD3<Double>) {
+            let item = SceneObject(name: material.name, collectionID: root, transform: Transform(translation: position),
+                kind: .mesh(.init(meshID: pane.meshID, materialSlots: [material.id])))
+            scene.materials[material.id] = material
+            scene.objects[item.id] = item
+            scene.objectOrder.append(item.id)
+        }
+        addPane(MaterialResource(name: "Glass", roughnessFactor: 0.033, transmissionFactor: 1, ior: ior), at: .zero)
+        let hair = MaterialResource(name: "Hair", hairRoughness: 0.34)
+        let camera = CameraOverride.lookAt(eye: [0,0,0.25], target: .zero, projection: .orthographic(width: 0.02), aspectRatio: 1)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        func render() throws -> PathTraceTile {
+            let ids = scene.objectOrder
+            scene.collections[root]?.objectIDs = ids
+            let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride: camera, aspectRatio: 1)
+            if scene.materials[hair.id] != nil {
+                XCTAssertTrue(packet.instances.contains { $0.renderVisible && $0.materialSlots.contains(hair.id) })
+                let fiber = try XCTUnwrap(packet.materials[hair.id])
+                XCTAssertGreaterThan(fiber.hairRoughness, 0)
+                XCTAssertEqual(fiber.alphaMode, .opaque)
+            }
+            var tile: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+            return try XCTUnwrap(tile)
+        }
+
+        // The whole crop sees normal incidence near the center of the reflected panel.
+        // At two samples, uniform lamp draws can recover the mean via a few bright
+        // outliers. The median also needs visible-normal sampling to resolve the lobe.
+        let amplitude = (ior - 1) / (ior + 1)
+        let expected = Float(amplitude * amplitude * power / (.pi * side * side))
+        for withHair in [false, true] {
+            if withHair { addPane(hair, at: [3,0,0.5]) }
+            let tile = try render()
+            let direct = try XCTUnwrap(tile.passes["Direct"])
+            for (label, pixels) in [("Beauty", tile.beauty), ("Direct", direct)] {
+                guard pixels.count == 24 * 24 else { return XCTFail("Incomplete \(label) crop") }
+                for c in 0..<3 {
+                    let values = pixels.map { $0[c] }.sorted()
+                    let context = "\(label)[\(c)] withHair=\(withHair)"
+                    XCTAssertEqual(values.reduce(0, +) / Float(values.count), expected, accuracy: 0.05 * expected,
+                                   "\(context) mean")
+                    XCTAssertEqual(values[values.count / 2], expected, accuracy: 0.05 * expected, "\(context) median")
+                }
+            }
+        }
+        // Behind the camera, the flag blocks the reflected light without hiding the pane.
+        addPane(MaterialResource(name: "Flag", doubleSided: true), at: [0,0,0.5])
+        let blocked = try render()
+        XCTAssertTrue(blocked.beauty.allSatisfy { $0.x == 0 && $0.y == 0 && $0.z == 0 })
+    }
+
     func testAreaRadianceSeenThroughGlass() throws {
         try checkWindow(tracer())
     }

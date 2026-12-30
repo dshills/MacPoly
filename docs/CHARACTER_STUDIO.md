@@ -12,6 +12,16 @@ Choose **Full-body presets** to start a procedural draft. From a draft, **Portra
 
 The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#start-a-portrait-project).
 
+### Fit the face from photographs
+
+Choose **Scene portrait… → Photo fit** on a starter or a portrait already fitted to a body. Pick two upright pictures of the same person with open eyes and a resting mouth. Show the entire chin. Use a straight-on front view and a full profile facing either way. The picker reads a single JPEG, PNG, HEIC or TIFF up to 32 MB. **Fit photos** uses on-device landmarks and the visible side contour.
+
+Under **Compare**, choose **Front** or **Side**. Drag the divider to reveal more of the photo or portrait. Studio lines up the eyes and scales both views to the same eye-to-chin height. A mirrored label means the profile photo faces the other way. Choose **Side by side** for the full, uncropped pictures. Studio also shows them side by side when it cannot confidently align them. This comparison leaves the fit and the source photos unchanged. Return to **Sculpt** for local corrections.
+
+Adjust **Photo eyes**, **Photo nose**, **Photo mouth** and **Photo jaw** independently. **Base** turns the unlocked fit weights down to zero. **Full fit** sets them to one. **Apply to Scene** stores the four shapes as one undoable edit. A refit replaces those four shapes using the saved sculpt, so apply any changes you want included in its measurements first. Unlock all four before refitting. A renamed, animated or otherwise linked photo shape can still be edited separately, but blocks automatic replacement.
+
+The photos suggest proportions, not a measured scan. Tilt, lens distance, glasses, heavy facial hair and different expressions can change the result. The fitter keeps the current head size, complexion, hairstyle, expression tracks and rig. Pictures chosen in the panel stay local and are not embedded. [MCP and scripting](CHARACTER_STUDIO_MCP.md#fit-a-portrait-from-two-photos) use explicit scene pictures, which **are** saved with the project. A dense fit can require a newer reader for indexed shape keys. Save to a new project if sharing with older builds.
+
 ### Put a portrait on a body
 
 In **Scene portrait…**, apply any face edits first, then choose **Add body**. Use an unparented starter with its original facial take active. The operation fits the neck to a clothed figure, binds the head and hair to the same skeleton, and selects a new take that combines the walk with the portrait's expressions. Choose **Full length** to see the feet, or **Portrait • motion** to watch the face. The cameras stay in the studio.
@@ -43,11 +53,17 @@ Use [the same groom settings in MCP and scripts](CHARACTER_STUDIO_MCP.md#style-a
 
 ### Compare the quick preview to the finished portrait
 
-Open **Scene portrait…** on a fitted head. **Film preview** uses AgX to soften bright highlights and smooths edges in the quick view. It starts on when the project has default post-processing. Switch it off to review the saved scene settings. **Path trace** has its own finishing controls. Expect differences in the eyes, hair and shadows between these renderers.
+Open **Scene portrait…** on a Head II portrait, before or after adding a body. The three preview choices leave the scene and its undo history intact.
+
+- **Traced** shows how the lights reach the eyes, skin and hair. It renders 512 × 640 at eight samples and four bounces with native denoising and AgX. It starts selected on a Mac with Metal ray tracing when the display is unmodified. Use it to judge gaze and eyelid shadows.
+- **Film** smooths edges and softens highlights in the raster preview. It is the default without hardware ray tracing.
+- **Scene** uses the saved display settings in the raster preview. It starts selected when you have a custom display, film color configuration or active compositor. Traced is unavailable with an active compositor.
+
+Use **Refine** for the larger, 32-sample path trace with separate finish controls. On older Iona portraits this is called **Path trace**. Expect differences in color and detail between finishes.
 
 **Orbit** uses the matching Front, Three-quarter and Profile cameras on the original static portrait stage. Drag the picture or use Turn, Elevation and Zoom. Reset returns to Front. Exit orbit restores your previous camera. The orbit stays centered on the stage as the character moves. These view changes leave the saved camera, grade and undo history alone.
 
-For automation, see [Film preview and Orbit](CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). During ordinary viewport playback, dense fitted hair with a breeze uses a consistent set of strand samples across frames. The portrait editor and finished renders use the full strands.
+For automation, see [Traced, Film and Orbit](CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). During ordinary viewport playback, dense fitted hair with a breeze uses a consistent set of strand samples across frames. The portrait editor and finished renders use the full strands.
 
 ## Create and edit
 

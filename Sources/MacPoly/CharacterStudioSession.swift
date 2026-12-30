@@ -9,6 +9,7 @@ import Metal
 import SwiftUI
 import simd
 import UniformTypeIdentifiers
+import Vision
 
 extension MacPolyDocumentController {
     @objc func openCharacterStudio(_ sender: Any?) {
@@ -5461,6 +5462,94 @@ private actor CharacterStudioPreview {
     }
 }
 
+// Photo review is a display transform only. Never change the camera or the
+// fitted mesh to line up a reference. Coordinates here are in eye-to-chin units.
+struct StudioPhotoAlignment: Sendable {
+    struct Face: Sendable {
+        let eye: CGPoint
+        let roll: CGFloat
+        let height: CGFloat
+        let facingRight: Bool
+        let size: CGSize
+
+        // Keep Vision off the main actor. Only move the small set of measured
+        // values across the task boundary, never the Vision observations.
+        static func measure(_ image: CGImage, profile: Bool) async -> Self? {
+            let request = VNDetectFaceLandmarksRequest()
+            guard !Task.isCancelled,
+                  (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil,
+                  let faces = request.results, faces.count == 1, let face = faces.first,
+                  let landmarks = face.landmarks, let yaw = face.yaw?.doubleValue,
+                  profile ? abs(yaw) >= 1 : abs(yaw) <= 0.35 else { return nil }
+            let size = CGSize(width: image.width, height: image.height)
+            func points(_ region: VNFaceLandmarkRegion2D?) -> [CGPoint] {
+                region?.pointsInImage(imageSize: size).map { CGPoint(x: $0.x, y: size.height - $0.y) } ?? []
+            }
+            func center(_ region: VNFaceLandmarkRegion2D?) -> CGPoint? {
+                let ring = points(region)
+                guard ring.count >= 4 else { return nil }
+                return CGPoint(x: ring.map(\.x).reduce(0, +) / CGFloat(ring.count),
+                               y: ring.map(\.y).reduce(0, +) / CGFloat(ring.count))
+            }
+            guard let left = center(landmarks.leftEye), let right = center(landmarks.rightEye),
+                  right.x > left.x else { return nil }
+            let eye: CGPoint, roll: CGFloat
+            let facingRight = profile && yaw > 0
+            if profile {
+                // Only one eye is visible. Vision's far eye is inferred and its
+                // roll estimate can be 30° even on an upright profile.
+                eye = facingRight ? left : right
+                roll = 0
+                guard let nose = center(landmarks.noseCrest), nose.y > eye.y,
+                      facingRight ? nose.x > eye.x : nose.x < eye.x else { return nil }
+            } else {
+                guard right.x - left.x > 24 else { return nil }
+                eye = CGPoint(x: (left.x + right.x) / 2, y: (left.y + right.y) / 2)
+                roll = atan2(right.y - left.y, right.x - left.x)
+            }
+            let contour = points(landmarks.faceContour)
+            guard contour.count >= 10,
+                  let height = contour.map({ ($0.y - eye.y) * cos(roll) - ($0.x - eye.x) * sin(roll) }).max(),
+                  height > 45 else { return nil }
+            return Self(eye: eye, roll: roll, height: height, facingRight: facingRight, size: size)
+        }
+
+        // Conservatively trim corners exposed when leveling the eyes. The
+        // comparison crop reaches at most 1.8 units from the eye in either axis.
+        func bounds(mirrored: Bool) -> CGRect {
+            let inset = abs(sin(roll)) * 1.8
+            let origin = mirrored ? size.width - eye.x : eye.x
+            return CGRect(x: -origin / height + inset, y: -eye.y / height + inset,
+                          width: size.width / height - 2 * inset, height: size.height / height - 2 * inset)
+        }
+    }
+
+    let photo, portrait: Face
+    let mirror: Bool
+    let crop: CGRect
+
+    init?(photo: Face, portrait: Face, profile: Bool) {
+        let mirror = photo.facingRight != portrait.facingRight
+        let common = photo.bounds(mirrored: mirror).intersection(portrait.bounds(mirrored: false))
+        guard !common.isNull else { return nil }
+        let left, right: CGFloat
+        if profile {
+            left = min(-common.minX, portrait.facingRight ? 1.8 : 0.65)
+            right = min(common.maxX, portrait.facingRight ? 0.65 : 1.8)
+        } else {
+            left = min(-common.minX, common.maxX, 1.17)
+            right = left
+        }
+        let above = min(-common.minY, 1.18), below = min(common.maxY, 1.43)
+        guard above > 0.65, below > 1.03, min(left, right) > (profile ? 0.4 : 0.8),
+              left + right > 1.6 else { return nil }
+        self.photo = photo
+        self.portrait = portrait
+        self.mirror = mirror
+        crop = CGRect(x: -left, y: -above, width: left + right, height: above + below)
+    }
+}
+
 // A scene portrait is a review of existing portrait geometry and shape weights. It never regenerates
 // the figure, writes a recipe, or touches the open Studio draft.
 @MainActor @Observable final class StudioScenePortrait: Identifiable {
@@ -5470,6 +5559,7 @@ private actor CharacterStudioPreview {
         var weights: [Double]
         var appearance: StudioPortraitAppearance
         var skin: MaterialResource?
+        var skinLightMode: PortraitSkinLight.Mode?
         var eyes: EyeFinish?
         var proportions: PortraitProportions?
         var complexion: PortraitComplexion?
@@ -5477,7 +5567,7 @@ private actor CharacterStudioPreview {
         var fittedHair: PortraitHair?
         var breeze: Double
         var refined = false
-        var filmic = false
+        var quick = StudioPortraitFilm.Preview.scene
         var finish: PortraitFinish?
         var fullSize = false
         var fitRevision = 0
@@ -5494,7 +5584,8 @@ private actor CharacterStudioPreview {
             weights == other.weights && fitRevision == other.fitRevision &&
             proportions == other.proportions && complexion == other.complexion && acting == other.acting &&
             fittedHair == other.fittedHair && breeze == other.breeze &&
-            appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
+            appearance == other.appearance && skin == other.skin && skinLightMode == other.skinLightMode &&
+            eyes == other.eyes && poses == other.poses
         }
 
         func focusing(_ id: ObjectID) -> View {
@@ -5870,7 +5961,8 @@ private actor CharacterStudioPreview {
         problem = nil
     }
 
-    var filmic = false
+    let canTracePreview: Bool
+    var quick = StudioPortraitFilm.Preview.scene
     let initialProportions: PortraitProportions?
     private(set) var proportions: PortraitProportions?
     let initialComplexion: PortraitComplexion?
@@ -5934,6 +6026,15 @@ private actor CharacterStudioPreview {
         problem = nil
     }
 
+    let initialSkinLightMode: PortraitSkinLight.Mode?
+    private(set) var skinLightMode: PortraitSkinLight.Mode?
+
+    func setSkinLightMode(_ mode: PortraitSkinLight.Mode) {
+        guard !stale, !comparing, !loading, initialSkinLightMode != nil else { return }
+        skinLightMode = mode
+        problem = nil
+    }
+
     let initialSkin: MaterialResource?
     private(set) var skin: MaterialResource?
 
@@ -5970,6 +6071,7 @@ private actor CharacterStudioPreview {
     func resetSkin() {
         guard !stale, !comparing, !loading else { return }
         skin = initialSkin
+        skinLightMode = initialSkinLightMode
         complexion = initialComplexion
         problem = nil
     }
@@ -6002,7 +6104,7 @@ private actor CharacterStudioPreview {
     var irisLocked = false
 
     func tintIris(_ rgb: SIMD3<Double>) {
-        guard supportsPhotos, !comparing, !irisLocked, appearance.irisColor != nil,
+        guard usesIonaControls, !comparing, !irisLocked, appearance.irisColor != nil,
               appearance.irisColor != rgb, (0..<3).allSatisfy({ (0...1).contains(rgb[$0]) }) else { return }
         appearance.irisColor = rgb
         refined = false
@@ -6010,7 +6112,7 @@ private actor CharacterStudioPreview {
     }
 
     func adjust(_ attribute: Attribute, to value: Double) {
-        guard supportsPhotos, !comparing, attributes.contains(attribute), !protectedAttributes.contains(attribute),
+        guard usesIonaControls, !comparing, attributes.contains(attribute), !protectedAttributes.contains(attribute),
               StudioPortraitAppearance.range.contains(value), appearance[keyPath: attribute.path] != value else { return }
         appearance[keyPath: attribute.path] = value
         refined = false
@@ -6023,17 +6125,24 @@ private actor CharacterStudioPreview {
     private var staged: [ShapeKey]?
     private var fitRevision = 0
     private(set) var pendingPhotos = false
-    var supportsPhotos: Bool { depth != nil }
+    let isStudy: Bool
+    let photoConflict: String?
+    var usesIonaControls: Bool { depth != nil }
+    var supportsPhotos: Bool { isStudy || usesIonaControls }
+    var canChoosePhoto: Bool {
+        supportsPhotos && photoConflict == nil && !stale && !attachingBody &&
+            !loading && !comparing && numberIndex == nil
+    }
     var photoIndices: Range<Int> { baseCount..<keys.count }
     let baseCount: Int
     var canFit: Bool {
-        supportsPhotos && !stale && !loading && !comparing && frontPhoto != nil && sidePhoto != nil
+        canChoosePhoto && frontPhoto != nil && sidePhoto != nil
             && locked.isDisjoint(with: photoIndices)
     }
 
     // The same URL boundary is used by the file chooser and the offscreen check.
     func choosePhoto(side: Bool) {
-        guard !loading && !comparing else { return }
+        guard canChoosePhoto else { return }
         let panel = NSOpenPanel()
         panel.message = side ? "Choose a full profile, facing left or right." : "Choose a straight-on face photo."
         panel.allowedContentTypes = [.jpeg, .png, .heic, .tiff]
@@ -6043,7 +6152,10 @@ private actor CharacterStudioPreview {
     }
 
     func loadPhoto(_ url: URL, side: Bool) async {
-        guard !loading && !stale && !comparing else { return }
+        guard canChoosePhoto else { return }
+        // A rejected replacement must never leave the previous file live for a refit.
+        if side { sidePhoto = nil } else { frontPhoto = nil }
+        pendingPhotos = true
         loading = true
         photoError = nil
         defer { loading = false }
@@ -6058,8 +6170,8 @@ private actor CharacterStudioPreview {
                 }
                 return try StudioPhotoFit.read(Data(contentsOf: url, options: [.mappedIfSafe]))
             }.value
+            guard !stale else { return }
             if side { sidePhoto = photo } else { frontPhoto = photo }
-            pendingPhotos = true
         } catch { photoError = error.localizedDescription }
     }
 
@@ -6099,6 +6211,8 @@ private actor CharacterStudioPreview {
         let people = scene.objectOrder.filter { id in
             guard let data = scene.objects[id]?.kind.meshData else { return false }
             if !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty { return true }
+            if data.shapeKeys.contains(where: { $0.name.hasPrefix(StudioPortraitFoundation.sculptPrefix) }),
+               !StudioPortraitFoundation.authoredSculpts(in: scene, person: id).isEmpty { return true }
             guard let binding = data.skinBinding else { return false }
             guard scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
             return labels.allSatisfy { label in data.shapeKeys.filter { $0.name == label }.count == 1 }
@@ -6115,10 +6229,26 @@ private actor CharacterStudioPreview {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
         let study = !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty
-        let shapes = study ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
-                           : StudioPortraitFoundation.controls(in: body.shapeKeys)
-        let photoKeys: [ShapeKey] = study ? [] : StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
-        let ids = Set((shapes + photoKeys).map(\.id))
+        let authored = StudioPortraitFoundation.authoredSculpts(in: scene, person: id)
+        let shapes: [ShapeKey]
+        if study {
+            shapes = StudioPortraitFoundation.studyControls(in: body.shapeKeys)
+                + StudioPortraitFoundation.studyFinishControls(in: scene, person: id)
+        } else {
+            shapes = authored.isEmpty ? StudioPortraitFoundation.controls(in: body.shapeKeys) : authored
+        }
+        isStudy = study
+        // An artist key with a reserved name must not get sliders or prevent
+        // an otherwise independent sculpt, material or body edit.
+        let photoKeys: [ShapeKey]
+        do {
+            photoKeys = try StudioPhotoFit.validatedKeys(in: scene, person: id)
+            photoConflict = nil
+        } catch {
+            photoKeys = []
+            photoConflict = error.localizedDescription
+        }
+        let ids = Set(shapes.map(\.id))
         let animated = scene.clips.values.contains { clip in
             clip.tracks.contains { track in
                 if case let .shapeKeyWeight(owner, key) = track.target { return owner == id && ids.contains(key) }
@@ -6128,7 +6258,7 @@ private actor CharacterStudioPreview {
         let animatedProperties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
             (scene.propertyAnimation?.drivers.map(\.target) ?? [])
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
-              (shapes + photoKeys).allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
+              shapes.allSatisfy({ !$0.isMuted && (study || !authored.isEmpty || $0.range == 0...1) }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
               !animatedProperties.contains(where: { path in
                   path.owner == id.rawValue && path.channel == .shapeWeight &&
@@ -6174,26 +6304,34 @@ private actor CharacterStudioPreview {
             initialSkin = nil
         }
         skin = initialSkin
+        let relight = initialSkin == nil ? nil : PortraitSkinLight(in: scene, portrait: id)?.mode
+        initialSkinLightMode = relight
+        skinLightMode = relight
         initialHair = study ? PortraitHair(in: scene, portrait: id) : nil
         fittedHair = initialHair
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
         // A custom display transform takes precedence until the artist opts in.
-        filmic = initialProportions != nil && scene.environment.postProcess == PostProcessSettings()
+        let tracing = study && MTLCreateSystemDefaultDevice()?.supportsRaytracing == true
+        canTracePreview = tracing && scene.compositeGraph?.isActive != true
+        quick = study ? StudioPortraitFilm.initialPreview(in: scene, supportsTracing: tracing) : .scene
         proportions = initialProportions
         initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
         complexion = initialComplexion
         initialEyes = study ? EyeFinish(in: scene, person: id) : nil
         eyes = initialEyes
         name = actor.name
-        var controls = shapes.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
+        var controls = shapes.map { key in
+            let label = authored.isEmpty ? key.name : String(key.name.dropFirst(StudioPortraitFoundation.sculptPrefix.count))
+            return Control(id: key.id, name: label, range: key.range, weight: key.weight)
+        }
         depth = StudioCranialDepth(in: scene, person: id)
         if let depth {
             controls.append(Control(id: nil, name: "Cranial depth", range: StudioCranialDepth.range,
                                     weight: depth.millimeters))
         }
         baseCount = controls.count
-        if depth != nil && photoKeys.map(\.name) == StudioPhotoFit.names {
+        if (study || depth != nil) && !photoKeys.isEmpty {
             controls += photoKeys.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
             page = .photos
         }
@@ -6204,19 +6342,20 @@ private actor CharacterStudioPreview {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, skin: comparing ? initialSkin : skin,
+             skinLightMode: comparing ? initialSkinLightMode : skinLightMode,
              eyes: comparing ? initialEyes : eyes,
              proportions: comparing ? initialProportions : proportions,
              complexion: comparing ? initialComplexion : complexion,
              acting: comparing ? PortraitActing() : acting,
              fittedHair: comparing ? initialHair : fittedHair, breeze: comparing ? 0 : breeze,
-             refined: refined, filmic: filmic && !refined, finish: refined ? finish : nil,
+             refined: refined, quick: refined ? .scene : quick, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
     var changed: Bool {
         fittedHair != initialHair || breeze != 0 || acting != PortraitActing() ||
         proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes ||
-        skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance ||
+        skin != initialSkin || skinLightMode != initialSkinLightMode || !stagedPoses.isEmpty || appearance != initialAppearance ||
         staged != nil || values != keys.map(\.weight)
     }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -6256,7 +6395,7 @@ private actor CharacterStudioPreview {
     }
 
     func set(_ index: Int, _ value: Double) {
-        guard !comparing, values.indices.contains(index), !locked.contains(index),
+        guard !comparing, !stale, !loading, values.indices.contains(index), !locked.contains(index),
               keys[index].range.contains(value), values[index] != value else { return }
         refined = false
         problem = nil
@@ -6338,6 +6477,9 @@ private actor CharacterStudioPreview {
                 proportions: sample.proportions == initialProportions ? nil : sample.proportions,
                 complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
         }
+        if let mode = sample.skinLightMode, mode != initialSkinLightMode {
+            edit = try await painter.relight(original, person: person, command: edit, mode: mode)
+        }
         if sample.fittedHair != initialHair || sample.breeze != 0 {
             guard sample.breeze == 0 || sample.acting == PortraitActing() else {
                 throw PolyCoreError.invalidOperation("Apply the acting take first, then add a breeze to that take.")
@@ -6364,7 +6506,7 @@ private actor CharacterStudioPreview {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.fittedHair != initialHair || state.breeze != 0 ||
+            if state.fittedHair != initialHair || state.breeze != 0 || state.skinLightMode != initialSkinLightMode ||
                 state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
                 state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
@@ -6396,7 +6538,7 @@ private actor CharacterStudioPreview {
         defer { attachingBody = false }
         do {
             let task = Task.detached(priority: .userInitiated) { [original, person] in
-                try StudioCharacter.portraitBody.makeWithPortrait(person, in: original).command
+                try StudioCharacter.makePortraitBody(person, in: original).command
             }
             let command = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             try Task.checkCancellation()
@@ -6458,6 +6600,20 @@ private actor StudioPortraitPainter {
         return .batch(commands: [command, take.command], label: "Create portrait performance")
     }
 
+    func relight(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+                 mode: PortraitSkinLight.Mode) throws -> DocumentCommand {
+        // Apply the binding to the reviewed material so concurrent skin tone,
+        // age and finish adjustments all survive the texture change.
+        let scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                              nextRevision: base.revision).get().snapshot
+        try Task.checkCancellation()
+        guard let light = PortraitSkinLight(in: scene, portrait: person) else {
+            throw PolyCoreError.invalidOperation("Restore the original Head II skin maps before relighting.")
+        }
+        let edit = try light.command(in: scene, portrait: person, mode: mode)
+        return .batch(commands: [command, edit], label: "Customize portrait lighting")
+    }
+
     func customize(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
                    proportions: PortraitProportions?, complexion: PortraitComplexion?) throws -> DocumentCommand {
         var edits = [command]
@@ -6500,7 +6656,7 @@ private actor StudioPortraitPainter {
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
         scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
-        if sample.filmic {
+        if sample.quick != .scene {
             scene = try StudioPortraitFilm.preview(in: scene, portrait: person)
         }
         if let light = sample.lighting, let take = scene.shownClip {
@@ -6581,13 +6737,17 @@ private actor StudioPortraitPainter {
             throw PolyCoreError.invalidOperation("Could not evaluate this portrait view.")
         }
         let bytes: Data
-        if sample.refined {
+        if sample.refined || sample.quick == .traced {
             guard let device = MTLCreateSystemDefaultDevice() else { throw PolyMetalError.noMetalDevice }
             let artist = try tracer ?? MetalPathTracer(device: device)
             tracer = artist
             let width = sample.fullSize ? 1024 : 640, height = sample.fullSize ? 1280 : 800
             let settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 3, enableDenoiser: true)
-            if let finish = sample.finish {
+            if sample.quick == .traced {
+                bytes = try artist.renderFrame(packet: packet, width: StudioPortraitFilm.width,
+                    height: StudioPortraitFilm.height, settings: StudioPortraitFilm.traceSettings,
+                    isCancelled: { Task.isCancelled }).pngData
+            } else if let finish = sample.finish {
                 bytes = try artist.renderPortrait(packet: packet, width: width, height: height, settings: settings,
                                                   finish: finish, isCancelled: { Task.isCancelled }).pngData
             } else {
@@ -6598,7 +6758,7 @@ private actor StudioPortraitPainter {
             let artist = try raster ?? OffscreenRenderer()
             raster = artist
             bytes = try artist.renderFrame(packet: packet,
-                settings: RenderSettings(width: 512, height: 640, samplesPerPixel: 4)).pngData
+                settings: RenderSettings(width: StudioPortraitFilm.width, height: StudioPortraitFilm.height, samplesPerPixel: 4)).pngData
         }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {

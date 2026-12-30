@@ -1273,8 +1273,15 @@ inline float3 ptSurfaceFresnel(float vh, float3 color, float metallic, float ior
     return mix(float3(dielectric), ptFresnelSchlick(vh, color), metallic);
 }
 
+// Alpha cutouts and blends need ordered visibility. Fibers are a separate
+// flag: under physical units their shadow transmittance is multiplicative,
+// so a glossy sample can use the same single walk as the diffuse sample.
+inline bool ptGlossVisibilitySupported(bool units, uint flags) {
+    return (flags & (units ? 1u : 5u)) == 0u;
+}
+
 inline bool ptClampedGloss(bool calibrated, float limit, float roughness, float transmission, uint masks) {
-    return calibrated && limit > 0.0f && roughness < 0.32f && transmission == 0.0f && (masks & 1u) == 0u;
+    return calibrated && limit > 0.0f && roughness < 0.32f && transmission == 0.0f && (masks & 5u) == 0u;
 }
 
 // Limit only the individual indirect estimate. Scaling all components by
@@ -6189,7 +6196,7 @@ kernel void pathtrace_rows_kernel(
                 // Sample narrow, isotropic specular lobes from visible normals.
                 // Combine with the uniform emitter sample by the power heuristic.
                 float areaPDF = 0.0f;
-                bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
+                bool glossyRay = calibrated && ptGlossVisibilitySupported(units, params.hasAlphaMask) && kind == 3u &&
                     roughness < (bounce == 0u || clampedGloss ? 0.32f : 0.14f) &&
                     mat.maps.closure.x == 0.0f && mat.maps.closure.z == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
                     all(sheenColor == float3(0.0f));
@@ -6246,17 +6253,27 @@ kernel void pathtrace_rows_kernel(
                                 testRay.direction = R;
                                 testRay.min_distance = nearRay;
                                 testRay.max_distance = t - 2.0f * nearRay;
-                                bool blocked = light.spotParams.z > 0.5f &&
-                                    shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none;
+                                float3 visibility = 1.0f;
+                                if (light.spotParams.z > 0.5f) {
+                                    if ((params.hasAlphaMask & 4u) != 0u) {
+                                        if (!ptFiberVisibility(testRay, units, tlas, vertices, indices, submeshes,
+                                                instances, materials, coordinates, tiles, baseColorArray, texSampler, visibility))
+                                            visibility = 0.0f;
+                                    } else if (shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none) {
+                                        visibility = 0.0f;
+                                    }
+                                }
 #if MACPOLY_VOLUMES
-                                if (!blocked && light.spotParams.z > 0.5f)
+                                if (any(visibility > 0.0f) && light.spotParams.z > 0.5f)
                                     reflected *= smokeThrough(smokes, smokeDensities, shadowOrigin, R, testRay.max_distance, smokeState);
 #endif
-                                if (!blocked) {
-                                    radiance += ptIndirect(reflected, limit, survival);
-                                    if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(reflected, limit, survival));
-                                    if (kHasPasses && bounce == 0u) layers.direct += reflected;
-                                } else if (kHasPasses && bounce == 0u) layers.shadow += reflected;
+                                float3 seen = reflected * visibility;
+                                radiance += ptIndirect(seen, limit, survival);
+                                if (kLightGroups) ptAddToGroup(parts, lightExtra, li, ptIndirect(seen, limit, survival));
+                                if (kHasPasses && bounce == 0u) {
+                                    layers.direct += seen;
+                                    layers.shadow += reflected - seen;
+                                }
                             }
                         }
                     }
@@ -6366,7 +6383,7 @@ kernel void pathtrace_rows_kernel(
                     if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
                             instances, materials, coordinates, tiles, baseColorArray, texSampler, shadowTransmittance)) {
                         occluded = all(shadowTransmittance == 0.0f);
-                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 5u : 7u)) == 0u) {
                         auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
                         occluded = (sHit.type != intersection_type::none);
                     } else {
@@ -7863,7 +7880,7 @@ kernel void wf_bounce0(
                 if (intensity <= 0.0f) continue;
 
                 float areaPDF = 0.0f;
-                bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u && roughness < 0.32f &&
+                bool glossyRay = calibrated && ptGlossVisibilitySupported(units, params.hasAlphaMask) && kind == 3u && roughness < 0.32f &&
                     mat.maps.closure.x == 0.0f && mat.maps.closure.z == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                 float3 L;
                 float attenuation = 1.0f;
@@ -7909,8 +7926,17 @@ kernel void wf_bounce0(
                                 testRay.direction = R;
                                 testRay.min_distance = nearRay;
                                 testRay.max_distance = t - 2.0f * nearRay;
-                                bool blocked = light.spotParams.z > 0.5f && shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none;
-                                if (!blocked) radiance += reflected;
+                                float3 visibility = 1.0f;
+                                if (light.spotParams.z > 0.5f) {
+                                    if ((params.hasAlphaMask & 4u) != 0u) {
+                                        if (!ptFiberVisibility(testRay, units, tlas, vertices, indices, submeshes,
+                                                instances, materials, coordinates, tiles, baseColorArray, texSampler, visibility))
+                                            visibility = 0.0f;
+                                    } else if (shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none) {
+                                        visibility = 0.0f;
+                                    }
+                                }
+                                radiance += reflected * visibility;
                             }
                         }
                     }
@@ -7995,7 +8021,7 @@ kernel void wf_bounce0(
                     if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
                             instances, materials, coordinates, tiles, baseColorArray, texSampler, shadowTransmittance)) {
                         occluded = all(shadowTransmittance == 0.0f);
-                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+                    } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 5u : 7u)) == 0u) {
                         occluded = (shadowInter.intersect(sRay, tlas, 0xFFu).type != intersection_type::none);
                     } else {
                         PTSurfaceHit sHit;
@@ -9127,7 +9153,7 @@ kernel void wf_shade(
                 }
                 if (intensity > 0.0f) {
                     float areaPDF = 0.0f;
-                    bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
+                    bool glossyRay = calibrated && ptGlossVisibilitySupported(units, params.hasAlphaMask) && kind == 3u &&
                         roughness < (bounce == 0u || clampedGloss ? 0.32f : 0.14f) &&
                         aniso == 0.0f && fiberRough == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                     float3 L = float3(0.0f, 1.0f, 0.0f);
@@ -9662,7 +9688,7 @@ kernel void wf_shadow(
         if ((params.hasAlphaMask & 4u) != 0u && ptFiberVisibility(sRay, units, tlas, vertices, indices, submeshes,
                 instances, materials, coordinates, tiles, baseColorArray, texSampler, transmittance)) {
             occluded = all(transmittance == 0.0f);
-        } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 1u : 3u)) == 0u) {
+        } else if (!kHasAlphaShadow || (params.hasAlphaMask & (units ? 5u : 7u)) == 0u) {
             intersector<triangle_data, curve_data, instancing> shadowInter;
             shadowInter.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
             shadowInter.force_opacity(forced_opacity::opaque);

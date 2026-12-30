@@ -195,7 +195,7 @@ public:
     mp_tool_reply character_studio_preview(mp_tool_character_studio_preview_settings settings) const { auto reply = mp_tool_character_studio_preview(raw, settings); check(raw); return reply; }
     /// Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
     mp_tool_reply character_studio_export(mp_tool_character_studio_export_settings settings = {}) const { auto reply = mp_tool_character_studio_export(raw, settings); check(raw); return reply; }
-    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
+    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
     mp_tool_reply character_studio_inspect(mp_tool_character_studio_inspect_settings settings = {}) const { auto reply = mp_tool_character_studio_inspect(raw, settings); check(raw); return reply; }
     /// Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
     mp_tool_reply animal_add(mp_tool_animal_add_settings settings) const { auto reply = mp_tool_animal_add(raw, settings); check(raw); return reply; }
@@ -451,7 +451,7 @@ public:
     mp_tool_reply rig_add_ik(mp_tool_rig_add_ik_settings settings) const { auto reply = mp_tool_rig_add_ik(raw, settings); check(raw); return reply; }
     /// Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
     mp_tool_reply shape_key_add(mp_tool_shape_key_add_settings settings) const { auto reply = mp_tool_shape_key_add(raw, settings); check(raw); return reply; }
-    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
+    /// Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width.
     mp_tool_reply shape_key_set_weight(mp_tool_shape_key_set_weight_settings settings) const { auto reply = mp_tool_shape_key_set_weight(raw, settings); check(raw); return reply; }
     /// Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.
     mp_tool_reply geo_nodes_create_scatter(mp_tool_geo_nodes_create_scatter_settings settings) const { auto reply = mp_tool_geo_nodes_create_scatter(raw, settings); check(raw); return reply; }
@@ -899,7 +899,7 @@ public:
     mp_tool_reply character_studio_bake(mp_tool_character_studio_bake_settings settings) const { auto reply = mp_tool_character_studio_bake(raw, settings); check(raw); return reply; }
     /// Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
     mp_tool_reply character_studio_add(mp_tool_character_studio_add_settings settings = {}) const { auto reply = mp_tool_character_studio_add(raw, settings); check(raw); return reply; }
-    /// Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
+    /// Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
     mp_tool_reply character_studio_edit(mp_tool_character_studio_edit_settings settings) const { auto reply = mp_tool_character_studio_edit(raw, settings); check(raw); return reply; }
 };
 

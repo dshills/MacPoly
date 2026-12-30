@@ -15,9 +15,37 @@ macpoly script run Scripts/Iona/HeadStudy/eyes.py --template kenji --libraries S
 
 Choose either `--template` or `--project`. Scripts work on a private copy. A project change such as `scene_new` stays outside the script transaction. The old `iona` template remains available with the separate legacy fixture.
 
+## Fit a portrait from two photos
+
+Open Kenji, Evan, Amara or Priya, with or without a body. In **File → Character Studio… → Scene portrait… → Photo fit**, choose a straight-on view and a full left or right profile of the same person with a relaxed expression. Choose **Fit photos**, compare both views and adjust **Photo eyes**, **Photo nose**, **Photo mouth** and **Photo jaw** before applying. Zero removes a region’s contribution and one gives its full fit. Refitting replaces the four offsets and resets their weights to one. The fit estimates proportions on the existing mesh and keeps its other controls.
+
+**Photo eyes** includes the eyelids and brow arch. Studio measures each eye opening independently. When both eyebrows have a clear contrast edge, the fit follows the local curve of the hairs. Shadows or inconsistent readings leave that extra refinement out. The mouth follows the front lip line and the depth of the profile. **Photo jaw** tapers the front width adjustment near the chin and protects the inner ear folds. With a clear side silhouette it also follows the slope from the chin into the upper throat. Keep the full chin and a strip of plain background beneath it in frame, with the head level in both views. The fit compensates for a small tilt. If it cannot trace a consistent edge, it omits that correction. Beards, collars and pronounced head tilt can mislead it, so check the profile before applying. The same fit runs in Studio, MCP and scripts. Existing saved photo keys stay as they were until you refit.
+
+On MCP, call `character_studio_inspect` without arguments. Use a `portraitID` from `portraits` for the head. An attached character’s `characterID` also works for the fit. Add each picture with `scene_reference_picture` using `{"action":"add","name":"Fit front","path":"/absolute/front.jpg","visible":false}` and the equivalent for the side. Reuse the returned picture IDs or give unique names.
+
+1. Call `character_studio_review` with `{"character":"Head II","frontPhoto":"Fit front","profilePhoto":"Fit side"}`. The fields refer to existing pictures in the project. Review the pair separately from other edits.
+2. Show the person the proposed `after.face.photoFit` entries, including the affected vertex counts and peak offsets in millimeters. Only with approval, call `character_studio_apply` on the same connection with the checkpoint and `accept: true`. One `scene_undo` reverses the fit.
+3. Inspect the head using `character_studio_inspect` with the `portraitID` as `character`. Use the IDs in `state.face.photoFit` to adjust each weight via `shape_key_set_weight`, for example `{"object":"Head II","shapeKey":"Photo nose","weight":0.75}`. Weights belong to the portrait mesh even when you fit via the body. If a key is missing, renamed or linked to animation, check `state.shapeKeys` before attempting a refit.
+
+For a script on a private project copy with the two scene pictures already present, grant `tools.run` and use the same names.
+
+```python
+import macpoly
+
+with macpoly.script("Fit portrait", needs=["tools.run"]) as scene:
+    head, = scene.tools.character_studio_inspect().result["portraits"]
+    mesh = head["portraitID"]
+    scene.tools.character_studio_edit(character=mesh, front_photo="Fit front", profile_photo="Fit side")
+    scene.tools.shape_key_set_weight(object=mesh, shape_key="Photo nose", weight=0.75)
+```
+
+The native picker keeps the files local and saves only the shapes. Pictures you explicitly import as scene references stay in the project, even when hidden. To import them from a trusted CLI script, use `scene.tools.scene_reference_picture(action="add", path=…, name=…, visible=False)` with `--files` limited to their directory. A confined script can use pictures already in the scene. See [the local replay](../Scripts/Iona/Ensemble/photohosts.py) for an independent import through each host, permission refusal, undo and comparison with an optional native project.
+
 ## Fit a body to a portrait
 
 In **File → Character Studio…**, open Kenji, Evan, Amara or Priya and choose **Add body**. On a saved project, select the original facial performance and open **Scene portrait…** first. Use the standalone portrait before adding other meshes. Save the assembled character as a new `.macpoly` project. The portrait keeps its object ID and editable shape keys. Its skin binding follows the new body’s armature. The original starter stays intact.
+
+Without a recipe, Studio measures the edited neck on the Head II mesh to choose starting proportions and a low crew neck. This is an estimate. A cropped face cannot tell us someone’s build. Use **Body and Skin** to adjust shoulders, chest, waist and hips. The starting shirt has a tailored collar. **Fit Again** recuts it with the standard shirt collar. Providing a complete recipe keeps its body dimensions and standard garment cut.
 
 With the same project open in MCP, use `scene_inspect` with `{"match":"Head II"}` to get the portrait mesh name or UUID. Call `character_studio_review_add` with `{"portrait":"Head II"}`. This prepares a fitted walking body at the origin. The review identifies the existing head as `portraitID` and the proposed body as `characterID`. Check the placement, measurements and motion with the person. After approval, send `character_studio_apply` the returned `checkpoint` and `accept: true` on the same connection. A changed scene requires a new review. One `scene_undo` restores the original portrait.
 
@@ -103,6 +131,79 @@ with macpoly.script("Portrait performance", needs=["tools.run"]) as scene:
 
 [Replay the performance checks](../Scripts/Iona/Ensemble/acting.py) with `python3 -B Scripts/Iona/Ensemble/acting.py /path/to/macpoly /path/to/Studio-24 /fresh/output`. Append a name such as `Kenji` to check one portrait. Each character gets a separate `Acting.macpoly` in the output directory.
 
+## Edit an artist-defined portrait
+
+An unbound mesh can offer sculpt sliders without adopting a particular vertex
+layout. Give the independent shape keys you want to expose the exact prefix
+`Portrait • ` followed by the display name. For example, `Portrait • Jaw width`
+appears as **Jaw width**. Keys must have a unique name, vertex offsets and
+a range of 0 to 1 or −1 to 1. Use a camera in the scene. Select the mesh,
+open **File → Character Studio… → Scene portrait**, choose **Profile** or
+**All** if a region picker is shown, then adjust **Jaw width**. Enter 65 for
+65 percent. Compare with **Original**, then **Apply to Scene**. Undo and redo
+work on the whole edit. [Mira](../Scripts/Iona/HeadStudy/Recognition/README.md)
+has eight such sliders and a separate facial performance.
+
+The prefix is part of the stored name. In MCP use `scene_inspect` with
+`{"match":"Mira"}` to find the object and ranges. Use `shape_key_set_weight`
+with `{"object":"Mira","shapeKey":"Portrait • Jaw width","weight":0.65}`.
+Use the object UUID if a name is ambiguous. The equivalent Python script is
+
+```python
+import macpoly
+
+with macpoly.script("Mira jaw", needs=["tools.run"]) as scene:
+    scene.tools.shape_key_set_weight(
+        object="Mira", shape_key="Portrait • Jaw width", weight=0.65)
+```
+
+This panel skips muted, masked, relative, animated, face-pad and driven
+keys. Turn off shape solo mode first. Prefer independent keys that have
+no effect on any fitted attachments. Use the animation editor for a timed
+performance. MCP and scripts make direct shape edits, so check the target
+and its range before writing. Marking a custom mesh does not fit new
+geometry, create a rig, or enable the fitted-head photo or body tools.
+Existing Head II and rigged Studio characters use their own controls.
+
+## Tune brows and lids on a fitted head
+
+Select a Head II mesh and open **File → Character Studio… → Scene portrait… → Sculpt**.
+Under **Eyes**, raise **Brow finesse** to thin the brow strands or **Eye • rest**
+to relax the outer lids and reduce the pupils. **Cheeks** includes **Surface • volume**
+and **Profile** includes **Surface • contour**. Compare the result on the take,
+then choose **Apply to Scene**. Undo restores the previous weights in one step.
+
+Each slider appears only when the project has that independent shape. It must
+have offsets, a unique name and a 0–1 range. Muted, relative, masked, linked or
+animated finish shapes stay in their own editors. The five optional shapes are
+independent of the required sculpt set and the four replaceable photo shapes.
+Opening an older character adds no geometry or keys.
+
+On the [Kenji scan study](../Scripts/Iona/HeadStudy/ScanRelief/README.md), scroll
+down in **Cheeks** to **Scan relief**. This adjusts the depth of the cheek
+and chin surface. At zero, Kenji keeps the new skin maps. Only the shape
+returns to its previous position. In MCP use `shape_key_set_weight` with
+`{"object":"Head II","shapeKey":"Scan relief","weight":0.65}`. In a Python
+script with `tools.run` use
+`scene.tools.shape_key_set_weight(object="Head II", shape_key="Scan relief", weight=.65)`.
+The scan registration itself is an offline experiment with one source pair.
+
+For MCP, read the selected object's `shapeKeys` with `scene_inspect`. On a project
+with a unique Head II, call `shape_key_set_weight` with
+`{"object":"Head II","shapeKey":"Brow finesse","weight":0.65}`. This is a direct
+shape edit. Use the mesh UUID when names repeat. In a Python script with
+`tools.run` permission, the equivalent edit is
+
+```python
+import macpoly
+
+with macpoly.script("Fine brows", needs=["tools.run"]) as scene:
+    scene.tools.shape_key_set_weight(object="Head II", shape_key="Brow finesse", weight=0.65)
+```
+
+The generic shape tool uses the key's stored bounds. The brow control affects
+the strand mesh. Pigment in the skin map and the scalp groom remain separate.
+
 ## Style a fitted portrait and add a breeze
 
 In **File → Character Studio… → Scene portrait… → Hair**, style the linked hair layers on a fitted Head II character. Select the combined performance first if you want wind. Preview the result and choose **Apply to Scene**. One undo restores the previous styling and take.
@@ -139,9 +240,29 @@ with macpoly.script("Style portrait", needs=["tools.run"]) as scene:
 
 ## Preview a fitted portrait in Film
 
-With a Head II portrait fitted to a Studio body, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Path trace**. Turn on **Film preview** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. Choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. Both effects are temporary. Applying character edits leaves your camera, lights and display settings intact.
+With a standalone or fitted Head II portrait, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Refine**. Choose **Traced** for a native, denoised look through the corneas or **Film** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. On a fitted stage, choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. The preview and camera changes are temporary. Applying character edits leaves your camera, lights and display settings intact.
 
-For the same frame via MCP, get the body UUID from `character_studio_inspect`, then inspect that body for `state.performanceClipID`. Pass the body UUID and the take UUID to `render_frame`. These are the quick preview settings at frame 23.
+For **Traced**, give the portrait, camera, clip and frame. This preview always uses the path tracer, the scene lights, 512 × 640 pixels, eight samples, four bounces, native denoising and AgX. No external finishing libraries are required. Use a Mac with hardware ray tracing. The tool rejects incompatible engines, sizes, sample overrides, light overrides, an active compositor, regions, passes and transparent output. The receipt includes `portraitMode`, `samplesRendered`, `bounces` and `engine`.
+
+```json
+{"tool":"render_frame","settings":{"portraitCharacter":"<portrait or fitted body UUID>","portraitMode":"traced","camera":"Front","clip":"<active clip UUID>","frame":23}}
+```
+
+For a **standalone head**, get the portraitID from the portraits list in `character_studio_inspect` and the activeClipID from `scene_inspect` under renderSettings. Use those IDs in `render_frame` with portraitCharacter, clip, camera, frame and `portraitMode="film"`. Leave out orbit settings on unmounted cameras. Compare the two previews in a script with tools.run.
+
+```python
+head, = scene.tools.character_studio_inspect()["portraits"]
+take = scene.tools.scene_inspect(limit=1)["renderSettings"]["activeClipID"]
+traced = scene.tools.render_frame(
+    portrait_character=head["portraitID"], portrait_mode="traced",
+    clip=take, camera="Front", frame=23, include_base64_image=True)
+view = scene.tools.render_frame(
+    portrait_character=head["portraitID"], portrait_mode="film", camera="Front",
+    clip=take, frame=23, engine="raster", shading_mode="sceneLit",
+    width=512, height=640, samples=4, include_base64_image=True)
+```
+
+For an **attached head** via MCP, get the body UUID from `character_studio_inspect`, then inspect that body for `state.performanceClipID`. Pass the body UUID and the take UUID to `render_frame`. These are the quick preview settings at frame 23.
 
 ```json
 {"tool":"render_frame","settings":{"portraitCharacter":"<body UUID>","portraitMode":"film","camera":"Front","clip":"<take UUID>","frame":23,"engine":"raster","shadingMode":"sceneLit","width":512,"height":640,"samples":4,"portraitYaw":35,"portraitPitch":8,"portraitZoom":1.25}}

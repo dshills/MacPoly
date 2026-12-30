@@ -2420,11 +2420,11 @@ func (t Tools) CharacterStudioExport(settings CharacterStudioExportTool) (*ToolR
 
 // CharacterStudioInspectTool holds the settings of Tools.CharacterStudioInspect.
 type CharacterStudioInspectTool struct {
-	// Body or armature name or UUID from character_studio_inspect.
+	// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
 	Character *string `json:"character,omitempty"`
 }
 
-// CharacterStudioInspect: List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
+// CharacterStudioInspect: List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
 func (t Tools) CharacterStudioInspect(settings CharacterStudioInspectTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_inspect", settings)
 }
@@ -6440,13 +6440,13 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
-	// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
+	// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
 	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
 	// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
 	PortraitFinish *string `json:"portraitFinish,omitempty"`
 	// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
 	PortraitLighting *string `json:"portraitLighting,omitempty"`
-	// Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
+	// For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film, traced.
 	PortraitMode *string `json:"portraitMode,omitempty"`
 	// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
 	PortraitPitch *float64 `json:"portraitPitch,omitempty"`
@@ -7094,7 +7094,7 @@ type ShapeKeySetWeightTool struct {
 	Weight float64 `json:"weight"`
 }
 
-// ShapeKeySetWeight: Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
+// ShapeKeySetWeight: Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width.
 func (t Tools) ShapeKeySetWeight(settings ShapeKeySetWeightTool) (*ToolReply, error) {
 	return t.scene.Tool("shape_key_set_weight", settings)
 }
@@ -12528,14 +12528,14 @@ type CharacterStudioEditPortrait struct {
 
 // CharacterStudioEditTool holds the settings of Tools.CharacterStudioEdit.
 type CharacterStudioEditTool struct {
-	// Body or armature name or UUID from character_studio_inspect.
+	// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
 	Character string `json:"character"`
 	// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
 	Age *float64 `json:"age,omitempty"`
 	// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
 	CranialDepthMm *float64                 `json:"cranialDepthMM,omitempty"`
 	Face           *CharacterStudioEditFace `json:"face,omitempty"`
-	// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
+	// Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone.
 	FrontPhoto *string `json:"frontPhoto,omitempty"`
 	// Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
 	Groom *CharacterStudioEditGroom `json:"groom,omitempty"`
@@ -12563,15 +12563,19 @@ type CharacterStudioEditTool struct {
 	Performance *CharacterStudioEditPerformance `json:"performance,omitempty"`
 	// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
 	Portrait *CharacterStudioEditPortrait `json:"portrait,omitempty"`
-	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
+	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
+	// Legacy toggle. True selects even from source, false restores source. Review separately with character only.
+	RelightSkin *bool `json:"relightSkin,omitempty"`
+	// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. One of: source, even, detail, softLids.
+	SkinLightMode *string `json:"skinLightMode,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`
 	// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
 	Weights map[string]any `json:"weights,omitempty"`
 }
 
-// CharacterStudioEdit: Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
+// CharacterStudioEdit: Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
 func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_edit", settings)
 }

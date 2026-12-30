@@ -2094,9 +2094,9 @@ static inline mp_tool_reply mp_tool_character_studio_export(mp_scene *scene, mp_
 }
 
 typedef struct {
-    const char *character; /* Body or armature name or UUID from character_studio_inspect. */
+    const char *character; /* Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
 } mp_tool_character_studio_inspect_settings;
-/* List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing. */
+/* List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing. */
 static inline mp_tool_reply mp_tool_character_studio_inspect(mp_scene *scene, mp_tool_character_studio_inspect_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -5340,10 +5340,10 @@ typedef struct {
     mp_integer height; /* Pixels, like width. */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* File path for the PNG. */
-    const char *portrait_character; /* Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only. */
+    const char *portrait_character; /* Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only. */
     const char *portrait_finish; /* Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx. */
     const char *portrait_lighting; /* With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side. */
-    const char *portrait_mode; /* Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film. */
+    const char *portrait_mode; /* For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film, traced. */
     mp_number portrait_pitch; /* Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
     mp_number portrait_yaw; /* Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
     mp_number portrait_zoom; /* Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1. */
@@ -5939,7 +5939,7 @@ typedef struct {
     const char *shape_key; /* Required. Shape key name or UUID. */
     mp_number weight; /* Required. Weight inside the range of the key. */
 } mp_tool_shape_key_set_weight_settings;
-/* Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
+/* Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width. */
 static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -10984,11 +10984,11 @@ static inline mp_tool_reply mp_tool_character_studio_add(mp_scene *scene, mp_too
 }
 
 typedef struct {
-    const char *character; /* Required. Body or armature name or UUID from character_studio_inspect. */
+    const char *character; /* Required. Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
     mp_number age; /* Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve. */
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
-    const char *front_photo; /* Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
+    const char *front_photo; /* Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone. */
     const char *groom; /* JSON. Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits. */
     mp_integer hair_children; /* Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
     mp_number hair_clump; /* Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
@@ -11002,11 +11002,13 @@ typedef struct {
     mp_number lip_tint; /* Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
     const char *performance; /* JSON. Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues. */
     const char *portrait; /* JSON. Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
-    const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
+    const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh. */
+    mp_flag relight_skin; /* Legacy toggle. True selects even from source, false restores source. Review separately with character only. */
+    const char *skin_light_mode; /* Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. One of: source, even, detail, softLids. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
-/* Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements. */
+/* Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -11028,6 +11030,8 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_json(&w, "performance", settings.performance);
     mp_set_json(&w, "portrait", settings.portrait);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
+    mp_set_flag(&w, "relightSkin", settings.relight_skin);
+    mp_set_text(&w, "skinLightMode", settings.skin_light_mode);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);
     return mp_tool(scene, "character_studio_edit", mp_end(&w));

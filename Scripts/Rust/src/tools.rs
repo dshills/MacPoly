@@ -2852,7 +2852,7 @@ impl Fields for CharacterStudioExportTool<'_> {
 /// The settings of `Tools::character_studio_inspect`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioInspectTool<'a> {
-    /// Body or armature name or UUID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: Option<&'a str>,
 }
 impl Fields for CharacterStudioInspectTool<'_> {
@@ -7404,13 +7404,13 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// File path for the PNG.
     pub output_path: Option<&'a str>,
-    /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
+    /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
     pub portrait_character: Option<&'a str>,
     /// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
     pub portrait_finish: Option<&'a str>,
     /// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
     pub portrait_lighting: Option<&'a str>,
-    /// Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
+    /// For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film, traced.
     pub portrait_mode: Option<&'a str>,
     /// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
     pub portrait_pitch: Option<f64>,
@@ -15077,14 +15077,14 @@ impl Fields for CharacterStudioAddTool<'_> {
 /// The settings of `Tools::character_studio_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioEditTool<'a> {
-    /// Body or armature name or UUID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: &'a str,
     /// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
     pub age: Option<f64>,
     /// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
     pub cranial_depth_mm: Option<f64>,
     pub face: Option<&'a Json>,
-    /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
+    /// Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone.
     pub front_photo: Option<&'a str>,
     /// Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
     pub groom: Option<&'a Json>,
@@ -15112,8 +15112,12 @@ pub struct CharacterStudioEditTool<'a> {
     pub performance: Option<&'a Json>,
     /// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
     pub portrait: Option<&'a Json>,
-    /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
+    /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
     pub profile_photo: Option<&'a str>,
+    /// Legacy toggle. True selects even from source, false restores source. Review separately with character only.
+    pub relight_skin: Option<bool>,
+    /// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. One of: source, even, detail, softLids.
+    pub skin_light_mode: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,
     /// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
@@ -15140,6 +15144,8 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("performance", &self.performance);
         out.optional("portrait", &self.portrait);
         out.optional("profilePhoto", &self.profile_photo);
+        out.optional("relightSkin", &self.relight_skin);
+        out.optional("skinLightMode", &self.skin_light_mode);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);
     }
@@ -15586,7 +15592,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_export", &settings)
     }
 
-    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
+    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
     pub fn character_studio_inspect(&self, settings: CharacterStudioInspectTool) -> Result<ToolReply> {
         self.0.tool("character_studio_inspect", &settings)
     }
@@ -16226,7 +16232,7 @@ impl Tools<'_> {
         self.0.tool("shape_key_add", &settings)
     }
 
-    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
+    /// Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width.
     pub fn shape_key_set_weight(&self, settings: ShapeKeySetWeightTool) -> Result<ToolReply> {
         self.0.tool("shape_key_set_weight", &settings)
     }
@@ -17346,7 +17352,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
+    /// Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

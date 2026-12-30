@@ -40,13 +40,17 @@ A `.macpoly` document is a self-contained, relocatable Finder package (UTI under
 | **Missing or corrupt image member (`images/<sha256>.<ext>`)** | Opens in explicit **Repair Mode** with a checker placeholder and **Relink / Replace** actions. Preserves original references; blocks normal Save and final renders using the broken texture until repaired. |
 | **Structural corruption (`manifest.json`, `scene.json`, `.mpmesh`, traversal, bad digest)** | Blocks editable open without partial mutation and offers the most recent verified recovery checkpoint. Readable non-manifold triangles may be viewed in a labeled **read-only preview** with diagnostics (`GEO-01`). |
 
-#### Dense skinned shape keys
+#### Dense shape keys
 
 Fitted portraits that store both the wind and strand response controls require `portrait-breeze.v1` (reader 1.17.0 with this feature). Earlier readers would play the motion without bending the strands, so they must refuse these projects. Styling alone uses existing groom and material data.
 
 A project can require `indexed-shape-deltas.v1` (reader 1.17.0 with support for that feature). Readers missing the feature must refuse the project. Unskinned shapes and older, explicit vertex records remain readable. The same rules apply to recovery checkpoints.
 
-On a bound mesh, a shape with at least 16,384 offsets can use a scalar table if the number of distinct component bit patterns is at most 65,536 and at most half the point count. Its `vertexDeltas` value is a base64 string. The little-endian payload starts with a UInt32 table length and that many Float64 bit patterns in first-use order. Records follow in ascending vertex ID order, each a UInt64 ID and three UInt16 table indices for X, Y and Z. The byte length determines the record count. The 64 MiB JSON limit still applies. There is no quantization.
+Unbound meshes retain explicit records whenever the scene fits. If the scene would exceed the JSON member limit, the writer retries with the same lossless indexing on eligible unbound shapes and requires both `indexed-shape-deltas.v1` and `standalone-indexed-shapes.v1`. This lets a dense portrait keep its editable shape keys before attachment to a skeleton. Readers that only support the bound form must refuse this package. Saving a smaller scene can return to explicit records.
+
+A shape with at least 16,384 offsets can use a scalar table if the number of distinct component bit patterns is at most 65,536 and at most half the point count. Its `vertexDeltas` value is a base64 string. The little-endian payload starts with a UInt32 table length and that many Float64 bit patterns in first-use order. Records follow in ascending vertex ID order, each a UInt64 ID and three UInt16 table indices for X, Y and Z. The byte length determines the record count. The 64 MiB JSON limit still applies. There is no quantization.
+
+If an indexed scene still exceeds the member limit, bound shapes whose original IDs all fit in UInt32 may use `compact-shape-ids.v1` alongside `indexed-shape-deltas.v1`. The value begins with `u32:` followed by base64. The only binary change is the width of each vertex ID, now a little-endian UInt32. No point is renumbered. A shape that needs even one wider ID keeps its entire UInt64 stream. Readers without this required feature refuse the document. The same checks apply to recovery and ordinary saves. A scene that fits with the earlier representation continues to use it.
 
 ### 2.2 Frozen Safety & Resource Limits (`DOC-02`, `GEO-03`, `EDIT-01`, `REND-02`)
 

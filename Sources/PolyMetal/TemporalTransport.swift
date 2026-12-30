@@ -28,13 +28,14 @@ public enum TemporalTransport {
         return air.isActive && air.fogHeightFalloff > 0 ? "-height-fog-v1" : ""
     }
 
-    static func fiberKey(_ packet: RenderPacket) -> String {
+    static func fiberKey(_ packet: RenderPacket, plan: PathTraceTilePlan) -> String {
+        let key = packet.calibratedLighting || plan.calibrated ? "-fiber-v5" : "-fiber-v4"
         for material in packet.materials.values {
-            if material.hairRoughness > 0 { return "-fiber-v4" }
+            if material.hairRoughness > 0 { return key }
             guard let program = material.shaderGraph?.program else { continue }
             if program.nodes.contains(where: { $0.op == .hair }) ||
                 program.groups.contains(where: { $0.nodes.contains(where: { $0.op == .hair }) }) {
-                return "-fiber-v4"
+                return key
             }
         }
         return ""
@@ -114,7 +115,7 @@ public enum TemporalTransport {
         // Reuse the sample cache and the exact ticks used by the tile loop.
         var fiber = "", fog = "", sheen = "", panel = ""
         if backend != "cpu", checkpointDirectory != nil {
-            fiber = fiberKey(opening)
+            fiber = fiberKey(opening, plan: plan)
             fog = heightFogKey(opening)
             sheen = sheenKey(opening, plan: plan)
             panel = panelKey(opening, plan: plan)
@@ -122,7 +123,7 @@ public enum TemporalTransport {
                 let first = i * total / steps, last = (i+1) * total / steps
                 let tick = moment(first..<last, of: total, start: start, duration: duration)
                 let sample = try packet(at: tick)
-                if fiber.isEmpty { fiber = fiberKey(sample) }
+                if fiber.isEmpty { fiber = fiberKey(sample, plan: plan) }
                 if fog.isEmpty { fog = heightFogKey(sample) }
                 if sheen.isEmpty { sheen = sheenKey(sample, plan: plan) }
                 if panel.isEmpty { panel = panelKey(sample, plan: plan) }

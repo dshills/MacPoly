@@ -688,6 +688,9 @@ final class PathTraceTileTests: XCTestCase {
         }
         if !cpu {
             cases.append((false, false, false, new + "-fiber-v3", new + "-fiber-v4"))
+            // Smooth reflections through strands require physical units, from either source.
+            cases.append((true, true, false, newLit + "-fiber-v4", newLit + "-fiber-v5"))
+            cases.append((true, false, true, newLit + "-fiber-v4", newLit + "-fiber-v5"))
             cases.append((false, false, false, temporal ? new : new + "-film-v1", new + "-film-v3"))
             cases.append((false, false, false, new + "-film-v2", new + "-film-v3"))
             cases.append((false, false, false, "v11-tail-v1", new))
@@ -715,7 +718,7 @@ final class PathTraceTileTests: XCTestCase {
                 scene.images[sky.id] = sky
                 scene.environment.hdriImageID = sky.id
             }
-            if current.hasSuffix("-fiber-v4") {
+            if current.hasSuffix("-fiber-v4") || current.hasSuffix("-fiber-v5") {
                 let id = try XCTUnwrap(scene.materials.keys.first)
                 scene.materials[id]?.hairRoughness = 0.33
             }
@@ -744,7 +747,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-fiber-v2", "-fiber-v3", "-fiber-v4", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1", "-film-v1", "-film-v2", "-film-v3"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-fiber-v2", "-fiber-v3", "-fiber-v4", "-fiber-v5", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1", "-film-v1", "-film-v2", "-film-v3"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 

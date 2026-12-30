@@ -40,7 +40,7 @@ def connection(cli):
                         return reply["result"]
                 raise RuntimeError("MCP server closed before replying")
 
-        def call(name, *, refuse=False, **settings):
+        def call(name, /, *, refuse=False, **settings):
             reply = request("tools/call", dict(name=name, arguments=settings))
             assert bool(reply.get("isError")) == refuse, (name, str(reply)[:400])
             return reply.get("structuredContent") or json.loads(reply["content"][0]["text"])
@@ -54,10 +54,15 @@ def connection(cli):
             server.stdin.close()
 
 
+EXPECTED_KEYS = 57
+
+
 def head(call, match):
     found = call("scene_inspect", match=match)["objects"]
     item, = [obj for obj in found if obj["id"] == match or obj["name"] == match]
-    assert len(item["shapeKeys"]) == 57
+    assert len(item["shapeKeys"]) == EXPECTED_KEYS
+    if EXPECTED_KEYS == 66:
+        assert sum(k["name"] == "Lid contact" for k in item["shapeKeys"]) == 1
     return item
 
 
@@ -116,7 +121,7 @@ def exercise(cli, call, name, directory, script):
     saved = check_body(call, original, figure["characterID"])
     assert saved["state"]["measurements"] == inspected["state"]["measurements"]
     assert sorted(x["kind"] for x in saved["parts"]) == sorted(x["kind"] for x in inspected["parts"])
-    print("PASS Python", name, "reopen, 57 keys, matching body measurements and parts", dest, flush=True)
+    print("PASS Python", name, f"reopen, {EXPECTED_KEYS} keys, matching body measurements and parts", dest, flush=True)
 
 
 def legacy(cli, call, path, folder):
@@ -149,7 +154,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Fresh output directory")
     parser.add_argument("names", nargs="*", help="Optional subset of kenji evan amara priya")
     parser.add_argument("--legacy", type=Path, help="Optional legacy Iona.macpoly project")
+    parser.add_argument("--contact", action="store_true", help="Require the animated contact kits")
     options = parser.parse_args()
+    if options.contact:
+        EXPECTED_KEYS = 66
     names = options.names or STARTERS
     if not set(names) <= set(STARTERS):
         parser.error("Unknown starter")

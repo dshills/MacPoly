@@ -4232,10 +4232,126 @@ private struct StudioSculptPin: View {
     }
 }
 
+// The divider clips two existing images. Its position stays local to this view,
+// outside StudioScenePortrait.View and the render and edit histories.
+private struct StudioPhotoComparison: View {
+    let photo, preview: CGImage
+    let profile: Bool
+    @State private var reference: StudioPhotoAlignment.Face?
+    @State private var alignment: StudioPhotoAlignment?
+    @State private var measured: CGImage?
+    @State private var separate = false
+    @State private var divider: CGFloat = 0.5
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label(photoTitle, systemImage: "photo")
+                Spacer()
+                Label("Portrait", systemImage: "person.crop.square")
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 12).frame(height: 36)
+            .overlay {
+                if measured !== preview {
+                    ProgressView().controlSize(.small)
+                } else if alignment != nil {
+                    Button(separate ? "Split view" : "Side by side") { separate.toggle() }
+                        .controlSize(.small)
+                        .help("Switch between the aligned split and both uncropped views.")
+                        .accessibilityIdentifier("studio.profile.compareLayout")
+                }
+            }
+            if !separate, let alignment, let measured {
+                split(alignment, image: measured)
+                    .opacity(measured === preview ? 1 : 0.55)
+            } else {
+                HStack(spacing: 4) {
+                    ForEach([photo, preview], id: \.self) { image in
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+        .task(id: ObjectIdentifier(preview)) {
+            if reference == nil {
+                let face = await StudioPhotoAlignment.Face.measure(photo, profile: profile)
+                guard !Task.isCancelled else { return }
+                reference = face
+            }
+            if let reference {
+                let face = await StudioPhotoAlignment.Face.measure(preview, profile: profile)
+                guard !Task.isCancelled else { return }
+                alignment = face.flatMap { StudioPhotoAlignment(photo: reference, portrait: $0, profile: profile) }
+            }
+            measured = preview
+        }
+    }
+
+    private var photoTitle: String {
+        if !separate, alignment?.mirror == true { return "Side · mirrored" }
+        return profile ? "Side photo" : "Front photo"
+    }
+
+    private func split(_ alignment: StudioPhotoAlignment, image: CGImage) -> some View {
+        GeometryReader { proxy in
+            let crop = alignment.crop
+            let scale = min(proxy.size.width / crop.width, proxy.size.height / crop.height)
+            let width = crop.width * scale, height = crop.height * scale
+            let x = width * divider
+            ZStack(alignment: .topLeading) {
+                aligned(image, alignment.portrait, crop, scale, mirror: false)
+                aligned(photo, alignment.photo, crop, scale, mirror: alignment.mirror)
+                    .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                Rectangle().fill(.white.opacity(0.9)).frame(width: 1, height: height)
+                    .shadow(color: .black.opacity(0.7), radius: 1)
+                    .position(x: x, y: height / 2)
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.72), in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.7)))
+                    .position(x: min(width - 18, max(18, x)), y: height - 26)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                if width > 0 { divider = min(1, max(0, value.location.x / width)) }
+            })
+            .help("Drag across the aligned views to reveal the photo or the portrait.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Photo and portrait divider")
+            .accessibilityValue("\(Int((divider * 100).rounded()))% photo")
+            .accessibilityIdentifier("studio.profile.divider")
+            .accessibilityAdjustableAction { direction in
+                divider = min(1, max(0, divider + (direction == .increment ? 0.1 : -0.1)))
+            }
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+    }
+
+    private func aligned(_ image: CGImage, _ face: StudioPhotoAlignment.Face,
+                         _ crop: CGRect, _ scale: CGFloat, mirror: Bool) -> some View {
+        let factor = scale / face.height
+        let eye = UnitPoint(x: face.eye.x / face.size.width, y: face.eye.y / face.size.height)
+        return Image(decorative: image, scale: 1).resizable().interpolation(.high)
+            .frame(width: face.size.width * factor, height: face.size.height * factor)
+            .rotationEffect(.radians(-face.roll), anchor: eye)
+            .scaleEffect(x: mirror ? -1 : 1, y: 1, anchor: eye)
+            .offset(x: -crop.minX * scale - face.eye.x * factor, y: -crop.minY * scale - face.eye.y * factor)
+            .frame(width: crop.width * scale, height: crop.height * scale, alignment: .topLeading)
+    }
+}
+
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
     weak var owner: StudioWindowController?
     @State private var attachment: Task<Void, Never>?
+    private enum Reference { case off, front, side }
+    @State private var reference = Reference.off
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingNumber: Int?
     private let gold = Color(red: 0.95, green: 0.75, blue: 0.54)
@@ -4247,7 +4363,7 @@ struct StudioScenePortraitView: View {
                 Label(portrait.name, systemImage: "person.crop.square").font(.title2.weight(.medium))
                 Text(portrait.lighting.map { $0.label + " preview" } ?? "Scene portrait").foregroundStyle(.secondary)
                 Spacer()
-                if portrait.supportsPhotos {
+                if portrait.usesIonaControls {
                     Toggle("Hide hair", isOn: $portrait.hideHair)
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.hideHair")
                         .help("Inspect the hairline and silhouette without the fitted hair. Preview only.")
@@ -4258,17 +4374,14 @@ struct StudioScenePortraitView: View {
                 if !portrait.angleCameras.isEmpty {
                     Toggle("Three views", isOn: $portrait.threeViews)
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
-                        .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
+                        .help("Compare the front, three-quarter and profile views at this frame. Refine uses 32 samples on the large view.")
                 }
-                if portrait.initialProportions != nil {
-                    Toggle("Film preview", isOn: $portrait.filmic)
-                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.film")
-                        .disabled(portrait.refined)
-                        .help("Use AgX highlight rolloff and edge smoothing in the quick preview. Turn off to see the scene settings.")
+                if portrait.isStudy {
+                    quickPreview.disabled(portrait.refined).opacity(portrait.refined ? 0.5 : 1)
                 }
                 Toggle("Original", isOn: $portrait.comparing)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
-                Toggle("Path trace", isOn: $portrait.refined)
+                Toggle(portrait.isStudy ? "Refine" : "Path trace", isOn: $portrait.refined)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.refine")
             }.padding(16)
             Divider()
@@ -4276,24 +4389,7 @@ struct StudioScenePortraitView: View {
                 ZStack {
                     Color.black.opacity(0.55)
                     VStack(spacing: 6) {
-                        if let image = portrait.image {
-                            Image(decorative: image, scale: 1).resizable().scaledToFit()
-                                .overlay {
-                                    GeometryReader { size in
-                                        if portrait.orbit != nil {
-                                            Color.clear.contentShape(Rectangle())
-                                                .gesture(DragGesture(minimumDistance: 3).onEnded { portrait.orbitDrag($0.translation) })
-                                                .accessibilityLabel("Drag to orbit the portrait")
-                                        }
-                                        ForEach(portrait.pins) { pin in
-                                            if let index = portrait.keys.firstIndex(where: { $0.name == pin.name }) {
-                                                StudioSculptPin(portrait: portrait, pin: pin, index: index)
-                                                    .position(x: pin.x * size.size.width, y: pin.y * size.size.height)
-                                            }
-                                        }
-                                    }
-                                }
-                        }
+                        portraitPreview
                         if portrait.threeViews {
                             angleStrip.disabled(portrait.displayed != request)
                         }
@@ -4347,12 +4443,79 @@ struct StudioScenePortraitView: View {
                 .disabled(!portrait.ready).accessibilityIdentifier("studio.profile.apply")
             }.padding(16)
         }
-        .frame(width: portrait.supportsPhotos ? 855 : 810, height: portrait.supportsPhotos ? 712 : 608)
+        .frame(width: portrait.usesIonaControls ? 855 : 810, height: portrait.usesIonaControls ? 712 : 608)
         .background(Color(white: 0.115)).preferredColorScheme(.dark).tint(gold)
         .disabled(portrait.attachingBody)
         .interactiveDismissDisabled(portrait.attachingBody)
         .onDisappear { attachment?.cancel() }
         .task(id: request) { await portrait.preview(request) }
+    }
+
+    private var referencePhoto: CGImage? {
+        guard portrait.photoPage else { return nil }
+        switch reference {
+        case .off: return nil
+        case .front: return portrait.frontPhoto
+        case .side: return portrait.sidePhoto
+        }
+    }
+
+    @ViewBuilder private var portraitPreview: some View {
+        if let referencePhoto, let image = portrait.image, portrait.orbit == nil {
+            StudioPhotoComparison(photo: referencePhoto, preview: image, profile: reference == .side)
+                .id(ObjectIdentifier(referencePhoto))
+        } else {
+            standardPreview
+        }
+    }
+
+    private var standardPreview: some View {
+        HStack(spacing: 4) {
+            if let referencePhoto {
+                Image(decorative: referencePhoto, scale: 1).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) {
+                        Text(reference == .front ? "Front photo" : "Side photo")
+                            .font(.caption.weight(.medium)).padding(6)
+                            .background(.black.opacity(0.7), in: Capsule()).padding(8)
+                    }
+            }
+            if let image = portrait.image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    .overlay {
+                        GeometryReader { size in
+                            if portrait.orbit != nil {
+                                Color.clear.contentShape(Rectangle())
+                                    .gesture(DragGesture(minimumDistance: 3).onEnded { portrait.orbitDrag($0.translation) })
+                                    .accessibilityLabel("Drag to orbit the portrait")
+                            }
+                            ForEach(portrait.pins) { pin in
+                                if let index = portrait.keys.firstIndex(where: { $0.name == pin.name }) {
+                                    StudioSculptPin(portrait: portrait, pin: pin, index: index)
+                                        .position(x: pin.x * size.size.width, y: pin.y * size.size.height)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func compareButton(_ choice: Reference, _ title: String, enabled: Bool) -> some View {
+        Toggle(title, isOn: Binding(get: { reference == choice }, set: { compare($0 ? choice : .off) }))
+            .toggleStyle(.button).disabled(!enabled)
+            .accessibilityIdentifier("studio.profile.compare" + title)
+            .help("Compare this photo with the portrait. Drag the divider when the faces align.")
+    }
+
+    private func compare(_ choice: Reference) {
+        reference = choice
+        guard choice != .off, portrait.orbit == nil else { return }
+        // Only follow a known camera rig. Preserve custom viewpoints and orbits.
+        if let camera = choice == .front ? portrait.angleCameras.first : portrait.angleCameras.last {
+            portrait.camera = camera
+        }
     }
 
     private func photoButton(side: Bool) -> some View {
@@ -4372,12 +4535,20 @@ struct StudioScenePortraitView: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 4).frame(maxWidth: .infinity)
         }
-        .disabled(portrait.comparing || portrait.loading)
+        .disabled(!portrait.canChoosePhoto)
         .accessibilityIdentifier(side ? "studio.profile.side" : "studio.profile.front")
     }
 
     @ViewBuilder private var photoControls: some View {
         HStack { photoButton(side: false); photoButton(side: true) }
+        if portrait.frontPhoto != nil || portrait.sidePhoto != nil {
+            HStack {
+                Label("Compare", systemImage: "rectangle.split.2x1")
+                Spacer()
+                compareButton(.front, "Front", enabled: portrait.frontPhoto != nil)
+                compareButton(.side, "Side", enabled: portrait.sidePhoto != nil)
+            }
+        }
         HStack {
             Button(portrait.photoIndices.isEmpty ? "Fit photos" : "Refit photos") {
                 Task { await portrait.fitPhotos() }
@@ -4386,26 +4557,34 @@ struct StudioScenePortraitView: View {
             .accessibilityIdentifier("studio.profile.fit")
             if portrait.loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button("Clear files") { portrait.discardPhotos() }
-                .disabled(portrait.loading || (portrait.frontPhoto == nil && portrait.sidePhoto == nil && portrait.photoError == nil))
-                .help("Remove the local references. Keep the current shape settings.")
+            Button("Clear files") {
+                reference = .off
+                portrait.discardPhotos()
+            }
+            .accessibilityIdentifier("studio.profile.clearFiles")
+            .disabled(portrait.loading || (portrait.frontPhoto == nil && portrait.sidePhoto == nil && portrait.photoError == nil))
+            .help("Remove the local references. Keep the current shape settings.")
         }
         if let message = portrait.photoError {
             Text(message).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-        } else if portrait.photoIndices.isEmpty {
+        }
+        if portrait.photoIndices.isEmpty {
             Text("Choose two photos of the same person with a relaxed expression. Look straight ahead in one and turn fully sideways in the other.")
-            Text("The fit reshapes Iona’s polygons on this Mac. Only the editable shapes are saved.")
+            Text("Fit eyes, nose, mouth and jaw on this Mac. Only the editable shapes are saved.")
                 .foregroundStyle(.secondary)
         } else {
             ForEach(portrait.photoIndices, id: \.self) { index in control(index) }
             HStack {
-                Button("Iona") { for i in portrait.photoIndices { portrait.set(i, 0) } }
+                Button(portrait.isStudy ? "Base" : "Iona") { for i in portrait.photoIndices { portrait.set(i, 0) } }
                     .accessibilityIdentifier("studio.profile.base")
+                    .help("Zero the unlocked photo weights. Keep your sculpt edits.")
                 Button("Full fit") { for i in portrait.photoIndices { portrait.set(i, 1) } }
                     .accessibilityIdentifier("studio.profile.full")
                 Spacer()
                 Button("Reset unlocked") { portrait.reset() }
-            }.disabled(portrait.comparing || portrait.loading)
+                    .accessibilityIdentifier("studio.profile.resetFit")
+                    .help("Restore the saved weights on unlocked regions.")
+            }.disabled(portrait.comparing || portrait.loading || portrait.stale)
             if !portrait.locked.isDisjoint(with: portrait.photoIndices) {
                 Text("Unlock all four photo shapes to refit.").font(.caption).foregroundStyle(.secondary)
             }
@@ -4453,6 +4632,33 @@ struct StudioScenePortraitView: View {
             Text(zoom ? state.zoom.formatted(.percent.precision(.fractionLength(0))) : "\(Int(state[keyPath: key]))°")
                 .monospacedDigit().frame(width: 46, alignment: .trailing)
         }
+    }
+
+    private var quickPreview: some View {
+        HStack(spacing: 3) {
+            previewChoice("Scene", .scene, "scene", "Use the scene display settings in the raster preview.")
+            previewChoice("Film", .film, "film", "Smooth edges and roll off highlights in the raster preview.")
+            if portrait.canTracePreview {
+                previewChoice("Traced", .traced, "traced", "Trace eight samples through the eyes, skin and hair. Uses the scene lights and native denoising.")
+            }
+        }
+    }
+
+    private func previewChoice(_ label: String, _ value: StudioPortraitFilm.Preview, _ key: String, _ help: String) -> some View {
+        let selected = portrait.quick == value
+        return Button {
+            portrait.quick = value
+        } label: {
+            Text(label).fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundStyle(selected ? Color.black : Color.primary)
+                .background(selected ? gold : Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("studio.profile." + key)
+        .accessibilityValue(selected ? "Selected" : "")
+        .help(help)
     }
 
     private var filmControls: some View {
@@ -4551,7 +4757,7 @@ struct StudioScenePortraitView: View {
                 }.help("Return to a reviewed frame with this edit, camera and light.")
             }
             if portrait.refined { filmControls }
-            if portrait.supportsPhotos && portrait.hasStudyLights {
+            if portrait.usesIonaControls && portrait.hasStudyLights {
                 HStack(spacing: 5) {
                     Text("Light").foregroundStyle(.secondary)
                     Spacer()
@@ -4566,7 +4772,7 @@ struct StudioScenePortraitView: View {
                 }.help("Compare lamp intensity presets without switching takes. Preview only.")
             }
             Divider()
-            if portrait.supportsPhotos {
+            if portrait.usesIonaControls {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
                     Text("Photo fit").tag(StudioScenePortrait.Page.photos)
@@ -4581,11 +4787,12 @@ struct StudioScenePortraitView: View {
                         }
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
-            } else if portrait.initialSkin != nil || portrait.initialEyes != nil ||
+            } else if portrait.isStudy || portrait.initialSkin != nil || portrait.initialEyes != nil ||
                         portrait.initialProportions != nil || portrait.initialComplexion != nil ||
                         portrait.offersActing || portrait.initialHair != nil {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
+                    if portrait.isStudy { Text("Photo fit").tag(StudioScenePortrait.Page.photos) }
                     if portrait.initialProportions != nil {
                         Text("Body").tag(StudioScenePortrait.Page.body)
                     }
@@ -4624,7 +4831,16 @@ struct StudioScenePortraitView: View {
             } else if portrait.page == .appearance {
                 ScrollView { appearanceControls.padding(.trailing, 8) }
             } else if portrait.photoPage {
-                photoControls
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 9) {
+                        if let message = portrait.photoConflict {
+                            Label("Photo fit unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(gold)
+                            Text(message).fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            photoControls
+                        }
+                    }.padding(.trailing, 8)
+                }
             } else {
                 HStack {
                     if portrait.baseCount > 4 {
@@ -4633,7 +4849,7 @@ struct StudioScenePortraitView: View {
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("studio.profile.region")
-                        if portrait.supportsPhotos {
+                        if portrait.usesIonaControls {
                             Toggle("Pins", isOn: $portrait.showPins)
                                 .toggleStyle(.button).accessibilityIdentifier("studio.profile.pins")
                                 .help("Pick a feature or drag horizontally to adjust its paired shape.")
@@ -4690,7 +4906,7 @@ struct StudioScenePortraitView: View {
                             .accessibilityIdentifier("studio.profile.eyes." + String(describing: field))
                     }
                 }
-                Text(material.hasCornea ? "Path trace shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Path trace shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
+                Text(material.hasCornea ? "Ray tracing shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Ray tracing shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.trailing, 8)
         }.disabled(portrait.comparing || portrait.loading || portrait.stale)
@@ -4795,8 +5011,26 @@ struct StudioScenePortraitView: View {
                     Text(material?.name ?? "Complexion").font(.headline)
                     Spacer()
                     Button("Reset skin") { portrait.resetSkin() }
-                        .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion)
+                        .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion
+                                  && portrait.view.skinLightMode == portrait.initialSkinLightMode)
                         .accessibilityIdentifier("studio.profile.skin.reset")
+                }
+                if let mode = portrait.view.skinLightMode {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Relight skin").font(.subheadline)
+                        Picker("Relight skin", selection: Binding(
+                            get: { portrait.view.skinLightMode ?? mode },
+                            set: { portrait.setSkinLightMode($0) })) {
+                            Text("Source").tag(PortraitSkinLight.Mode.source)
+                            Text("Even").tag(PortraitSkinLight.Mode.even)
+                            Text("Detail").tag(PortraitSkinLight.Mode.detail)
+                            Text("Soft lids").tag(PortraitSkinLight.Mode.softLids)
+                        }
+                        .labelsHidden().pickerStyle(.segmented)
+                        .accessibilityIdentifier("studio.profile.skin.relight")
+                        Text("Even reduces baked shadows. Detail preserves freckles and folds. Soft lids reduces shadows in the lid texture. Source restores the original.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if let complexion = portrait.view.complexion {
                     signedSlider("Age", "skin.age", complexion.age) { portrait.setComplexion(\.age, $0) }
@@ -4821,7 +5055,7 @@ struct StudioScenePortraitView: View {
                                 .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
                         }
                     }
-                    Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
+                    Text("Use ray tracing to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.trailing, 8)
@@ -5044,7 +5278,7 @@ struct StudioScenePortraitView: View {
                 Text("To tint, restore the original unshared hair materials and strand maps.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use Path trace to check the highlights.")
+            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use ray tracing to check the highlights.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(portrait.comparing || portrait.loading)
     }
@@ -5201,10 +5435,11 @@ struct StudioScenePortraitView: View {
                     if protected { portrait.locked.remove(index) } else { portrait.locked.insert(index) }
                 } label: { Image(systemName: protected ? "lock.fill" : "lock.open").frame(width: 18) }
                     .buttonStyle(.plain).foregroundStyle(protected ? gold : Color.secondary)
+                    .disabled(portrait.loading || portrait.stale || portrait.comparing)
                     .accessibilityLabel((protected ? "Unlock " : "Lock ") + key.name)
                     .accessibilityIdentifier("studio.profile.lock.\(index)")
                 Button { portrait.set(index, key.weight) } label: { Image(systemName: "arrow.counterclockwise") }
-                    .disabled(protected || portrait.comparing || value.wrappedValue == key.weight)
+                    .disabled(protected || portrait.comparing || portrait.loading || portrait.stale || value.wrappedValue == key.weight)
                     .accessibilityLabel("Restore " + key.name)
             }
             if portrait.numberIndex == index {
@@ -5222,7 +5457,7 @@ struct StudioScenePortraitView: View {
                 }
             } else {
                 Slider(value: value, in: key.range, step: key.id == nil ? 0.1 : 0.01)
-                    .disabled(protected || portrait.comparing)
+                    .disabled(protected || portrait.comparing || portrait.loading || portrait.stale)
                     .accessibilityLabel(key.name).accessibilityIdentifier("studio.profile.\(index)")
             }
         }

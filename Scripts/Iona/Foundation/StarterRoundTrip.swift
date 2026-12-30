@@ -14,7 +14,17 @@ for starter in all where args.count == 2 || args.dropFirst(2).contains(starter.r
     let renamed = try PackageReader.portraitCopy(of: source, starter: starter, name: "Study")
     precondition(copy.documentID != source.snapshot.documentID && renamed.documentID != copy.documentID)
     precondition(copy.generation == 0 && copy.revision == 0 && renamed.name == "Study")
-    precondition(copy.objects[copy.objectOrder.first!]!.kind.meshData!.shapeKeys.count == 57)
+    let digest = source.snapshot.semanticHash()
+    let contact = digest == starter.contactFingerprint || digest == starter.detailFingerprint
+    precondition(contact || digest == starter.fingerprint)
+    let shapes = copy.objects[copy.objectOrder.first!]!.kind.meshData!.shapeKeys
+    precondition(shapes.count == (contact ? 66 : 57))
+    if contact {
+        let expected = shapes.first { $0.name == "Lid contact" }!.id.rawValue
+        precondition(copy.propertyAnimation!.drivers.contains {
+            $0.target.channel == .shapeWeight && $0.target.element == expected
+        })
+    }
     precondition(copy.clips[copy.renderSettings.activeClipID!]!.tracks.count == 14)
     do {
         _ = try PackageReader.portraitCopy(of: source, starter: starter == .kenji ? .amara : .kenji, name: nil)
@@ -25,6 +35,6 @@ for starter in all where args.count == 2 || args.dropFirst(2).contains(starter.r
     _ = try PackageWriter().write(snapshot: copy, to: url)
     let saved = try reader.read(at: url)
     precondition(!saved.requiresRepair && !saved.snapshot.isReadOnly)
-    precondition(saved.snapshot.documentID == copy.documentID && saved.snapshot.semanticHash() == starter.fingerprint)
-    print("PASS", starter.title, "identity, rename, refusal, save and reopen", starter.fingerprint)
+    precondition(saved.snapshot.documentID == copy.documentID && saved.snapshot.semanticHash() == digest)
+    print("PASS", starter.title, "identity, rename, refusal, save and reopen", digest)
 }

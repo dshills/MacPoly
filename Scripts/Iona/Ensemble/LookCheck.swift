@@ -21,7 +21,19 @@ import PolyStorage
         let editor = DocumentEditorState(initialSnapshot: input)
         let original = input.semanticHash()
         let pane = try StudioScenePortrait(editor)
-        precondition(pane.initialProportions != nil && pane.filmic && pane.canOrbit)
+        let standalone = args.dropFirst(3).contains("--standalone")
+        precondition(pane.isStudy && pane.quick == (pane.canTracePreview ? .traced : .film))
+        if standalone {
+            precondition(pane.initialProportions == nil && input.objects[pane.person]?.parentID == nil)
+            var graded = input
+            graded.environment.postProcess.vignetteIntensity = 0.3
+            let other = DocumentEditorState(initialSnapshot: graded)
+            let custom = try StudioScenePortrait(other)
+            precondition(custom.isStudy && custom.quick == .scene)
+            pane.camera = input.objects.values.first { $0.name == "Front" }!.id
+        } else {
+            precondition(pane.initialProportions != nil && pane.canOrbit)
+        }
         pane.frame = 23
         let prior = pane.camera
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -71,29 +83,48 @@ import PolyStorage
             fflush(stdout)
             return data
         }
-        try await press("orbit")
-        precondition(input.objects[pane.camera]?.name == "Front" && pane.orbit != nil)
-        pane.orbitDrag(CGSize(width: -70, height: 20))
-        pane.orbit?.zoom = 1.25
-        precondition(pane.orbit == StudioPortraitOrbit(yaw: 35, pitch: 8, zoom: 1.25))
+        if !standalone {
+            try await press("orbit")
+            precondition(input.objects[pane.camera]?.name == "Front" && pane.orbit != nil)
+            pane.orbitDrag(CGSize(width: -70, height: 20))
+            pane.orbit?.zoom = 1.25
+            precondition(pane.orbit == StudioPortraitOrbit(yaw: 35, pitch: 8, zoom: 1.25))
+        }
+        let traced = pane.canTracePreview ? try await capture("Traced") : nil
+        if traced != nil { try await press("film") }
+        precondition(pane.view.quick == .film)
         let film = try await capture("Film")
-        try await press("film")
-        precondition(!pane.view.filmic)
+        precondition(film != traced)
+        try await press("scene")
+        precondition(pane.view.quick == .scene)
         let plain = try await capture("Scene")
         precondition(plain != film)
         try await press("film")
         let again = try await capture("Again")
         precondition(again == film)
-        try await press("orbitReset")
-        precondition(pane.orbit == StudioPortraitOrbit())
-        let front = try await capture("Front")
-        precondition(front != film)
-        try await press("orbit")
+        if let traced {
+            try await press("traced")
+            let repeatTrace = try await capture("TracedAgain")
+            precondition(repeatTrace == traced)
+            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("Panel.png"))
+            }
+            try await press("film")
+        }
+        if !standalone {
+            try await press("orbitReset")
+            precondition(pane.orbit == StudioPortraitOrbit())
+            let front = try await capture("Front")
+            precondition(front != film)
+            try await press("orbit")
+        }
         precondition(pane.orbit == nil && pane.camera == prior)
         panel.contentView = nil
         precondition(!pane.changed && !pane.ready && editor.committedSnapshot.semanticHash() == original)
         precondition(!pane.apply())
         precondition(editor.committedSnapshot.semanticHash() == original)
-        print("PASS", source.lastPathComponent, "film, orbit, cache, reset, camera restore, no edit", original)
+        print("PASS", source.lastPathComponent, standalone ? "standalone Film, custom grade" : "Film, orbit, reset",
+              "cache, camera restore, no edit", original)
     }
 }

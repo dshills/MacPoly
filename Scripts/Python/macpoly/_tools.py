@@ -1228,9 +1228,9 @@ class Tools:
         return self._run('character_studio_export', {"acceptReview": accept_review, "character": character, "outputPath": output_path, "recipe": recipe})
 
     def character_studio_inspect(self, *, character: str | None = None) -> Any:
-        """List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
+        """List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
 
-        character: Body or armature name or UUID from character_studio_inspect.
+        character: Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
         """
         return self._run('character_studio_inspect', {"character": character})
 
@@ -3046,7 +3046,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, portrait_character: str | None = None, portrait_finish: Literal["oidn", "agx", "oidnAgx"] | None = None, portrait_lighting: Literal["studio", "sun", "side"] | None = None, portrait_mode: Literal["bare", "clay", "bareClay", "film"] | None = None, portrait_pitch: float | None = None, portrait_yaw: float | None = None, portrait_zoom: float | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, tame_dots: float | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, portrait_character: str | None = None, portrait_finish: Literal["oidn", "agx", "oidnAgx"] | None = None, portrait_lighting: Literal["studio", "sun", "side"] | None = None, portrait_mode: Literal["bare", "clay", "bareClay", "film", "traced"] | None = None, portrait_pitch: float | None = None, portrait_yaw: float | None = None, portrait_zoom: float | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, tame_dots: float | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff.
@@ -3062,10 +3062,10 @@ class Tools:
         height: Pixels, like width.
         include_base64_image: Return the picture itself (default true).
         output_path: File path for the PNG.
-        portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
+        portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
         portrait_finish: Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.
         portrait_lighting: With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.
-        portrait_mode: Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.
+        portrait_mode: For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both.
         portrait_pitch: Orbit elevation in degrees from –50 to 50. Positive looks down from above.
         portrait_yaw: Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
         portrait_zoom: Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
@@ -3399,7 +3399,7 @@ class Tools:
         return self._run('shape_key_add', {"name": name, "object": object, "inflateAmount": inflate_amount, "offsetDelta": offset_delta, "scaleDelta": scale_delta, "taperAmount": taper_amount, "vertexDeltas": vertex_deltas, "weight": weight})
 
     def shape_key_set_weight(self, *, object: str, shape_key: str, weight: float) -> Any:
-        """Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
+        """Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width.
 
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
@@ -6382,13 +6382,13 @@ class Tools:
         """
         return self._run('character_studio_add', {"portrait": portrait, "recipe": recipe, "translation": translation})
 
-    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, groom: Mapping[str, Any] | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, performance: Mapping[str, Any] | None = None, portrait: Mapping[str, Any] | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
-        """Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
+    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, groom: Mapping[str, Any] | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, performance: Mapping[str, Any] | None = None, portrait: Mapping[str, Any] | None = None, profile_photo: str | None = None, relight_skin: bool | None = None, skin_light_mode: Literal["source", "even", "detail", "softLids"] | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+        """Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
 
-        character: Body or armature name or UUID from character_studio_inspect.
+        character: Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
         age: Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
         cranial_depth_mm: Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
-        front_photo: Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
+        front_photo: Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone.
         groom: Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
         hair_children: Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
         hair_clump: Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
@@ -6402,8 +6402,10 @@ class Tools:
         lip_tint: Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
         performance: Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues.
         portrait: Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
-        profile_photo: Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
+        profile_photo: Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
+        relight_skin: Legacy toggle. True selects even from source, false restores source. Review separately with character only.
+        skin_light_mode: Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first.
         skin_tone: Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
         weights: Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
         """
-        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "groom": groom, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "performance": performance, "portrait": portrait, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})
+        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "groom": groom, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "performance": performance, "portrait": portrait, "profilePhoto": profile_photo, "relightSkin": relight_skin, "skinLightMode": skin_light_mode, "skinTone": skin_tone, "weights": weights})

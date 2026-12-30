@@ -1643,6 +1643,44 @@ public enum PackageCodec {
         from snapshot: DocumentSnapshot,
         limits: StorageLimits = .default
     ) throws -> Data {
+        try sceneMember(from: snapshot, limits: limits).data
+    }
+
+    /// Both saves and checkpoints declare the representation actually written.
+    static func encodeScene(from snapshot: DocumentSnapshot, limits: StorageLimits,
+                            requirements: inout PackageFeature.Requirements) throws -> Data {
+        let member = try sceneMember(from: snapshot, limits: limits)
+        if member.indexedStandalone || member.shortIDs {
+            requirements = try PackageFeature.requirements(for: snapshot, limits: limits,
+                standaloneIndexedShapes: member.indexedStandalone, compactShapeIDs: member.shortIDs)
+        }
+        return member.data
+    }
+
+    /// Keep explicit records and the older reader requirement whenever they fit.
+    /// Retry only a scene byte overflow, with exactly the same resource limits.
+    private static func sceneMember(from snapshot: DocumentSnapshot, limits: StorageLimits) throws
+        -> (data: Data, indexedStandalone: Bool, shortIDs: Bool) {
+        var standalone = false
+        do {
+            do {
+                return (try encodeScene(from: snapshot, limits: limits, indexStandalone: false), false, false)
+            } catch StorageError.limitExceeded("jsonMemberBytes", _, _, "scene.json")
+                where IndexedShapeDeltas.hasStandaloneCandidate(in: snapshot) {
+                try Task.checkCancellation()
+                standalone = true
+                return (try encodeScene(from: snapshot, limits: limits, indexStandalone: true), true, false)
+            }
+        } catch StorageError.limitExceeded("jsonMemberBytes", _, _, "scene.json")
+            where IndexedShapeDeltas.hasBoundCandidate(in: snapshot) {
+            try Task.checkCancellation()
+            return (try encodeScene(from: snapshot, limits: limits, indexStandalone: standalone,
+                                    shortenIDs: true), standalone, true)
+        }
+    }
+
+    private static func encodeScene(from snapshot: DocumentSnapshot, limits: StorageLimits,
+                                    indexStandalone: Bool, shortenIDs: Bool = false) throws -> Data {
         let member = "scene.json"
         try validateSceneHierarchy(
             collections: snapshot.collections,
@@ -1756,7 +1794,8 @@ public enum PackageCodec {
                     oObj["skinBinding"] = encodeSkinBinding(skinBinding)
                 }
                 if !m.shapeKeys.isEmpty {
-                    oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0, skinned: m.skinBinding != nil) })
+                    oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0, allowIndexing: indexStandalone || m.skinBinding != nil,
+                        shortenIDs: shortenIDs && m.skinBinding != nil) })
                 }
                 if !m.faceControls.isEmpty {
                     oObj["faceControls"] = .array(m.faceControls.map(\.packed))
@@ -2090,9 +2129,12 @@ public enum PackageCodec {
         unknownOptionalJSON: inout [String: Data],
         limits: StorageLimits = .default,
         rigidWeightsDeclared: Bool = false,
-        indexedShapesDeclared: Bool = false
+        indexedShapesDeclared: Bool = false,
+        standaloneIndexedShapesDeclared: Bool = false,
+        compactShapeIDsDeclared: Bool = false
     ) throws -> DecodedScenePayload {
-        var decodedRigidWeight = false, decodedIndexedShape = false
+        var decodedCompactIDs = false
+        var decodedRigidWeight = false, decodedIndexedShape = false, decodedStandaloneIndexedShape = false
         let member = "scene.json"
         var lossless = true
 
@@ -2320,11 +2362,19 @@ public enum PackageCodec {
                     }
                     shapeKeys.reserveCapacity(skArr.count)
                     for item in skArr {
-                        let indexed = item.objectValue?["vertexDeltas"]?.stringValue != nil
-                        guard !indexed || (skinBinding != nil && indexedShapesDeclared) else {
+                        let packed = item.objectValue?["vertexDeltas"]?.stringValue
+                        let indexed = packed != nil
+                        if packed?.hasPrefix(IndexedShapeDeltas.shortPrefix) == true {
+                            guard compactShapeIDsDeclared && skinBinding != nil else {
+                                throw StorageError.schemaValidationFailed(member: member, detail: "Unexpected compact shape IDs.")
+                            }
+                            decodedCompactIDs = true
+                        }
+                        guard !indexed || (indexedShapesDeclared && (skinBinding != nil || standaloneIndexedShapesDeclared)) else {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Unexpected indexed shape deltas.")
                         }
                         decodedIndexedShape = decodedIndexedShape || indexed
+                        if indexed && skinBinding == nil { decodedStandaloneIndexedShape = true }
                         shapeKeys.append(try decodeShapeKey(item, member: member))
                     }
                 }
@@ -3032,7 +3082,9 @@ public enum PackageCodec {
             if hasUnknownFields(value, comparedTo: again) { lossless = false }
             return groups
         } ?? []
-        guard decodedIndexedShape == indexedShapesDeclared else {
+        guard decodedCompactIDs == compactShapeIDsDeclared,
+              decodedIndexedShape == indexedShapesDeclared,
+              decodedStandaloneIndexedShape == standaloneIndexedShapesDeclared else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Indexed shape declaration and scene data disagree.")
         }
         guard decodedRigidWeight == rigidWeightsDeclared else {
@@ -3924,9 +3976,9 @@ public enum PackageCodec {
         return point
     }
 
-    private static func encodeShapeKey(_ key: ShapeKey, skinned: Bool) -> CanonicalJSONValue {
+    private static func encodeShapeKey(_ key: ShapeKey, allowIndexing: Bool, shortenIDs: Bool) -> CanonicalJSONValue {
         let deltas: CanonicalJSONValue
-        if skinned, let packed = IndexedShapeDeltas.pack(key.vertexDeltas) {
+        if allowIndexing, let packed = IndexedShapeDeltas.pack(key.vertexDeltas, shortenIDs: shortenIDs) {
             deltas = .string(packed)
         } else {
             var fields = [String: CanonicalJSONValue]()

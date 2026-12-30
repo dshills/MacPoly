@@ -872,7 +872,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let halfBatchSize = sampleStride == 2 && !needsCleaner && prepared.volumes == nil ? Self.halfBatchSize(dense: dense) : nil
         let strideKey = sampleStride == 1 ? "" : "-stride-\(sampleStride)-v1"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v28" : (packet.realisticSurfaces ? "v28-surfaces" : "v20"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(!needsCleaner ? "" : FilmDenoiserSource.checkpointSuffix)\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v28" : (packet.realisticSurfaces ? "v28-surfaces" : "v20"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(TemporalTransport.fiberKey(packet, plan: plan))\(TemporalTransport.heightFogKey(packet))\(TemporalTransport.sheenKey(packet, plan: plan))\(TemporalTransport.panelKey(packet, plan: plan))\(strideKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(!needsCleaner ? "" : FilmDenoiserSource.checkpointSuffix)\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, readback: readback, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -2085,7 +2085,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 }
                 packed.maps = maps.layouts[surfaceKey] ?? maps.plainLayout(hash: surfaceKey.hash)
                 // Resolve ordered strand transmission along direct-light shadow rays.
-                if packed.maps.closure.z > 0 { hasAnyAlphaMask |= 5 }
+                if packed.maps.closure.z > 0 { hasAnyAlphaMask |= 4 }
                 if packed.maps.skin.x > 0 || packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
                     hasExtendedBSDF = true
                 }
@@ -2732,7 +2732,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         if prepared.hasDrawn { needs.insert(.drawn) }
         if passes != nil && frameUniforms.passInfo.x >= 12 { needs.insert(.passes) }
         let isUnits = (frameUniforms.passInfo.w & 1) != 0
-        if (prepared.hasAlphaMask & (isUnits ? 1 : 3)) != 0 { needs.insert(.alphaShadow) }
+        if (prepared.hasAlphaMask & (isUnits ? 5 : 7)) != 0 { needs.insert(.alphaShadow) }
         if prepared.hasExtendedBSDF { needs.insert(.extendedBSDF) }
         if frameUniforms.fogColorAndDensity.w > 1e-6 || frameUniforms.hdriParams.y >= 1.5
             || frameUniforms.shutterParams.x > 1e-4 || frameUniforms.shutterParams.y > 0.5

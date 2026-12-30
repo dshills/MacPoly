@@ -469,7 +469,7 @@ private enum RecoveryIO {
         guard !snapshot.isReadOnly else {
             throw StorageError.readOnlyDocument(reason: "Cannot create a lossy checkpoint from unsupported fields.")
         }
-        let requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
+        var requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
         let docDir = baseDirectory
             .appendingPathComponent("documents", isDirectory: true)
@@ -525,7 +525,7 @@ private enum RecoveryIO {
 
         // 2. Encode structural members into memory
         var localMembers: [String: Data] = [:]
-        localMembers["scene.json"] = try PackageCodec.encodeScene(from: snapshot, limits: limits)
+        localMembers["scene.json"] = try PackageCodec.encodeScene(from: snapshot, limits: limits, requirements: &requirements)
         localMembers["render.json"] = try PackageCodec.encodeRenderSettings(
             snapshot.renderSettings,
             unknownOptionalJSON: snapshot.unknownOptionalJSON,
@@ -888,7 +888,9 @@ private enum RecoveryIO {
         }
         let decodedScene = try PackageCodec.decodeScene(from: sceneDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits,
             rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue),
-            indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue))
+            indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue),
+            standaloneIndexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.standaloneIndexedShapes.rawValue),
+            compactShapeIDsDeclared: manifest.requiredFeatures.contains(PackageFeature.compactShapeIDs.rawValue))
         lossless = lossless && decodedScene.losslessUnknowns
 
         guard let renderDict = jsonMembers["render.json"] else {

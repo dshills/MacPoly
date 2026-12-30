@@ -3,7 +3,7 @@ import PolyCore
 import simd
 
 public extension StudioCharacter {
-    /// A single neutral carrier for all four head studies. The portrait supplies
+    /// Neutral starting recipe before the portrait frame is measured. The portrait supplies
     /// its own complexion, hair, eyes, teeth and authored expression channels.
     static var portraitBody: Self {
         var actor = Self(.theo)
@@ -29,6 +29,20 @@ public extension StudioCharacter {
     /// tools. Its child is the original surface for the portrait editor.
     func makeWithPortrait(_ portrait: ObjectID, in base: DocumentSnapshot,
                           at place: SIMD3<Double> = .zero) throws -> Result {
+        try assemble(portrait, in: base, at: place, crew: false)
+    }
+
+    /// The Add body default. Explicit Studio recipes keep their requested
+    /// measurements and garment cut, even if they equal the neutral recipe.
+    static func makePortraitBody(_ portrait: ObjectID, in base: DocumentSnapshot,
+                                 at place: SIMD3<Double> = .zero) throws -> Result {
+        guard !base.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        let actor = try PortraitNeck.frame(in: base, head: portrait)
+        return try actor.assemble(portrait, in: base, at: place, crew: true)
+    }
+
+    private func assemble(_ portrait: ObjectID, in base: DocumentSnapshot,
+                          at place: SIMD3<Double>, crew: Bool) throws -> Result {
         guard !base.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !base.collectionChainLocked(base.rootCollectionID), place.isFinite,
               supportsPortraitMaterials, outfit == .fitted else {
@@ -56,7 +70,8 @@ public extension StudioCharacter {
             throw PolyCoreError.invalidOperation("The portrait needs a body with a movement take.")
         }
         var scene = made.scene
-        let local = try PortraitNeck.fit(in: &scene, body: made.bodyID, head: portrait, rig: made.skeletonID)
+        let local = try PortraitNeck.fit(in: &scene, body: made.bodyID, head: portrait, rig: made.skeletonID, crew: crew)
+        if crew { try PortraitNeck.crewNeck(in: &scene, body: made.bodyID, height: height) }
         try parts.attach(in: &scene, skeleton: skeleton, body: made.bodyID, local: local)
         let take = try PortraitPerformance.combine(in: &scene, rig: made.skeletonID, head: portrait,
                                                    face: parts.face, motion: motion)

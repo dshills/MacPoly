@@ -105,16 +105,27 @@ import PolyStorage
         precondition(copy.fileURL == nil && scene.documentID != source.editorState.committedSnapshot.documentID)
         let digest = scene.semanticHash()
         let sculpt = try StudioScenePortrait(copy.editorState)
+        let detail = ProcessInfo.processInfo.environment["MACPOLY_CHECK_DETAIL"] == "1" && requested != .iona
+        let contact = detail || (ProcessInfo.processInfo.environment["MACPOLY_CHECK_CONTACT"] == "1" && requested != .iona)
         if requested == .iona {
             precondition(sculpt.baseCount == 27 && digest == "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344")
         } else {
-            precondition(sculpt.keys.count == 45 && sculpt.angleCameras.count == 3)
+            precondition(sculpt.keys.count == (contact ? 53 : 45) && sculpt.angleCameras.count == 3)
+            if detail {
+                precondition(sculpt.isStudy && sculpt.quick == (sculpt.canTracePreview ? .traced : .film) && sculpt.skinLightMode == .detail)
+                precondition(scene.objects[sculpt.camera]?.name == "Front")
+            }
+            if contact {
+                precondition(sculpt.keys.contains { $0.name == "Brow finesse" })
+                precondition(!sculpt.keys.contains { $0.name == "Lid contact" })
+                precondition(sculpt.photoIndices.count == 4 && sculpt.canAttachBody)
+            }
         }
         precondition(scene.generation == 0 && scene.revision == 0)
         precondition(source.editorState.committedSnapshot.semanticHash() == original)
         try await Task.sleep(for: .milliseconds(500))
         guard let sheet = studio.window?.attachedSheet?.contentView,
-              find(sheet,"studio.profile.region") != nil else {
+              find(sheet, contact ? "studio.profile.pages" : "studio.profile.region") != nil else {
             throw PolyCoreError.invalidOperation("No portrait sculpt sheet.")
         }
         print("PASS", requested.title, "untitled project, original unchanged, sculpt sheet", digest)

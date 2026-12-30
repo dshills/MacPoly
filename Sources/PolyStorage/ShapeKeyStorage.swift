@@ -131,7 +131,27 @@ extension FaceControl {
 enum IndexedShapeDeltas {
     typealias Values = [UInt64: SIMD3<Double>]
     private static let minimum = 16_384
-    private static let stride = 14  // UInt64 vertex ID, then three UInt16 indices
+    // A tagged record stores the same persistent ID in four bytes when it
+    // fits. Do not remap IDs to positions or change any palette entries.
+    static let shortPrefix = "u32:"
+
+    static func canShorten(_ values: Values) -> Bool {
+        eligible(values) && values.keys.allSatisfy { $0 <= UInt64(UInt32.max) }
+    }
+
+    static func hasBoundCandidate(in snapshot: DocumentSnapshot) -> Bool {
+        snapshot.objects.values.contains { object in
+            guard let mesh = object.kind.meshData, mesh.skinBinding != nil else { return false }
+            return mesh.shapeKeys.contains { canShorten($0.vertexDeltas) }
+        }
+    }
+
+    static func hasStandaloneCandidate(in snapshot: DocumentSnapshot) -> Bool {
+        snapshot.objects.values.contains { object in
+            guard let mesh = object.kind.meshData, mesh.skinBinding == nil else { return false }
+            return mesh.shapeKeys.contains { eligible($0.vertexDeltas) }
+        }
+    }
 
     static func eligible(_ values: Values) -> Bool {
         guard values.count >= minimum else { return false }
@@ -147,14 +167,19 @@ enum IndexedShapeDeltas {
         return true
     }
 
-    static func pack(_ values: Values) -> String? {
+    static func pack(_ values: Values, shortenIDs: Bool = false) -> String? {
         guard eligible(values) else { return nil }
         var palette = [UInt64: UInt16]()
         var header = Data(repeating: 0, count: 4)
-        var records = Data(capacity: stride * values.count)
+        let short = shortenIDs && values.keys.allSatisfy { $0 <= UInt64(UInt32.max) }
+        var records = Data(capacity: (short ? 10 : 14) * values.count)
         for vertex in values.keys.sorted() {
             let delta = values[vertex]!
-            withUnsafeBytes(of: vertex.littleEndian) { records.append(contentsOf: $0) }
+            if short {
+                withUnsafeBytes(of: UInt32(vertex).littleEndian) { records.append(contentsOf: $0) }
+            } else {
+                withUnsafeBytes(of: vertex.littleEndian) { records.append(contentsOf: $0) }
+            }
             for i in 0..<3 {
                 let bits = delta[i].bitPattern
                 let index: UInt16
@@ -171,13 +196,17 @@ enum IndexedShapeDeltas {
         }
         withUnsafeBytes(of: UInt32(palette.count).littleEndian) { header.replaceSubrange(0..<4, with: $0) }
         header.append(records)
-        return header.base64EncodedString()
+        return (short ? shortPrefix : "") + header.base64EncodedString()
     }
 
     static func unpack(_ value: String, member: String) throws -> Values {
         let invalid = StorageError.schemaValidationFailed(member: member, detail: "Invalid indexed shape deltas.")
-        guard let data = Data(base64Encoded: value), data.count >= 4,
-              data.base64EncodedString() == value else { throw invalid }
+        let short = value.hasPrefix(shortPrefix)
+        let payload = short ? String(value.dropFirst(shortPrefix.count)) : value
+        let width = short ? 4 : 8
+        let stride = width + 6
+        guard let data = Data(base64Encoded: payload), data.count >= 4,
+              data.base64EncodedString() == payload else { throw invalid }
         return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             let size = Int(UInt32(littleEndian: bytes.loadUnaligned(as: UInt32.self)))
             guard (1...65_536).contains(size) else { throw invalid }
@@ -194,12 +223,14 @@ enum IndexedShapeDeltas {
             var result = Values(), previous: UInt64?, used = 0
             result.reserveCapacity(length / stride)
             for i in Swift.stride(from: start, to: bytes.count, by: stride) {
-                let id = UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: i, as: UInt64.self))
+                let id = short
+                    ? UInt64(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: i, as: UInt32.self)))
+                    : UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: i, as: UInt64.self))
                 if let previous, id <= previous { throw invalid }
                 previous = id
                 var delta = SIMD3<Double>.zero
                 for j in 0..<3 {
-                    let index = Int(UInt16(littleEndian: bytes.loadUnaligned(fromByteOffset: i + 8 + 2*j, as: UInt16.self)))
+                    let index = Int(UInt16(littleEndian: bytes.loadUnaligned(fromByteOffset: i + width + 2*j, as: UInt16.self)))
                     guard index < size, index <= used else { throw invalid }
                     if index == used { used += 1 }
                     delta[j] = palette[index]

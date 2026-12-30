@@ -111,7 +111,9 @@ def ribbon(p,i):
 def G(x):return np.exp(-x*x)
 def rgb(a):return a[...,None]
 def fibers(palette,rng):
-    Y,X=(np.indices((512,512))/511-.5)/.96
+    # Each 512 px tile spans half the atlas. In tile space the mesh rim
+    # sits .48 from center. Normalize by radius, sampling at texel centers.
+    Y,X=((np.indices((512,512))+.5)/512-.5)/.48
     R=np.hypot(X,Y);theta=np.arctan2(Y,X)
     # Use a calibrated iris sample and radial fibers without copying corneal highlights.
     energy=palette.mean()
@@ -123,21 +125,25 @@ def fibers(palette,rng):
     # pigment is concentrated around the collarette rather than the rim.
     neutral=light*(1-S(.13,.24,np.ptp(palette)))
     body=palette/max(.01,energy)
-    outer=outer*(1-neutral)+(.69+(body-1)*.265+[-.047,.022,.008])*neutral
+    outer=outer*(1-neutral)+(.51+(body-1)*.20+[.008,.035,-.012])*neutral
     inner=inner*(1-neutral)+(.5+(body-1)*.36+[.057,-.015,-.055])*neutral
     t0=.544+.024*np.sin(theta*14)+.017*np.cos(theta*21)
     swirl=theta+.038*np.sin(17*R+theta*9)+.018*np.cos(21*theta)
     fibres=sum(np.cos(k*swirl+rng.uniform(0,6.28)+.75*np.sin(theta*12+R*k*.066)) for k in [21,36,57,81,115,137,173])
     waves=.047*np.sin(theta*19+.7*np.sin(15*R))+.059*np.sin(theta*10+R*1.6)
     crypt=G((R-t0-.066)/.093)*np.maximum(0,np.cos(23*swirl+np.sin(5*theta)))**4
-    value=(.976-.22*crypt+.051*np.sin(46*swirl+4*R)+.111*fibres+waves+.158*G((R-t0)/.052))*(.52+.48*S(.37,.52,R))
+    value=(.976-.22*crypt+.051*np.sin(46*swirl+4*R)+.069*fibres+waves+.158*G((R-t0)/.052))*(.52+.48*S(.28,.48,R))
     color=inner+rgb(S(.43,.78-.135*neutral,R))*(outer-inner)
     color*=rgb(value*(1-(.70-.12*neutral)*S(.755+.038*neutral,.989,R)))
     color+=rgb(S(.84,.96,R))*[.029,.043,.058]
     color+=rgb(S(.946,1.018,R))*[.003,.006,.011]
 
     rgba=np.full((512,512,4),255,'u1')
-    rgba[:,:,:3]=np.rint(np.clip(color*rgb((1.69-.38*light)*(.94+.06*S(.41,.58,R))),0,1)*255)
+    # The full radial pattern exposes more light fibers. Limit their gain
+    # most on highly pigmented dark eyes, preserving the photo's hue.
+    chroma=min(1.,np.ptp(palette)/max(energy,.01))
+    gain=1.14-(1-light)*(.04+.25*chroma)
+    rgba[:,:,:3]=np.rint(np.clip(color*rgb(gain*(.94+.06*S(.41,.58,R))),0,1)*255)
     return rgba
 
 def build(src,color):
