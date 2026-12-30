@@ -784,7 +784,16 @@ struct PTFrameUniforms {
     uint4 sampling;    // x = samples in one go, y = step between their numbers, z = 1 asks every lamp at every step, w = guide portrait denoising through clear surfaces
     float4 nightSky;   // x = how much more of a night sky reaches matte surfaces than mirrors, 0 = no more, yzw = free
     float4 air;        // x = strength of sunbeams in haze
+    float2 cameraClip; // near and far measured from the eye
 };
+
+// Orthographic primary rays start on the near plane. A panorama always
+// starts at the eye, including when the source camera is orthographic.
+inline float2 ptCameraInterval(constant PTFrameUniforms& params) {
+    if (params.camForwardAndOrthoFlag.w > 0.5f && params.shutterParams.y <= 0.5f)
+        return float2(5e-5f, params.cameraClip.y - params.cameraClip.x);
+    return params.cameraClip;
+}
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
 struct PTDenoiseUniforms {
@@ -5408,8 +5417,9 @@ kernel void pathtrace_rows_kernel(
             ray r;
             r.origin = rayOrigin;
             r.direction = rayDir;
-            r.min_distance = (bounce == 0u) ? 1e-4f : nearRay;
-            r.max_distance = 1e6f;
+            float2 interval = (bounce == 0u && crossings == 0u) ? ptCameraInterval(params) : float2(nearRay, 1e6f);
+            r.min_distance = interval.x;
+            r.max_distance = interval.y;
 
             if (!kSettleTies && !kHasAlphaShadow) {
                 hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
@@ -7546,8 +7556,9 @@ kernel void wf_bounce0(
                 ray r;
                 r.origin = rayOrigin;
                 r.direction = rayDir;
-                r.min_distance = 1e-4f;
-                r.max_distance = 1e6f;
+                float2 interval = pIter == 0u ? ptCameraInterval(params) : float2(1e-4f, 1e6f);
+                r.min_distance = interval.x;
+                r.max_distance = interval.y;
 
                 if (!kSettleTies && !kHasAlphaShadow) {
                     hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
