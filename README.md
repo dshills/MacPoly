@@ -3,15 +3,15 @@
 <p align="center">
   <a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/Hummingbird.webp">
-      <img width="100%" src="docs/assets/reel/MacPoly.webp" alt="Watch the MacPoly reel. A hummingbird hovers at a flower, gears turn inside a watch, a turtle glides over coral, a girl carries a lantern, a dragon breathes fire and a whale carries a village through the clouds.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/reel/Poster.webp">
+      <img width="100%" src="docs/assets/reel/MacPoly.webp" alt="Watch the MacPoly reel. Clockwork koi circle a pearl, a traveler crosses a thread between cliffs, two dancers turn in a sweep of fibers and a red umbrella catches neon light in the rain.">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <strong><a href="https://macpoly.org/">macpoly.org</a></strong> &nbsp; · &nbsp;
-  <strong><a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">Watch the reel with sound</a></strong> &nbsp; · &nbsp; 28 seconds &nbsp; · &nbsp; <a href="#inside-the-reel">Open the six scenes</a>
+  <strong><a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">Watch the reel with sound</a></strong> &nbsp; · &nbsp; 28 seconds &nbsp; · &nbsp; <a href="#inside-the-reel">Inside the reel</a>
 </p>
 
 <p align="center">
@@ -29,7 +29,13 @@
 
 ## Inside the reel
 
-Each shot started with an editable MacPoly example. The reel uses new camera moves and timing, with all six scenes rendered in MacPoly’s path tracer.
+At six seconds, the watch gives way to a second set of gears tucked into the blue koi’s scales.
+
+The film pairs six animated examples with camera moves across four MacPoly stills. View the full renders on [macpoly.org](https://macpoly.org/) by selecting a thumbnail and clicking its title.
+
+[**Tidal Mechanics**](https://macpoly.org/hero/tidal-mechanics.webp) · [**The Last Crossing**](https://macpoly.org/hero/last-crossing.webp) · [**The Red Thread**](https://macpoly.org/hero/red-thread.webp) · [**Last Train**](https://macpoly.org/hero/last-train.webp)
+
+### Try the six animated examples
 
 [Hummingbird](Examples/Hummingbird.macpoly) · [Watch](Examples/CinematicWatchMacro.macpoly) · [Sea turtle](Examples/TurtleReef.macpoly) · [Lantern explorer](Examples/LanternExplorer.macpoly) · [Dragon](Examples/EmberDragon.macpoly) · [Sky whale](Examples/SkyWhale.macpoly)
 
