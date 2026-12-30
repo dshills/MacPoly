@@ -72,3 +72,16 @@ bash Scripts/Iona/HeadStudy/Waterline/run.sh /path/to/Head-XXI /path/to/new-proj
 ```
 
 This is a reproducibility fixture. The four package manifests are checked before relying on the existing vertex layout. The script reuses the per-photo pigment samples, fits the two strips to the intersection of the skin, sclera and curved cap, interpolates movement from the neighboring lid vertices, and checks the written snapshots. It writes a new directory. The resulting material IDs vary on each rebuild. The delivered projects already contain the editable results.
+
+## Paired photographs on the current gallery
+
+Use **Scene portrait… → Photo fit** with an original local Head II kit. The four additional relative shape keys work before and after adding a body. [Studio guide](../../../docs/CHARACTER_STUDIO.md#fit-the-face-from-photographs) · [MCP and Python](../../../docs/CHARACTER_STUDIO_MCP.md#fit-a-portrait-from-two-photos).
+
+For the local check, use an untouched starter or its fitted body without a previous photo fit. Place both photos in the same private folder.
+
+```sh
+bash Scripts/Iona/Ensemble/check-photos.sh .build/DD/Build/Products/Debug \
+    LocalAssets/CharacterStudio/Kenji.macpoly /path/to/front.png /path/to/side.png
+```
+
+The check exercises the offscreen panel, save and reopen, rejected changes, MCP review and the generated Python client. It compares all four persisted offset maps across the three workflows. Generated projects in the reported scratch folder can contain the two supplied pictures.

@@ -40,7 +40,7 @@ def connection(cli):
                         return reply["result"]
                 raise RuntimeError("MCP server closed before replying")
 
-        def call(name, *, refuse=False, **settings):
+        def call(name, /, *, refuse=False, **settings):
             reply = request("tools/call", dict(name=name, arguments=settings))
             assert bool(reply.get("isError")) == refuse, (name, str(reply)[:400])
             return reply.get("structuredContent") or json.loads(reply["content"][0]["text"])

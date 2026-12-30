@@ -462,8 +462,9 @@ public enum StudioPhotoFit {
         return image
     }
 
-    private struct Marks {
-        let left, right, lips, contour, ridge, wings: [P]
+    struct Marks {
+        let left, right, lips, contour, ridge, wings: [SIMD2<Double>]
+        let pupils, brows, seam: [SIMD2<Double>]
         init(_ image: CGImage, profile: Bool) throws {
             let request = VNDetectFaceLandmarksRequest()
             try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
@@ -483,6 +484,10 @@ public enum StudioPhotoFit {
                       (1 - box.minY - p.y * box.height) * Double(image.height))
                 }
             }
+            // Older Iona fits can proceed without the optional landmarks.
+            pupils = ((try? points(marks.leftPupil, 1)) ?? []) + ((try? points(marks.rightPupil, 1)) ?? [])
+            brows = ((try? points(marks.leftEyebrow, 6)) ?? []) + ((try? points(marks.rightEyebrow, 6)) ?? [])
+            seam = (try? points(marks.innerLips, 4)) ?? []
             left = try points(marks.leftEye, 4)
             right = try points(marks.rightEye, 4)
             lips = try points(marks.outerLips, 6)
@@ -548,27 +553,42 @@ public enum StudioPhotoFit {
         }
     }
 
-    public static func fit(in scene: DocumentSnapshot, person: ObjectID, front: CGImage, profile: CGImage) throws -> [ShapeKey] {
-        guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
-              StudioCranialDepth(in: scene, person: person) != nil,
-              let body = scene.objects[person]?.kind.meshData, let mesh = scene.meshes[body.meshID],
-              scene.objectsUsingMesh(body.meshID).count == 1 else {
-            throw fail("Open an editable Iona master copy with its fitted hair and unique body mesh.")
-        }
+    /// The four photo keys are replaceable only as a complete independent set.
+    public static func validatedKeys(in scene: DocumentSnapshot, person: ObjectID) throws -> [ShapeKey] {
+        guard let body = scene.objects[person]?.kind.meshData else { throw fail("Choose a portrait mesh.") }
         let keys = ids(person)
         let occupied = body.shapeKeys.filter { keys.contains($0.id) || names.contains($0.name) }
         guard occupied.isEmpty || (occupied.count == 4 && occupied.allSatisfy({ key in
             keys.firstIndex(of: key.id) == names.firstIndex(of: key.name) && !key.isMuted && !key.isSolo &&
                 key.basis == nil && key.area == nil && key.range == 0...1
-        })), !body.shapeKeys.contains(where: \.isSolo),
+        })), Set(occupied.map(\.id)).count == occupied.count, !body.shapeKeys.contains(where: \.isSolo),
+        !body.shapeKeys.contains(where: { $0.basis.map(keys.contains) == true }),
         !body.faceControls.contains(where: { $0.links.contains { keys.contains($0.shapeKeyID) } }),
         !scene.clips.values.contains(where: { clip in clip.tracks.contains {
             if case let .shapeKeyWeight(id, key) = $0.target { return id == person && keys.contains(key) }
             return false
-        }}), !(scene.propertyAnimation?.curves.contains { curve in
-            let t = curve.target
+        }}), !((scene.propertyAnimation?.curves.map(\.target) ?? []) + (scene.propertyAnimation?.drivers.map(\.target) ?? [])).contains(where: { t in
             return t.owner == person.rawValue && t.channel == .shapeWeight && keys.contains { $0.rawValue == t.element }
-        } ?? false) else { throw fail("Check for a renamed, linked, muted, animated or conflicting photo shape before refitting.") }
+        }) else { throw fail("Check for a renamed, linked, muted, animated or conflicting photo shape before refitting.") }
+        return keys.compactMap { id in occupied.first { $0.id == id } }
+    }
+
+    public static func fit(in scene: DocumentSnapshot, person: ObjectID, front: CGImage, profile: CGImage) throws -> [ShapeKey] {
+        guard !scene.isReadOnly, !scene.effectiveLocked(objectID: person),
+              let body = scene.objects[person]?.kind.meshData, let mesh = scene.meshes[body.meshID],
+              scene.objectsUsingMesh(body.meshID).count == 1 else {
+            throw fail("Choose an editable, unlocked portrait with a unique mesh.")
+        }
+        _ = try validatedKeys(in: scene, person: person)
+        let keys = ids(person)
+        let study = StudioPortraitFoundation.studyControls(in: body.shapeKeys)
+        if !study.isEmpty {
+            return try PortraitLandmarks.fit(in: scene, person: person, controls: study,
+                                             front: front, profile: profile)
+        }
+        guard StudioCranialDepth(in: scene, person: person) != nil else {
+            throw fail("Choose a Head II portrait or an editable Iona master with fitted hair.")
+        }
         try Task.checkCancellation()
         let a = try measure(Marks(front, profile: false), Marks(profile, profile: true))
         // Neutral calibration from Iona's Face and Silhouette cameras, using
