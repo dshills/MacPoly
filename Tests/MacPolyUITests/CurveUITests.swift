@@ -162,7 +162,14 @@ final class CurveUITests: XCTestCase {
         let add = element("macpoly.inspector.addModifier", in: app)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.click()
-        app.menuItems["Lattice"].firstMatch.click()
+        // The lattice is the Cage tile in the searchable modifier popover.
+        let search = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Search, for example round'")).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        app.typeText("lattice")
+        let cage = element("macpoly.inspector.addModifier.lattice", in: app)
+        XCTAssertTrue(cage.waitForExistence(timeout: 5))
+        cage.click()
         let edit = element("macpoly.inspector.lattice.editPoints", in: app)
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.click()

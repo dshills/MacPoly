@@ -38,14 +38,16 @@ final class ScriptsUITests: XCTestCase {
         defer { app.terminate() }
         let run = window.buttons["scripts.run"]
         write("import macpoly, time\nwith macpoly.script('Ball', needs=['document.edit']) as scene: scene.add('Ball', 'sphere')", app, window)
-        run.click()
+        XCTAssertTrue(run.isEnabled)
+        app.typeKey("r", modifierFlags: .command)
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
         XCTAssertFalse(run.isEnabled, "The question comes first.")
         window.buttons["Don’t Allow"].click()
         result(window, "The script was not run")
         XCTAssertFalse(app.staticTexts["Ball"].exists)
 
-        run.click()
+        XCTAssertTrue(run.isEnabled)
+        app.typeKey("r", modifierFlags: .command)
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
         window.buttons["scripts.allow"].click()
         result(window, "Added 1 object")
@@ -60,7 +62,8 @@ final class ScriptsUITests: XCTestCase {
         result(window, "Undone")
 
         write("import time\nprint('waiting')\ntime.sleep(300)\n", app, window)
-        run.click()
+        XCTAssertTrue(run.isEnabled)
+        app.typeKey("r", modifierFlags: .command)
         let stop = window.buttons["scripts.stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         stop.click()

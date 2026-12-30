@@ -41,9 +41,10 @@ final class EverydayCommandsUITests: XCTestCase {
         app.typeText("2\r")
         let field = app.textFields["macpoly.adjust.moveX"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue((field.value as? String)?.hasPrefix("2") == true)
         field.click()
         app.typeKey("a", modifierFlags: .command)
-        field.typeText("1\r")
+        app.typeText("1\r")
         XCTAssertTrue((field.value as? String)?.hasPrefix("1") == true, "\(field.value ?? "")")
 
         // The keyboard is back on the canvas, so the same move can be repeated at once.

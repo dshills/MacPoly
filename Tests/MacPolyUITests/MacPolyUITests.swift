@@ -673,11 +673,16 @@ final class MacPolyUITests: XCTestCase {
     @MainActor
     func testFailedCheckpointRetriesAndRecoversAfterCrash() throws {
         let recovery = temporaryLocation()
-        try Data("A file where the recovery folder belongs".utf8).write(to: recovery)
         var app = isolatedMacPolyApp(recoveryFolder: recovery)
         app.launch()
         defer { app.terminate() }
         _ = waitForMainWindow(in: app)
+        XCTAssertTrue(sceneRow("Cube", in: app).waitForExistence(timeout: 5))
+        // Let startup read its own recovery directory before blocking the first write.
+        if FileManager.default.fileExists(atPath: recovery.path) {
+            try FileManager.default.removeItem(at: recovery)
+        }
+        try Data("A file where the recovery folder belongs".utf8).write(to: recovery)
         app.menuBars.menuBarItems["Add"].click()
         app.menuItems["Torus"].firstMatch.click()
         XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 5))
