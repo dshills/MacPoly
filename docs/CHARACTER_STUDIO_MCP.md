@@ -15,6 +15,25 @@ macpoly script run Scripts/Iona/HeadStudy/eyes.py --template kenji --libraries S
 
 Choose either `--template` or `--project`. Scripts work on a private copy. A project change such as `scene_new` stays outside the script transaction. The old `iona` template remains available with the separate legacy fixture.
 
+## Fit a body to a portrait
+
+In **File → Character Studio…**, open Kenji, Evan, Amara or Priya and choose **Add body**. On a saved project, select the original facial performance and open **Scene portrait…** first. Use the standalone portrait before adding other meshes. Save the assembled character as a new `.macpoly` project. The portrait keeps its object ID and editable shape keys. Its skin binding follows the new body’s armature. The original starter stays intact.
+
+With the same project open in MCP, use `scene_inspect` with `{"match":"Head II"}` to get the portrait mesh name or UUID. Call `character_studio_review_add` with `{"portrait":"Head II"}`. This prepares a fitted walking body at the origin. The review identifies the existing head as `portraitID` and the proposed body as `characterID`. Check the placement, measurements and motion with the person. After approval, send `character_studio_apply` the returned `checkpoint` and `accept: true` on the same connection. A changed scene requires a new review. One `scene_undo` restores the original portrait.
+
+A script performs the same operation on its private scene copy. For example, save this as `Assemble.py` and run it with `macpoly script run Assemble.py --template kenji --libraries Scripts --allow tools.run --output Kenji-walk.macpoly`.
+
+```python
+import macpoly
+
+with macpoly.script("Fit walking body", needs=["tools.run"]) as scene:
+    body = scene.tools.character_studio_add(portrait="Head II")
+    info = scene.tools.character_studio_inspect(character=body["characterID"])
+    assert any(part["objectID"] == body["portraitID"] for part in info["parts"])
+```
+
+On both hosts, optional `translation` places the feet in metres. To use a custom body, supply a complete `recipe` with `portrait`. Use a natural body at medium or high detail with the fitted outfit. The portrait supplies its own skin tone, hair, teeth and facial performance. An unsupported mesh, a locked portrait, an already bound character or a legacy Iona rig cannot be used as a new head. Omit `portrait` to keep the ordinary recipe insertion workflow.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

@@ -610,6 +610,40 @@ extension CharacterToolTests {
         XCTAssertEqual(start.semanticHash(), undone.semanticHash())
     }
 
+    func testStudioPortraitAdditionRejectsUnsupportedAndLockedMeshesAcrossHosts() async throws {
+        let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review_add" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_add" })
+        XCTAssertEqual(live.inputSchema, copy.inputSchema)
+        XCTAssertEqual(live.inputSchema["properties"]?["portrait"]?["type"], .string("string"))
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let preset = try await studio("recipe", ["preset": .string("Theo")])
+        let recipe = try XCTUnwrap(preset["recipe"])
+        try await call("object_add_primitive", #"{"kind":"cube","name":"Head II"}"#)
+        let original = await host.readSnapshot()
+        let mesh = try XCTUnwrap(original.objects.values.first { $0.name == "Head II" })
+        for locked in [false, true] {
+            var base = original
+            base.objects[mesh.id]?.locked = locked
+            try await host.replaceDocument(snapshot: base, selection: .init(), fileURL: nil)
+            let bad: [[String: JSONValue]] = [
+                [:], ["portrait": .string("Missing")], ["portrait": .string(mesh.id.uuidString)],
+                ["portrait": .bool(false), "recipe": recipe],
+                ["portrait": .string(mesh.name), "recipe": recipe]
+            ]
+            for args in bad {
+                try await studio("review_add", args, fails: true)
+                let plan = try script.prepare("character_studio_add", settings: JSONEncoder().encode(args))
+                XCTAssertTrue(plan.folders.isEmpty)
+                XCTAssertThrowsError(try script.run("character_studio_add", settings: plan.settings,
+                                                    scene: base, selection: .init(), cancelled: { false }))
+            }
+            let after = await host.readSnapshot()
+            XCTAssertEqual(after.semanticHash(), base.semanticHash())
+            let history = await host.readHistorySummary()
+            XCTAssertFalse(history.canUndo)
+        }
+    }
+
     func testStudioRejectsUnsupportedDraftsAndProtectedInsertions() async throws {
         let preset = try await studio("recipe")
         let recipe = try XCTUnwrap(preset["recipe"])

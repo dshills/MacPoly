@@ -10930,12 +10930,14 @@ static inline mp_tool_reply mp_tool_character_studio_bake(mp_scene *scene, mp_to
 }
 
 typedef struct {
-    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
-    mp_vector translation; /* Floor position in meters. Omit to find open floor space. */
+    const char *portrait; /* Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required. */
+    const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    mp_vector translation; /* Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure. */
 } mp_tool_character_studio_add_settings;
-/* Insert an editable Studio figure on the script's copy of the scene. */
+/* Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy. */
 static inline mp_tool_reply mp_tool_character_studio_add(mp_scene *scene, mp_tool_character_studio_add_settings settings) {
     mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "portrait", settings.portrait);
     mp_set_json(&w, "recipe", settings.recipe);
     mp_set_vector(&w, "translation", settings.translation);
     return mp_tool(scene, "character_studio_add", mp_end(&w));

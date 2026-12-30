@@ -40,6 +40,12 @@ A `.macpoly` document is a self-contained, relocatable Finder package (UTI under
 | **Missing or corrupt image member (`images/<sha256>.<ext>`)** | Opens in explicit **Repair Mode** with a checker placeholder and **Relink / Replace** actions. Preserves original references; blocks normal Save and final renders using the broken texture until repaired. |
 | **Structural corruption (`manifest.json`, `scene.json`, `.mpmesh`, traversal, bad digest)** | Blocks editable open without partial mutation and offers the most recent verified recovery checkpoint. Readable non-manifold triangles may be viewed in a labeled **read-only preview** with diagnostics (`GEO-01`). |
 
+#### Dense skinned shape keys
+
+A project can require `indexed-shape-deltas.v1` (reader 1.17.0 with support for that feature). Readers missing the feature must refuse the project. Unskinned shapes and older, explicit vertex records remain readable. The same rules apply to recovery checkpoints.
+
+On a bound mesh, a shape with at least 16,384 offsets can use a scalar table if the number of distinct component bit patterns is at most 65,536 and at most half the point count. Its `vertexDeltas` value is a base64 string. The little-endian payload starts with a UInt32 table length and that many Float64 bit patterns in first-use order. Records follow in ascending vertex ID order, each a UInt64 ID and three UInt16 table indices for X, Y and Z. The byte length determines the record count. The 64 MiB JSON limit still applies. There is no quantization.
+
 ### 2.2 Frozen Safety & Resource Limits (`DOC-02`, `GEO-03`, `EDIT-01`, `REND-02`)
 
 Every untrusted package and import is checked against these hard bounds before allocation:

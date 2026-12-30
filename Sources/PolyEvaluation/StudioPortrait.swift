@@ -2103,7 +2103,7 @@ public enum StudioPortraitFoundation {
     ]
     public static let names = required + passes.flatMap { $0 }
 
-    // A study head has no body rig. Require the complete independent controls
+    // A study can also be bound to a Studio body. Require its complete independent controls
     // so ordinary meshes with a Smile or a Nose projection are never adopted.
     private static let signedStudyControls = [
         "Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",

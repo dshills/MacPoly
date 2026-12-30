@@ -29808,12 +29808,16 @@
       "name" : "character_studio_add",
       "settings" : {
         "properties" : {
+          "portrait" : {
+            "description" : "Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required.",
+            "type" : "string"
+          },
           "recipe" : {
             "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
             "type" : "object"
           },
           "translation" : {
-            "description" : "Floor position in meters. Omit to find open floor space.",
+            "description" : "Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.",
             "items" : {
               "type" : "number"
             },
@@ -29822,12 +29826,9 @@
             "type" : "array"
           }
         },
-        "required" : [
-          "recipe"
-        ],
         "type" : "object"
       },
-      "summary" : "Insert an editable Studio figure on the script's copy of the scene."
+      "summary" : "Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy."
     },
     {
       "changes" : true,

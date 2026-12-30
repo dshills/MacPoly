@@ -12,6 +12,12 @@ Choose **Full-body presets** to start a procedural draft. From a draft, **Portra
 
 The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#start-a-portrait-project).
 
+### Put a portrait on a body
+
+In **Scene portrait…**, apply any face edits first, then choose **Add body**. Use an unparented starter with its original facial take active. The operation fits the neck to a clothed figure, binds the head and hair to the same skeleton, and selects a new take that combines the walk with the portrait's expressions. Choose **Full length** to see the feet, or **Portrait • motion** to watch the face. The cameras stay in the studio.
+
+Use **Undo** to restore the bust. Save the assembled figure as a new `.macpoly` project to keep its original portrait controls, grooms, separate source clips and combined performance. The custom portrait and its new stage live in the scene. Saving a procedural body recipe alone cannot recreate them. [Review and apply with MCP or automate the fit in a script](CHARACTER_STUDIO_MCP.md#fit-a-body-to-a-portrait).
+
 ## Create and edit
 
 1. Choose a starting point from **Presets**. Theo and Kai use natural proportions. Mira and Aya use illustrated faces. The presets are editable starting shapes.

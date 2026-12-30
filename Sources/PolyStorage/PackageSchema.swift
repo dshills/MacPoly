@@ -1756,7 +1756,7 @@ public enum PackageCodec {
                     oObj["skinBinding"] = encodeSkinBinding(skinBinding)
                 }
                 if !m.shapeKeys.isEmpty {
-                    oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
+                    oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0, skinned: m.skinBinding != nil) })
                 }
                 if !m.faceControls.isEmpty {
                     oObj["faceControls"] = .array(m.faceControls.map(\.packed))
@@ -2089,9 +2089,10 @@ public enum PackageCodec {
         from dict: [String: CanonicalJSONValue],
         unknownOptionalJSON: inout [String: Data],
         limits: StorageLimits = .default,
-        rigidWeightsDeclared: Bool = false
+        rigidWeightsDeclared: Bool = false,
+        indexedShapesDeclared: Bool = false
     ) throws -> DecodedScenePayload {
-        var decodedRigidWeight = false
+        var decodedRigidWeight = false, decodedIndexedShape = false
         let member = "scene.json"
         var lossless = true
 
@@ -2319,6 +2320,11 @@ public enum PackageCodec {
                     }
                     shapeKeys.reserveCapacity(skArr.count)
                     for item in skArr {
+                        let indexed = item.objectValue?["vertexDeltas"]?.stringValue != nil
+                        guard !indexed || (skinBinding != nil && indexedShapesDeclared) else {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Unexpected indexed shape deltas.")
+                        }
+                        decodedIndexedShape = decodedIndexedShape || indexed
                         shapeKeys.append(try decodeShapeKey(item, member: member))
                     }
                 }
@@ -3026,6 +3032,9 @@ public enum PackageCodec {
             if hasUnknownFields(value, comparedTo: again) { lossless = false }
             return groups
         } ?? []
+        guard decodedIndexedShape == indexedShapesDeclared else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Indexed shape declaration and scene data disagree.")
+        }
         guard decodedRigidWeight == rigidWeightsDeclared else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Rigid weight declaration and scene data disagree.")
         }
@@ -3915,19 +3924,21 @@ public enum PackageCodec {
         return point
     }
 
-    private static func encodeShapeKey(_ key: ShapeKey) -> CanonicalJSONValue {
-        var deltasObj: [String: CanonicalJSONValue] = [:]
-        deltasObj.reserveCapacity(key.vertexDeltas.count)
-        for vid in key.vertexDeltas.keys.sorted() {
-            if let delta = key.vertexDeltas[vid] {
-                deltasObj[String(vid)] = .vec3(delta)
-            }
+    private static func encodeShapeKey(_ key: ShapeKey, skinned: Bool) -> CanonicalJSONValue {
+        let deltas: CanonicalJSONValue
+        if skinned, let packed = IndexedShapeDeltas.pack(key.vertexDeltas) {
+            deltas = .string(packed)
+        } else {
+            var fields = [String: CanonicalJSONValue]()
+            fields.reserveCapacity(key.vertexDeltas.count)
+            for (id, delta) in key.vertexDeltas { fields[String(id)] = .vec3(delta) }
+            deltas = .object(fields)
         }
         var result: [String: CanonicalJSONValue] = [
             "id": .string(key.id.uuidString),
             "name": .string(key.name.isEmpty ? "ShapeKey" : key.name),
             "weight": .double(key.weight),
-            "vertexDeltas": .object(deltasObj)
+            "vertexDeltas": deltas
         ]
         key.packTools(into: &result)
         return .object(result)
@@ -3949,7 +3960,9 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey \(id.uuidString) has invalid 'weight'.")
         }
         var deltas: [UInt64: SIMD3<Double>] = [:]
-        if let dVal = obj["vertexDeltas"], !dVal.isNull {
+        if let packed = obj["vertexDeltas"]?.stringValue {
+            deltas = try IndexedShapeDeltas.unpack(packed, member: member)
+        } else if let dVal = obj["vertexDeltas"], !dVal.isNull {
             guard let dObj = dVal.objectValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey \(id.uuidString) 'vertexDeltas' must be an object.")
             }

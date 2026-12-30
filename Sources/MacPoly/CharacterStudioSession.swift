@@ -5778,7 +5778,8 @@ private actor CharacterStudioPreview {
 
         init?(in scene: DocumentSnapshot, person: ObjectID) {
             // Earlier heads used the enamel slot for both teeth and sclera.
-            guard let body = scene.objects[person]?.kind.meshData, body.skinBinding == nil,
+            guard let body = scene.objects[person]?.kind.meshData,
+                  !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty,
                   body.materialSlots.count >= 12 else { return nil }
             var slots = [2, 3, 11].compactMap { body.materialSlots[$0] }
             guard slots.count == 3 else { return nil }
@@ -6023,9 +6024,8 @@ private actor CharacterStudioPreview {
         let scene = editor.committedSnapshot
         let people = scene.objectOrder.filter { id in
             guard let data = scene.objects[id]?.kind.meshData else { return false }
-            guard let binding = data.skinBinding else {
-                return !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty
-            }
+            if !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty { return true }
+            guard let binding = data.skinBinding else { return false }
             guard scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
             return labels.allSatisfy { label in data.shapeKeys.filter { $0.name == label }.count == 1 }
         }
@@ -6040,7 +6040,7 @@ private actor CharacterStudioPreview {
               !editor.hasActivePreview, editor.personMayEdit() else {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
-        let study = body.skinBinding == nil
+        let study = !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty
         let shapes = study ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
                            : StudioPortraitFoundation.controls(in: body.shapeKeys)
         let photoKeys: [ShapeKey] = study ? [] : StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
@@ -6267,6 +6267,39 @@ private actor CharacterStudioPreview {
         reviewed = command
         frames = result
         displayed = sample
+    }
+
+    var offersBody: Bool {
+        guard let data = original.objects[person]?.kind.meshData else { return false }
+        return data.skinBinding == nil && !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty
+    }
+    private(set) var attachingBody = false
+    var canAttachBody: Bool {
+        offersBody && !attachingBody && !changed && !pendingPhotos && !stale &&
+        !loading && !comparing && numberIndex == nil
+    }
+
+    func addBody() async -> Bool {
+        guard canAttachBody, let editor, editor.personMayEdit() else { return false }
+        attachingBody = true
+        defer { attachingBody = false }
+        do {
+            let task = Task.detached(priority: .userInitiated) { [original, person] in
+                try StudioCharacter.portraitBody.makeWithPortrait(person, in: original).command
+            }
+            let command = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            try Task.checkCancellation()
+            guard !stale, !changed, editor.personMayEdit(), editor.commit(command) else {
+                throw PolyCoreError.invalidOperation("The scene changed. Reopen the portrait before adding a body.")
+            }
+            editor.references.deselect()
+            if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
+            editor.frameSelection()
+            return true
+        } catch {
+            problem = error.localizedDescription
+            return false
+        }
     }
 
     @discardableResult func apply() -> Bool {

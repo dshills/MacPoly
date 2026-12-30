@@ -1199,7 +1199,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         public let skeletonID: SkeletonID
         public let clipID: ClipID?
         public let command: DocumentCommand
-        fileprivate let fittedLayers: [HairLayer]
+        let fittedLayers: [HairLayer]
     }
 
     /// Work on the generated action before secondary hair motion. Preserve

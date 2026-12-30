@@ -224,7 +224,8 @@ public struct PackageReader: Sendable {
             from: sceneDict,
             unknownOptionalJSON: &unknownOptionalJSON,
             limits: limits,
-            rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue)
+            rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue),
+            indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue)
         )
         allUnknownsLossless = allUnknownsLossless && decodedScene.losslessUnknowns
 
