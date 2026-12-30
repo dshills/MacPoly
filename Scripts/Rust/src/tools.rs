@@ -2852,7 +2852,7 @@ impl Fields for CharacterStudioExportTool<'_> {
 /// The settings of `Tools::character_studio_inspect`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioInspectTool<'a> {
-    /// Body or armature name or UUID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: Option<&'a str>,
 }
 impl Fields for CharacterStudioInspectTool<'_> {
@@ -15077,14 +15077,14 @@ impl Fields for CharacterStudioAddTool<'_> {
 /// The settings of `Tools::character_studio_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioEditTool<'a> {
-    /// Body or armature name or UUID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: &'a str,
     /// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
     pub age: Option<f64>,
     /// Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
     pub cranial_depth_mm: Option<f64>,
     pub face: Option<&'a Json>,
-    /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
+    /// Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone.
     pub front_photo: Option<&'a str>,
     /// Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
     pub groom: Option<&'a Json>,
@@ -15112,7 +15112,7 @@ pub struct CharacterStudioEditTool<'a> {
     pub performance: Option<&'a Json>,
     /// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
     pub portrait: Option<&'a Json>,
-    /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
+    /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,
@@ -15586,7 +15586,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_export", &settings)
     }
 
-    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
+    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing.
     pub fn character_studio_inspect(&self, settings: CharacterStudioInspectTool) -> Result<ToolReply> {
         self.0.tool("character_studio_inspect", &settings)
     }
@@ -17346,7 +17346,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
+    /// Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

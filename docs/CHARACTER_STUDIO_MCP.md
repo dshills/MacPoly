@@ -15,6 +15,30 @@ macpoly script run Scripts/Iona/HeadStudy/eyes.py --template kenji --libraries S
 
 Choose either `--template` or `--project`. Scripts work on a private copy. A project change such as `scene_new` stays outside the script transaction. The old `iona` template remains available with the separate legacy fixture.
 
+## Fit a portrait from two photos
+
+Open Kenji, Evan, Amara or Priya, with or without a body. In **File → Character Studio… → Scene portrait… → Photo fit**, choose a straight-on view and a full left or right profile of the same person with a relaxed expression. Choose **Fit photos**, compare both views and adjust **Photo eyes**, **Photo nose**, **Photo mouth** and **Photo jaw** before applying. Zero removes a region’s contribution and one gives its full fit. Refitting replaces the four offsets and resets their weights to one. The fit estimates proportions on the existing mesh and keeps its other controls.
+
+On MCP, call `character_studio_inspect` without arguments. Use a `portraitID` from `portraits` for the head. An attached character’s `characterID` also works for the fit. Add each picture with `scene_reference_picture` using `{"action":"add","name":"Fit front","path":"/absolute/front.jpg","visible":false}` and the equivalent for the side. Reuse the returned picture IDs or give unique names.
+
+1. Call `character_studio_review` with `{"character":"Head II","frontPhoto":"Fit front","profilePhoto":"Fit side"}`. The fields refer to existing pictures in the project. Review the pair separately from other edits.
+2. Show the person the proposed `after.face.photoFit` entries, including the affected vertex counts and peak offsets in millimeters. Only with approval, call `character_studio_apply` on the same connection with the checkpoint and `accept: true`. One `scene_undo` reverses the fit.
+3. Inspect the head using `character_studio_inspect` with the `portraitID` as `character`. Use the IDs in `state.face.photoFit` to adjust each weight via `shape_key_set_weight`, for example `{"object":"Head II","shapeKey":"Photo nose","weight":0.75}`. Weights belong to the portrait mesh even when you fit via the body. If a key is missing, renamed or linked to animation, check `state.shapeKeys` before attempting a refit.
+
+For a script on a private project copy with the two scene pictures already present, grant `tools.run` and use the same names.
+
+```python
+import macpoly
+
+with macpoly.script("Fit portrait", needs=["tools.run"]) as scene:
+    head, = scene.tools.character_studio_inspect().result["portraits"]
+    mesh = head["portraitID"]
+    scene.tools.character_studio_edit(character=mesh, front_photo="Fit front", profile_photo="Fit side")
+    scene.tools.shape_key_set_weight(object=mesh, shape_key="Photo nose", weight=0.75)
+```
+
+The native picker keeps the files local and saves only the shapes. Pictures you explicitly import as scene references stay in the project, even when hidden. To import them from a trusted CLI script, use `scene.tools.scene_reference_picture(action="add", path=…, name=…, visible=False)` with `--files` limited to their directory. A confined script can use pictures already in the scene. See [the local replay](../Scripts/Iona/Ensemble/photohosts.py) for an independent import through each host, permission refusal, undo and comparison with an optional native project.
+
 ## Fit a body to a portrait
 
 In **File → Character Studio…**, open Kenji, Evan, Amara or Priya and choose **Add body**. On a saved project, select the original facial performance and open **Scene portrait…** first. Use the standalone portrait before adding other meshes. Save the assembled character as a new `.macpoly` project. The portrait keeps its object ID and editable shape keys. Its skin binding follows the new body’s armature. The original starter stays intact.

@@ -644,6 +644,74 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioPhotoFitDiscoversRenamedHeadsAndRequiresPairedScenePicturesAcrossHosts() async throws {
+        let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })
+        XCTAssertEqual(live.inputSchema, copy.inputSchema)
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        XCTAssertThrowsError(try script.prepare("scene_reference_picture",
+                                               settings: Data(#"{"action":"add","path":"/unapproved/face.png"}"#.utf8)))
+
+        // The visible name alone must not claim a prop. Recognize a renamed
+        // study by its controls even without the private starter package.
+        try await call("object_add_primitive", #"{"kind":"cube","name":"Head II"}"#)
+        let empty = try await studio("inspect")
+        XCTAssertEqual(empty["portraits"], .array([]))
+        var scene = await host.readSnapshot()
+        let id = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.name == "Head II" })
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let signed = ["Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
+                      "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
+                      "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
+                      "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"]
+        let extra = ["Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
+                     "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
+                     "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
+                     "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
+                     "Cheek compression lines", "Helix span"]
+        data.shapeKeys = signed.map { ShapeKey(name: $0, range: -1...1) } + extra.map { ShapeKey(name: $0) }
+        let ids = StudioPhotoFit.ids(id)
+        for (i, key) in ids.enumerated() {
+            data.shapeKeys.append(ShapeKey(id: key, name: StudioPhotoFit.names[i], weight: 0.25 * Double(i)))
+        }
+        scene.objects[id]?.name = "Renamed"
+        scene.objects[id]?.kind = .mesh(data)
+        try await host.replaceDocument(snapshot: scene, selection: .init(), fileURL: nil)
+        let listed = try await studio("inspect")
+        XCTAssertEqual(listed["portraits"]?.arrayValue?.first?["portraitID"], .string(id.uuidString))
+        let fit = try await studio("inspect", ["character": .string("Renamed")])
+        let keys = try XCTUnwrap(fit["state"]?["face"]?["photoFit"]?.arrayValue)
+        XCTAssertEqual(keys.compactMap { $0["id"]?.stringValue }, ids.map(\.uuidString))
+        XCTAssertEqual(keys.compactMap { $0["weight"]?.doubleValue }, [0, 0.25, 0.5, 0.75])
+        let pair: [String: JSONValue] = ["character": .string(id.uuidString), "frontPhoto": .string("Front"),
+                                          "profilePhoto": .string("Side")]
+        var partial = pair
+        partial.removeValue(forKey: "profilePhoto")
+        var mixed = pair
+        mixed["age"] = .double(0.25)
+        for bad in [partial, mixed, pair] {
+            try await studio("review", bad, fails: true)
+            let plan = try script.prepare("character_studio_edit", settings: JSONEncoder().encode(bad))
+            XCTAssertTrue(plan.folders.isEmpty)
+            XCTAssertThrowsError(try script.run("character_studio_edit", settings: plan.settings,
+                                                scene: scene, selection: .init(), cancelled: { false }))
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), scene.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+
+        data.shapeKeys.removeLast()
+        scene.objects[id]?.kind = .mesh(data)
+        scene.objects[id]?.locked = true
+        try await host.replaceDocument(snapshot: scene, selection: .init(), fileURL: nil)
+        let conflict = try await studio("inspect", ["character": .string(id.uuidString)])
+        XCTAssertEqual(conflict["locked"], .bool(true))
+        XCTAssertNil(conflict["state"]?["face"]?["photoFit"])
+        XCTAssertEqual(conflict["state"]?["shapeKeys"]?.arrayValue?.count, data.shapeKeys.count)
+        try await studio("review", pair, fails: true)
+    }
+
     func testStudioFittedPortraitControlsRequireAnAttachedHeadOnBothHosts() async throws {
         let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
         let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })
