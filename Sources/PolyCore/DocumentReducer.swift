@@ -2673,6 +2673,9 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            if case .setPropertyAnimation = command {
+                try next.propertyAnimation?.validateScaleEdits(since: snapshot.propertyAnimation)
+            }
             try next.protectCADParts(from: snapshot)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)

@@ -172,12 +172,36 @@ public extension DocumentSnapshot {
             kept.action = action
             clip.clips[id] = kept
         }
+        // An authored rest key is common on a rig that owns a baked emitter.
+        // A lone key equal to the base transform with no modifiers is stationary.
+        func changesPlacement(_ item: SceneObject) -> Bool {
+            let id = item.id
+            if propertyAnimation?.curves.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true ||
+                propertyAnimation?.drivers.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true {
+                return true
+            }
+            for take in clips.values {
+                guard take.actionTargets(in: self).contains(where: { $0.objectID == id && $0.isTransformChannel }) else { continue }
+                if take.action?.layers.isEmpty == false { return true }
+                for track in take.tracks where track.target.objectID == id && track.target.isTransformChannel {
+                    guard track.keyframes.count == 1, let key = track.keyframes.first,
+                          take.action?.channels.first(where: { $0.trackID == track.id })?.modifiers.isEmpty != false else { return true }
+                    switch track.target {
+                    case .objectTranslation: if key.value != .vec3(item.transform.translation) { return true }
+                    case .objectRotation: if key.value != .quat(item.transform.rotation) { return true }
+                    case .objectScale: if key.value != .vec3(item.transform.scale) { return true }
+                    default: return true
+                    }
+                }
+            }
+            return false
+        }
         var movingParents = Set<ObjectID>()
         for (id, object) in clip.objects {
             guard let parent = object.parentID, clip.objects[parent] == nil, clip.isPlacedByAnimation(id) else { continue }
             var current: ObjectID? = parent, seen = Set<ObjectID>()
             while let ancestor = current, seen.insert(ancestor).inserted, let item = objects[ancestor] {
-                if isPlacedByAnimation(ancestor) || !item.constraints.isEmpty {
+                if changesPlacement(item) || !item.constraints.isEmpty {
                     movingParents.insert(id)
                     break
                 }

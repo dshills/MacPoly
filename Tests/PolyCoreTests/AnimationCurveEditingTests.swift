@@ -270,6 +270,25 @@ final class AnimationCurveEditingTests: XCTestCase {
         }
     }
 
+    func testDirectScalarScaleEditRejectsSingularMidpointWithoutChangingHistory() throws {
+        let scene = try CurveScene()
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        for axis in [AnimatedChannel.scaleX, .scaleY, .scaleZ] {
+            func command(_ end: Double) -> DocumentCommand {
+                let curve = PropertyCurve(clipID: scene.clip, target: .init(scene.box.rawValue, axis), keys: [
+                    .init(tick: 0, value: .scalar(1), interpolation: .linear), .init(tick: 480, value: .scalar(end))])
+                return .setPropertyAnimation(.init(curves: [curve]))
+            }
+            guard case .failed(.scaleCrossesZero) = history.commit(command: command(-1)) else {
+                return XCTFail("A scalar scale edit would pass through zero")
+            }
+            XCTAssertFalse(history.isDirty)
+            XCTAssertFalse(history.canUndo)
+            XCTAssertTrue(history.commit(command: command(2)).isCommitted)
+            _ = try history.undo().get()
+        }
+    }
+
     func testDirectAndBatchScaleEditsRejectZeroCrossingsForBonesAndObjects() throws {
         let scene = try CurveScene()
         for target in [TrackTarget.jointScale(scene.rig, scene.bone), .objectScale(scene.box)] {
@@ -280,7 +299,7 @@ final class AnimationCurveEditingTests: XCTestCase {
             let changes: [DocumentCommand] = [
                 .insertKeyframe(clipID: scene.clip, target: target, keyframe: bad[1]),
                 .setMotionKeys(clipID: scene.clip, tracks: [track]),
-                .createClip(.init(name: "Invalid scale", tracks: [track])),
+                .createClip(clip: .init(name: "Invalid scale", tracks: [track])),
                 .updateKeyframeTangents(clipID: scene.clip, keyID: bad[0].id, interpolation: .cubicHermite, outTangent: [-100, 0, 0])
             ]
             for change in changes {

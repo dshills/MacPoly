@@ -732,6 +732,19 @@ private struct EditedCurve {
     }
 }
 
+extension PropertyAnimation {
+    /// Validate authored scalar scale edits after structural validation. Preserve
+    /// unrelated legacy curves so an existing file can still open and be repaired.
+    func validateScaleEdits(since previous: PropertyAnimation?) throws {
+        let old = Dictionary(uniqueKeysWithValues: (previous?.curves ?? []).map { ($0.id, $0) })
+        for curve in curves where CurveTarget.property(curve.target).isScale && old[curve.id] != curve {
+            let edit = EditedCurve(target: .property(curve.target), keys: curve.keys, extrapolation: curve.extrapolation,
+                                   channel: curve.channel ?? ActionChannel(trackID: curve.id))
+            if edit.crossesZero { throw PolyCoreError.scaleCrossesZero(trackID: curve.id) }
+        }
+    }
+}
+
 extension AnimationTrack {
     /// Direct edits and the curve editor must agree, including a dip between two positive keys.
     func validateScale(in action: ActionSettings?) throws {
