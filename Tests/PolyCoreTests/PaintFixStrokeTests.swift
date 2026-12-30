@@ -30,12 +30,18 @@ final class PaintFixStrokeTests: XCTestCase {
             let ray = try XCTUnwrap(view.ray(at: PaintFixture.at(x, y)))
             return try XCTUnwrap(surface.hit(origin: ray.origin, direction: ray.direction))
         }
+        /// Copy all four channels before releasing the owner of the temporary buffer.
+        static func rgba(_ pixels: PaintPixels, at offset: Int) -> [UInt8] {
+            withExtendedLifetime(pixels) {
+                Array(UnsafeBufferPointer(start: pixels.bytes + offset, count: 4))
+            }
+        }
         /// What the layer holds under a place on the board.
         func paint(_ x: Double, _ y: Double) throws -> [UInt8] {
             let hit = try hit(x, y), side = PaintBlock.side
             guard let block = stack.layers[0].planes[.color]?[PaintPlace(tile: try XCTUnwrap(hit.tile), x: hit.x / side, y: hit.y / side)] else { return [0, 0, 0, 0] }
             let i = (hit.y % side * side + hit.x % side) * 4
-            return (0..<4).map { block.pixels.bytes[i + $0] }
+            return Self.rgba(block.pixels, at: i)
         }
         /// The maps as a commit writes them, by tile.
         func flattened() throws -> [Int: PolyCore.ImageResource] {
@@ -208,11 +214,16 @@ final class PaintFixStrokeTests: XCTestCase {
         let bands = PolyCore.ImageResource(name: "Bands", format: .png, width: 1, height: 2, encodedBytes: png)
         var board = try Board(Self.square(0.1...0.45, 0...1) + Self.square(0.55...0.9, 0...1), size: 512, image: bands)
         let tip = PaintPicture(name: "Full", width: 1, height: 1, rgba: [255, 255, 255, 255])!
-        let above = try board.compositor.pixels(board.stack, map: .color, place: PaintPlace(tile: 1001, x: 2, y: 3)).bytes[0]
+        func band(_ row: Int) throws -> [UInt8] {
+            let place = PaintPlace(tile: 1001, x: 2, y: row)
+            return try Board.rgba(board.compositor.pixels(board.stack, map: .color, place: place), at: 0)
+        }
+        let above = try band(3), below = try band(0)
+        XCTAssertEqual(Set([above, below]), Set([[255, 0, 0, 255], [0, 255, 0, 255]]))
         try board.stroke([PaintFixture.at(0.5, 0)], from: try board.hit(0.5, 0)) { $0.tool = .clone; $0.mirrors = true; $0.tip = tip }
         for x in [0.5, -0.5] {
-            XCTAssertEqual(try board.paint(x, 0.1)[0], above, "\(x)")
-            XCTAssertEqual(try board.paint(x, -0.1)[0], 255 - above, "\(x)")
+            XCTAssertEqual(try board.paint(x, 0.1), above, "\(x)")
+            XCTAssertEqual(try board.paint(x, -0.1), below, "\(x)")
         }
     }
 }
