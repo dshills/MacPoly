@@ -4153,9 +4153,9 @@ inline bool ptSolid(device const PTMaterial& mat, bool calibrated) {
         (calibrated || ptMostClear(mat) <= 0.05f);
 }
 
-// Hair-only intersections commute. Traverse once and stop on a solid blocker.
-// For cutouts, blends and transmissive slabs defer to the ordered shadow walk
-// with its original ray and throughput. No partial attenuation is carried over.
+// Fiber attenuation and binary cutouts commute. Ignore holes during traversal
+// so a coincident blocker is still visited, regardless of candidate order.
+// Blend and glass defer to the ordered walk with the original throughput.
 inline bool ptFiberVisibility(ray r, bool units, instance_acceleration_structure tlas,
                               device const PTVertex* vertices, device const uint* indices,
                               device const PTSubmeshMeta* submeshes, device const PTInstanceMeta* instances,
@@ -4177,7 +4177,8 @@ inline bool ptFiberVisibility(ray r, bool units, instance_acceleration_structure
             transmission = 0.0f;
             return true;
         }
-        if (mat.maps.closure.z <= 0.0f || (mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) return false;
+        bool mask = (mat.materialFlags & kPTMatFlagAlphaMask) != 0u;
+        if ((mat.materialFlags & kPTBlend) != 0u || (!mask && mat.maps.closure.z <= 0.0f)) return false;
         uint primitive = query.get_candidate_primitive_id();
         float2 bary = query.get_candidate_intersection_type() == intersection_type::curve
             ? float2(query.get_candidate_curve_parameter(), 0.0f) : query.get_candidate_triangle_barycentric_coord();
@@ -4186,6 +4187,12 @@ inline bool ptFiberVisibility(ray r, bool units, instance_acceleration_structure
         if (mat.baseColorTexIndex >= 0) {
             float2 uv = ptInterpolateHitUV(mat.maps.base, coordinates, sm, primitive, bary, vertices, indices);
             color *= sampleSurfaceMap(colors, state, uv, mat.maps.base, tiles);
+        }
+        if (mask && saturate(color.a) < mat.emissiveAndCutoff.w) continue;
+        if (mat.maps.closure.z <= 0.0f) {
+            if (!units && ptMostClear(mat) > 0.05f) return false;
+            transmission = 0.0f;
+            return true;
         }
         product *= ptFiberThrough(color.rgb, mat.maps.closure.z,
                                   ptShadowRadius(sm, primitive, bary.x, vertices, indices));
@@ -6433,7 +6440,8 @@ kernel void pathtrace_rows_kernel(
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    // Step one float beyond the hole, without skipping nearby blockers.
+                                    sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
                                     continue;
                                 }
                             }
@@ -8071,7 +8079,8 @@ kernel void wf_bounce0(
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
-                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    // Step one float beyond the hole, without skipping nearby blockers.
+                                    sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
                                     continue;
                                 }
                             }
@@ -9746,7 +9755,8 @@ kernel void wf_shadow(
                         continue;
                     }
                     if (sAlpha < sMat.emissiveAndCutoff.w) {
-                        sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                        // Step one float beyond the hole, without skipping nearby blockers.
+                        sRay.min_distance = as_type<float>(as_type<uint>(sHit.distance) + 1u);
                         continue;
                     }
                 }
