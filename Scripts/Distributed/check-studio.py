@@ -16,6 +16,9 @@ sys.path.insert(0, str(root / "Workers" / "Metal"))
 from proof import worker, check
 
 cli, operator, src = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
+uhd = "--uhd" in sys.argv
+if uhd:
+    check("--rtx" in sys.argv and "--mixed" not in sys.argv, "Use --uhd with a single RTX worker")
 check(cli.parent.name == "Debug", "Use Debug products with isolated test support")
 check(src.name == "job.json" and json.loads(src.read_bytes())["package"] == "Source.macpoly", "Use ProofScene")
 
@@ -109,7 +112,8 @@ with tempfile.TemporaryDirectory(dir=root / ".build") as temp, ExitStack() as st
         folder.mkdir()
         shutil.copyfile(src, folder / "job.json")
         shutil.copytree(src.parent / "Source.macpoly", folder / "Source.macpoly")
-        subprocess.run([operator.with_name("panel"), folder / "job.json", *ids], check=True, timeout=100, env=env)
+        subprocess.run([operator.with_name("panel"), folder / "job.json", *ids], check=True,
+                       timeout=260 if uhd else 100, env=env)
         reference = {k: v for k, v in snapshots(folder / "Proof").items() if k.endswith(".png")}
         check(reference, "The panel did not publish the fixture")
     if "--ui" in sys.argv:
@@ -136,6 +140,14 @@ with tempfile.TemporaryDirectory(dir=root / ".build") as temp, ExitStack() as st
         original = snapshots(package)
         check(call("render_workers", dict(action="list"))["workers"] == peers, "Worker mismatch")
         args = dict(action="check", path=str(job), workerIDs=ids, backend=backend, mode="single" if len(ids) == 1 else "pool")
+        if uhd:
+            below = json.loads(job.read_bytes())
+            check((below["width"], below["height"], below["tracing"]["samplesPerPixel"]) == (3840, 2160, 4),
+                  "Expected the four-sample UHD fixture")
+            below["tracing"]["samplesPerPixel"] = 3
+            refused = folder / "below-minimum.json"
+            refused.write_text(json.dumps(below))
+            call("render_dispatch", dict(args, path=str(refused)), "UNSUPPORTED_FEATURE")
         call("render_dispatch", dict(args, backend="cudaOptix" if backend == "metal" else "metal"), "UNSUPPORTED_FEATURE")
         call("render_dispatch", dict(args, includeLocal=True), "INVALID_REQUEST")
         if call == script:
@@ -165,7 +177,7 @@ with tempfile.TemporaryDirectory(dir=root / ".build") as temp, ExitStack() as st
         cancelled = call("render_jobs", dict(status, action="cancel"))
         check(cancelled["state"] == "cancelled", str(cancelled))
         call("render_jobs", dict(status, action="resume"))
-        for _ in range(180):
+        for _ in range(960 if uhd else 180):
             current = call("render_jobs", status)
             if current["state"] not in ("queued", "running"):
                 break

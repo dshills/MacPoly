@@ -16,5 +16,9 @@ swiftc -parse-as-library "${flags[@]}" Scripts/Distributed/StudioOperator.swift 
 { echo 'import SwiftUI'; sed -n '/^struct StudioHint: View {/,/^}/p' Sources/MacPoly/StudioChrome.swift; } > "$testdir/StudioHint.swift"
 swiftc -parse-as-library "${flags[@]}" -D DISTRIBUTED_PANEL_TEST Sources/MacPoly/DistributedPanel.swift \
        "$testdir/StudioHint.swift" Scripts/Distributed/PanelTest.swift -o "$testdir/panel"
-job="$("$testdir/fixture" "$testdir" 2 192 128 1)"
+settings=(192 128 1)
+for option in "${@:2}"; do
+    if [[ "$option" == --uhd ]]; then settings=(3840 2160 4); fi
+done
+job="$("$testdir/fixture" "$testdir" 2 "${settings[@]}")"
 python3 -B Scripts/Distributed/check-studio.py "$products/macpoly" "$testdir/operator" "$job" --panel "${@:2}"

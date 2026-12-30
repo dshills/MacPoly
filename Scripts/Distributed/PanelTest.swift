@@ -69,7 +69,9 @@ struct PanelTest {
         await click("check")
         await wait("job selection") { chosen }
         await click("submit")
-        await wait("publication", seconds: 60) {
+        let job = try? JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any]
+        let largeFrame = (job?["width"] as? Int ?? 0) >= 3840
+        await wait("publication", seconds: largeFrame ? 240 : 60) {
             FileManager.default.fileExists(atPath: path.deletingLastPathComponent().appendingPathComponent("Proof/delivery.json").path)
         }
         print("SwiftUI submitted and published the reviewed fixture.")
