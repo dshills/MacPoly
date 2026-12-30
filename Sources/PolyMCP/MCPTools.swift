@@ -5326,6 +5326,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let options = PackageWriteOptions(
             isSaveCopy: saveCopy,
+            sourcePackageURL: existingURL,
             includeSavedAtTimestamp: true
         )
         let result = try PackageWriter().write(snapshot: snapshot, to: destinationURL, options: options)
