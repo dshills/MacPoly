@@ -226,19 +226,20 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
 
     public func beginSave() async throws -> MCPSaveContext {
         let owner = history
+        let order = owner.beginSave()
         return MCPSaveContext(snapshot: owner.committedSnapshot, source: fileURL) { [weak self] result in
-            await self?.completeSave(result, owner: owner)
+            await self?.completeSave(result, owner: owner, order: order)
         }
     }
 
-    private func completeSave(_ result: PackageWriteResult, owner: TransactionHistory) {
-        guard history === owner else { return }
-        recordSave(result)
+    private func completeSave(_ result: PackageWriteResult, owner: TransactionHistory, order: UInt64) {
+        guard history === owner, owner.committedSnapshot.documentID == result.documentID,
+              owner.markSaved(revision: result.writtenRevision, newGeneration: result.generation,
+                              packageURL: result.url, request: order) else { return }
+        fileURL = result.url
     }
 
     public func recordSave(_ result: PackageWriteResult) {
-        guard history.committedSnapshot.documentID == result.documentID else { return }
-        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: result.url)
-        fileURL = result.url
+        completeSave(result, owner: history, order: history.beginSave())
     }
 }

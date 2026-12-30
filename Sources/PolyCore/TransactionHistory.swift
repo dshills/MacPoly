@@ -289,14 +289,29 @@ public final class TransactionHistory: @unchecked Sendable {
         currentSelection.dropHiddenComponents(in: currentSnapshot)
     }
 
+    private var nextSave = UInt64(0)
+    private var lastCompletedSave = UInt64(0)
+
+    /// Save As and Undo can reuse or lower a revision number. Order writes by
+    /// when they began, and let a later *successful* save supersede earlier ones.
+    public func beginSave() -> UInt64 {
+        nextSave += 1
+        return nextSave
+    }
+
     /// Marks the given saved revision as persisted (`DOC-03`: only marks written revision saved).
-    public func markSaved(revision: UInt64, newGeneration: UInt64? = nil, packageURL: URL? = nil) {
+    @discardableResult
+    public func markSaved(revision: UInt64, newGeneration: UInt64? = nil, packageURL: URL? = nil,
+                          request: UInt64? = nil) -> Bool {
+        let order = request ?? beginSave()
+        guard order > lastCompletedSave, order <= nextSave else { return false }
+        lastCompletedSave = order
         savedRevision = revision
         if let gen = newGeneration { currentSnapshot.generation = gen }
         if let packageURL { currentSnapshot.relocatePackage(to: packageURL) }
         // The preview is excluded from a save, but later Apply or Cancel must
         // retain the new file location and generation.
-        guard let session = previewSession else { return }
+        guard let session = previewSession else { return true }
         let outcome = session.latestOutcome.map { old in
             var next = old.snapshot
             next.generation = currentSnapshot.generation
@@ -311,6 +326,7 @@ public final class TransactionHistory: @unchecked Sendable {
         previewSession = PreviewSession(label: session.label, baseRevision: session.baseRevision,
                                         baseSnapshot: currentSnapshot, baseSelection: session.baseSelection,
                                         latestOutcome: outcome)
+        return true
     }
 
     // MARK: - Direct Committed Edits

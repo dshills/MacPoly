@@ -1044,6 +1044,32 @@ final class PolyMCPTests: XCTestCase {
         }
     }
 
+    func testLateSaveAsCannotRollBackANewerCompletedSave() async throws {
+        let root = try makeTempDir()
+        let scene = DocumentSnapshot.makeDefault()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let first = try await host.beginSave()
+        let id = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        _ = try await host.applyCommand(.renameObject(objectID: id, newName: "Later"))
+        let second = try await host.beginSave()
+        let a = try PackageWriter().write(snapshot: first.snapshot, to: root.appending(path: "A.macpoly"))
+        let b = try PackageWriter().write(snapshot: second.snapshot, to: root.appending(path: "B.macpoly"))
+        await second.didSave(b)
+        await first.didSave(a)
+        let active = await host.readFileURL()
+        let undo = await host.readHistorySummary()
+        XCTAssertEqual(active?.path, b.url.path)
+        XCTAssertFalse(undo.isDirty)
+
+        // Undo makes an older revision current. Its subsequent save still wins.
+        _ = try await host.undo()
+        let third = try await host.beginSave()
+        let c = try PackageWriter().write(snapshot: third.snapshot, to: root.appending(path: "C.macpoly"))
+        await third.didSave(c)
+        let destination = await host.readFileURL()
+        XCTAssertEqual(destination?.path, c.url.path)
+    }
+
     func testSaveCompletionCannotAdoptAReplacementWithTheSameID() async throws {
         let root = try makeTempDir()
         let scene = DocumentSnapshot.makeDefault()

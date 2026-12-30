@@ -509,12 +509,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let owner = try project()
         let editor = owner.editorState
         let snapshot = editor.committedSnapshot
+        let order = editor.history.beginSave()
         session.didRead(snapshot)
         return MCPSaveContext(snapshot: snapshot, source: owner.fileURL) { @MainActor [weak owner, weak editor] result in
             guard let owner, let editor, owner.editorState === editor,
                   editor.committedSnapshot.documentID == result.documentID,
                   NSDocumentController.shared.documents.contains(where: { $0 === owner }) else { return }
-            owner.recordMCPSave(result)
+            owner.recordMCPSave(result, request: order)
         }
     }
 

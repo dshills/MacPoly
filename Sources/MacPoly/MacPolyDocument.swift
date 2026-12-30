@@ -201,6 +201,7 @@ public final class MacPolyDocument: NSDocument {
 
     private struct WriteSnapshotPayload: Sendable {
         let recoverySessionID: DocumentID
+        let saveRequest: UInt64
         let hadPreview: Bool
         let committed: DocumentSnapshot
         let source: URL?
@@ -233,6 +234,7 @@ public final class MacPolyDocument: NSDocument {
             let expId: FileIdentity? = (isSaveCopy || isSaveAs) ? nil : self.saveState.lastSavedFileIdentity
             return WriteSnapshotPayload(
                 recoverySessionID: self.recoverySession.id,
+                saveRequest: self.editorState.history.beginSave(),
                 hadPreview: self.editorState.hasActivePreview,
                 committed: committed,
                 source: self.fileURL ?? committed.packageURL,
@@ -268,8 +270,9 @@ public final class MacPolyDocument: NSDocument {
                 // A replacement history can have the same revision as this outstanding save.
                 guard self.recoverySession.id == payload.recoverySessionID else { return }
                 if !isSaveCopy {
+                    guard self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation,
+                                                            packageURL: payload.destination, request: payload.saveRequest) else { return }
                     self.saveState.recordSaveCompletion(result)
-                    self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: payload.destination)
                     self.editorState.wasMigratedFromVersion = nil
                     self.recordSaveForRecovery(result)
                     if !self.saveState.isDirty { self.updateChangeCount(.changeCleared) }
@@ -661,9 +664,10 @@ public final class MacPolyDocument: NSDocument {
     }
 
     /// Adopts a package that an MCP client wrote for this document, as if the user had saved it.
-    func recordMCPSave(_ result: PackageWriteResult) {
+    func recordMCPSave(_ result: PackageWriteResult, request: UInt64? = nil) {
+        guard editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation,
+                                            packageURL: result.url, request: request) else { return }
         saveState.recordSaveCompletion(result)
-        editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: result.url)
         editorState.wasMigratedFromVersion = nil
         recordSaveForRecovery(result)
         fileURL = result.url
