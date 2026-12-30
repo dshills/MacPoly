@@ -64,14 +64,19 @@ __device__ float3 unproject(float x, float y, float z) {
              m[1]*x + m[5]*y + m[9]*z + m[13],
              m[2]*x + m[6]*y + m[10]*z + m[14]};
     float w = m[3]*x + m[7]*y + m[11]*z + m[15];
-    return p / (fabsf(w) > 1.e-6f ? w : 1.f);
+    // Metal multiplies by the reciprocal of the shared denominator. The
+    // rounding order matters at a silhouette, even at constant sample index.
+    return p * __frcp_rn(fabsf(w) > 1.e-6f ? w : 1.f);
 }
-__device__ float3 camera(unsigned x, unsigned y, float2 offset) {
-    float nx = 2.f*((float(x)+offset.x)/params.width) - 1.f;
-    float ny = 1.f - 2.f*((float(y)+offset.y)/params.height);
+__device__ float3 camera(unsigned x, unsigned y, float2 offset, float dx = 0, float dy = 0) {
+    float nx = 2.f*((float(x)+offset.x)*__frcp_rn(float(params.width))) - 1.f;
+    float ny = 1.f - 2.f*((float(y)+offset.y)*__frcp_rn(float(params.height)));
+    nx += dx;
+    ny += dy;
     float3 v = unproject(nx, ny, 1.f) - unproject(nx, ny, 0.f);
     float d = dot(v, v);
-    return d > 1.e-12f && isfinite(d) ? v * __fdiv_rn(1.f, __fsqrt_rn(d)) : float3{0,0,-1};
+    // Round the reciprocal square root once, as in Metal precise::rsqrt.
+    return d > 1.e-12f && isfinite(d) ? v * float(1.0 / sqrt(double(d))) : float3{0,0,-1};
 }
 
 // Bilinear filtering at texel centers. Color maps repeat on both axes,
@@ -115,7 +120,7 @@ __device__ float3 dome(float3 d) {
 }
 
 struct Hit {
-    bool found, exterior;
+    bool found, exterior, identify;
     unsigned instance, primitive;
     float2 bary;
     float distance;
@@ -126,14 +131,15 @@ __device__ Hit& payload() {
     return *reinterpret_cast<Hit*>(p);
 }
 
-// Both kinds of trace originate in raygen. For opaque shadows assume a hit
+// All traces originate in raygen. For opaque shadows assume a hit
 // unless the miss program clears the flag; no shading program runs on a blocker.
 __device__ __forceinline__ bool trace(Hit& hit, float3 origin, float3 direction,
-                                      float nearT, float farT, bool shadow) {
+                                      float nearT, float farT, bool shadow, bool identify = false) {
     auto pointer = reinterpret_cast<unsigned long long>(&hit);
     unsigned lo = unsigned(pointer), hi = unsigned(pointer >> 32);
     unsigned flags = OPTIX_RAY_FLAG_DISABLE_ANYHIT;
     if (shadow) flags |= OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT;
+    hit.identify = identify;
     hit.found = shadow;
     optixTrace(params.world, origin, direction, nearT, farT, 0.f, OptixVisibilityMask(255),
                flags, 0, 1, 0, lo, hi);
@@ -150,6 +156,7 @@ extern "C" __global__ void __closesthit__trace() {
     hit.found = true;
     hit.instance = optixGetInstanceId();
     hit.primitive = optixGetPrimitiveIndex();
+    if (hit.identify) return;
     hit.bary = optixGetTriangleBarycentrics();
     if (params.mode == 2) return;
 
@@ -319,7 +326,8 @@ __device__ float4 diagnostic(float3 direction) {
     return rgba(hit.normal, 1.f);
 }
 
-__device__ float4 beauty(float3 direction, unsigned rng) {
+__device__ float4 beauty(float3 direction, unsigned rng, uint2& primary) {
+    primary = {~0u, ~0u};
     float3 origin = params.eye, weight{1,1,1}, radiance{};
     for (unsigned bounce = 0; bounce < params.bounces; ++bounce) {
         Hit hit;
@@ -330,6 +338,7 @@ __device__ float4 beauty(float3 direction, unsigned rng) {
             else radiance = params.environment;
             break;
         }
+        if (!bounce) primary = {hit.instance, hit.primitive};
         origin = hit.position + hit.geometric * fmaxf(epsilon, hit.distance*1.e-4f);
         if (hit.exterior) direct(hit, -direction, origin, weight, bounce, rng, radiance);
         if (bounce+1 == params.bounces || !scatter(hit, bounce, rng, direction, weight)) break;
@@ -339,6 +348,33 @@ __device__ float4 beauty(float3 direction, unsigned rng) {
     float high = peak(radiance);
     if (high > 25.f) radiance = radiance * (25.f/high);
     return rgba(radiance, 1.f);
+}
+
+// The Float32 raster addition and reciprocal multiply can each round by
+// half a unit at one. In NDC the resulting uncertainty is twice FLT_EPSILON.
+// Probe that tiny footprint for competing opaque surfaces. A ray exactly
+// on a shared edge can legitimately resolve to either primitive across GPUs.
+// Keep half the weight at the center, and one eighth at each corner. Reuse
+// the center for the same primitive or a miss so alpha and silhouettes stay
+// center-sampled. Every candidate uses the same absolute path RNG address.
+__device__ float4 cameraSample(unsigned x, unsigned y, float2 offset, unsigned rng) {
+    uint2 primary;
+    float4 center = beauty(camera(x, y, offset), rng, primary);
+    if (primary.x == ~0u) return center;
+
+    float3 color = rgb(center);
+    constexpr float extent = 0x1p-22f;
+    for (unsigned corner = 0; corner < 4; ++corner) {
+        float3 ray = camera(x, y, offset, (corner & 1) ? extent : -extent,
+                            (corner & 2) ? extent : -extent);
+        Hit probe;
+        if (!trace(probe, params.eye, ray, params.nearClip, params.farClip, false, true)
+            || (probe.instance == primary.x && probe.primitive == primary.y)) continue;
+        uint2 unused;
+        float4 other = beauty(ray, rng, unused);
+        color = color + (rgb(other) - rgb(center)) * .125f;
+    }
+    return rgba(color, center.w);
 }
 } // namespace
 
@@ -354,7 +390,7 @@ extern "C" __global__ void __raygen__trace() {
     float4 block{};
     for (unsigned i = 0; i < params.sampleCount; ++i) {
         unsigned s = params.sampleStart + i;
-        float4 value = beauty(camera(x, y, jitter(x, y, s)), initialState(x, y, s));
+        float4 value = cameraSample(x, y, jitter(x, y, s), initialState(x, y, s));
         block = i == 0 ? value : blend(block, value, 1.f/float(i+1));
     }
     if (params.sampleStart) {

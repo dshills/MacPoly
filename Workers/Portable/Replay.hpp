@@ -61,7 +61,7 @@ inline void qualify() {
     const double rms = std::sqrt(error / energy);
     std::cerr << "M1 chart relative RMS=" << rms << " max alpha delta=" << alpha << '\n';
     require(rms <= .005 && alpha <= .001, "GPU failed the M1 chart comparison");
-    std::cout << R"({"backend":"cudaOptix","profile":"surface-1","enabled":true,"qualified":true})" << '\n';
+    std::cout << R"({"backend":"cudaOptix","profile":"surface-1","enabled":true,"qualified":true,"tracerRevision":2})" << '\n';
 }
 
 inline void replay(const char* folder, const char* output, unsigned mode) {

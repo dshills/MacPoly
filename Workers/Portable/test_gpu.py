@@ -72,6 +72,48 @@ def check_srgb(film, pixels):
                 raise RuntimeError(f"Albedo ({x},{y}) channel {channel}: {actual} != {expected}")
 
 
+def check_shared_edge(scene):
+    """Place two opaque cards at the same depth, meeting at a sample center."""
+    source = scene / "scene.json"
+    data = json.loads(source.read_bytes())  # square from srgb_ramp, scale 2 at z=-2
+    data.update(samples=1, bounces=1)
+    x, y = 31, 32
+    # Reproduce the first R2 horizontal jitter in binary32.
+    def f32(value):
+        return struct.unpack("<f", struct.pack("<f", value))[0]
+
+    state = (x * 1973 + y * 9277 + 0x9e3779b9 * 26699 + 911) & 0xffffffff
+    a = (state * 747796405 + 2891336453) & 0xffffffff
+    b = (((a >> ((a >> 28) + 4)) ^ a) * 277803737) & 0xffffffff
+    shift = (((b >> 22) ^ b) & 65535) / 65536
+    jitter = f32(shift + f32(.7548776662466927)) % 1
+    edge = f32(x + jitter) / 32 - 1
+    transform = data["instances"][0]["transform"]
+    transform[0] = .5
+    red, blue = dict(color=[1, 0, 0]), dict(color=[0, 0, 1])
+
+    def pair(name, split, colors):
+        data["materials"] = colors
+        data["instances"] = [dict(mesh=0, material=i, transform=transform[:12] + [split + i - .5, 0, -2, 1])
+                             for i in range(2)]
+        source.write_text(json.dumps(data, sort_keys=True, separators=(",", ":")))
+        film = replay(name)
+        return struct.unpack_from("<4f", film, 16 * (64 * y + x))
+
+    left = pair("red", edge, [red, red])
+    right = pair("blue", edge, [blue, blue])
+    middle = pair("edge", edge, [red, blue])
+    share = (middle[0] - right[0]) / (left[0] - right[0])
+    if middle[3] != 1 or min(abs(share - .25), abs(share - .75)) > 1e-4:
+        raise RuntimeError(f"Edge has incorrect coverage or lost one side: {middle}, red share {share}")
+    # Well outside the Float32 interval, only the center's material contributes.
+    for sign, expected in [(1, left), (-1, right)]:
+        actual = pair(f"offset{sign}", edge + sign * 1e-4, [red, blue])
+        if any(abs(v - e) > 1e-5 for v, e in zip(actual, expected)):
+            raise RuntimeError(f"Unexpected filtering away from the edge: {actual} vs {expected}")
+
+
+
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     scene = root / "fixture"
@@ -105,3 +147,5 @@ with tempfile.TemporaryDirectory() as temp:
     pixels = srgb_ramp(scene)
     check_srgb(replay("ramp", mode="albedo"), pixels)
     print("PASS: 256 sRGB levels, 12-bit linear texels, bilinear filtering and repeat")
+    check_shared_edge(scene)
+    print("PASS: opaque shared edge and off-edge material isolation")
