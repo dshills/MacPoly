@@ -17,6 +17,8 @@ public struct ObjectClip: Sendable {
     struct Contents: Sendable {
         let scene: DocumentSnapshot
         let worlds: [ObjectID: simd_double4x4]
+        /// A single matrix cannot describe the parent space of these animated roots over time.
+        let movingParents: Set<ObjectID>
         /// Drivers that read something outside of the copy.
         let looseDrivers: Int
     }
@@ -170,7 +172,49 @@ public extension DocumentSnapshot {
             kept.action = action
             clip.clips[id] = kept
         }
-        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }), looseDrivers: loose)
+        // An authored rest key is common on a rig that owns a baked emitter.
+        // A lone key equal to the base transform with no modifiers is stationary.
+        func changesPlacement(_ item: SceneObject) -> Bool {
+            let id = item.id
+            if propertyAnimation?.drivers.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true { return true }
+            for curve in propertyAnimation?.curves ?? [] where curve.target.owner == id.rawValue && curve.target.channel.isPlace {
+                guard curve.keys.count == 1, let key = curve.keys.first, curve.channel?.modifiers.isEmpty != false,
+                      let rest = try? curve.target.defaultValue(in: self, custom: []), key.value == .scalar(rest) else { return true }
+                for take in clips.values {
+                    if take.action?.layers.contains(where: { layer in layer.strips.contains { $0.clipID == curve.clipID } }) == true { return true }
+                }
+            }
+            for take in clips.values {
+                guard take.actionTargets(in: self).contains(where: { $0.objectID == id && $0.isTransformChannel }) else { continue }
+                if take.action?.layers.isEmpty == false { return true }
+                for track in take.tracks where track.target.objectID == id && track.target.isTransformChannel {
+                    guard track.keyframes.count == 1, let key = track.keyframes.first,
+                          take.action?.channels.first(where: { $0.trackID == track.id })?.modifiers.isEmpty != false else { return true }
+                    switch track.target {
+                    case .objectTranslation: if key.value != .vec3(item.transform.translation) { return true }
+                    case .objectRotation: if key.value != .quat(item.transform.rotation) { return true }
+                    case .objectScale: if key.value != .vec3(item.transform.scale) { return true }
+                    default: return true
+                    }
+                }
+            }
+            return false
+        }
+        var movingParents = Set<ObjectID>()
+        for (id, object) in clip.objects {
+            // An unkeyed root still carries its parent's motion to its descendants.
+            guard let parent = object.parentID, clip.objects[parent] == nil else { continue }
+            var current: ObjectID? = parent, seen = Set<ObjectID>()
+            while let ancestor = current, seen.insert(ancestor).inserted, let item = objects[ancestor] {
+                if changesPlacement(item) || !item.constraints.isEmpty {
+                    movingParents.insert(id)
+                    break
+                }
+                current = item.parentID
+            }
+        }
+        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }),
+                     movingParents: movingParents, looseDrivers: loose)
     }
 
     /// Removes what `copyObjects` copies, and what is animated on it, as one undo step.
@@ -255,7 +299,7 @@ public extension DocumentSnapshot {
 
         let fallback = chosen.flatMap { collections[$0] == nil ? nil : $0 } ?? sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID
         var plainParticles: [String] = []
-        var stepped = Set<ObjectID>()
+        var rebases = [ObjectID: PastedMotion]()
         for id in added {
             guard let original = source.objects[id] else { continue }
             var object = try ns.remap(original)
@@ -282,6 +326,9 @@ public extension DocumentSnapshot {
             } else {
                 if let parent = original.parentID, home, objects[parent] != nil { object.parentID = parent }
                 else {
+                    guard !contents.movingParents.contains(id) else {
+                        throw PolyCoreError.invalidOperation("Copy the animated parent with ‘\(original.name)’ to keep its motion.")
+                    }
                     object.parentID = nil
                     if original.parentID != nil || !home || placementTransform(for: collection) != nil {
                         do {
@@ -291,7 +338,9 @@ public extension DocumentSnapshot {
                     }
                 }
                 object.transform.translation += offset
-                if offset != .zero { stepped.insert(object.id) }
+                if object.transform != original.transform {
+                    rebases[object.id] = PastedMotion(from: original.transform, to: object.transform)
+                }
             }
             next.objects[object.id] = object
             next.objectOrder.append(object.id)
@@ -378,12 +427,12 @@ public extension DocumentSnapshot {
             }
             var moved = try ns.remap(value)
             moved.setBlockHeels(moved.blockHeels ?? [])
-            // What steps aside takes its keys along.
             for t in moved.tracks.indices {
-                guard case .objectTranslation(let id) = moved.tracks[t].target, stepped.contains(id) else { continue }
-                for k in moved.tracks[t].keyframes.indices {
-                    if case .vec3(let place) = moved.tracks[t].keyframes[k].value { moved.tracks[t].keyframes[k].value = .vec3(place + offset) }
-                }
+                let target = moved.tracks[t].target
+                guard target.isTransformChannel, let rebase = rebases[target.objectID] else { continue }
+                let trackID = moved.tracks[t].id
+                let modifiers = moved.action?.channels.first { $0.trackID == trackID }?.modifiers ?? []
+                try rebase.apply(to: &moved.tracks[t], modifiers: modifiers)
             }
             if next.clips[moved.id] != nil {
                 next.clips[moved.id]!.tracks += moved.tracks
@@ -452,6 +501,17 @@ public extension DocumentSnapshot {
                     owners.contains(driver.target.typedOwner) && driver.variables.values.allSatisfy { known?.contains($0.typedOwner) ?? true }
                 },
                 custom: motion.custom.filter { owners.contains($0.path.typedOwner) }))
+            for driver in moved.drivers {
+                let path = driver.target
+                if rebases[ObjectID(path.owner)]?.changes(path.channel) == true {
+                    throw PolyCoreError.invalidOperation("A driver sets this object's placement. Paste in place or include its parent to keep the driven motion.")
+                }
+            }
+            for i in moved.curves.indices {
+                let path = moved.curves[i].target
+                guard path.channel.isPlace, let rebase = rebases[ObjectID(path.owner)] else { continue }
+                try rebase.apply(to: &moved.curves[i])
+            }
             if !twins.isEmpty { moved = moved.following(second) }
             if !moved.isEmpty {
                 var all = next.propertyAnimation ?? PropertyAnimation()
@@ -462,6 +522,7 @@ public extension DocumentSnapshot {
             }
         }
 
+        try PastedMotion.checkLayers(in: next, rebases: rebases)
         try next.validateLibraryClosure()
         try next.validateBoneAttachments()
         var notes: [String] = []
@@ -515,5 +576,147 @@ public extension DocumentSnapshot {
             }
         }
         return found
+    }
+}
+
+/// Root keys are absolute in their original parent space. Map their displacement from rest
+/// into the new parent space. A child that comes with its parent keeps all its local keys.
+private struct PastedMotion {
+    let before, after: SIMD3<Double>
+    let basis: simd_double3x3
+
+    init(from source: Transform, to destination: Transform) {
+        before = source.translation
+        after = destination.translation
+        basis = source.rotation == destination.rotation && source.scale == destination.scale
+            ? matrix_identity_double3x3
+            : destination.matrix.upperLeft3x3 * source.matrix.upperLeft3x3.inverse
+    }
+
+    private var unsupported: PolyCoreError {
+        .invalidOperation("Copy the parent with the animated object to preserve its axes, or keep the same collection transform.")
+    }
+
+    private var translatedOnly: Bool {
+        (0..<3).allSatisfy { simd_distance(basis[$0], matrix_identity_double3x3[$0]) < 1e-12 }
+    }
+
+    func changes(_ channel: AnimatedChannel) -> Bool {
+        switch channel {
+        case .locationX, .locationY, .locationZ:
+            return !translatedOnly || before[channel.component] != after[channel.component]
+        case .scaleX, .scaleY, .scaleZ: return !translatedOnly
+        default: return false
+        }
+    }
+
+    /// A displacement strip adds its keys to the rest position. Shifting the
+    /// same keys for ordinary playback would also shift the displacement.
+    static func checkLayers(in scene: DocumentSnapshot, rebases: [ObjectID: PastedMotion]) throws {
+        guard !rebases.isEmpty else { return }
+        let strips = scene.clips.values.flatMap { $0.action?.layers ?? [] }.flatMap(\.strips).filter { $0.mix != .replace }
+        guard !strips.isEmpty else { return }
+        var shifted = [ClipID: Set<ObjectID>]()
+        for clip in scene.clips.values {
+            for track in clip.tracks {
+                if case .objectTranslation(let id) = track.target, rebases[id] != nil {
+                    shifted[clip.id, default: []].insert(id)
+                }
+            }
+        }
+        for curve in scene.propertyAnimation?.curves ?? [] {
+            let id = ObjectID(curve.target.owner)
+            if rebases[id]?.changes(curve.target.channel) == true {
+                shifted[curve.clipID, default: []].insert(id)
+            }
+        }
+        for strip in strips {
+            guard let ids = shifted[strip.clipID], strip.slot.map({ ids.contains($0.source) }) ?? true else { continue }
+            throw PolyCoreError.invalidOperation("An action layer blends relative motion. Paste in place or include the parent to keep the layer's motion.")
+        }
+    }
+
+    private var unsupportedModifier: PolyCoreError {
+        .invalidOperation("The position modifiers cannot preserve this move on all axes. Paste in place or bake the motion first.")
+    }
+
+    func apply(to track: inout AnimationTrack, modifiers: [ActionModifier]) throws {
+        guard case .objectTranslation = track.target else {
+            guard translatedOnly else { throw unsupported }
+            return
+        }
+        // A vector track has one modifier shared by all three axes. Move the shift
+        // upstream through the modifiers, leaving the shared settings untouched.
+        var shift = after - basis * before
+        for modifier in modifiers.reversed() {
+            switch modifier {
+            case .affine(let scale, let offset):
+                let bias = SIMD3<Double>(repeating: offset)
+                shift += basis * bias - bias
+                if scale == 0 {
+                    guard shift == .zero else { throw unsupportedModifier }
+                } else { shift /= scale }
+            case .wave, .noise:
+                guard translatedOnly else { throw unsupportedModifier }
+            case .limit:
+                guard translatedOnly && shift == .zero else { throw unsupportedModifier }
+            case .stepped: break
+            }
+        }
+        func slope(_ values: [Double]?) -> [Double]? {
+            guard let v = values, v.count == 3 else { return values }
+            let result = basis * SIMD3(v[0], v[1], v[2])
+            return [result.x, result.y, result.z]
+        }
+        for i in track.keyframes.indices {
+            guard case .vec3(let position) = track.keyframes[i].value else { throw unsupported }
+            let value = basis * position + shift
+            guard value.isFinite else { throw unsupported }
+            track.keyframes[i].value = .vec3(value)
+            track.keyframes[i].inTangent = slope(track.keyframes[i].inTangent)
+            track.keyframes[i].outTangent = slope(track.keyframes[i].outTangent)
+        }
+    }
+
+    func apply(to curve: inout PropertyCurve) throws {
+        switch curve.target.channel {
+        case .locationX, .locationY, .locationZ:
+            let axis = curve.target.channel.component
+            // A rotation mixing axes would need new curves on the other axes too.
+            for i in 0..<3 where i != axis {
+                guard abs(basis[axis][i]) < 1e-12, abs(basis[i][axis]) < 1e-12 else { throw unsupported }
+            }
+            let factor = basis[axis][axis]
+            let shift = after[axis] - factor * before[axis]
+            // Conjugate each scalar modifier by the change of coordinates, so
+            // the final sample, including a clamped or constant one, moves once.
+            if var channel = curve.channel {
+                channel.modifiers = channel.modifiers.map { modifier in
+                    switch modifier {
+                    case .affine(let scale, let offset):
+                        return .affine(scale: scale, offset: factor * offset + (1 - scale) * shift)
+                    case .limit(let low, let high):
+                        let a = factor * low + shift, b = factor * high + shift
+                        return .limit(minimum: min(a, b), maximum: max(a, b))
+                    case .wave(let amplitude, let hertz):
+                        return .wave(amplitude: factor * amplitude, hertz: hertz)
+                    case .noise(let amplitude, let hertz, let seed):
+                        return .noise(amplitude: factor * amplitude, hertz: hertz, seed: seed)
+                    case .stepped: return modifier
+                    }
+                }
+                curve.channel = channel
+            }
+            for i in curve.keys.indices {
+                guard case .scalar(let position) = curve.keys[i].value else { throw unsupported }
+                let value = factor * position + shift
+                guard value.isFinite else { throw unsupported }
+                curve.keys[i].value = .scalar(value)
+                curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 * factor }
+                curve.keys[i].outTangent = curve.keys[i].outTangent?.map { $0 * factor }
+            }
+        default:
+            guard translatedOnly else { throw unsupported }
+        }
     }
 }

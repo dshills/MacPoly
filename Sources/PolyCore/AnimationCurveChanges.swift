@@ -705,11 +705,36 @@ private struct EditedCurve {
     var crossesZero: Bool {
         guard target.isScale else { return false }
         let least = Transform.minScaleMagnitude
+        // Playback applies modifiers in order after interpolation. A positive
+        // curve can still become singular, even if both endpoint samples are safe.
+        func safeRange(_ lower: Double, _ upper: Double) -> Bool {
+            guard lower >= least || upper <= -least else { return false }
+            var lo = lower, hi = upper
+            for modifier in channel.modifiers {
+                switch modifier {
+                case .affine(let factor, let offset):
+                    let a = lo * factor + offset, b = hi * factor + offset
+                    lo = min(a, b)
+                    hi = max(a, b)
+                case .limit(let minimum, let maximum):
+                    lo = min(max(lo, minimum), maximum)
+                    hi = min(max(hi, minimum), maximum)
+                case .wave(let amplitude, let hz):
+                    if hz != 0 { lo -= abs(amplitude); hi += abs(amplitude) }
+                case .noise(let amplitude, _, _):
+                    lo -= abs(amplitude)
+                    hi += abs(amplitude)
+                case .stepped: break
+                }
+            }
+            return lo.isFinite && hi.isFinite && (lo >= least || hi <= -least)
+        }
         let handles = Dictionary(channel.handles.map { ($0.keyID, $0) }) { a, _ in a }
         let eases = Dictionary((channel.eases ?? []).map { ($0.keyID, $0.curve) }) { a, _ in a }
         for i in keys.indices {
             let from = keys[i], a = from.value.components
             guard a.allSatisfy({ $0.magnitude >= least }) else { return true }
+            if keys.count == 1 { return !a.allSatisfy { safeRange($0, $0) } }
             guard i + 1 < keys.count else { continue }
             let to = keys[i + 1], b = to.value.components, seconds = TimeClock.ticksToSeconds(to.tick - from.tick)
             for axis in a.indices {
@@ -725,10 +750,36 @@ private struct EditedCurve {
                     low = min(a[axis] + change * range.lowerBound, a[axis] + change * range.upperBound)
                     high = max(a[axis] + change * range.lowerBound, a[axis] + change * range.upperBound)
                 }
-                guard low >= least || high <= -least else { return true }
+                guard safeRange(low, high) else { return true }
             }
         }
         return false
+    }
+}
+
+extension PropertyAnimation {
+    /// Validate authored scalar scale edits after structural validation. Preserve
+    /// unrelated legacy curves so an existing file can still open and be repaired.
+    func validateScaleEdits(since previous: PropertyAnimation?) throws {
+        let old = Dictionary(uniqueKeysWithValues: (previous?.curves ?? []).map { ($0.id, $0) })
+        for curve in curves where CurveTarget.property(curve.target).isScale && old[curve.id] != curve {
+            let edit = EditedCurve(target: .property(curve.target), keys: curve.keys, extrapolation: curve.extrapolation,
+                                   channel: curve.channel ?? ActionChannel(trackID: curve.id))
+            if edit.crossesZero { throw PolyCoreError.scaleCrossesZero(trackID: curve.id) }
+        }
+    }
+}
+
+extension AnimationTrack {
+    /// Direct edits and the curve editor must agree, including a dip between two positive keys.
+    func validateScale(in action: ActionSettings?) throws {
+        guard CurveTarget.track(target).isScale else { return }
+        guard keyframes.allSatisfy({ $0.value.matches(target: target) && $0.value.isFinite && $0.tick.magnitude <= 1 << 60 }) else {
+            throw PolyCoreError.invalidAnimationParameter("Scale keys need three finite values and a valid tick.")
+        }
+        let channel = action?.channels.first { $0.trackID == id } ?? ActionChannel(trackID: id)
+        let curve = EditedCurve(target: .track(target), keys: keyframes, extrapolation: extrapolation, channel: channel)
+        if curve.crossesZero { throw PolyCoreError.scaleCrossesZero(trackID: id) }
     }
 }
 

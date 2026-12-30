@@ -29,7 +29,7 @@ public final class AppRecoveryCoordinator {
     private func showProtection(of documentID: DocumentID) async {
         let warning = await manager.protectionWarning(for: documentID)
         for case let document as MacPolyDocument in NSDocumentController.shared.documents
-        where document.editorState.committedSnapshot.documentID == documentID {
+        where document.recoverySession.id == documentID {
             document.editorState.recoveryProtectionWarning = warning
         }
     }
@@ -46,8 +46,10 @@ public final class MacPolyDocument: NSDocument {
     public private(set) var editorState: DocumentEditorState
     public private(set) var saveState: DocumentSaveState
     private var recoveryTimer: Timer?
-    private var lastCheckpointedRevision: UInt64?
-    private var retiredDocumentIDs: Set<DocumentID> = []
+    private var recoveryOperation: Task<Void, Never>?
+    fileprivate var recoverySession = RecoverySession()
+    private var closed = false
+    private var saveDestination: URL?
 
     public override init() {
         let initial = DocumentSnapshot.makeDefault(name: "Untitled").asNewScene()
@@ -175,6 +177,8 @@ public final class MacPolyDocument: NSDocument {
                     self.editorState.resume(view)
                 } else { self.editorState.adoptOpeningView() }
             }
+            // Only a successful reload supersedes the previous edit history.
+            self.beginRecoveryHistory(retirePrevious: true)
             self.replaceEditorState(
                 // Characters imported before 2026-12-25 left their skeleton behind when they were moved.
                 with: loadResult.snapshot.carryingFigures(),
@@ -196,8 +200,11 @@ public final class MacPolyDocument: NSDocument {
     // MARK: - Durable Atomic Writing (DOC-03)
 
     private struct WriteSnapshotPayload: Sendable {
+        let recoverySessionID: DocumentID
         let hadPreview: Bool
         let committed: DocumentSnapshot
+        let source: URL?
+        let destination: URL
         let requiresRepair: Bool
         let expectedGeneration: UInt64?
         let expectedFileIdentity: FileIdentity?
@@ -225,8 +232,11 @@ public final class MacPolyDocument: NSDocument {
                 : self.saveState.lastSavedGeneration
             let expId: FileIdentity? = (isSaveCopy || isSaveAs) ? nil : self.saveState.lastSavedFileIdentity
             return WriteSnapshotPayload(
+                recoverySessionID: self.recoverySession.id,
                 hadPreview: self.editorState.hasActivePreview,
                 committed: committed,
+                source: self.fileURL ?? committed.packageURL,
+                destination: self.saveDestination ?? url,
                 requiresRepair: self.editorState.requiresRepair,
                 expectedGeneration: expGen,
                 expectedFileIdentity: expId,
@@ -243,6 +253,8 @@ public final class MacPolyDocument: NSDocument {
 
         let options = PackageWriteOptions(
             isSaveCopy: isSaveCopy,
+            sourcePackageURL: payload.source,
+            finalPackageURL: payload.destination,
             expectedGeneration: payload.expectedGeneration,
             expectedFileIdentity: payload.expectedFileIdentity,
             previewPNGData: payload.previewPNGData,
@@ -253,12 +265,14 @@ public final class MacPolyDocument: NSDocument {
         do {
             let result = try writer.write(snapshot: payload.committed, to: url, options: options)
             try runOnMainActorSync {
+                // A replacement history can have the same revision as this outstanding save.
+                guard self.recoverySession.id == payload.recoverySessionID else { return }
                 if !isSaveCopy {
                     self.saveState.recordSaveCompletion(result)
-                    self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+                    self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: payload.destination)
                     self.editorState.wasMigratedFromVersion = nil
                     self.recordSaveForRecovery(result)
-                    self.updateChangeCount(.changeCleared)
+                    if !self.saveState.isDirty { self.updateChangeCount(.changeCleared) }
                     self.syncWindowDirtyState()
                 }
                 if payload.hadPreview {
@@ -279,7 +293,10 @@ public final class MacPolyDocument: NSDocument {
     /// Tells the Library about a finished save. Only here is the final place of the file known.
     public override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                               completionHandler: @escaping ((any Error)?) -> Void) {
+        // AppKit may write to a replacement directory before publishing the package.
+        saveDestination = url
         super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            self?.saveDestination = nil
             completionHandler(error)
             guard error == nil, saveOperation != .autosaveElsewhereOperation, let self else { return }
             AssetShelf.shared.projectWasSaved(url, hasAssets: !editorState.committedSnapshot.assets.isEmpty)
@@ -305,6 +322,7 @@ public final class MacPolyDocument: NSDocument {
         let committed = editorState.committedSnapshot
         let options = PackageWriteOptions(
             isSaveCopy: true,
+            sourcePackageURL: fileURL,
             previewPNGData: renderOptionalPreviewPNG(for: committed),
             includeSavedAtTimestamp: true
         )
@@ -503,47 +521,62 @@ public final class MacPolyDocument: NSDocument {
     public override func close() {
         LastViews.remember(self)
         editorState.closeEvaluation()
-        recoveryTimer?.invalidate()
-        recoveryTimer = nil
-
-        let docID = editorState.committedSnapshot.documentID
-        if !retiredDocumentIDs.contains(docID) {
-            retiredDocumentIDs.insert(docID)
-            let manager = AppRecoveryCoordinator.shared.manager
-            Task {
-                try? await manager.retireCheckpoints(for: docID)
-            }
+        if !closed {
+            closed = true
+            beginRecoveryHistory(retirePrevious: true)
         }
         super.close()
     }
 
     // MARK: - Recovery Checkpointing (DOC-04)
 
-    public func triggerImmediateRecoveryCheckpointIfDirty() {
-        guard editorState.isDirty else { return }
-        let snap = editorState.committedSnapshot
-        guard lastCheckpointedRevision != snap.revision else { return }
-        lastCheckpointedRevision = snap.revision
-        let isUntitled = (fileURL == nil)
+    /// Submit checkpoints, saves and retirement in editor order. The recovery
+    /// actor still coalesces writes and performs the actual disk I/O separately.
+    private func submitRecovery(_ operation: @escaping @Sendable (RecoveryManager) async -> Void) {
         let manager = AppRecoveryCoordinator.shared.manager
-        Task {
+        let previous = recoveryOperation
+        recoveryOperation = Task {
+            await previous?.value
+            await operation(manager)
+        }
+    }
+
+    private func beginRecoveryHistory(retirePrevious: Bool) {
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+        let previous = recoverySession.beginNewHistory()
+        if retirePrevious, let previous {
+            submitRecovery { manager in try? await manager.retireCheckpoints(for: previous) }
+        }
+    }
+
+    public func triggerImmediateRecoveryCheckpointIfDirty() {
+        guard !closed, editorState.isDirty,
+              let snap = recoverySession.requestCheckpoint(editorState.committedSnapshot) else { return }
+        let isUntitled = (fileURL == nil)
+        submitRecovery { manager in
             await manager.scheduleCheckpoint(for: snap, isUntitled: isUntitled)
         }
     }
 
     private func recordSaveForRecovery(_ result: PackageWriteResult) {
-        let documentID = editorState.committedSnapshot.documentID
-        let manager = AppRecoveryCoordinator.shared.manager
-        Task { await manager.recordSave(of: documentID, revision: result.writtenRevision) }
+        let id = recoverySession.id
+        let written = result.writtenRevision
+        let current = recoverySession.recordSave(writtenRevision: written, currentRevision: editorState.committedSnapshot.revision)
+        submitRecovery { manager in
+            await manager.recordSave(of: id, revision: written, isCurrentRevision: current)
+        }
     }
 
     private func scheduleRecoveryCheckpointSoon() {
-        guard recoveryTimer == nil else { return }
+        guard !closed, recoveryTimer == nil else { return }
+        let sessionID = recoverySession.id
         // Schedule within 30s of the first unprotected commit (using 10s so it's reliably well inside 30s).
         recoveryTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.recoveryTimer = nil
-                self?.triggerImmediateRecoveryCheckpointIfDirty()
+                guard let self, self.recoverySession.id == sessionID else { return }
+                self.recoveryTimer = nil
+                self.triggerImmediateRecoveryCheckpointIfDirty()
             }
         }
     }
@@ -605,7 +638,7 @@ public final class MacPolyDocument: NSDocument {
     ) {
         // This cannot be undone, so leave unsaved work where recovery can find it.
         triggerImmediateRecoveryCheckpointIfDirty()
-        lastCheckpointedRevision = nil
+        beginRecoveryHistory(retirePrevious: !editorState.isDirty)
         undoManager?.removeAllActions()
         replaceEditorState(
             with: snapshot,
@@ -630,7 +663,7 @@ public final class MacPolyDocument: NSDocument {
     /// Adopts a package that an MCP client wrote for this document, as if the user had saved it.
     func recordMCPSave(_ result: PackageWriteResult) {
         saveState.recordSaveCompletion(result)
-        editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+        editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: result.url)
         editorState.wasMigratedFromVersion = nil
         recordSaveForRecovery(result)
         fileURL = result.url

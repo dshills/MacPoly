@@ -61,3 +61,119 @@ final class LibraryArchiveTests: XCTestCase {
         }
     }
 }
+
+extension LibraryArchiveTests {
+    func testClosingEitherVariantOnlyRetiresItsOwnCheckpoint() async throws {
+        let root = try temp()
+        let writer = PackageWriter(), reader = PackageReader()
+        let a = root.appending(path: "A.macpoly"), b = root.appending(path: "B.macpoly")
+        _ = try writer.write(snapshot: .makeDefault(), to: a)
+        let first = try reader.read(at: a).snapshot
+        _ = try writer.write(snapshot: first, to: b)
+        let second = try reader.read(at: b).snapshot
+        XCTAssertEqual(first.documentID, second.documentID)
+        for order in [[first, second], [second, first]] {
+            let left = RecoverySession(), right = RecoverySession()
+            let manager = RecoveryManager(baseDirectory: root.appending(path: UUID().uuidString))
+            var edited = order[1]
+            edited.revision += 1
+            edited.name = "Still open"
+            _ = try await manager.writeCheckpoint(for: left.checkpoint(order[0]))
+            _ = try await manager.writeCheckpoint(for: right.checkpoint(edited))
+            try await manager.retireCheckpoints(for: left.id)
+            let records = try await manager.discoverRecoverableDocuments()
+            XCTAssertEqual(records.map(\.documentID), [right.id])
+            let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(records.first))
+            XCTAssertEqual(recovered.snapshot.name, edited.name)
+            XCTAssertEqual(recovered.snapshot.objectOrder, edited.objectOrder)
+            XCTAssertEqual(edited.documentID, first.documentID)
+        }
+    }
+
+    func testUntitledSequenceKeepsImportedMediaOnFirstSave() throws {
+        let root = try temp()
+        let source = root.appending(path: "Source", directoryHint: .isDirectory)
+        let shot = root.appending(path: "Shot", directoryHint: .isDirectory)
+        for directory in [source, shot] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let asset = SequenceAsset("take.wav", kind: .sound)
+        let strip = SequenceStrip("Dialogue", source: .asset(asset.id), start: 0, duration: 3)
+        let imported = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(30),
+            root: SequenceEdit(name: "Cut", duration: 3, strips: [strip]), assets: [asset])
+        // The sheet previews relative to its working directory before Apply.
+        let working = URL(fileURLWithPath: root.path, isDirectory: false)
+        let preview = try imported.rebased(from: source, to: working)
+        XCTAssertEqual(try preview.assets.first?.url(root: working).path, source.appending(path: "take.wav").path)
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.sequenceTimeline = try preview.rebased(from: working, to: nil)
+        let target = shot.appending(path: "First.macpoly")
+        _ = try PackageWriter().write(snapshot: scene, to: target)
+        let reopened = try PackageReader().read(at: target).snapshot
+        let media = try XCTUnwrap(reopened.sequenceTimeline?.assets.first)
+        XCTAssertEqual(try media.url(root: shot).path, source.appending(path: "take.wav").path)
+    }
+
+    func testMovedShotRetainsLibrariesAndSequenceMediaAcrossSaveCopyUndoAndPreview() async throws {
+        let root = try temp()
+        let versions = root.appending(path: "Versions", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        let writer = PackageWriter(), reader = PackageReader()
+        let source = root.appending(path: "Props.macpoly"), shot = root.appending(path: "Shot.macpoly")
+        _ = try writer.write(snapshot: .makeDefault(), to: source)
+        let base = DocumentSnapshot.makeEmpty()
+        let review = try LibraryReview(url: source, mode: .link, destination: base, shotURL: shot)
+        var scene = try DocumentReducer.apply(command: review.command(), to: base, selection: .init()).get().snapshot
+        let media = root.appending(path: "take.wav")
+        try Data([1]).write(to: media)
+        try Data([2]).write(to: versions.appending(path: "take.wav"))
+        let sound = SequenceAsset("take.wav", kind: .sound)
+        let strip = SequenceStrip("Take", source: .asset(sound.id), start: 0, duration: 3)
+        scene.sequenceTimeline = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(30),
+            root: SequenceEdit(name: "Cut", duration: 3, strips: [strip]),
+            assets: [sound, SequenceAsset(media.path, kind: .sound)])
+        _ = try writer.write(snapshot: scene, to: shot)
+        let first = try reader.read(at: shot).snapshot
+        func check(_ snapshot: DocumentSnapshot, _ location: URL) throws {
+            let library = try LibraryArchive.locate(XCTUnwrap(snapshot.libraryLinks.first), relativeTo: location)
+            XCTAssertEqual(library.standardizedFileURL.path, source.standardizedFileURL.path)
+            let timeline = try XCTUnwrap(snapshot.sequenceTimeline)
+            let file = try timeline.assets[0].url(root: location.deletingLastPathComponent())
+            XCTAssertEqual(try Data(contentsOf: file), Data([1]))
+            XCTAssertEqual(timeline.assets[1].path, media.path)
+        }
+        for copy in [true, false] {
+            let url = versions.appending(path: copy ? "Copy.macpoly" : "Other.macpoly")
+            _ = try writer.write(snapshot: first, to: url, options: .init(isSaveCopy: copy))
+            try check(reader.read(at: url).snapshot, url)
+            try check(first, shot)
+        }
+        // Recovery opens an untitled document without a parent folder.
+        let manager = RecoveryManager(baseDirectory: root.appending(path: "Recovery"))
+        _ = try await manager.writeCheckpoint(for: RecoverySession().checkpoint(first))
+        let records = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(records.first)).snapshot
+        XCTAssertNil(recovered.packageURL)
+        XCTAssertEqual(try LibraryArchive.locate(XCTUnwrap(recovered.libraryLinks.first), relativeTo: nil).path, source.path)
+        try check(recovered, versions.appending(path: "Recovered.macpoly"))
+
+        let history = TransactionHistory(initialSnapshot: first)
+        var cut = try XCTUnwrap(first.sequenceTimeline)
+        cut.root.name = "Recut"
+        XCTAssertTrue(history.commit(command: .setSequenceTimeline(cut)).isCommitted)
+        let target = versions.appending(path: "Final.macpoly")
+        try history.beginPreview(label: "Preview").get()
+        _ = try history.updatePreview(command: .setSequenceTimeline(first.sequenceTimeline)).get()
+        let result = try writer.write(snapshot: history.committedSnapshot, to: target)
+        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: target)
+        try check(history.committedSnapshot, target)
+        try check(history.effectiveSnapshot, target)
+        history.cancelPreview()
+        try check(history.committedSnapshot, target)
+        _ = try history.undo().get()
+        try check(history.committedSnapshot, target)
+        _ = try history.redo().get()
+        try check(history.committedSnapshot, target)
+        XCTAssertFalse(history.isDirty)
+    }
+}

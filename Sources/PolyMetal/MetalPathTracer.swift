@@ -381,6 +381,7 @@ internal struct PTFrameUniforms: Sendable {
     var nightSky = SIMD4<Float>.zero
     /// x = strength of sunbeams in haze.
     var air = SIMD4<Float>.zero
+    var cameraClip: SIMD2<Float>
 }
 
 internal struct PTDenoiseUniforms: Sendable {
@@ -2703,7 +2704,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds),
             rayOriginOffset: SIMD4<Float>(rayOffset, 0),
             nightSky: SIMD4(Float(env.nightLift - 1), 0, 0, 0),
-            air: SIMD4(LightShafts.sun(packet, lights: prepared.lights) == nil ? 0 : Float(env.sunShafts), 0, 0, 0)
+            air: SIMD4(LightShafts.sun(packet, lights: prepared.lights) == nil ? 0 : Float(env.sunShafts), 0, 0, 0),
+            cameraClip: SIMD2(Float(packet.activeCamera.near), Float(packet.activeCamera.far))
         )
     }
 

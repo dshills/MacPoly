@@ -54,8 +54,13 @@ public struct RecoveryDialogView: View {
                         Text("Revision \(item.revision) · Checkpoint #\(item.checkpointSequence) · \(item.timestamp.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
-                        if item.fellBackFromCorruptCheckpoint {
-                            Label("Newest checkpoint was incomplete; fell back to previous verified checkpoint.", systemImage: "checkmark.shield")
+                        if let reason = item.newerCheckpointUnavailable {
+                            Label("A newer checkpoint could not be read. This copy is older.", systemImage: "exclamationmark.triangle")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                                .help(reason)
+                        } else if item.fellBackFromCorruptCheckpoint {
+                            Label("The newest checkpoint was damaged. This copy is older.", systemImage: "checkmark.shield")
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
@@ -69,6 +74,8 @@ public struct RecoveryDialogView: View {
                         if recoverableItems.isEmpty { onDismiss() }
                     }
                     .controlSize(.small)
+                    // Discard retires the entire document, including any unreadable newer copy.
+                    .disabled(item.newerCheckpointUnavailable != nil)
                     .accessibilityIdentifier("macpoly.recovery.discard.\(item.documentName)")
 
                     Button("Open Recovered Copy") {

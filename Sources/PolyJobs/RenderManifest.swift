@@ -256,7 +256,7 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
         return digest.hexText
     }
 
-    /// Computes canonical SHA-256 content hash over frozen `snapshot.semanticHash()`,
+    /// Computes canonical SHA-256 content hash over frozen `snapshot.comparisonHash()`,
     /// camera ID, clip ID, render settings, and frame range (`REND-03`).
     public static func computeContentHash(
         snapshot: DocumentSnapshot,
@@ -284,8 +284,11 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
             hasher.update(data: Data([byte]))
         }
 
-        feedString("macpoly.render.content.v1")
-        feedString(snapshot.semanticHash())
+        // v1 also matched when the earlier picture used glass and the new
+        // one uses a default opaque material, or the renderer ignored clipping.
+        // Retire it even if the current scene has no extended settings.
+        feedString("macpoly.render.content.v2")
+        feedString(snapshot.comparisonHash())
         feedString(cameraID?.uuidString ?? "null")
         feedString(clipID?.uuidString ?? "null")
         feedInt64(Int64(settings.width))
@@ -295,34 +298,11 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
         feedInt64(Int64(startFrame))
         feedInt64(Int64(endFrame))
 
-        // The document hash leaves these out. Frames made before one of them changed must not be mixed with new ones.
-        func feedDouble(_ value: Double) {
-            feedInt64(Int64(bitPattern: (value == 0 ? 0 : value).bitPattern))
-        }
-        let environment = snapshot.environment, look = environment.postProcess, plain = PostProcessSettings()
-        if look.toneMapper != plain.toneMapper || look.colorLook != plain.colorLook || look.anamorphicGlare != plain.anamorphicGlare
-            || look.chromaticAberration != plain.chromaticAberration || look.filmGrain != plain.filmGrain {
-            feedString("look")
-            feedString(look.toneMapper.rawValue)
-            feedString(look.colorLook.rawValue)
-            feedDouble(look.anamorphicGlare)
-            feedDouble(look.chromaticAberration)
-            feedDouble(look.filmGrain)
-        }
-        // Realistic frames had no glow before. An interrupted movie must not go on with a different look.
+        // The caller can override scene glow independently of the saved settings.
+        let look = snapshot.environment.postProcess
         if look.bloomEnabled, look.bloomIntensity > 0 {
             feedString("glow.v1")
             feedBool(settings.realistic?.sceneGlow ?? true)
-            feedDouble(look.bloomThreshold)
-            feedDouble(look.bloomIntensity)
-            feedDouble(look.bloomSpread)
-        }
-        if environment.hdriImageID != nil || environment.hdriVisibleInBackground {
-            feedString("sky")
-            feedString(environment.hdriImageID?.uuidString ?? "null")
-            feedDouble(environment.hdriRotationDegrees)
-            feedDouble(environment.hdriBackgroundBlur)
-            feedBool(environment.hdriVisibleInBackground)
         }
 
         if let revision = CompositedFrameBackend.maskRevision(snapshot.compositeGraph, width: settings.width, height: settings.height) {

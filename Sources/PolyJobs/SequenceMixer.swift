@@ -26,11 +26,48 @@ public final class SequenceMixer {
         let phase: Mapping
     }
 
+    /// Speaker positions for a conventional 5.1 to stereo fold-down. The optional LFE
+    /// effects track stays in the surround master, never in the stereo main channels.
+    private struct Surround {
+        let left, right, center, leftSurround, rightSurround: Int
+
+        static func routing(_ file: AVAudioFile, to outputs: Int) throws -> Self? {
+            let inputs = Int(file.processingFormat.channelCount)
+            guard inputs > 2, inputs > outputs else { return nil }
+            let unsupported = SequenceError("Cannot mix \(file.url.lastPathComponent) from \(inputs) to \(outputs) channels. Supply a stereo mix or retain the source channels.")
+            guard inputs == 6, outputs <= 2,
+                  let layout = file.fileFormat.channelLayout ?? file.processingFormat.channelLayout else { throw unsupported }
+            switch layout.layoutTag {
+            case kAudioChannelLayoutTag_MPEG_5_1_A, kAudioChannelLayoutTag_WAVE_5_1_B:
+                return Self(left: 0, right: 1, center: 2, leftSurround: 4, rightSurround: 5)
+            case kAudioChannelLayoutTag_MPEG_5_1_B, kAudioChannelLayoutTag_MPEG_5_1_E:
+                return Self(left: 0, right: 1, center: 4, leftSurround: 2, rightSurround: 3)
+            case kAudioChannelLayoutTag_MPEG_5_1_C, kAudioChannelLayoutTag_Ogg_5_1:
+                return Self(left: 0, right: 2, center: 1, leftSurround: 3, rightSurround: 4)
+            case kAudioChannelLayoutTag_MPEG_5_1_D:
+                return Self(left: 1, right: 2, center: 0, leftSurround: 3, rightSurround: 4)
+            case kAudioChannelLayoutTag_UseChannelBitmap:
+                // WAV speaker masks for L/R/C/LFE with back or side surrounds.
+                let mask = layout.layout.pointee.mChannelBitmap.rawValue
+                guard mask == 0x3f || mask == 0x60f else { throw unsupported }
+                return Self(left: 0, right: 1, center: 2, leftSurround: 4, rightSurround: 5)
+            default:
+                throw unsupported
+            }
+        }
+
+        // Center and surrounds sit 3 dB below the fronts. Reserve enough headroom
+        // for coincident full-scale samples, before the editor's gain and balance.
+        static let side = Float(0.5).squareRoot()
+        static let headroom = 1 / (1 + 2 * side)
+    }
+
     private struct Sound {
         let file: AVAudioFile
         let range: Range<Int>
         let map: Mapping
         let automation: [Automation]
+        let surround: Surround?
     }
 
     public init(timeline: SequenceTimeline, root: URL, channels: Int = 2) throws {
@@ -84,7 +121,8 @@ public final class SequenceMixer {
                     guard next.scale <= 512, next.scale >= 1e-6 else {
                         throw SequenceError("The combined sound speed exceeds the resampling limits.")
                     }
-                    result.append(Sound(file: file, range: lo..<hi, map: next, automation: gain))
+                    let surround = try Surround.routing(file, to: channels)
+                    result.append(Sound(file: file, range: lo..<hi, map: next, automation: gain, surround: surround))
                 default: break
                 }
             }
@@ -140,7 +178,17 @@ public final class SequenceMixer {
                     let p = planes[channel]
                     return p[index] + mix * (p[next] - p[index])
                 }
-                if channels == 1 && sourceChannels > 1 {
+                if let s = sound.surround {
+                    let center = source(s.center)
+                    let left = (source(s.left) + Surround.side * (center + source(s.leftSurround))) * Surround.headroom
+                    let right = (source(s.right) + Surround.side * (center + source(s.rightSurround))) * Surround.headroom
+                    if channels == 1 {
+                        output[0][i-start] += Float(gain * 0.5) * (left + right)
+                    } else {
+                        output[0][i-start] += left * Float(gain * min(1, 1-pan))
+                        output[1][i-start] += right * Float(gain * min(1, 1+pan))
+                    }
+                } else if channels == 1 && sourceChannels > 1 {
                     output[0][i-start] += Float(gain * 0.5) * (source(0)+source(1))
                 } else {
                     let count = sourceChannels == 1 ? min(2,channels) : min(sourceChannels,channels)

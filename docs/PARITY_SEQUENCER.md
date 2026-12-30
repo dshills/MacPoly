@@ -9,6 +9,8 @@ macpoly sequence Shot.mpsequence --output Delivery --format h264 --json
 macpoly sequence Shot.mpsequence --output Master --format prores
 ```
 
+For a recognized 5.1 recording, stereo preview and export send center dialogue to both speakers and each surround to its own side. Center and surround contributions are 3 dB below the fronts. The mixer reserves headroom before applying strip gain. The low-frequency effects channel remains in the six-channel master. For an unsupported channel reduction, supply a stereo mix or export the original channel count.
+
 Choose a new output directory each time. Publication is atomic. The directory contains a movie, a 48 kHz stereo floating-point WAV and a rebased edit. ProRes includes non-drop timecode. The native mixer supports separate WAV output with up to eight channels. Movies use an explicit sound strip for audio. Pitch follows retiming. The first implementation uses linear resampling, channel balance, and a static strip speed ratio. It does not preserve pitch or extract a movie's soundtrack automatically. The movie encoder uses 8-bit display-referred frames. The editor supports one line per title. Screen drawings composite directly. Project world strokes to a calibrated plate before editing.
 
 ## Timing verification

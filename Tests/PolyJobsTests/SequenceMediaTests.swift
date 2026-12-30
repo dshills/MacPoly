@@ -30,6 +30,79 @@ final class SequenceMediaTests: XCTestCase {
         XCTAssertNotEqual(try proxy.location(for:url,index:0,rate:timeline.rate),old)
     }
 
+    /// One impulse per speaker and a final coincident peak. No playback or external media.
+    private func speakerTimeline(in root: URL, layoutTag: AudioChannelLayoutTag) throws -> SequenceTimeline {
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: layoutTag))
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
+        var settings = format.settings
+        settings[AVLinearPCMIsNonInterleaved] = false
+        let writer = try AVAudioFile(forWriting: root.appendingPathComponent("speakers.wav"), settings: settings,
+                                     commonFormat: .pcmFormatFloat32, interleaved: false)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600))
+        buffer.frameLength = 1600
+        let planes = try XCTUnwrap(buffer.floatChannelData)
+        for c in 0..<Int(format.channelCount) {
+            for i in 0..<1600 { planes[c][i] = i == 600 + c ? 0.5 : 0 }
+            planes[c][606] = 1
+        }
+        try writer.write(from: buffer)
+        writer.close()
+        let asset = SequenceAsset("speakers.wav", kind: .sound)
+        let strip = SequenceStrip("Voices", source: .asset(asset.id), start: 0, duration: 1)
+        return SequenceTimeline(width: 32, height: 32, rate: try RationalRate(30),
+            root: .init(name: "Mix", duration: 1, strips: [strip]), assets: [asset])
+    }
+
+    func testSurroundCenterAndSurroundsReachStereoWAVWithoutClipping() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var timeline = try speakerTimeline(in: root, layoutTag: kAudioChannelLayoutTag_MPEG_5_1_A)
+        let mixer = try SequenceMixer(timeline: timeline, root: root)
+        let url = root.appendingPathComponent("mix.wav")
+        try mixer.write(to: url)
+        let result = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        XCTAssertEqual(result.processingFormat.channelCount, 2)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: result.processingFormat, frameCapacity: 1600))
+        try result.read(into: buffer)
+        XCTAssertEqual(buffer.frameLength, 1600)
+        let planes = try XCTUnwrap(buffer.floatChannelData)
+        let front: Float = 0.20710678
+        let side: Float = 0.14644661
+        let expected: [[Float]] = [[front, 0, side, 0, side, 0, 1], [0, front, side, 0, 0, side, 1]]
+        let preview = try mixer.scrub(frame: 0)
+        for c in 0..<2 {
+            for (i, want) in expected[c].enumerated() {
+                XCTAssertEqual(planes[c][600 + i], want, accuracy: 0.000001)
+                XCTAssertEqual(preview[c][600 + i], want, accuracy: 0.000001)
+            }
+        }
+        let mono = try SequenceMixer(timeline: timeline, root: root, channels: 1)
+        XCTAssertEqual(try mono.samples(start: 602, count: 1)[0][0], side, accuracy: 0.000001)
+        let discrete = try SequenceMixer(timeline: timeline, root: root, channels: 6)
+        let full = try discrete.samples(start: 600, count: 6)
+        for c in 0..<6 {
+            for i in 0..<6 { XCTAssertEqual(full[c][i], i == c ? 0.5 : 0) }
+        }
+        timeline.root.strips[0].pan = 1
+        timeline.root.strips[0].gain = 0.5
+        let balanced = try SequenceMixer(timeline: timeline, root: root).samples(start: 602, count: 1)
+        XCTAssertEqual(balanced[0][0], 0)
+        XCTAssertEqual(balanced[1][0], side / 2, accuracy: 0.000001)
+    }
+
+    func testUnsupportedChannelReductionRefusesInsteadOfDroppingSpeakers() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let timeline = try speakerTimeline(in: root, layoutTag: kAudioChannelLayoutTag_Quadraphonic)
+        XCTAssertThrowsError(try SequenceMixer(timeline: timeline, root: root)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("from 4 to 2 channels"))
+        }
+        let discrete = try SequenceMixer(timeline: timeline, root: root, channels: 4)
+        XCTAssertEqual(try discrete.samples(start: 603, count: 1)[3][0], 0.5)
+    }
+
     func testScrubWaveformAndSixChannelWAV() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:root) }

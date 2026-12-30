@@ -152,6 +152,7 @@ fileprivate enum HistoryDelta: Sendable {
         }
         result.revision = revision
         result.generation = current.generation
+        if let url = current.packageURL, url != result.packageURL { result.relocatePackage(to: url) }
         return result
     }
 }
@@ -289,11 +290,27 @@ public final class TransactionHistory: @unchecked Sendable {
     }
 
     /// Marks the given saved revision as persisted (`DOC-03`: only marks written revision saved).
-    public func markSaved(revision: UInt64, newGeneration: UInt64? = nil) {
+    public func markSaved(revision: UInt64, newGeneration: UInt64? = nil, packageURL: URL? = nil) {
         savedRevision = revision
-        if let gen = newGeneration {
-            currentSnapshot.generation = gen
+        if let gen = newGeneration { currentSnapshot.generation = gen }
+        if let packageURL { currentSnapshot.relocatePackage(to: packageURL) }
+        // The preview is excluded from a save, but later Apply or Cancel must
+        // retain the new file location and generation.
+        guard let session = previewSession else { return }
+        let outcome = session.latestOutcome.map { old in
+            var next = old.snapshot
+            next.generation = currentSnapshot.generation
+            if let packageURL { next.relocatePackage(to: packageURL) }
+            let inverse = InversePatch(label: old.inversePatch.label, previousSnapshot: currentSnapshot,
+                                       previousSelection: old.inversePatch.previousSelection,
+                                       affectedObjectIDs: old.inversePatch.affectedObjectIDs)
+            return TransactionOutcome(snapshot: next, selection: old.selection, inversePatch: inverse, label: old.label,
+                                      estimatedDeltaBytes: old.estimatedDeltaBytes, diagnostics: old.diagnostics,
+                                      createdObjectIDs: old.createdObjectIDs)
         }
+        previewSession = PreviewSession(label: session.label, baseRevision: session.baseRevision,
+                                        baseSnapshot: currentSnapshot, baseSelection: session.baseSelection,
+                                        latestOutcome: outcome)
     }
 
     // MARK: - Direct Committed Edits

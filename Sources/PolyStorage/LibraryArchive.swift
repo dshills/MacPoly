@@ -96,7 +96,8 @@ public enum LibraryArchive {
 
     @discardableResult
     public static func pack(_ snapshot: DocumentSnapshot, to url: URL) throws -> DocumentSnapshot {
-        let packed = try LibraryService.packed(snapshot)
+        var packed = try LibraryService.packed(snapshot)
+        packed.relocatePackage(to: url)
         try ensureNew(url)
         let result = try writeVerifiedCopy(packed,to:url)
         let reopened = try read(result.url)
@@ -174,6 +175,8 @@ public enum LibraryArchive {
     public static func unpack(at folder: URL, to url: URL) throws -> DocumentSnapshot {
         try ensureNew(url)
         var shot = try verify(at:folder)
+        // Newly unpacked references are already relative to the final destination.
+        shot.relocatePackage(to: url)
         for link in shot.libraryLinks {
             let review = try LibraryReview(url:sourceURL(folder,link),mode:.resync(link.id),destination:shot,shotURL:url)
             shot = try DocumentReducer.apply(command:review.command(),to:shot,selection:.init()).get().snapshot

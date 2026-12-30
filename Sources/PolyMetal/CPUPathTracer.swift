@@ -787,10 +787,13 @@ private struct CPUIntegrator: Sendable {
         }
         // Only ordinary orthographic rays already start on the near plane.
         let startsAtEye = packet.activeCamera.orthoWidth == nil || plan.transport.panoramic
+        var cameraReach = Float(packet.activeCamera.far - (startsAtEye ? 0 : packet.activeCamera.near))
         while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && startsAtEye
                 ? Float(packet.activeCamera.near) : epsilon
-            guard let hit = firstSurface(origin: o, direction: d, near: start, far: Float(packet.activeCamera.far)) else {
+            // Only clip the original camera segment. Reflections and portals have their own origins.
+            let end: Float = bounce == 0 && crossings == 0 ? cameraReach : 1e6
+            guard end >= start, let hit = firstSurface(origin: o, direction: d, near: start, far: end) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
                 guard bounce < settings.maxBounces || clearStep else { break }
@@ -847,6 +850,7 @@ private struct CPUIntegrator: Sendable {
             let p = o + d*hit.distance
             if case .blend = m.alpha, rng.unit() >= base.w, skipped < 32 {
                 skipped += 1
+                cameraReach -= hit.distance + epsilon
                 o = p + d*epsilon
                 continue
             }

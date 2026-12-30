@@ -1876,6 +1876,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
+                    for track in clip.tracks { try track.validateScale(in: clip.action) }
                     if let heels = clip.blockHeels { clip.setBlockHeels(try checkedHeels(heels, in: next)) }
                     for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
@@ -1965,9 +1966,7 @@ public enum DocumentReducer {
                         }
                     }
                     // Reject scale keys crossing zero between adjacent keys (`ANIM-02`)
-                    if case .objectScale = target {
-                        try validateNoZeroCrossingScale(track)
-                    }
+                    try track.validateScale(in: clip.action)
 
                     clip.tracks[trackIndex] = track
                     next.clips[clipID] = clip
@@ -1991,7 +1990,8 @@ public enum DocumentReducer {
                         if track.target.expectedComponentCount == 4 { keys = enforceQuaternionContinuity(keys) }
                         let old = clip.tracks.first { $0.target == track.target }
                         let new = AnimationTrack(id: old?.id ?? track.id, target: track.target, keyframes: keys, extrapolation: track.extrapolation)
-                        if case .objectScale = track.target { try validateNoZeroCrossingScale(new) }
+                        // Replacing a track also drops its old handles and easing.
+                        try new.validateScale(in: nil)
                         let gone = Set(clip.tracks.filter { $0.target == track.target }.map(\.id))
                         clip.action?.channels.removeAll { gone.contains($0.trackID) }
                         if let index = clip.tracks.firstIndex(where: { $0.target == track.target }) { clip.tracks[index] = new } else { clip.tracks.append(new) }
@@ -2011,9 +2011,7 @@ public enum DocumentReducer {
                         clip.tracks[i].keyframes.removeAll { keyIDs.contains($0.id) }
                         if clip.tracks[i].keyframes.count != beforeCount {
                             removedAny = true
-                            if case .objectScale = clip.tracks[i].target {
-                                try validateNoZeroCrossingScale(clip.tracks[i])
-                            }
+                            try clip.tracks[i].validateScale(in: clip.action)
                             if case .objectRotation = clip.tracks[i].target {
                                 clip.tracks[i].keyframes = enforceQuaternionContinuity(clip.tracks[i].keyframes)
                             }
@@ -2070,6 +2068,7 @@ public enum DocumentReducer {
                             }
                             if case .quat = k.value { try validateRotationCurve(k) }
                             clip.tracks[i].keyframes[kIdx] = k
+                            try clip.tracks[i].validateScale(in: clip.action)
                             break
                         }
                     }
@@ -2179,6 +2178,7 @@ public enum DocumentReducer {
                     }
                     clip.tracks[tIdx] = track
                     if let at = clip.action?.channels.firstIndex(where: { $0.trackID == trackID }) { clip.action?.channels[at].eases = nil }
+                    try track.validateScale(in: clip.action)
                     next.clips[clipID] = clip
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editAnimation.")
@@ -2673,6 +2673,9 @@ public enum DocumentReducer {
                 if followed != animation { next.propertyAnimation = followed }
             }
             try next.propertyAnimation?.validate(in: next)
+            if case .setPropertyAnimation = command {
+                try next.propertyAnimation?.validateScaleEdits(since: snapshot.propertyAnimation)
+            }
             try next.protectCADParts(from: snapshot)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
@@ -2982,18 +2985,6 @@ public enum DocumentReducer {
         return out
     }
 
-    private static func validateNoZeroCrossingScale(_ track: AnimationTrack) throws {
-        let keys = track.keyframes.sorted { $0.tick < $1.tick }
-        guard keys.count >= 2 else { return }
-        for i in 0..<(keys.count - 1) {
-            if case .vec3(let a) = keys[i].value, case .vec3(let b) = keys[i + 1].value {
-                if (a.x * b.x) <= 0.0 || (a.y * b.y) <= 0.0 || (a.z * b.z) <= 0.0 {
-                    throw PolyCoreError.scaleCrossesZero(trackID: track.id)
-                }
-            }
-        }
-    }
-
     /// Retime the chosen keys on each track, resolving collisions only when explicitly requested.
     private static func retimeKeyframes(
         _ keyIDs: Set<KeyID>,
@@ -3022,9 +3013,7 @@ public enum DocumentReducer {
                 throw PolyCoreError.keyframeCollision(trackID: track.id, tick: collision.tick)
             }
             track.keyframes = (kept + retimed.values).sorted { $0.tick < $1.tick }
-            if case .objectScale = track.target {
-                try validateNoZeroCrossingScale(track)
-            }
+            try track.validateScale(in: clip.action)
             if case .objectRotation = track.target {
                 track.keyframes = enforceQuaternionContinuity(track.keyframes)
             }

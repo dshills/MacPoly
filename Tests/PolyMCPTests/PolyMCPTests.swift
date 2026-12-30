@@ -409,6 +409,30 @@ final class PolyMCPTests: XCTestCase {
 
     // MARK: - 2. End-to-End AI Authoring, Visual Feedback, Undo/Redo, Export & Save
 
+    func testSceneDiffTracksAppearanceAndMatchesInspection() async throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let base = scene.semanticHash()
+        XCTAssertEqual(scene.comparisonHash(), base)
+        let id = try XCTUnwrap(scene.materials.keys.first)
+        var glass = scene
+        glass.materials[id]?.transmissionFactor = 1
+        var sky = scene
+        sky.environment.hdriRotationDegrees = 90
+        for snapshot in [scene, glass, sky] {
+            // Persisted library fingerprints must remain readable.
+            XCTAssertEqual(snapshot.semanticHash(), base)
+            let host = InMemoryMCPDocumentHost(initialSnapshot: snapshot)
+            let server = MacPolyMCPServer(host: host)
+            let info = try await callTool(server: server, name: "scene_inspect")
+            let hash = try XCTUnwrap(info.parsedText?["semanticHash"]?.stringValue)
+            let diff = try await callTool(server: server, name: "scene_diff", arguments: ["baselineHash": .string(base)])
+            XCTAssertEqual(diff.parsedText?["currentHash"]?.stringValue, hash)
+            XCTAssertEqual(diff.parsedText?["changed"]?.boolValue, snapshot != scene)
+            let again = try await callTool(server: server, name: "scene_diff", arguments: ["baselineHash": .string(hash)])
+            XCTAssertEqual(again.parsedText?["changed"]?.boolValue, false)
+        }
+    }
+
     func testEndToEndAIAuthoringRenderMultiviewUndoExportSave() async throws {
         let tempDir = try makeTempDir()
         let host = InMemoryMCPDocumentHost()

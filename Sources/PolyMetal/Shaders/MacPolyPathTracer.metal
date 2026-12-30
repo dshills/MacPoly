@@ -779,7 +779,16 @@ struct PTFrameUniforms {
     uint4 sampling;    // x = samples in one go, y = step between their numbers, z = 1 asks every lamp at every step, w = guide portrait denoising through clear surfaces
     float4 nightSky;   // x = how much more of a night sky reaches matte surfaces than mirrors, 0 = no more, yzw = free
     float4 air;        // x = strength of sunbeams in haze
+    float2 cameraClip; // near and far measured from the eye
 };
+
+// Orthographic primary rays start on the near plane. A panorama always
+// starts at the eye, including when the source camera is orthographic.
+inline float2 ptCameraInterval(constant PTFrameUniforms& params) {
+    if (params.camForwardAndOrthoFlag.w > 0.5f && params.shutterParams.y <= 0.5f)
+        return float2(5e-5f, params.cameraClip.y - params.cameraClip.x);
+    return params.cameraClip;
+}
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
 struct PTDenoiseUniforms {
@@ -5410,8 +5419,9 @@ kernel void pathtrace_rows_kernel(
             ray r;
             r.origin = rayOrigin;
             r.direction = rayDir;
-            r.min_distance = (bounce == 0u) ? 1e-4f : nearRay;
-            r.max_distance = 1e6f;
+            float2 interval = (bounce == 0u && crossings == 0u) ? ptCameraInterval(params) : float2(nearRay, 1e6f);
+            r.min_distance = interval.x;
+            r.max_distance = interval.y;
 
             if (!kSettleTies && !kHasAlphaShadow) {
                 hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));
@@ -5493,10 +5503,10 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
-        // Smoke can block a shadow, but does not end a segment inside glass.
         float surfaceDistance = didHit ? hit.distance : 1e6f;
         float clearDistance = surfaceDistance;
 #if MACPOLY_VOLUMES
+        // Smoke can block a shadow, but does not end a segment inside glass.
         if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
@@ -6839,6 +6849,10 @@ kernel void pathtrace_rows_kernel(
     }
     if (kHasPasses && record) ptRecordPasses(passes, params, gid, curSample, layers, radiance, passScale);
     if (kLightGroups && kHasPasses && record) ptRecordGroups(passes, params, gid, curSample, groupStart, groupCount, parts, radiance, passScale);
+    // Match the wavefront tracer's per-sample half guides before averaging.
+    // Rounding only on texture store moves denoiser edges when passes are enabled.
+    primaryAlbedo = float3(half3(primaryAlbedo));
+    primaryNormal = float4(half4(primaryNormal));
     float4 sampleBeauty = float4(radiance, alpha);
     if (curSample == 0u) {
         accBeauty = sampleBeauty;
@@ -7558,8 +7572,9 @@ kernel void wf_bounce0(
                 ray r;
                 r.origin = rayOrigin;
                 r.direction = rayDir;
-                r.min_distance = 1e-4f;
-                r.max_distance = 1e6f;
+                float2 interval = pIter == 0u ? ptCameraInterval(params) : float2(1e-4f, 1e6f);
+                r.min_distance = interval.x;
+                r.max_distance = interval.y;
 
                 if (!kSettleTies && !kHasAlphaShadow) {
                     hit = ptSurfaceHit(inter.intersect(r, tlas, 0xFFu));

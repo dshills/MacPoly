@@ -366,12 +366,28 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let manager = AppRecoveryCoordinator.shared.manager
-        Task {
-            guard let items = try? await manager.discoverRecoverableDocuments(), !items.isEmpty else {
-                return
-            }
-            await MainActor.run { [weak self] in
-                self?.presentRecoveryDialog(items: items)
+        Task { [weak self] in
+            while let self {
+                let items: [RecoverableDocumentInfo]
+                let problem: String?
+                do {
+                    let scan = try await manager.scanRecoverableDocuments()
+                    items = scan.documents
+                    problem = scan.failures.first?.localizedDescription ?? items.compactMap(\.newerCheckpointUnavailable).first
+                } catch {
+                    items = []
+                    problem = error.localizedDescription
+                }
+                if let problem {
+                    let alert = NSAlert()
+                    alert.messageText = "Some recovery checkpoints could not be read"
+                    alert.informativeText = problem + "\n\nMacPoly has kept the checkpoints. Check access to the recovery folder and try again."
+                    alert.addButton(withTitle: "Retry")
+                    alert.addButton(withTitle: items.isEmpty ? "Close" : "Show Verified Copies")
+                    if alert.runModal() == .alertFirstButtonReturn { continue }
+                }
+                if !items.isEmpty { self.presentRecoveryDialog(items: items) }
+                break
             }
         }
     }

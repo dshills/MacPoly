@@ -270,6 +270,78 @@ final class AnimationCurveEditingTests: XCTestCase {
         }
     }
 
+    func testDirectScalarScaleEditRejectsSingularMidpointWithoutChangingHistory() throws {
+        let scene = try CurveScene()
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        for axis in [AnimatedChannel.scaleX, .scaleY, .scaleZ] {
+            func command(_ end: Double) -> DocumentCommand {
+                let curve = PropertyCurve(clipID: scene.clip, target: .init(scene.box.rawValue, axis), keys: [
+                    .init(tick: 0, value: .scalar(1), interpolation: .linear), .init(tick: 480, value: .scalar(end))])
+                return .setPropertyAnimation(.init(curves: [curve]))
+            }
+            guard case .failed(.scaleCrossesZero) = history.commit(command: command(-1)) else {
+                return XCTFail("A scalar scale edit would pass through zero")
+            }
+            XCTAssertFalse(history.isDirty)
+            XCTAssertFalse(history.canUndo)
+            XCTAssertTrue(history.commit(command: command(2)).isCommitted)
+            _ = try history.undo().get()
+        }
+    }
+
+    func testScaleValidationIncludesTheFinalModifiedRange() throws {
+        let scene = try CurveScene()
+        var curve = PropertyCurve(clipID: scene.clip, target: .init(scene.box.rawValue, .scaleX),
+                                  keys: [.init(tick: 0, value: .scalar(1)), .init(tick: 480, value: .scalar(3))])
+        func change(_ modifiers: [ActionModifier]) -> DocumentCommand {
+            curve.channel = .init(trackID: curve.id, modifiers: modifiers)
+            return .setPropertyAnimation(.init(curves: [curve]))
+        }
+        let shift = ActionModifier.affine(scale: 1, offset: -2)
+        let limit = ActionModifier.limit(minimum: 0.5, maximum: 4)
+        XCTAssertThrowsError(try scene.reduce(change([shift]))) { error in
+            guard let problem = error as? PolyCoreError, case .scaleCrossesZero = problem else {
+                return XCTFail("Expected a zero-crossing refusal, got \(error)")
+            }
+        }
+        XCTAssertNoThrow(try scene.reduce(change([shift, limit])), "The final clamp keeps the scale positive")
+        XCTAssertThrowsError(try scene.reduce(change([limit, shift])))
+        XCTAssertNoThrow(try scene.reduce(change([.affine(scale: -2, offset: 0)])))
+        curve.keys.removeLast()
+        XCTAssertThrowsError(try scene.reduce(change([.affine(scale: 0, offset: 0)])))
+        for target in [TrackTarget.objectScale(scene.box), .jointScale(scene.rig, scene.bone)] {
+            let scale = try scene.curve(target)
+            XCTAssertThrowsError(try scene.edit(.modifiers(scale.id, [shift])))
+            let channel = ActionChannel(trackID: scale.id.trackID, modifiers: [shift])
+            XCTAssertThrowsError(try scene.reduce(.setAction(clipID: scene.clip, settings: .init(channels: [channel]))))
+        }
+    }
+
+    func testDirectAndBatchScaleEditsRejectZeroCrossingsForBonesAndObjects() throws {
+        let scene = try CurveScene()
+        for target in [TrackTarget.jointScale(scene.rig, scene.bone), .objectScale(scene.box)] {
+            let curve = try scene.curve(target)
+            var bad = curve.keys
+            bad[1].value = .vec3([2, -1, 3])
+            let track = AnimationTrack(target: target, keyframes: bad)
+            let changes: [DocumentCommand] = [
+                .insertKeyframe(clipID: scene.clip, target: target, keyframe: bad[1]),
+                .setMotionKeys(clipID: scene.clip, tracks: [track]),
+                .createClip(clip: .init(name: "Invalid scale", tracks: [track])),
+                .updateKeyframeTangents(clipID: scene.clip, keyID: bad[0].id, interpolation: .cubicHermite, outTangent: [-100, 0, 0])
+            ]
+            for change in changes {
+                XCTAssertThrowsError(try scene.reduce(change)) { error in
+                    guard let problem = error as? PolyCoreError, case .scaleCrossesZero = problem else {
+                        return XCTFail("Expected a zero-crossing refusal, got \(error)")
+                    }
+                }
+            }
+            let reflected = bad.map { Keyframe(tick: $0.tick, value: .vec3([-2, 1, 1])) }
+            XCTAssertNoThrow(try scene.reduce(.setMotionKeys(clipID: scene.clip, tracks: [.init(target: target, keyframes: reflected)])))
+        }
+    }
+
     // MARK: ANIM-07 and ANIM-08, stored settings
 
     func testEasesFollowTheirKeys() throws {

@@ -174,7 +174,7 @@ final class TransportPassTests: XCTestCase {
 
     // A two-meter room with the eye at its center. The quarter-turn pixel looks
     // at the left wall. A width-eight orthographic near plane would start outside.
-    private func panoramaRoom(_ projection: CameraProjection, near: Double = 0.05) -> DocumentSnapshot {
+    private func panoramaRoom(_ projection: CameraProjection, near: Double = 0.05, far: Double = 1000) -> DocumentSnapshot {
         var scene = DocumentSnapshot.makeEmpty()
         scene.realisticSurfaces = false
         scene.calibratedLighting = false
@@ -184,7 +184,7 @@ final class TransportPassTests: XCTestCase {
         let paint = MaterialResource(emissiveFactor: [1, 0.5, 0.2])
         let room = SceneObject(name: "Room", collectionID: root, transform: pose,
                                kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [paint.id])))
-        let eye = SceneObject(name: "Eye", collectionID: root, transform: pose, kind: .camera(.init(projection: projection, nearClip: near)))
+        let eye = SceneObject(name: "Eye", collectionID: root, transform: pose, kind: .camera(.init(projection: projection, nearClip: near, farClip: far)))
         scene.meshes[mesh.meshID] = mesh
         scene.materials[paint.id] = paint
         scene.objects = [room.id: room, eye.id: eye]
@@ -192,6 +192,31 @@ final class TransportPassTests: XCTestCase {
         scene.collections[root]?.objectIDs = scene.objectOrder
         scene.renderSettings.activeCameraID = eye.id
         return scene
+    }
+
+    func testPrimaryCameraClippingOnBothTracers() throws {
+        let cpu = CPUPathTracer(), gpu = try tracer(), evaluator = SceneEvaluator()
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        for projection in [CameraProjection.perspective(focalLengthMM: 100), .orthographic(width: 1)] {
+            for pano in [false, true] {
+                let plan = PathTraceTilePlan(width: 512, height: 256, cropX: pano ? 128 : 256, cropY: 128,
+                                             cropWidth: 1, cropHeight: 1, transparentBackground: true,
+                                             transport: .init(panoramic: pano))
+                // The wall is one meter away. A near plane at 0.6 catches double offsets.
+                for (near, far, visible) in [(0.6, 1.05, true), (1.2, 20.0, false), (0.6, 0.95, false)] {
+                    let scene = panoramaRoom(projection, near: near, far: far)
+                    let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 2)
+                    var a: PathTraceTile?, b: PathTraceTile?
+                    try cpu.renderTiles(packet: packet, settings: settings, plan: plan) { a = $0 }
+                    try gpu.renderTiles(packet: packet, settings: settings, plan: plan) { b = $0 }
+                    for tile in [a, b] {
+                        let pixel = try XCTUnwrap(tile?.beauty.first)
+                        XCTAssertEqual(pixel.w, visible ? 1 : 0)
+                        XCTAssertEqual(pixel.x, visible ? 1 : 0, accuracy: 0.001)
+                    }
+                }
+            }
+        }
     }
 
     func testCPUPanoramaStartsAtEyeAndIgnoresLensBlur() throws {

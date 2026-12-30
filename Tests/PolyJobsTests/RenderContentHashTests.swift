@@ -1,5 +1,5 @@
 import PolyCore
-import PolyJobs
+@testable import PolyJobs
 import XCTest
 
 /// A stopped sequence goes on only while the picture would still be the same.
@@ -27,14 +27,16 @@ final class RenderContentHashTests: XCTestCase {
         let file = try XCTUnwrap(target.manifestURL)
         let settings = scene.renderSettings
 
-        // Encode the old v1 content bytes independently for this default scene and range.
-        func resume() throws {
+        // Encode independently, without the mask revision. v1 must always
+        // expire, even for a default scene that *now* has an opaque surface.
+        func resume(_ version: String = "v2") throws {
             scene.compositeGraph = graph
             var bytes = Data()
             func number(_ value: Int) {
                 withUnsafeBytes(of: Int64(value).littleEndian) { bytes.append(contentsOf: $0) }
             }
-            for field in ["macpoly.render.content.v1", scene.semanticHash(), camera.uuidString, "null"] {
+            let hash = version == "v1" ? scene.semanticHash() : scene.comparisonHash()
+            for field in ["macpoly.render.content." + version, hash, camera.uuidString, "null"] {
                 number(field.utf8.count)
                 bytes.append(contentsOf: field.utf8)
             }
@@ -54,10 +56,64 @@ final class RenderContentHashTests: XCTestCase {
             XCTAssertTrue(reason.contains("contentHash"), reason)
         }
         graph.muted = [node.id]
+        XCTAssertThrowsError(try resume("v1")) { error in
+            guard case RenderJobError.staleResumeManifest = error else { return XCTFail("\(error)") }
+        }
         try resume()
         graph.muted = nil
         graph.isActive = false
         try resume()
+    }
+
+    func testResumeChecksExtendedMaterialsInBothDirections() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = Self.scene
+        let id = try XCTUnwrap(original.materials.keys.first)
+        let build = try PathTracedFrameRenderBackend.sequenceBuild(PathTracedFrameRenderBackend.defaultRendererBuild,
+                                                                  settings: .init(samplesPerPixel: 8, maxBounces: 3))
+        func request(_ scene: DocumentSnapshot, _ name: String, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+            RenderJobRequest(snapshot: scene, settings: .init(width: 64, height: 48),
+                             target: .sequence(startFrame: 40, endFrame: 41, outputDirectory: folder.appendingPathComponent(name),
+                                               filenamePrefix: "Frame"), collisionPolicy: policy, rendererBuild: build)
+        }
+        func publish(_ scene: DocumentSnapshot, _ name: String) throws {
+            let job = request(scene, name, .refuseExisting)
+            let plan = try RenderJobRunner.preflight(request: job)
+            let result = RenderJobRunner.execute(jobID: RenderJobID(), request: job, preflight: plan,
+                                                  backend: MockFrameRenderBackend(rendererBuild: build))
+            XCTAssertEqual(result.state, .completed)
+            XCTAssertEqual(result.completedFrames, 2)
+            var later = scene
+            later.revision += 1
+            XCTAssertEqual(try RenderJobRunner.preflight(request: request(later, name, .resume)).framesToRender, [])
+        }
+        func refuse(_ scene: DocumentSnapshot, _ name: String, _ edit: String) {
+            XCTAssertThrowsError(try RenderJobRunner.preflight(request: request(scene, name, .resume)), edit) { error in
+                guard case RenderJobError.staleResumeManifest(let reason) = error else { return XCTFail("\(error)") }
+                XCTAssertTrue(reason.contains("contentHash"), reason)
+            }
+        }
+
+        try publish(original, "opaque")
+        let changes: [String: (inout MaterialResource) -> Void] = [
+            "coat": { $0.clearcoatFactor = 1 }, "coat roughness": { $0.clearcoatRoughness = 0.3 },
+            "sheen": { $0.sheenColor = [0.4, 0.1, 0.3] }, "sheen roughness": { $0.sheenRoughness = 0.9 },
+            "glass": { $0.transmissionFactor = 1 }, "index": { $0.ior = 1.7 }, "dispersion": { $0.dispersion = 0.7 },
+            "film": { $0.iridescenceFactor = 0.8 }, "thickness": { $0.iridescenceThicknessNM = 700 },
+            "pattern": { $0.surfacePattern = .marble }, "frequency": { $0.patternScale = 8 },
+            "scattering": { $0.subsurfaceFactor = 0.6 }
+        ]
+        for (label, change) in changes {
+            var edited = original
+            change(&edited.materials[id]!)
+            refuse(edited, "opaque", label)
+        }
+        var glass = original
+        glass.materials[id]?.transmissionFactor = 1
+        try publish(glass, "glass")
+        refuse(original, "glass", "revert glass to opaque")
     }
 
     func testEveryPartOfTheLookAndTheSkyCounts() {

@@ -371,6 +371,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
 // MARK: - DocumentSnapshot
 
 public struct DocumentSnapshot: Sendable, Equatable {
+    /// Session-only location for resolving relative references. Never serialized or hashed.
+    public var packageURL: URL?
     public var documentID: DocumentID
     public var generation: UInt64
     public var revision: UInt64
@@ -883,6 +885,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
     /// Deterministic SHA-256 hex digest independent of `documentID`, `generation`, and `revision`.
     public func semanticHash() -> String {
+        semanticHash(includingAppearance: false)
+    }
+
+    /// Render and automation comparisons need settings omitted by the original
+    /// fingerprint. Keep the latter stable for stored library links and portrait
+    /// kits. For scenes with all the additional settings at defaults the two agree.
+    public func comparisonHash() -> String {
+        semanticHash(includingAppearance: true)
+    }
+
+    private func semanticHash(includingAppearance: Bool) -> String {
         var hasher = SHA256()
 
         func feedTag(_ tag: String) {
@@ -1506,6 +1519,31 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 if let data = try? encoder.encode(record) { feedJSON(data) }
             }
+            if includingAppearance {
+                // Capture each extended surface value, including stored controls
+                // that do not currently affect the picture (e.g. coat roughness).
+                if mat.clearcoatFactor != 0 || mat.clearcoatRoughness != 0 ||
+                    mat.sheenColor != .zero || mat.sheenRoughness != 0.5 ||
+                    mat.transmissionFactor != 0 || mat.ior != 1.5 || mat.dispersion != 0 ||
+                    mat.iridescenceFactor != 0 || mat.iridescenceThicknessNM != 420 ||
+                    mat.surfacePattern != .none || mat.patternScale != 2.5 ||
+                    mat.subsurfaceFactor != 0 || mat.subsurfaceColor != [1, 0.42, 0.22] {
+                    feedTag("surface.v2")
+                    feedDouble(mat.clearcoatFactor)
+                    feedDouble(mat.clearcoatRoughness)
+                    feedVec3(mat.sheenColor)
+                    feedDouble(mat.sheenRoughness)
+                    feedDouble(mat.transmissionFactor)
+                    feedDouble(mat.ior)
+                    feedDouble(mat.dispersion)
+                    feedDouble(mat.iridescenceFactor)
+                    feedDouble(mat.iridescenceThicknessNM)
+                    feedString(mat.surfacePattern.rawValue)
+                    feedDouble(mat.patternScale)
+                    feedDouble(mat.subsurfaceFactor)
+                    feedVec3(mat.subsurfaceColor)
+                }
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)
@@ -1667,6 +1705,26 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if includingAppearance {
+            let look = environment.postProcess
+            if environment.hdriImageID != nil || environment.hdriRotationDegrees != 0 ||
+                environment.hdriBackgroundBlur != 0.15 || environment.hdriVisibleInBackground {
+                feedTag("hdri.v2")
+                feedOptionalID(environment.hdriImageID)
+                feedDouble(environment.hdriRotationDegrees)
+                feedDouble(environment.hdriBackgroundBlur)
+                feedBool(environment.hdriVisibleInBackground)
+            }
+            if look.toneMapper != .aces || look.colorLook != .neutral || look.anamorphicGlare != 0 ||
+                look.chromaticAberration != 0 || look.filmGrain != 0 {
+                feedTag("look.v2")
+                feedString(look.toneMapper.rawValue)
+                feedString(look.colorLook.rawValue)
+                feedDouble(look.anamorphicGlare)
+                feedDouble(look.chromaticAberration)
+                feedDouble(look.filmGrain)
+            }
+        }
         if let sky = environment.sunSky { feedTag("sun-sky.v1"); feedString(sky.fingerprint) }
         if environment.postProcess != PostProcessSettings() {
             let pp = environment.postProcess
@@ -1706,6 +1764,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
+            if includingAppearance {
+                if realistic.overridesCameraFStop { feedTag("override-aperture.v2") }
+                if realistic.overridesCameraFocusDistance { feedTag("override-focus.v2") }
+            }
             if !realistic.sceneGlow { feedTag("no-scene-glow.v1") }
             if realistic.bounceLimit > 0 { feedTag("bounce-limit.v1"); feedDouble(realistic.bounceLimit) }
         }

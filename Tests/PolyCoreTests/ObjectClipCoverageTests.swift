@@ -9,6 +9,7 @@ final class ObjectClipCoverageTests: XCTestCase {
     private let carried: Set = ["objects", "objectOrder", "meshes", "meshNames", "sculpts", "geometrySources", "materials", "paintStacks", "images", "skeletons",
                                 "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches", "shatterGroups"]
     private let left = [
+        "packageURL": "The location of the open project.",
         "documentID": "Names the project it came from.", "generation": "Counts states of the project.", "revision": "Counts states of the project.",
         "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",
         "rootCollectionID": "A copy goes into a collection of its new project.", "collections": "A copy goes into a collection of its new project.",
@@ -35,6 +36,75 @@ final class ObjectClipCoverageTests: XCTestCase {
                        "New in DocumentSnapshot. If it is stored for each object, copy and paste loses it: carry it in ObjectClip.swift. Then name it in this test.")
         XCTAssertEqual(carried.union(left.keys).subtracting(stored).sorted(), [], "No longer in DocumentSnapshot. Remove it from this test.")
         XCTAssertEqual(carried.intersection(left.keys).sorted(), [])
+    }
+
+    func testOmittedAnimatedAncestorAboveAnUnkeyedRootIsRefused() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let parent = SceneObject(name: "Parent", collectionID: doc.rootCollectionID, transform: .init(translation: [10, 0, 0]), kind: .empty)
+        let middle = SceneObject(name: "Middle", collectionID: doc.rootCollectionID, parentID: parent.id, kind: .empty)
+        let leaf = SceneObject(name: "Leaf", collectionID: doc.rootCollectionID, parentID: middle.id, kind: .empty)
+        for object in [parent, middle, leaf] {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        func track(_ id: ObjectID, _ start: Double, _ end: Double) -> AnimationTrack {
+            .init(target: .objectTranslation(id), keyframes: [
+                .init(tick: 0, value: .vec3([start, 0, 0])), .init(tick: 480, value: .vec3([end, 0, 0]))])
+        }
+        let take = AnimationClip(name: "Move", tracks: [track(parent.id, 10, 20), track(leaf.id, 0, 2)])
+        doc.clips[take.id] = take
+        let other = DocumentSnapshot.makeEmpty()
+        let subtree = try doc.copyObjects([middle.id])
+        XCTAssertThrowsError(try other.paste(subtree))
+        XCTAssertNoThrow(try doc.paste(subtree))
+        XCTAssertNoThrow(try other.paste(doc.copyObjects([parent.id])))
+        doc.clips[take.id]?.tracks[0].keyframes.removeLast()
+        XCTAssertNoThrow(try other.paste(doc.copyObjects([middle.id])), "A single rest key is stationary")
+        doc.clips[take.id]?.tracks.removeFirst()
+        let rest = PropertyCurve(clipID: take.id, target: .init(parent.id.rawValue, .locationX), keys: [.init(tick: 0, value: .scalar(10))])
+        doc.propertyAnimation = .init(curves: [rest])
+        XCTAssertNoThrow(try other.paste(doc.copyObjects([middle.id])), "The same rest key on a property is also stationary")
+        doc.propertyAnimation?.curves[0].keys.append(.init(tick: 480, value: .scalar(20)))
+        XCTAssertThrowsError(try other.paste(doc.copyObjects([middle.id])))
+    }
+
+    func testPasteRefusesChangingADrivenAxisButAllowsAnIndependentMove() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let box = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
+        let driver = PropertyDriver(target: .init(box.rawValue, .locationX), expression: "1 + time")
+        doc.propertyAnimation = PropertyAnimation(drivers: [driver])
+        try doc.validateLibraryClosure()
+        let copy = try doc.copyObjects([box])
+        XCTAssertThrowsError(try doc.paste(copy, offset: [0.5, 0, 0]))
+        XCTAssertNoThrow(try doc.paste(copy, offset: [0, 0, 1]))
+        XCTAssertNoThrow(try doc.paste(copy))
+    }
+
+    func testPasteRefusesASecondShiftInRelativeActionLayers() throws {
+        for scalar in [false, true] {
+            var doc = DocumentSnapshot.makeDefault()
+            let box = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
+            var take = AnimationClip(name: "Relative Move")
+            if scalar {
+                let curve = PropertyCurve(clipID: take.id, target: .init(box.rawValue, .locationX), keys: [.init(tick: 0, value: .scalar(2))])
+                doc.propertyAnimation = .init(curves: [curve])
+            } else {
+                take.tracks = [.init(target: .objectTranslation(box), keyframes: [.init(tick: 0, value: .vec3([2, 0, 0]))])]
+            }
+            for mix in [ActionMix.add, .subtract, .multiply, .replace] {
+                let strip = ActionStrip(clip: take, mix: mix)
+                take.action = .init(layers: [.init(name: "Layer", strips: [strip])])
+                doc.clips[take.id] = take
+                let copy = try doc.copyObjects([box])
+                XCTAssertNoThrow(try doc.paste(copy))
+                if mix == .replace {
+                    XCTAssertNoThrow(try doc.paste(copy, offset: [0.5, 0, 0]))
+                } else {
+                    XCTAssertThrowsError(try doc.paste(copy, offset: [0.5, 0, 0]))
+                }
+            }
+        }
     }
 
     /// `paste` rebuilds a few fields of an object. All others come along with the whole value.

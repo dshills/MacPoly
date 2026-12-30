@@ -77,6 +77,13 @@ extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation(reason)
         }
         var next = self
+        // Replacing whole action channels must obey the same scale limits
+        // as adjusting their handles or modifiers in the curve editor.
+        let changed = Set(old.action?.channels ?? []).symmetricDifference(settings?.channels ?? [])
+        let changedIDs = Set(changed.map(\.trackID))
+        for track in old.tracks where changedIDs.contains(track.id) {
+            try track.validateScale(in: settings)
+        }
         next.clips[clipID]?.action = settings
         let markers = settings?.markers ?? []
         guard markers != old.action?.markers ?? [], clipsSharingMarkers(with: clipID).count > 1 else { return next }

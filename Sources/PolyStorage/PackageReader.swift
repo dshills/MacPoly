@@ -23,7 +23,9 @@ public struct PackageReader: Sendable {
         recoveryAvailable: Bool = false
     ) throws -> PackageLoadResult {
         try StoragePipeline.measure("PackageRead") {
-            try load(at: packageURL, recoveryAvailable: recoveryAvailable)
+            var result = try load(at: packageURL, recoveryAvailable: recoveryAvailable)
+            result.snapshot.packageURL = packageURL
+            return result
         }
     }
 
