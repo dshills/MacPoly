@@ -274,7 +274,8 @@ public final class RenderJobManager {
         let totalFrames = highFrame - lowFrame + 1
         let movieRequest = MovieExportRequest(
             outputURL: outputURL, format: format, width: snapshot.renderSettings.width,
-            height: snapshot.renderSettings.height, fps: fps, overwrite: overwrite
+            height: snapshot.renderSettings.height, clip: clipID.flatMap { snapshot.clips[$0] },
+            fallbackFPS: fps, overwrite: overwrite
         )
         try MovieEncoder.validateRequest(movieRequest, frameCount: totalFrames)
 

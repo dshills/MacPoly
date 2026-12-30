@@ -41,6 +41,16 @@ public struct MovieExportRequest: Sendable {
         self.fps = fps
         self.overwrite = overwrite
     }
+
+    /// Match a background plate first. Otherwise keep the exact clock used to
+    /// evaluate this clip, including rates such as 24000/1001.
+    public init(outputURL: URL, format: MovieOutputFormat, width: Int, height: Int,
+                clip: AnimationClip?, matchingRate: RationalRate? = nil,
+                fallbackFPS: Int = 24, overwrite: Bool = false) {
+        self.init(outputURL: outputURL, format: format, width: width, height: height,
+                  fps: clip?.fps ?? fallbackFPS, overwrite: overwrite)
+        frameRate = matchingRate ?? clip?.action?.frameRate
+    }
 }
 
 public struct MovieExportResult: Sendable, Equatable {
