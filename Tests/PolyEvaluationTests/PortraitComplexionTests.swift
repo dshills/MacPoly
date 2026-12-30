@@ -33,6 +33,36 @@ final class PortraitComplexionTests: XCTestCase {
         XCTAssertEqual(result[cheek+3], atlas[cheek+3])
     }
 
+    func testDetailPreservesOrbitalContrastWithoutPaintingShadowsOntoFlatSkin() throws {
+        let width = 2304
+        func pixel(_ x: Int, _ y: Int) -> Int { (y * width + x) * 4 }
+        var source = [UInt8](repeating: 152, count: width * 2048 * 4)
+        // A fold under one eye, an otherwise uniform opposite eye, and a broad
+        // cheek shadow with a single freckle. Keep the alpha channel independent.
+        for y in 626..<659 {
+            for x in 1380..<1560 {
+                for c in 0..<3 { source[pixel(x,y)+c] = 119 }
+            }
+        }
+        for y in 834..<1050 {
+            for x in 1540..<1770 {
+                for c in 0..<3 { source[pixel(x,y)+c] = 112 }
+            }
+        }
+        let cheek = pixel(1660, 940), freckle = cheek+4, lid = pixel(1470,642)
+        for c in 0..<3 { source[freckle+c] = 80 }
+        let detail = try PortraitSkinLight.correct(source, mode: .detail)
+        let even = try PortraitSkinLight.correct(source, mode: .even)
+        XCTAssertEqual(try PortraitSkinLight.correct(source, mode: .source), source)
+        XCTAssertEqual(detail[pixel(834,642)], 152)
+        XCTAssertGreaterThan(detail[cheek], 133)
+        XCTAssertLessThan(detail[lid], even[lid])
+        XCTAssertLessThanOrEqual(detail[lid], 119)
+        XCTAssertEqual(Double(detail[freckle]) / Double(detail[cheek]), 80.0/112, accuracy: 0.01)
+        XCTAssertEqual(detail[lid+3], source[lid+3])
+        XCTAssertEqual(detail[pixel(24,720)], source[pixel(24,720)])
+    }
+
     func testFilmChangesOnlyPreviewToneMappingAndEdgeSmoothing() throws {
         var (scene, head, body, _) = try portraitFitFixture()
         scene.environment.postProcess.vignetteIntensity = 0.2

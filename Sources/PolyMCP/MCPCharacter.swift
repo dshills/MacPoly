@@ -699,7 +699,8 @@ extension MCPToolRegistry {
                     "portrait": portraitFields,
                     "groom": groomFields,
                     "performance": performanceFields,
-                    "relightSkin": S.boolean("Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first."),
+                    "relightSkin": S.boolean("Legacy toggle. True selects even from source, false restores source. Review separately with character only."),
+                    "skinLightMode": S.string("Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first.", enumValues: PortraitSkinLight.Mode.allCases.map(\.rawValue)),
                     "frontPhoto": S.string("Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
@@ -779,7 +780,10 @@ extension MCPToolRegistry {
                 "portraitID": .string(object.id.uuidString), "face": .object(face),
                 "shapeKeys": Self.shapes(object.kind.meshData?.shapeKeys ?? [])
             ]
-            result["relightSkin"] = PortraitSkinLight(in: scene, portrait: object.id).map { .bool($0.enabled) }
+            if let light = PortraitSkinLight(in: scene, portrait: object.id) {
+                result["relightSkin"] = .bool(light.enabled)
+                result["skinLightMode"] = .string(light.mode.rawValue)
+            }
             return .object(result)
         }
 
@@ -936,7 +940,10 @@ extension MCPToolRegistry {
                     sliders["skinTone"] = .double(look.skinTone)
                 }
                 result["portraitID"] = .string(portraitID.uuidString)
-                result["relightSkin"] = PortraitSkinLight(in: scene, portrait: portraitID).map { .bool($0.enabled) }
+                if let light = PortraitSkinLight(in: scene, portrait: portraitID) {
+                    result["relightSkin"] = .bool(light.enabled)
+                    result["skinLightMode"] = .string(light.mode.rawValue)
+                }
                 result["portrait"] = .object(sliders)
                 if let hair = PortraitHair(in: scene, portrait: portraitID) {
                     result["groom"] = .object([
@@ -985,7 +992,7 @@ extension MCPToolRegistry {
 
 extension MCPToolRegistry {
     func handleStudio(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let relighting = tool == "character_studio_review" && args.keys.contains("relightSkin")
+        let relighting = tool == "character_studio_review" && (args.keys.contains("relightSkin") || args.keys.contains("skinLightMode"))
         let args = relighting ? args : args.filter { !$0.value.isNull || (tool == "character_studio_preview" && $0.key == "portraitMaterials") }
         if let schema = Self.studioSchemas.first(where: { $0.name == tool })?.inputSchema,
            let problem = Self.mistyped(.object(args), schema, "arguments") {
@@ -1329,14 +1336,20 @@ extension MCPToolRegistry {
     private func reviewStudio(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> Proposal {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         let name = try requireString("character", in: args)
-        if let setting = args["relightSkin"] {
-            guard args.count == 2, let enabled = setting.boolValue else {
-                throw Self.refused("Review relightSkin alone with character and a true or false value.")
+        if args["relightSkin"] != nil || args["skinLightMode"] != nil {
+            guard args.count == 2 else {
+                throw Self.refused("Review one skin lighting setting with character alone.")
             }
             return try reviewPortrait(name, in: scene) { portrait in
                 guard let item = scene.objects[portrait], StudioHead(item) != nil,
                       let light = PortraitSkinLight(in: scene, portrait: portrait) else {
-                    throw Self.refused("Choose a Head II portrait with relightSkin in its inspected state.")
+                    throw Self.refused("Choose a Head II portrait with skinLightMode in its inspected state.")
+                }
+                if let value = args["skinLightMode"]?.stringValue, let mode = PortraitSkinLight.Mode(rawValue: value) {
+                    return try light.command(in: scene, portrait: portrait, mode: mode)
+                }
+                guard let enabled = args["relightSkin"]?.boolValue else {
+                    throw Self.refused("Choose source, even or detail, or give relightSkin a true or false value.")
                 }
                 return try light.command(in: scene, portrait: portrait, enabled: enabled)
             }
@@ -1616,7 +1629,7 @@ extension MCPToolRegistry {
 
     func runStudioCopyTool(_ name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
-            let relighting = name == "character_studio_edit" && arguments.keys.contains("relightSkin")
+            let relighting = name == "character_studio_edit" && (arguments.keys.contains("relightSkin") || arguments.keys.contains("skinLightMode"))
             let args = relighting ? arguments : arguments.filter { !$0.value.isNull }
             guard let schema = Self.studioCopySchemas.first(where: { $0.name == name })?.inputSchema,
                   args.keys.allSatisfy({ schema["properties"]?[$0] != nil }) else { throw Self.refused("Unknown Studio script setting.") }

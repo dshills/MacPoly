@@ -5559,7 +5559,7 @@ struct StudioPhotoAlignment: Sendable {
         var weights: [Double]
         var appearance: StudioPortraitAppearance
         var skin: MaterialResource?
-        var relightSkin: Bool?
+        var skinLightMode: PortraitSkinLight.Mode?
         var eyes: EyeFinish?
         var proportions: PortraitProportions?
         var complexion: PortraitComplexion?
@@ -5584,7 +5584,7 @@ struct StudioPhotoAlignment: Sendable {
             weights == other.weights && fitRevision == other.fitRevision &&
             proportions == other.proportions && complexion == other.complexion && acting == other.acting &&
             fittedHair == other.fittedHair && breeze == other.breeze &&
-            appearance == other.appearance && skin == other.skin && relightSkin == other.relightSkin &&
+            appearance == other.appearance && skin == other.skin && skinLightMode == other.skinLightMode &&
             eyes == other.eyes && poses == other.poses
         }
 
@@ -6025,12 +6025,12 @@ struct StudioPhotoAlignment: Sendable {
         problem = nil
     }
 
-    let initialRelightSkin: Bool?
-    private(set) var relightSkin: Bool?
+    let initialSkinLightMode: PortraitSkinLight.Mode?
+    private(set) var skinLightMode: PortraitSkinLight.Mode?
 
-    func setRelightSkin(_ enabled: Bool) {
-        guard !stale, !comparing, !loading, initialRelightSkin != nil else { return }
-        relightSkin = enabled
+    func setSkinLightMode(_ mode: PortraitSkinLight.Mode) {
+        guard !stale, !comparing, !loading, initialSkinLightMode != nil else { return }
+        skinLightMode = mode
         problem = nil
     }
 
@@ -6070,7 +6070,7 @@ struct StudioPhotoAlignment: Sendable {
     func resetSkin() {
         guard !stale, !comparing, !loading else { return }
         skin = initialSkin
-        relightSkin = initialRelightSkin
+        skinLightMode = initialSkinLightMode
         complexion = initialComplexion
         problem = nil
     }
@@ -6297,9 +6297,9 @@ struct StudioPhotoAlignment: Sendable {
             initialSkin = nil
         }
         skin = initialSkin
-        let relight = initialSkin == nil ? nil : PortraitSkinLight(in: scene, portrait: id)?.enabled
-        initialRelightSkin = relight
-        relightSkin = relight
+        let relight = initialSkin == nil ? nil : PortraitSkinLight(in: scene, portrait: id)?.mode
+        initialSkinLightMode = relight
+        skinLightMode = relight
         initialHair = study ? PortraitHair(in: scene, portrait: id) : nil
         fittedHair = initialHair
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
@@ -6330,7 +6330,7 @@ struct StudioPhotoAlignment: Sendable {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, skin: comparing ? initialSkin : skin,
-             relightSkin: comparing ? initialRelightSkin : relightSkin,
+             skinLightMode: comparing ? initialSkinLightMode : skinLightMode,
              eyes: comparing ? initialEyes : eyes,
              proportions: comparing ? initialProportions : proportions,
              complexion: comparing ? initialComplexion : complexion,
@@ -6343,7 +6343,7 @@ struct StudioPhotoAlignment: Sendable {
     var changed: Bool {
         fittedHair != initialHair || breeze != 0 || acting != PortraitActing() ||
         proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes ||
-        skin != initialSkin || relightSkin != initialRelightSkin || !stagedPoses.isEmpty || appearance != initialAppearance ||
+        skin != initialSkin || skinLightMode != initialSkinLightMode || !stagedPoses.isEmpty || appearance != initialAppearance ||
         staged != nil || values != keys.map(\.weight)
     }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -6465,8 +6465,8 @@ struct StudioPhotoAlignment: Sendable {
                 proportions: sample.proportions == initialProportions ? nil : sample.proportions,
                 complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
         }
-        if let enabled = sample.relightSkin, enabled != initialRelightSkin {
-            edit = try await painter.relight(original, person: person, command: edit, enabled: enabled)
+        if let mode = sample.skinLightMode, mode != initialSkinLightMode {
+            edit = try await painter.relight(original, person: person, command: edit, mode: mode)
         }
         if sample.fittedHair != initialHair || sample.breeze != 0 {
             guard sample.breeze == 0 || sample.acting == PortraitActing() else {
@@ -6494,7 +6494,7 @@ struct StudioPhotoAlignment: Sendable {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.fittedHair != initialHair || state.breeze != 0 || state.relightSkin != initialRelightSkin ||
+            if state.fittedHair != initialHair || state.breeze != 0 || state.skinLightMode != initialSkinLightMode ||
                 state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
                 state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
@@ -6589,7 +6589,7 @@ private actor StudioPortraitPainter {
     }
 
     func relight(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
-                 enabled: Bool) throws -> DocumentCommand {
+                 mode: PortraitSkinLight.Mode) throws -> DocumentCommand {
         // Apply the binding to the reviewed material so concurrent skin tone,
         // age and finish adjustments all survive the texture change.
         let scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
@@ -6598,7 +6598,7 @@ private actor StudioPortraitPainter {
         guard let light = PortraitSkinLight(in: scene, portrait: person) else {
             throw PolyCoreError.invalidOperation("Restore the original Head II skin maps before relighting.")
         }
-        let edit = try light.command(in: scene, portrait: person, enabled: enabled)
+        let edit = try light.command(in: scene, portrait: person, mode: mode)
         return .batch(commands: [command, edit], label: "Customize portrait lighting")
     }
 

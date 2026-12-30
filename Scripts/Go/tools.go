@@ -12565,8 +12565,10 @@ type CharacterStudioEditTool struct {
 	Portrait *CharacterStudioEditPortrait `json:"portrait,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
-	// Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first.
+	// Legacy toggle. True selects even from source, false restores source. Review separately with character only.
 	RelightSkin *bool `json:"relightSkin,omitempty"`
+	// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. One of: source, even, detail.
+	SkinLightMode *string `json:"skinLightMode,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`
 	// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.

@@ -38,17 +38,21 @@ def exercise(call, args):
         target = actor["characterID"]
         assert inspect(target)["portraitID"] == head
     states = {who: inspect(who) for who in {head, target}}
-    assert all(state["relightSkin"] is False for state in states.values())
+    assert all(state["relightSkin"] is False and state["skinLightMode"] == "source" for state in states.values())
 
     def verify(enabled):
         for who, state in states.items():
-            assert inspect(who) == dict(state, relightSkin=enabled)
+            assert inspect(who) == dict(state, relightSkin=enabled, skinLightMode="detail" if enabled else "source")
 
     def review(enabled, **settings):
-        return call("character_studio_review", character=target, relightSkin=enabled, **settings)
+        mode = "detail" if enabled else "source"
+        return call("character_studio_review", character=target, skinLightMode=mode, **settings)
 
     for invalid in (False, 1, "true", None):
-        review(invalid, refuse=True)
+        call("character_studio_review", character=target, relightSkin=invalid, refuse=True)
+    for invalid in ("source", "on", True, None):
+        call("character_studio_review", character=target, skinLightMode=invalid, refuse=True)
+    review(True, relightSkin=True, refuse=True)
     review(True, portrait={"age": 0.25}, refuse=True)
     review(True, frontPhoto="Front", profilePhoto="Side", refuse=True)
     for who in states:
@@ -64,7 +68,7 @@ def exercise(call, args):
 
     plan = review(True)
     assert not plan["applied"] and plan["semanticHash"] == before
-    assert plan["before"] == states[target] and plan["after"] == dict(states[target], relightSkin=True)
+    assert plan["before"] == states[target] and plan["after"] == dict(states[target], relightSkin=True, skinLightMode="detail")
     token = plan["checkpoint"]
     call("character_studio_apply", checkpoint=token, accept=False, refuse=True)
     verify(False)
@@ -83,6 +87,18 @@ def exercise(call, args):
     call("scene_save", path=str(saved))
     assert opened(saved) == after
     verify(True)
+    # The legacy true request must not silently reset Detail to Even.
+    call("character_studio_review", character=target, relightSkin=True, refuse=True)
+    legacy_off = call("character_studio_review", character=target, relightSkin=False)
+    assert legacy_off["after"] == states[target]
+    even = call("character_studio_review", character=target, skinLightMode="even")
+    assert even["after"] == dict(states[target], relightSkin=True, skinLightMode="even")
+    call("character_studio_apply", checkpoint=even["checkpoint"], accept=True)
+    back = review(True)
+    assert back["after"] == plan["after"]
+    call("character_studio_apply", checkpoint=back["checkpoint"], accept=True)
+    verify(True)
+    assert opened(saved) == after
     source, changed = skin(args.project), skin(saved)
     assert source["textures"]["baseColor"]["imageSHA256"] != changed["textures"]["baseColor"]["imageSHA256"]
     restored = args.output / "Restored.macpoly"
@@ -92,6 +108,8 @@ def exercise(call, args):
     call("scene_save", path=str(restored))
     assert opened(restored) == off and skin(restored) == source
     verify(False)
+    legacy = call("character_studio_review", character=target, relightSkin=True)
+    assert legacy["after"] == even["after"]
     print("PASS MCP", "attached" if head != target else "standalone", before, after, flush=True)
 
     code = Path(__file__).with_name("light.py").read_text()

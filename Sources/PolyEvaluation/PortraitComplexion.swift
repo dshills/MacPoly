@@ -205,10 +205,14 @@ public enum StudioPortraitFilm {
 
 /// A reversible lighting compensation for the fitted Head II face chart.
 /// Keep the original colour and artist edits intact. Only swap the diffuse binding.
-/// The paired image stays available after turning the effect off. It is never
+/// Each generated image stays available after turning the effect off. It is never
 /// overwritten. Painted, renamed or shared alternates disable the control.
 public struct PortraitSkinLight: Equatable, Sendable {
-    public let enabled: Bool
+    public enum Mode: String, Sendable, CaseIterable {
+        case source, even, detail
+    }
+    public let mode: Mode
+    public var enabled: Bool { mode != .source }
     private let source: ImageID
     private let digest: String
     private let material: MaterialID
@@ -216,16 +220,21 @@ public struct PortraitSkinLight: Equatable, Sendable {
     private static let width = 2304, height = 2048
     private static let prefix = "Studio skin light • "
 
-    private static func pair(_ image: ImageID) -> ImageID {
+    private static let detailPrefix = prefix + "Detail • "
+
+    // Reversible IDs. Keep the original even-light ID and title so existing
+    // documents use their exact saved pixels, including when switching back.
+    private static func mapID(_ image: ImageID, _ mode: Mode) -> ImageID {
+        if mode == .source { return image }
         var bytes = image.rawValue.uuid
         bytes.0 ^= 0x4d
         bytes.1 ^= 0xe3
-        bytes.2 ^= 0x1a
+        bytes.2 ^= mode == .even ? 0x1a : 0x1b
         return ImageID(rawValue: UUID(uuid: bytes))
     }
 
-    private static func title(_ input: String, _ output: String) -> String {
-        prefix + input.prefix(24) + " • " + output.prefix(24)
+    private static func title(_ input: String, _ output: String, _ mode: Mode) -> String {
+        (mode == .detail ? detailPrefix : prefix) + input.prefix(24) + " • " + output.prefix(24)
     }
 
     public init?(in scene: DocumentSnapshot, portrait: ObjectID) {
@@ -239,24 +248,26 @@ public struct PortraitSkinLight: Equatable, Sendable {
               let binding = skin.baseColorTexture, binding.uvLayerID == 1,
               binding.udimTiles == nil, let current = scene.images[binding.imageID],
               !current.isMissingOrCorrupt else { return nil }
-        let isOn = current.name.hasPrefix(Self.prefix)
-        let original = isOn ? Self.pair(current.id) : current.id
+        let active: Mode = current.name.hasPrefix(Self.detailPrefix) ? .detail
+            : current.name.hasPrefix(Self.prefix) ? .even : .source
+        let original = Self.mapID(current.id, active)
         guard let image = scene.images[original], !image.isMissingOrCorrupt,
               image.width == Self.width, image.height == Self.height,
               !image.name.hasPrefix(Self.prefix) else { return nil }
-        let alternate = Self.pair(original)
-        if let other = scene.images[alternate] {
-            guard other.width == image.width, other.height == image.height,
-                  !other.isMissingOrCorrupt, other.name == Self.title(image.sha256, other.sha256) else { return nil }
-        }
-        for map in [original, alternate] {
+        for choice in Mode.allCases {
+            let map = Self.mapID(original, choice)
+            if choice != .source, let other = scene.images[map] {
+                guard other.width == image.width, other.height == image.height,
+                      !other.isMissingOrCorrupt,
+                      other.name == Self.title(image.sha256, other.sha256, choice) else { return nil }
+            }
             guard Set(scene.materialsUsingImage(map)).isSubset(of: [id]),
                   skin.allTextureBindings.filter({ $0.imageID == map }).count == (current.id == map ? 1 : 0),
                   !skin.allTextureBindings.contains(where: { $0.udimTiles?.values.contains(map) == true }),
                   !scene.referencePictures.contains(where: { $0.imageID == map }),
                   scene.environment.hdriImageID != map else { return nil }
         }
-        enabled = isOn
+        mode = active
         source = original
         digest = image.sha256
         material = id
@@ -264,39 +275,45 @@ public struct PortraitSkinLight: Equatable, Sendable {
     }
 
     public func command(in scene: DocumentSnapshot, portrait: ObjectID, enabled: Bool) throws -> DocumentCommand {
+        // A legacy request for true must not change an already relit detail map.
+        try command(in: scene, portrait: portrait, mode: enabled ? (self.enabled ? mode : .even) : .source)
+    }
+
+    public func command(in scene: DocumentSnapshot, portrait: ObjectID, mode: Mode) throws -> DocumentCommand {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !scene.effectiveLocked(objectID: portrait) else { throw PolyCoreError.objectLocked(portrait) }
         guard self == Self(in: scene, portrait: portrait), var skin = scene.materials[material],
               let input = scene.images[source] else {
             throw PolyCoreError.invalidOperation("Restore the independent Head II skin maps before changing the lighting.")
         }
-        guard enabled != self.enabled else {
+        guard mode != self.mode else {
             throw PolyCoreError.invalidOperation("The selected skin lighting is already active.")
         }
-        let target = enabled ? Self.pair(source) : source
+        let target = Self.mapID(source, mode)
         var commands: [DocumentCommand] = []
         if scene.images[target] == nil {
             guard let map = ColorService.decodeRGBA8(data: input.encodedBytes, isSRGB: true),
                   map.width == Self.width, map.height == Self.height else {
                 throw PolyCoreError.invalidOperation("Could not decode the fitted skin atlas.")
             }
-            let bytes = try Self.correct(map.bytes)
+            let bytes = try Self.correct(map.bytes, mode: mode)
             let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: map.width,
                                                       height: map.height, isSRGB: true).get()
             let sha = ImageResource.computeSHA256Hex(png)
-            let image = ImageResource(id: target, name: Self.title(digest, sha), sha256: sha, format: .png,
+            let image = ImageResource(id: target, name: Self.title(digest, sha, mode), sha256: sha, format: .png,
                                       width: map.width, height: map.height, encodedBytes: png)
             commands.append(.addImage(image: image))
         }
         skin.baseColorTexture?.imageID = target
         commands.append(.updateMaterial(material: skin))
-        return .batch(commands: commands, label: enabled ? "Relight skin" : "Restore source skin")
+        return .batch(commands: commands, label: mode == .source ? "Restore source skin" : "Relight skin")
     }
 
     // Work on the low frequencies of the chart, never on a camera projection.
     // A coarse gain field retains individual freckles, pores and brow strands.
-    static func correct(_ rgba: [UInt8]) throws -> [UInt8] {
+    static func correct(_ rgba: [UInt8], mode: Mode = .even) throws -> [UInt8] {
         precondition(rgba.count == width * height * 4)
+        if mode == .source { return rgba }
         let step = 8, cols = width / step, rows = height / step
         var pigment = [SIMD3<Double>](repeating: .zero, count: cols * rows)
         for y in 0..<height {
@@ -335,10 +352,10 @@ public struct PortraitSkinLight: Equatable, Sendable {
         }
         var gains = [SIMD3<Double>](repeating: SIMD3(repeating: 1), count: pigment.count)
         func field(channel: Int?) -> [Double] {
-            let level = pigment.map { rgb in
-                if let channel { return rgb[channel] }
-                return rgb.x * 0.26 + rgb.y * 0.64 + rgb.z * 0.10
-            }
+                let level = pigment.map { rgb in
+                    if let channel { return rgb[channel] }
+                    return rgb.x * 0.26 + rgb.y * 0.64 + rgb.z * 0.10
+                }
             // Paired jaw patches provide a pigment anchor for the individual.
             var anchor = [Double]()
             for y in 150..<178 {
@@ -350,6 +367,7 @@ public struct PortraitSkinLight: Equatable, Sendable {
             let base = max(16, anchor.sorted()[anchor.count/2])
             let smooth = blur(level, 1)
             let broad = blur(blur(level, 4), 4)
+            let wide = mode == .detail ? blur(blur(level, 10), 10) : []
             var correction = [Double](repeating: 0, count: level.count)
             for y in 0..<rows {
                 let v = (Double(y)+0.5)/Double(rows)
@@ -365,14 +383,37 @@ public struct PortraitSkinLight: Equatable, Sendable {
                     let lip = ellipse(0,0.522,0.158,0.057)
                     let brow = ellipse(0.142,0.213,0.145,0.041)
                     let nostril = ellipse(0.046,0.422,0.040,0.023)
-                    let eye = ellipse(0.136,0.282,0.104,0.038)
-                    let mask = face * (1-lip) * (1-brow) * (1-0.78*nostril) * (1-0.65*eye)
                     let low = log(base/max(8,broad[i]))
                     let mid = log(max(8,broad[i])/max(8,smooth[i]))
-                    // Hair, eyelids, nostrils and lips carry intentional dark
-                    // pigment. The broad cheek planes tolerate stronger local
-                    // colour-cast removal than the central folds of the face.
                     let cheek = ease((u-0.105)/0.08) * ease((v-0.29)/0.13) * ease((0.6-v)/0.06)
+                    if mode == .detail {
+                        // Estimate illumination over a wider area near the orbit and mouth.
+                        // The narrow band includes lids, lip edges and freckles. Do not
+                        // treat those as patches of shadow to be flattened to jaw colour.
+                        let orbital = ellipse(0.145, 0.292, 0.150, 0.111)
+                        let mouth = ellipse(0, 0.514, 0.20, 0.118)
+                        let preserve = max(orbital, 0.78 * mouth)
+                        let neutral = (0.64 + 0.34 * cheek) * low + (0.08 + 0.10 * cheek) * mid
+                        let slow = log(base / max(8, wide[i]))
+                        let folded = 0.36 * slow - 0.20 * mid
+                        let blend = neutral + (folded - neutral) * preserve
+                        let protected = (1 - 0.76 * nostril) * (1 - 0.68 * brow) * (1 - 0.73 * lip)
+
+                        // Attenuate existing highlights on the nose and lips. Keep
+                        // the response zero on uniform skin, even below the eye.
+                        let nose = ellipse(0, 0.398, 0.098, 0.084)
+                        let bridge = ellipse(0, 0.33, 0.061, 0.22)
+                        let bright = max(0, -mid) * 0.55 + max(0, -low) * 0.36
+                        let glare = max(nose, max(lip, bridge)) * min(0.145, bright)
+                        let lid = ellipse(0.14, 0.291, 0.13, 0.073)
+                        let shade = lid * min(0.16, max(0, 0.55 * low + 0.45 * mid))
+                        let amount = blend * protected - glare - shade
+                        let weight = channel == nil ? 1 - 0.34 * cheek : 0.34 * cheek
+                        correction[i] = face * weight * min(0.30, max(-0.20, amount))
+                        continue
+                    }
+                    let eye = ellipse(0.136,0.282,0.104,0.038)
+                    let mask = face * (1-lip) * (1-brow) * (1-0.78*nostril) * (1-0.65*eye)
                     let delta = (0.59 + 0.37 * cheek) * low + (0.28 + 0.66 * cheek) * mid
                     let cast = 0.23 + 0.72 * cheek
                     let weight = channel == nil ? 1-cast : cast

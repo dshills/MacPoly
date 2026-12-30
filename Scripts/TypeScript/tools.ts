@@ -8795,8 +8795,10 @@ export interface CharacterStudioEditTool {
   readonly portrait?: { readonly age?: number; readonly chest?: number; readonly hips?: number; readonly shoulders?: number; readonly skinTone?: number; readonly waist?: number; };
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh. */
   readonly profilePhoto?: string;
-  /** Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first. */
+  /** Legacy toggle. True selects even from source, false restores source. Review separately with character only. */
   readonly relightSkin?: boolean;
+  /** Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. */
+  readonly skinLightMode?: "source" | "even" | "detail";
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
   readonly skinTone?: number;
   /** Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */

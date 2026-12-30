@@ -4988,16 +4988,22 @@ struct StudioScenePortraitView: View {
                     Spacer()
                     Button("Reset skin") { portrait.resetSkin() }
                         .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion
-                                  && portrait.view.relightSkin == portrait.initialRelightSkin)
+                                  && portrait.view.skinLightMode == portrait.initialSkinLightMode)
                         .accessibilityIdentifier("studio.profile.skin.reset")
                 }
-                if let enabled = portrait.view.relightSkin {
+                if let mode = portrait.view.skinLightMode {
                     VStack(alignment: .leading, spacing: 5) {
-                        Toggle("Relight skin", isOn: Binding(
-                            get: { portrait.view.relightSkin ?? enabled },
-                            set: { portrait.setRelightSkin($0) }))
-                            .accessibilityIdentifier("studio.profile.skin.relight")
-                        Text("Reduce shadows baked into the face color. Switch off to use the original texture.")
+                        Text("Relight skin").font(.subheadline)
+                        Picker("Relight skin", selection: Binding(
+                            get: { portrait.view.skinLightMode ?? mode },
+                            set: { portrait.setSkinLightMode($0) })) {
+                            Text("Source").tag(PortraitSkinLight.Mode.source)
+                            Text("Even").tag(PortraitSkinLight.Mode.even)
+                            Text("Detail").tag(PortraitSkinLight.Mode.detail)
+                        }
+                        .labelsHidden().pickerStyle(.segmented)
+                        .accessibilityIdentifier("studio.profile.skin.relight")
+                        Text("Even softens baked shadows. Detail keeps more freckles and lid folds. Source restores the original texture.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }

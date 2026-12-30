@@ -11003,7 +11003,8 @@ typedef struct {
     const char *performance; /* JSON. Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues. */
     const char *portrait; /* JSON. Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh. */
-    mp_flag relight_skin; /* Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first. */
+    mp_flag relight_skin; /* Legacy toggle. True selects even from source, false restores source. Review separately with character only. */
+    const char *skin_light_mode; /* Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. One of: source, even, detail. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
@@ -11030,6 +11031,7 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_json(&w, "portrait", settings.portrait);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
     mp_set_flag(&w, "relightSkin", settings.relight_skin);
+    mp_set_text(&w, "skinLightMode", settings.skin_light_mode);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);
     return mp_tool(scene, "character_studio_edit", mp_end(&w));

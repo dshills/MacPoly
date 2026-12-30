@@ -22,18 +22,21 @@ import PolyEvaluation
     precondition(!FileManager.default.fileExists(atPath: output.path))
     let original = s.semanticHash()
     pane.page = .skin
-    precondition(pane.initialRelightSkin == false && !pane.changed)
-    pane.setRelightSkin(true)
+    precondition(pane.initialSkinLightMode == .source && !pane.changed)
+    pane.setSkinLightMode(.detail)
     let modified = pane.view
-    precondition(modified.relightSkin == true && pane.changed)
+    precondition(modified.skinLightMode == .detail && pane.changed)
+    pane.setSkinLightMode(.even)
+    precondition(!modified.sameEdit(as: pane.view) && pane.view.skinLightMode == .even)
+    pane.setSkinLightMode(.detail)
     pane.comparing = true
-    pane.setRelightSkin(false)
-    precondition(pane.view.relightSkin == false && !modified.sameEdit(as: pane.view))
+    pane.setSkinLightMode(.even)
+    precondition(pane.view.skinLightMode == .source && !modified.sameEdit(as: pane.view))
     pane.comparing = false
     precondition(pane.changed && modified == pane.view)
     pane.resetSkin()
     precondition(!pane.changed)
-    pane.setRelightSkin(true)
+    pane.setSkinLightMode(.detail)
     let triple = pane.angleCameras.count == 3
     if triple { pane.camera = pane.angleCameras[0] }
     pane.frame = 0
@@ -72,7 +75,7 @@ import PolyEvaluation
     editor.performUndo();precondition(editor.committedSnapshot.semanticHash()==original)
     editor.performRedo();precondition(editor.committedSnapshot.semanticHash()==edited.semanticHash())
     let reopened = try StudioScenePortrait(DocumentEditorState(initialSnapshot: copy.snapshot))
-    precondition(reopened.initialRelightSkin == true && !reopened.changed)
+    precondition(reopened.initialSkinLightMode == .detail && !reopened.changed)
     print(label, pane.frames.count, "camera previews, reset, comparison, Apply, undo, redo passed")
  }
 }

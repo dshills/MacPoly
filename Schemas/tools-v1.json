@@ -30239,8 +30239,17 @@
             "type" : "string"
           },
           "relightSkin" : {
-            "description" : "Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first.",
+            "description" : "Legacy toggle. True selects even from source, false restores source. Review separately with character only.",
             "type" : "boolean"
+          },
+          "skinLightMode" : {
+            "description" : "Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first.",
+            "enum" : [
+              "source",
+              "even",
+              "detail"
+            ],
+            "type" : "string"
           },
           "skinTone" : {
             "description" : "Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.",
