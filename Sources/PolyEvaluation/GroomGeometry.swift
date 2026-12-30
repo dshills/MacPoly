@@ -5,7 +5,8 @@ import PolyCore
 /// Swept, tapered triangular tubes keep the same silhouette in raster, the
 /// path tracer and exchange. Parallel transport avoids twisting along bends.
 enum GroomGeometry {
-    static func build(_ groom: GroomResource, on mesh: MeshHandle, limit: Int? = nil, broker: ResourceBroker,
+    static func build(_ groom: GroomResource, on mesh: MeshHandle, limit: Int? = nil, wind: SIMD3<Double> = .zero,
+                      broker: ResourceBroker,
                       priority: ResourcePriority, documentID: DocumentID) throws -> MeshHandle? {
         guard !groom.guides.isEmpty else { return nil }
         let scratch = groom.segmentCount * 4096
@@ -20,7 +21,7 @@ enum GroomGeometry {
         vertices.reserveCapacity(strands.reduce(0) { $0 + 3 * $1.points.count })
         let around = [SIMD2<Double>(1, 0), SIMD2(-0.5, sqrt(0.75)), SIMD2(-0.5, -sqrt(0.75))]
         for strand in strands {
-            let path = strand.points
+            let path = PortraitBreeze.bent(strand, wind: wind)
             var side = SIMD3<Double>.zero
             let base = vertices.count
             let last = path.count - 1

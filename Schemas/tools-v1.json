@@ -30070,6 +30070,44 @@
             "description" : "Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.",
             "type" : "string"
           },
+          "groom" : {
+            "additionalProperties" : false,
+            "description" : "Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.",
+            "minProperties" : 1,
+            "properties" : {
+              "breeze" : {
+                "description" : "A nonzero strength creates and selects a copy of the active performance. Change sign to reverse direction. Zero leaves the take unchanged.",
+                "maximum" : 1,
+                "minimum" : -1,
+                "type" : "number"
+              },
+              "children" : {
+                "description" : "Child strands per guide, within each layer's segment budget.",
+                "maximum" : 4,
+                "minimum" : 0,
+                "type" : "integer"
+              },
+              "clump" : {
+                "description" : "Group child strands around their guide.",
+                "maximum" : 1,
+                "minimum" : 0,
+                "type" : "number"
+              },
+              "frizz" : {
+                "description" : "Variation in strand direction.",
+                "maximum" : 1,
+                "minimum" : 0,
+                "type" : "number"
+              },
+              "luster" : {
+                "description" : "Hair finish from matte to glossy.",
+                "maximum" : 1,
+                "minimum" : 0,
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
           "hairChildren" : {
             "description" : "Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.",
             "type" : "integer"
@@ -30217,7 +30255,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements."
+      "summary" : "Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements."
     }
   ]
 }

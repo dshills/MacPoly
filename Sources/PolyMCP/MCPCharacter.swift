@@ -407,6 +407,25 @@ extension MCPToolRegistry {
         ])
     }()
 
+    private static let groomFields: JSONValue = {
+        func amount(_ description: String, signed: Bool = false) -> JSONValue {
+            .object(["type": .string("number"), "description": .string(description),
+                     "minimum": .int(signed ? -1 : 0), "maximum": .int(1)])
+        }
+        return .object([
+            "type": .string("object"), "additionalProperties": .bool(false), "minProperties": .int(1),
+            "description": .string("Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits."),
+            "properties": .object([
+                "clump": amount("Group child strands around their guide."),
+                "frizz": amount("Variation in strand direction."),
+                "luster": amount("Hair finish from matte to glossy."),
+                "children": .object(["type": .string("integer"), "minimum": .int(0), "maximum": .int(4),
+                                     "description": .string("Child strands per guide, within each layer's segment budget.")]),
+                "breeze": amount("A nonzero strength creates and selects a copy of the active performance. Change sign to reverse direction. Zero leaves the take unchanged.", signed: true)
+            ])
+        ])
+    }()
+
     private static let performanceFields: JSONValue = {
         func amount(_ label: String, signed: Bool = false) -> JSONValue {
             .object(["type": .string("number"), "description": .string(label),
@@ -559,7 +578,7 @@ extension MCPToolRegistry {
         MCPToolSchema(name: "character_studio_add",
                       description: "Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.", inputSchema: studioAddFields),
         MCPToolSchema(name: "character_studio_edit",
-                      description: "Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.",
+                      description: "Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.",
                       inputSchema: studioSchemas.first { $0.name == "character_studio_review" }!.inputSchema)
     ]
 
@@ -673,10 +692,11 @@ extension MCPToolRegistry {
                 description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.",
                 inputSchema: S.object(properties: ["character": target])),
             MCPToolSchema(name: "character_studio_review",
-                description: "Preview an editable Character Studio change, including portrait controls or a new performance on a fitted Head II character. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
+                description: "Preview an editable Character Studio change, including portrait controls, hair and a new performance on a fitted Head II character. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
                 inputSchema: S.object(properties: [
                     "character": target,
                     "portrait": portraitFields,
+                    "groom": groomFields,
                     "performance": performanceFields,
                     "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
@@ -870,6 +890,13 @@ extension MCPToolRegistry {
                 }
                 result["portraitID"] = .string(portraitID.uuidString)
                 result["portrait"] = .object(sliders)
+                if let hair = PortraitHair(in: scene, portrait: portraitID) {
+                    result["groom"] = .object([
+                        "hosts": .array(hair.hosts.map { .string($0.uuidString) }),
+                        "clump": .double(hair.clump), "frizz": .double(hair.frizz),
+                        "luster": .double(hair.luster), "children": .int(Int64(hair.children))
+                    ])
+                }
                 if let take = scene.shownClip, PortraitActing.supports(in: scene, portrait: portraitID) {
                     result["performanceClipID"] = .string(take.id.uuidString)
                 }
@@ -891,10 +918,11 @@ extension MCPToolRegistry {
                          "firstFrame": .int(Int64(clip.startFrame)), "lastFrame": .int(Int64(clip.endFrame))])
             })
             let strands = scene.strandHair(on: body.id)
+            let hosts = Set(result["state"]?["groom"]?["hosts"]?.arrayValue?.compactMap(\.stringValue) ?? [])
             result["parts"] = .array(scene.objectOrder.compactMap { id -> JSONValue? in
                 guard id != body.id, let item = scene.objects[id], item.kind.meshData?.skinBinding?.skeletonID == rig.id else { return nil }
                 let kind: String
-                if item.hair != nil || id == strands { kind = "hair" }
+                if item.hair != nil || id == strands || hosts.contains(id.uuidString) { kind = "hair" }
                 else if item.garment != nil { kind = "garment" }
                 else if item.strap != nil { kind = "strap" }
                 else if item.ruffle != nil { kind = "ruffle" }
@@ -1080,6 +1108,55 @@ extension MCPToolRegistry {
         return edits
     }
 
+    /// Style the bound grooms first. The take must be built from that exact
+    /// appearance, with the same revision it will see inside the final batch.
+    private func reviewGroom(_ patch: JSONValue, figure: StudioFigure, in scene: DocumentSnapshot) throws -> Proposal {
+        guard let head = figure.portraitID, let saved = PortraitHair(in: scene, portrait: head),
+              let fields = patch.objectValue, !fields.isEmpty,
+              fields.keys.allSatisfy({ Self.groomFields["properties"]?[$0] != nil }) else {
+            throw Self.refused("Choose a fitted Head II portrait and give clump, frizz, luster, children or breeze.")
+        }
+        let locks = [head] + saved.hosts
+        for id in locks where scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+        var style = saved
+        if let value = fields["clump"]?.doubleValue { style.clump = value }
+        if let value = fields["frizz"]?.doubleValue { style.frizz = value }
+        if let value = fields["luster"]?.doubleValue { style.luster = value }
+        if let value = fields["children"]?.intValue { style.children = value }
+        let breeze = fields["breeze"]?.doubleValue ?? 0
+        var commands = [DocumentCommand]()
+        var preview = scene
+        func stage(_ command: DocumentCommand) throws {
+            try Task.checkCancellation()
+            preview = try DocumentReducer.apply(command: command, to: preview, selection: .init(),
+                                                nextRevision: scene.revision).get().snapshot
+            commands.append(command)
+        }
+        var details: [String: JSONValue] = ["groom": patch, "before": try figure.state(in: scene)]
+        if style != saved { try stage(style.command(in: scene, portrait: head)) }
+        if breeze != 0 {
+            guard PortraitActing.supports(in: preview, portrait: head) else {
+                throw Self.refused("Select this portrait's editable performance before adding a breeze.")
+            }
+            let made = try PortraitBreeze.command(in: preview, portrait: head, strength: breeze)
+            try stage(made.command)
+            guard preview.shownClip?.id == made.clip.id else { throw Self.refused("The breeze take must be selected.") }
+            details["clipID"] = .string(made.clip.id.uuidString)
+            details["clip"] = .string(made.clip.name)
+        }
+        guard let actor = preview.objects[figure.body.id], let changed = StudioFigure(actor, in: preview),
+              changed.portraitID == head else { throw Self.refused("Keep the portrait attached to its body.") }
+        let after = try changed.state(in: preview)
+        guard after["groom"] != nil, after != details["before"] else {
+            throw Self.refused("Change at least one hair setting or give a nonzero breeze.")
+        }
+        details["after"] = after
+        let command = DocumentCommand.batch(commands: commands, label: "Style portrait hair")
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: figure.body.id,
+                                  command: command, lockChecks: locks)
+        return Proposal(review: review, details: details)
+    }
+
     /// Both hosts preview the actual take. Store the command with its generated IDs
     /// so accepting a checkpoint selects exactly the clip the artist reviewed.
     private func reviewPerformance(_ patch: JSONValue, figure: StudioFigure, in scene: DocumentSnapshot) throws -> Proposal {
@@ -1117,6 +1194,10 @@ extension MCPToolRegistry {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
         guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
+        if let groom = args["groom"] {
+            guard args.count == 2 else { throw Self.refused("Review portrait hair separately from other edits.") }
+            return try reviewGroom(groom, figure: figure, in: scene)
+        }
         if let performance = args["performance"] {
             guard args.count == 2 else { throw Self.refused("Review a portrait performance separately from other edits.") }
             return try reviewPerformance(performance, figure: figure, in: scene)
@@ -1249,7 +1330,7 @@ extension MCPToolRegistry {
             }
             if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Change performance, portrait, heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change groom, performance, portrait, heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.

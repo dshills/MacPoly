@@ -718,6 +718,39 @@ extension CharacterToolTests {
         XCTAssertFalse(history.canUndo)
     }
 
+    func testStudioGroomRequiresFittedHairOnBothHosts() async throws {
+        let review = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })
+        let field = try XCTUnwrap(review.inputSchema["properties"]?["groom"])
+        XCTAssertEqual(field, copy.inputSchema["properties"]?["groom"])
+        let sliders = try XCTUnwrap(field["properties"]?.objectValue)
+        XCTAssertEqual(Set(sliders.keys), ["children", "clump", "frizz", "luster", "breeze"])
+        XCTAssertEqual(sliders["children"]?["type"]?.stringValue, "integer")
+        for (name, slider) in sliders {
+            XCTAssertEqual(slider["minimum"]?.doubleValue, name == "breeze" ? -1 : 0)
+            XCTAssertEqual(slider["maximum"]?.doubleValue, name == "children" ? 4 : 1)
+        }
+
+        let made = try StudioCharacter.portraitBody.make(animated: false)
+        try await host.replaceDocument(snapshot: made.scene, selection: .init(), fileURL: nil)
+        let target = JSONValue.string(made.bodyID.uuidString)
+        let inspected = try await studio("inspect", ["character": target])
+        XCTAssertNil(inspected["state"]?["groom"])
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        for patch: JSONValue in [.object(["clump": .double(0.25), "children": .int(3)]),
+                                 .object(["breeze": .double(-0.6)])] {
+            let settings: [String: JSONValue] = ["character": target, "groom": patch]
+            try await studio("review", settings, fails: true)
+            let plan = try script.prepare("character_studio_edit", settings: JSONEncoder().encode(settings))
+            XCTAssertThrowsError(try script.run("character_studio_edit", settings: plan.settings,
+                                                scene: made.scene, selection: .init(), cancelled: { false }))
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), made.scene.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioRejectsUnsupportedDraftsAndProtectedInsertions() async throws {
         let preset = try await studio("recipe")
         let recipe = try XCTUnwrap(preset["recipe"])

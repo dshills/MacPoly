@@ -5474,6 +5474,8 @@ private actor CharacterStudioPreview {
         var proportions: PortraitProportions?
         var complexion: PortraitComplexion?
         var acting: PortraitActing
+        var fittedHair: PortraitHair?
+        var breeze: Double
         var refined = false
         var finish: PortraitFinish?
         var fullSize = false
@@ -5490,6 +5492,7 @@ private actor CharacterStudioPreview {
         func sameEdit(as other: Self) -> Bool {
             weights == other.weights && fitRevision == other.fitRevision &&
             proportions == other.proportions && complexion == other.complexion && acting == other.acting &&
+            fittedHair == other.fittedHair && breeze == other.breeze &&
             appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
         }
 
@@ -5870,6 +5873,27 @@ private actor CharacterStudioPreview {
     private(set) var proportions: PortraitProportions?
     let initialComplexion: PortraitComplexion?
     private(set) var complexion: PortraitComplexion?
+    let initialHair: PortraitHair?
+    private(set) var fittedHair: PortraitHair?
+    private(set) var breeze = 0.0
+
+    func updateHair(_ edit: (inout PortraitHair) -> Void) {
+        guard !stale, !comparing, !loading, var hair = fittedHair else { return }
+        edit(&hair)
+        guard hair != fittedHair else { return }
+        fittedHair = hair
+        refined = false
+        problem = nil
+    }
+
+    func setBreeze(_ value: Double) {
+        guard offersActing, fittedHair != nil, !stale, !comparing, !loading,
+              (-1...1).contains(value), value != breeze else { return }
+        breeze = value
+        refined = false
+        problem = nil
+    }
+
     let offersActing: Bool
     private(set) var acting = PortraitActing()
 
@@ -6148,6 +6172,8 @@ private actor CharacterStudioPreview {
             initialSkin = nil
         }
         skin = initialSkin
+        initialHair = study ? PortraitHair(in: scene, portrait: id) : nil
+        fittedHair = initialHair
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
         proportions = initialProportions
@@ -6178,11 +6204,17 @@ private actor CharacterStudioPreview {
              proportions: comparing ? initialProportions : proportions,
              complexion: comparing ? initialComplexion : complexion,
              acting: comparing ? PortraitActing() : acting,
+             fittedHair: comparing ? initialHair : fittedHair, breeze: comparing ? 0 : breeze,
              refined: refined, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
-    var changed: Bool { acting != PortraitActing() || proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
+    var changed: Bool {
+        fittedHair != initialHair || breeze != 0 || acting != PortraitActing() ||
+        proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes ||
+        skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance ||
+        staged != nil || values != keys.map(\.weight)
+    }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { numberIndex == nil && !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -6302,6 +6334,14 @@ private actor CharacterStudioPreview {
                 proportions: sample.proportions == initialProportions ? nil : sample.proportions,
                 complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
         }
+        if sample.fittedHair != initialHair || sample.breeze != 0 {
+            guard sample.breeze == 0 || sample.acting == PortraitActing() else {
+                throw PolyCoreError.invalidOperation("Apply the acting take first, then add a breeze to that take.")
+            }
+            edit = try await painter.style(original, person: person, command: edit,
+                                           hair: sample.fittedHair == initialHair ? nil : sample.fittedHair,
+                                           breeze: sample.breeze)
+        }
         if sample.acting != PortraitActing() {
             edit = try await painter.perform(original, person: person, command: edit, acting: sample.acting)
         }
@@ -6320,7 +6360,8 @@ private actor CharacterStudioPreview {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
+            if state.fittedHair != initialHair || state.breeze != 0 ||
+                state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
                 state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
                 if !expensive.contains(where: { $0.sameEdit(as: state) }) { expensive.append(state) }
@@ -6388,6 +6429,19 @@ private actor StudioPortraitPainter {
 
     func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
         try depth.edit(in: base, to: target)
+    }
+
+    func style(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+               hair: PortraitHair?, breeze: Double) throws -> DocumentCommand {
+        var edits = [command]
+        if let hair { edits.append(try hair.command(in: base, portrait: person)) }
+        if breeze != 0 {
+            let staged = try DocumentReducer.apply(command: .batch(commands: edits, label: "Style hair"),
+                to: base, selection: .init(), nextRevision: base.revision).get().snapshot
+            try Task.checkCancellation()
+            edits.append(try PortraitBreeze.command(in: staged, portrait: person, strength: breeze).command)
+        }
+        return .batch(commands: edits, label: "Style portrait hair")
     }
 
     func perform(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,

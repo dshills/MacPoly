@@ -15,15 +15,22 @@ flags=(-j 2 -parse-as-library -swift-version 5 -module-cache-path "$scratch/modu
 xcrun swiftc "${flags[@]}" -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" "$scripts/BodyCheck.swift" -o "$scratch/check"
 "$scratch/check" LocalAssets/CharacterStudio/Kenji.macpoly "$scratch/Kenji.macpoly"
 python3 "$scripts/hosts.py" "$products/macpoly" "$scratch/clients"
-if [[ ${2:-} == --customize || ${2:-} == --acting ]]; then
+if [[ ${2:-} == --customize || ${2:-} == --acting || ${2:-} == --style ]]; then
     xcrun swiftc "${flags[@]}" -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" "$scripts/CustomizeCheck.swift" -o "$scratch/customize"
     "$scratch/customize" "$scratch/Kenji.macpoly" "$scratch/Edited.macpoly"
     python3 -B "$scripts/customize.py" "$products/macpoly" "$scratch/clients" "$scratch/custom"
 fi
-if [[ ${2:-} == --acting ]]; then
+if [[ ${2:-} == --acting || ${2:-} == --style ]]; then
     xcrun swiftc "${flags[@]}" -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" "$scripts/ActingCheck.swift" -o "$scratch/acting"
     "$scratch/acting" "$scratch/Edited.macpoly" "$scratch/Acted.macpoly"
     python3 -B "$scripts/acting.py" "$products/macpoly" "$scratch/custom" "$scratch/performances"
+fi
+if [[ ${2:-} == --style ]]; then
+    xcrun swiftc "${flags[@]}" -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" "$scripts/StyleCheck.swift" -o "$scratch/style"
+    "$scratch/style" "$scratch/Acted.macpoly" "$scratch/Styled.macpoly"
+    python3 -B "$scripts/style.py" "$products/macpoly" "$scratch/performances" "$scratch/styled"
+    xcrun swiftc "${flags[@]}" -O "$scripts/StyleMotion.swift" -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz -o "$scratch/motion"
+    "$scratch/motion" "$scratch/Styled.macpoly" "$scratch/styled/"*/Styled.macpoly
 fi
 if [[ ${2:-} == --render ]]; then
     xcrun swiftc "${flags[@]}" -O "$scripts/Proof.swift" -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz -o "$scratch/shoot"

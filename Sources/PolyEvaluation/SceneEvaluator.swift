@@ -1081,7 +1081,9 @@ public final class SceneEvaluator: Sendable {
             var instanceSets = stackResult.instanceSets
             if let groom = snapshot.grooms[oid], stackResult.isValid {
                 let limit = quality.usesViewportLimits && groom.segmentCount > LiveHair.pieces ? LiveHair.pieces : nil
-                let key = scope + (limit == nil ? "groom:" : "live groom:") + evaluatedMeshHash + ":" + groom.contentHash
+                let wind = PortraitBreeze.localWind(on: obj, pose: pose, world: worldMatrix)
+                var key = scope + (limit == nil ? "groom:" : "live groom:") + evaluatedMeshHash + ":" + groom.contentHash
+                if wind != .zero { key += ":breeze:\(wind.x.bitPattern):\(wind.y.bitPattern):\(wind.z.bitPattern)" }
                 protectedStackKeys.insert(key)
                 do {
                     let tube: MeshHandle?
@@ -1089,7 +1091,8 @@ public final class SceneEvaluator: Sendable {
                         tube = cached.result.mesh
                         meshCacheHits += 1
                     } else {
-                        tube = try GroomGeometry.build(groom, on: stackResult.mesh, limit: limit, broker: resourceBroker,
+                        tube = try GroomGeometry.build(groom, on: stackResult.mesh, limit: limit, wind: wind,
+                                                       broker: resourceBroker,
                                                        priority: priority, documentID: snapshot.documentID)
                         if let tube {
                             meshEvaluations += 1

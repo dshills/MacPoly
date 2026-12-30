@@ -15086,6 +15086,8 @@ pub struct CharacterStudioEditTool<'a> {
     pub face: Option<&'a Json>,
     /// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
     pub front_photo: Option<&'a str>,
+    /// Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
+    pub groom: Option<&'a Json>,
     /// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
     pub hair_children: Option<i64>,
     /// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
@@ -15124,6 +15126,7 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("cranialDepthMM", &self.cranial_depth_mm);
         out.optional("face", &self.face);
         out.optional("frontPhoto", &self.front_photo);
+        out.optional("groom", &self.groom);
         out.optional("hairChildren", &self.hair_children);
         out.optional("hairClump", &self.hair_clump);
         out.optional("hairFlyaways", &self.hair_flyaways);
@@ -17343,7 +17346,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.
+    /// Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

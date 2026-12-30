@@ -12482,6 +12482,20 @@ type CharacterStudioEditFace struct {
 	UpperLid *float64 `json:"upperLid,omitempty"`
 }
 
+// CharacterStudioEditGroom is one part of CharacterStudioEditGroom.
+type CharacterStudioEditGroom struct {
+	// A nonzero strength creates and selects a copy of the active performance. Change sign to reverse direction. Zero leaves the take unchanged.
+	Breeze *float64 `json:"breeze,omitempty"`
+	// Child strands per guide, within each layer's segment budget.
+	Children *int `json:"children,omitempty"`
+	// Group child strands around their guide.
+	Clump *float64 `json:"clump,omitempty"`
+	// Variation in strand direction.
+	Frizz *float64 `json:"frizz,omitempty"`
+	// Hair finish from matte to glossy.
+	Luster *float64 `json:"luster,omitempty"`
+}
+
 // CharacterStudioEditPerformance is one part of CharacterStudioEditPerformance.
 type CharacterStudioEditPerformance struct {
 	// Blink strength.
@@ -12523,6 +12537,8 @@ type CharacterStudioEditTool struct {
 	Face           *CharacterStudioEditFace `json:"face,omitempty"`
 	// Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone.
 	FrontPhoto *string `json:"frontPhoto,omitempty"`
+	// Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits.
+	Groom *CharacterStudioEditGroom `json:"groom,omitempty"`
 	// Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren.
 	HairChildren *int `json:"hairChildren,omitempty"`
 	// Iona strand portrait only. Group ends together from 0 (open) to 1 (tight).
@@ -12555,7 +12571,7 @@ type CharacterStudioEditTool struct {
 	Weights map[string]any `json:"weights,omitempty"`
 }
 
-// CharacterStudioEdit: Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.
+// CharacterStudioEdit: Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements.
 func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_edit", settings)
 }

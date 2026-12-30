@@ -33,6 +33,14 @@ Under **Speech cues**, try the example or enter one frame, sound and optional st
 
 [Reviewed MCP edits and scripting examples](CHARACTER_STUDIO_MCP.md#customize-a-fitted-portrait) use the same six values.
 
+### Style the fitted hair
+
+Select the fitted portrait, choose **Scene portrait… → Hair** and scrub to about a third of the way through the performance. Set children per guide, clumping, frizz and luster together across the matched layers. The controls require separate materials and matching settings on the shadow, body, glint and optional silver layers. Reset hair restores the values from when you opened the panel.
+
+Set **Breeze** left or right to add a seven-key gust on a new copy of the active performance. Zero keeps the current take. Apply acting changes first, then reopen the panel to add wind. Later you can edit the body's custom breeze curve. The original guides stay pinned and each strand keeps its segment lengths. This is a posed bend with no collision simulation. Use the body's **Outfit** controls to change clothing separately.
+
+Use [the same groom settings in MCP and scripts](CHARACTER_STUDIO_MCP.md#style-a-fitted-portrait-and-add-a-breeze). Undo removes the whole reviewed hair edit, including the new take.
+
 ## Create and edit
 
 1. Choose a starting point from **Presets**. Theo and Kai use natural proportions. Mira and Aya use illustrated faces. The presets are editable starting shapes.

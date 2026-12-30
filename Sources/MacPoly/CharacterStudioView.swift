@@ -4576,7 +4576,8 @@ struct StudioScenePortraitView: View {
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
             } else if portrait.initialSkin != nil || portrait.initialEyes != nil ||
-                        portrait.initialProportions != nil || portrait.initialComplexion != nil || portrait.offersActing {
+                        portrait.initialProportions != nil || portrait.initialComplexion != nil ||
+                        portrait.offersActing || portrait.initialHair != nil {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
                     if portrait.initialProportions != nil {
@@ -4585,13 +4586,16 @@ struct StudioScenePortraitView: View {
                     if portrait.initialSkin != nil || portrait.initialComplexion != nil {
                         Text("Skin").tag(StudioScenePortrait.Page.skin)
                     }
+                    if portrait.initialHair != nil {
+                        Text("Hair").tag(StudioScenePortrait.Page.hair)
+                    }
                     if portrait.offersActing {
                         Text("Acting").tag(StudioScenePortrait.Page.acting)
                     }
                     if portrait.initialEyes != nil {
                         Text("Eyes").tag(StudioScenePortrait.Page.eyes)
                     }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
+                }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
             }
             if portrait.page == .acting, portrait.offersActing {
                 actingControls(portrait.view.acting)
@@ -4605,6 +4609,8 @@ struct StudioScenePortraitView: View {
                 gazeControls(eyes)
             } else if portrait.page == .expression {
                 expressionControls
+            } else if portrait.page == .hair, let hair = portrait.view.fittedHair {
+                PortraitHairPanel(portrait: portrait, hair: hair)
             } else if portrait.page == .hair, let style = portrait.view.appearance.strands {
                 ScrollView {
                     strandControls(style).padding(.trailing, 8)

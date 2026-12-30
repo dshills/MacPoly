@@ -15,6 +15,8 @@ For the fitted portraits, run `bash Scripts/Iona/Ensemble/check.sh /absolute/pat
 Use `--acting` to include the fitted edits followed by [performance controls](../../docs/CHARACTER_STUDIO_MCP.md#direct-a-fitted-portrait-performance). The panel test reopens the new take. The MCP and Python replays compare the facial tracks and the breath on both the carrier and its shirt.
 
 
+Use `--style` to continue through wardrobe, shared hair settings and an editable breeze. This runs [the native panel](Ensemble/StyleCheck.swift) on Kenji, then [MCP and Python](Ensemble/style.py) for each performance. Open the resulting Styled.macpoly and compare its original performance and Portrait breeze at the same frame. The strands move most around frame 23 of the supplied takes.
+
 ## Iona foundation
 
 Iona is a compatibility fixture. To resume an older project, open its saved `.macpoly` file and choose **File → Character Studio… → Scene portrait…**. A legacy kit can also create a copy through MCP or the CLI. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.

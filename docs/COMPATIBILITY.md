@@ -42,6 +42,8 @@ A `.macpoly` document is a self-contained, relocatable Finder package (UTI under
 
 #### Dense skinned shape keys
 
+Fitted portraits that store both the wind and strand response controls require `portrait-breeze.v1` (reader 1.17.0 with this feature). Earlier readers would play the motion without bending the strands, so they must refuse these projects. Styling alone uses existing groom and material data.
+
 A project can require `indexed-shape-deltas.v1` (reader 1.17.0 with support for that feature). Readers missing the feature must refuse the project. Unskinned shapes and older, explicit vertex records remain readable. The same rules apply to recovery checkpoints.
 
 On a bound mesh, a shape with at least 16,384 offsets can use a scalar table if the number of distinct component bit patterns is at most 65,536 and at most half the point count. Its `vertexDeltas` value is a base64 string. The little-endian payload starts with a UInt32 table length and that many Float64 bit patterns in first-use order. Records follow in ascending vertex ID order, each a UInt64 ID and three UInt16 table indices for X, Y and Z. The byte length determines the record count. The 64 MiB JSON limit still applies. There is no quantization.

@@ -103,6 +103,40 @@ with macpoly.script("Portrait performance", needs=["tools.run"]) as scene:
 
 [Replay the performance checks](../Scripts/Iona/Ensemble/acting.py) with `python3 -B Scripts/Iona/Ensemble/acting.py /path/to/macpoly /path/to/Studio-24 /fresh/output`. Append a name such as `Kenji` to check one portrait. Each character gets a separate `Acting.macpoly` in the output directory.
 
+## Style a fitted portrait and add a breeze
+
+In **File → Character Studio… → Scene portrait… → Hair**, style the linked hair layers on a fitted Head II character. Select the combined performance first if you want wind. Preview the result and choose **Apply to Scene**. One undo restores the previous styling and take.
+
+Inspect the body with `character_studio_inspect`. The matching layers appear in `state.groom.hosts` as object IDs. The other fields in `state.groom` describe their shared settings. If the layers have different settings, use their individual groom controls. Use `character_studio_groom` for a draft recipe.
+
+Submit `groom` in its own review. This example keeps the original frizz.
+
+```json
+{"tool":"character_studio_review","settings":{"character":"<body UUID>","groom":{"clump":0.325,"luster":0.72,"children":3,"breeze":0.75}}}
+```
+
+- `clump`, `frizz` and `luster` range from 0 to 1. They control grouping around guides, strand variation and fiber sheen across the layers. `children` is an integer from 0 to 4 per guide. Each layer allows up to 500,000 segments including its children. These settings apply across takes and preserve the guides.
+- `breeze` ranges from −1 for left to 1 for right. A nonzero value creates and selects a copy of the performance with an editable gust. Omit it or use zero to keep the current take. Change at least one setting or add a gust.
+
+Compare `before.groom` and `after.groom` and, for a breeze, `before.performanceClipID` and `after.performanceClipID`. After approval, call `character_studio_apply` with the checkpoint and `accept` set to true. Inspect `animation_curves` on the body with the new `clipID` for the `studio.portrait.breeze.v1` curve.
+
+On a script’s private scene copy, the same operation uses `character_studio_edit`.
+
+```python
+import macpoly
+
+with macpoly.script("Style portrait", needs=["tools.run"]) as scene:
+    studio = scene.tools
+    actor, = studio.character_studio_inspect()["characters"]
+    change = studio.character_studio_edit(character=actor["characterID"], groom={
+        "clump": 0.325, "luster": 0.72, "children": 3, "breeze": 0.75
+    }).result
+    assert change["clipID"] == change["after"]["performanceClipID"]
+    assert change["before"]["groom"]["hosts"] == change["after"]["groom"]["hosts"]
+```
+
+[The four-character styling replay](../Scripts/Iona/Ensemble/style.py) changes proportions, fits garments with `character_dress` and then styles hair. It compares reviewed and scripted changes after reopening, including the facial performance and breathing keys.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

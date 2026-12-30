@@ -131,6 +131,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case sunShafts = "sun-shafts.v1"
     case weather = "weather.v1"
     case boneGroups = "bone-groups.v1"
+    case portraitBreeze = "portrait-breeze.v1"
     case indexedShapes = "indexed-shape-deltas.v1"
     case rigidWeights = "rigid-weights.v1"
     case eightWeights = "eight-weights.v1"
@@ -140,7 +141,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .bodyDynamics, .animals, .largePictures, .indexedShapes, .rigidWeights, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
+        case .bodyDynamics, .animals, .largePictures, .portraitBreeze, .indexedShapes, .rigidWeights, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
         case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .blockHeels, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .skinProfile, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -232,6 +233,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
         case .quadSplits: return "Remember which triangles came from a four-sided face when its points moved."
+        case .portraitBreeze: return "Bend fitted hair with animated portrait wind."
         case .indexedShapes: return "Index repeated components of dense skinned shapes without rounding."
         case .rigidWeights: return "Store one joint index for a fully attached point of a large mesh."
         case .eightWeights: return "Let points of a mesh follow up to eight bones."
@@ -462,6 +464,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if let animation = snapshot.propertyAnimation {
             try animation.validate(in: snapshot)
             features.append(.propertyAnimation)
+            // Older readers can decode these curves but would silently play still hair.
+            if animation.custom.contains(where: { $0.path.key == "studio.portrait.breeze.v1" }),
+               animation.custom.contains(where: { $0.path.key == "studio.portrait.breezeResponse.v1" }) {
+                features.append(.portraitBreeze)
+            }
         }
         if indexedShapes && snapshot.objects.values.contains(where: { object in
             guard let mesh = object.kind.meshData, mesh.skinBinding != nil else { return false }

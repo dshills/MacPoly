@@ -10989,6 +10989,7 @@ typedef struct {
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
     const char *front_photo; /* Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
+    const char *groom; /* JSON. Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits. */
     mp_integer hair_children; /* Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
     mp_number hair_clump; /* Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
     mp_number hair_flyaways; /* Iona strand portrait only. Variation along the loose fibers from 0 to 1. */
@@ -11005,7 +11006,7 @@ typedef struct {
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
-/* Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements. */
+/* Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -11013,6 +11014,7 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_number(&w, "cranialDepthMM", settings.cranial_depth_mm);
     mp_set_json(&w, "face", settings.face);
     mp_set_text(&w, "frontPhoto", settings.front_photo);
+    mp_set_json(&w, "groom", settings.groom);
     mp_set_integer(&w, "hairChildren", settings.hair_children);
     mp_set_number(&w, "hairClump", settings.hair_clump);
     mp_set_number(&w, "hairFlyaways", settings.hair_flyaways);

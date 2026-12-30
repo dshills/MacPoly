@@ -8767,6 +8767,8 @@ export interface CharacterStudioEditTool {
   readonly face?: { readonly amount?: number; readonly blush?: number; readonly browArch?: number; readonly browHeight?: number; readonly browThickness?: number; readonly browTilt?: number; readonly cheeks?: number; readonly chin?: number; readonly definition?: number; readonly eyeHeight?: number; readonly eyeLevel?: number; readonly eyeSpacing?: number; readonly eyeTilt?: number; readonly eyeWidth?: number; readonly faceLength?: number; readonly faceWidth?: number; readonly highlight?: number; readonly iris?: number; readonly jaw?: number; readonly lashTips?: number; readonly lashes?: number; readonly lipColor?: number; readonly lips?: number; readonly look?: "calm" | "smirk" | "fierce"; readonly lowerLashes?: number; readonly mouthLevel?: number; readonly mouthWidth?: number; readonly noseLevel?: number; readonly noseShade?: number; readonly noseSize?: number; readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier"; readonly reset?: boolean; readonly upperLid?: number; };
   /** Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone. */
   readonly frontPhoto?: string;
+  /** Style all hair layers on a fitted Head II character together. Omit values to preserve them. Review separately from other edits. */
+  readonly groom?: { readonly breeze?: number; readonly children?: number; readonly clump?: number; readonly frizz?: number; readonly luster?: number; };
   /** Iona strand portrait only. Added fibers per combed guide, from 0 to the strand budget in face.hairMaxChildren. */
   readonly hairChildren?: number;
   /** Iona strand portrait only. Group ends together from 0 (open) to 1 (tight). */
@@ -11006,7 +11008,7 @@ export class Tools {
     return this.session.tool("character_studio_add", settings);
   }
 
-  /** Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements. */
+  /** Change a scene character's height, fitted portrait, hair, performance, face or morphs on the script's copy. Returns before and after measurements. */
   characterStudioEdit(settings: CharacterStudioEditTool): Promise<ToolReply> {
     return this.session.tool("character_studio_edit", settings);
   }
