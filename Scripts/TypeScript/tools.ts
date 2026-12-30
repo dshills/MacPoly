@@ -8787,6 +8787,8 @@ export interface CharacterStudioEditTool {
   readonly lipGloss?: number;
   /** Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
   readonly lipTint?: number;
+  /** Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues. */
+  readonly performance?: { readonly blink?: number; readonly breath?: number; readonly glance?: number; readonly smile?: number; readonly speech?: string; };
   /** Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
   readonly portrait?: { readonly age?: number; readonly chest?: number; readonly hips?: number; readonly shoulders?: number; readonly skinTone?: number; readonly waist?: number; };
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
@@ -11004,7 +11006,7 @@ export class Tools {
     return this.session.tool("character_studio_add", settings);
   }
 
-  /** Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements. */
+  /** Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements. */
   characterStudioEdit(settings: CharacterStudioEditTool): Promise<ToolReply> {
     return this.session.tool("character_studio_edit", settings);
   }

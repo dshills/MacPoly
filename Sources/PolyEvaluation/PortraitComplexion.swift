@@ -174,6 +174,9 @@ public extension DocumentSnapshot {
     /// These values are only one component of a coordinated edit. Changing the
     /// shirt alone, for example, would invalidate its relationship to the body.
     func portraitWeightRestriction(_ id: ShapeKeyID, on owner: ObjectID) -> String? {
+        if PortraitCut.breathID(on: owner) == id {
+            return "Use Scene portrait → Acting to animate the figure and its clothing together."
+        }
         if PortraitProportions.isManaged(id, on: owner) {
             return "Use Scene portrait → Body to adjust the figure and its clothing together."
         }

@@ -12,6 +12,9 @@ For local verification with testable Debug products, compile `Foundation/Starter
 
 For the fitted portraits, run `bash Scripts/Iona/Ensemble/check.sh /absolute/path/to/Debug --customize`. This runs the offscreen panel and replays the [body and skin edits](../../docs/CHARACTER_STUDIO_MCP.md#customize-a-fitted-portrait) on disposable copies using MCP and Python. It requires a testable build and the private starter projects. To render the two camera views of each attached starter, use `--render` instead.
 
+Use `--acting` to include the fitted edits followed by [performance controls](../../docs/CHARACTER_STUDIO_MCP.md#direct-a-fitted-portrait-performance). The panel test reopens the new take. The MCP and Python replays compare the facial tracks and the breath on both the carrier and its shirt.
+
+
 ## Iona foundation
 
 Iona is a compatibility fixture. To resume an older project, open its saved `.macpoly` file and choose **File → Character Studio… → Scene portrait…**. A legacy kit can also create a copy through MCP or the CLI. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.

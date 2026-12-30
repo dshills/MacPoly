@@ -71,6 +71,38 @@ with macpoly.script("Customize portrait", needs=["tools.run"]) as scene:
 
 [Replay the MCP and Python checks](../Scripts/Iona/Ensemble/customize.py) with a local CLI, a fitted `.macpoly` project and a fresh output directory. The replay checks a signed facial edit, refusal, undo, redo, a resized preview and a saved project after reopening.
 
+## Direct a fitted portrait performance
+
+Select the combined walk and portrait take. In **File → Character Studio… → Scene portrait… → Acting**, adjust **Glance**, **Blink**, **Smile** and **Breath**. Choose **Try example** in **Speech cues** for a short mouth performance. Preview and choose **Apply to Scene** to select an editable copy. The source take stays available.
+
+Call `character_studio_inspect` with the body ID. `state.performanceClipID` identifies a supported active take. If absent, check that the character has a fitted head and the combined take is selected. Send `performance` separately from appearance or height edits.
+
+```json
+{"tool":"character_studio_review","settings":{"character":"<body UUID>","performance":{"glance":0.625,"blink":1,"smile":0.875,"breath":0.75,"speech":"0 REST\n2 M\n5 IY\n10 T\n13 Y\n16 UW\n20 REST"}}}
+```
+
+- `glance` ranges from −1 for left to 1 for right. `blink`, `smile` and `breath` range from 0 to 1. Zero keeps that component of the selected take. Give at least one nonzero adjustment or a speaking cue.
+- `speech` sets mouth timing. Each line has a frame, a sound such as `IY`, `OPEN` or `REST`, and an optional strength from 0 to 1. Use increasing frame numbers. Include at least one open sound. This animates the mouth without generating audio.
+
+Compare `before.performanceClipID` and `after.performanceClipID`, the requested settings and the new clip name and frame range. After approval use `character_studio_apply` with that checkpoint and `accept` set to true. One undo restores the previous take. Use `animation_curves` with the returned `clipID` and `state.portraitID` as `object` to inspect the editable facial keys.
+
+The same edit on a script’s private scene copy uses `tools.run` permission.
+
+```python
+import macpoly
+
+with macpoly.script("Portrait performance", needs=["tools.run"]) as scene:
+    studio = scene.tools
+    actor, = studio.character_studio_inspect()["characters"]
+    change = studio.character_studio_edit(character=actor["characterID"], performance={
+        "glance": 0.625, "blink": 1, "smile": 0.875, "breath": 0.75,
+        "speech": "0 REST\n2 M\n5 IY\n10 T\n13 Y\n16 UW\n20 REST"
+    }).result
+    assert change["clipID"] == change["after"]["performanceClipID"]
+```
+
+[Replay the performance checks](../Scripts/Iona/Ensemble/acting.py) with `python3 -B Scripts/Iona/Ensemble/acting.py /path/to/macpoly /path/to/Studio-24 /fresh/output`. Append a name such as `Kenji` to check one portrait. Each character gets a separate `Acting.macpoly` in the output directory.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

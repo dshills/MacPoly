@@ -12482,6 +12482,20 @@ type CharacterStudioEditFace struct {
 	UpperLid *float64 `json:"upperLid,omitempty"`
 }
 
+// CharacterStudioEditPerformance is one part of CharacterStudioEditPerformance.
+type CharacterStudioEditPerformance struct {
+	// Blink strength.
+	Blink *float64 `json:"blink,omitempty"`
+	// Breath strength.
+	Breath *float64 `json:"breath,omitempty"`
+	// Glance from left (-1) to right (1).
+	Glance *float64 `json:"glance,omitempty"`
+	// Smile strength.
+	Smile *float64 `json:"smile,omitempty"`
+	// Mouth timing, one line per cue in increasing frame order. Give frame, ARPAbet sound or OPEN or REST, and optional strength from 0 to 1.
+	Speech *string `json:"speech,omitempty"`
+}
+
 // CharacterStudioEditPortrait is one part of CharacterStudioEditPortrait.
 type CharacterStudioEditPortrait struct {
 	// Relative age from younger to older.
@@ -12529,6 +12543,8 @@ type CharacterStudioEditTool struct {
 	LipGloss *float64 `json:"lipGloss,omitempty"`
 	// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
 	LipTint *float64 `json:"lipTint,omitempty"`
+	// Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues.
+	Performance *CharacterStudioEditPerformance `json:"performance,omitempty"`
 	// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
 	Portrait *CharacterStudioEditPortrait `json:"portrait,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
@@ -12539,7 +12555,7 @@ type CharacterStudioEditTool struct {
 	Weights map[string]any `json:"weights,omitempty"`
 }
 
-// CharacterStudioEdit: Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
+// CharacterStudioEdit: Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.
 func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_edit", settings)
 }

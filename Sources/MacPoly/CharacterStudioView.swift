@@ -4576,7 +4576,7 @@ struct StudioScenePortraitView: View {
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
             } else if portrait.initialSkin != nil || portrait.initialEyes != nil ||
-                        portrait.initialProportions != nil || portrait.initialComplexion != nil {
+                        portrait.initialProportions != nil || portrait.initialComplexion != nil || portrait.offersActing {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
                     if portrait.initialProportions != nil {
@@ -4585,12 +4585,17 @@ struct StudioScenePortraitView: View {
                     if portrait.initialSkin != nil || portrait.initialComplexion != nil {
                         Text("Skin").tag(StudioScenePortrait.Page.skin)
                     }
+                    if portrait.offersActing {
+                        Text("Acting").tag(StudioScenePortrait.Page.acting)
+                    }
                     if portrait.initialEyes != nil {
                         Text("Eyes").tag(StudioScenePortrait.Page.eyes)
                     }
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .body, let proportions = portrait.view.proportions {
+            if portrait.page == .acting, portrait.offersActing {
+                actingControls(portrait.view.acting)
+            } else if portrait.page == .body, let proportions = portrait.view.proportions {
                 bodyControls(proportions)
             } else if portrait.page == .eyes, let eyes = portrait.view.eyes {
                 eyeControls(eyes)
@@ -4691,6 +4696,63 @@ struct StudioScenePortraitView: View {
             Slider(value: Binding(get: { value }, set: set), in: -1...1, step: 0.025)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("studio.profile." + id)
+        }
+    }
+
+    private func actingControls(_ acting: PortraitActing) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("New performance").font(.headline)
+                    Spacer()
+                    Button("Reset") { portrait.updateActing { $0 = PortraitActing() } }
+                        .disabled(acting == PortraitActing())
+                        .accessibilityIdentifier("studio.profile.acting.reset")
+                }
+                Text("Scrub the timeline to check the movement. Apply creates an editable take and keeps the original.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                signedSlider("Glance", "acting.glance", acting.glance) { value in
+                    portrait.updateActing { $0.glance = value }
+                }
+                actingAmount("Blink", "blink", \.blink, acting)
+                actingAmount("Smile", "smile", \.smile, acting)
+                actingAmount("Breath", "breath", \.breath, acting)
+                Divider()
+                HStack {
+                    Text("Speech cues").font(.headline)
+                    Spacer()
+                    if acting.speech.isEmpty {
+                        Button("Try example") { portrait.updateActing { $0.speech = SpeechCues.example } }
+                            .accessibilityIdentifier("studio.profile.acting.example")
+                    } else {
+                        Button("Clear") { portrait.updateActing { $0.speech = "" } }
+                            .accessibilityIdentifier("studio.profile.acting.clear")
+                    }
+                }
+                TextEditor(text: Binding(get: { portrait.view.acting.speech }, set: { text in
+                    portrait.updateActing { $0.speech = text }
+                }))
+                .font(.system(.body, design: .monospaced)).frame(height: 122)
+                .accessibilityLabel("Speech cues").accessibilityIdentifier("studio.profile.acting.speech")
+                Text("One frame and sound per line, optionally followed by strength. Use REST to close the mouth. Cues animate the lips and jaw without audio.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private func actingAmount(_ title: String, _ id: String, _ key: WritableKeyPath<PortraitActing, Double>,
+                              _ acting: PortraitActing) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(acting[keyPath: key], format: .percent).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: { acting[keyPath: key] }, set: { value in
+                portrait.updateActing { $0[keyPath: key] = value }
+            }), in: 0...1, step: 0.025)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("studio.profile.acting." + id)
         }
     }
 

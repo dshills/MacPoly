@@ -65,7 +65,7 @@ public struct SpeechCues: Sendable {
 
     /// During long gaps hold the previous articulation, then lead into the next
     /// one over approximately 80 ms. Explicit silence holds the closed mouth.
-    func keys(in clip: AnimationClip) throws -> [(Int, SIMD3<Double>)] {
+    public func keys(in clip: AnimationClip) throws -> [(Int, SIMD3<Double>)] {
         let lead = max(1, Int((clip.preciseFPS * 0.08).rounded()))
         guard let first = cues.first, let last = cues.last,
               first.frame >= clip.startFrame, last.frame <= clip.endFrame else {

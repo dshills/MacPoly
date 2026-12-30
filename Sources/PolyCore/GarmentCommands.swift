@@ -164,10 +164,21 @@ public extension DocumentSnapshot {
             if let portrait {
                 if before != nil { try portrait.checkReplacement(of: id, with: mesh, in: self) }
                 let keys = portrait.shapes(on: mesh, owner: id)
-                let ordered = PortraitCut.Control.allCases.compactMap { keys[$0] }
-                if before?.kind.meshData?.shapeKeys.contains(where: { !portrait.owns($0, on: id) }) != true,
-                   ordered != (before?.kind.meshData?.shapeKeys ?? []) {
+                var ordered = portrait.installed ? PortraitCut.Control.allCases.compactMap { keys[$0] } : []
+                let breath = portrait.breathing ? PortraitCut.breathShape(on: id, from: keys) : nil
+                if let breath { ordered.append(breath) }
+                let previous = before?.kind.meshData?.shapeKeys ?? []
+                let hadBreath = previous.contains { $0.id == PortraitCut.breathID(on: id) }
+                if hadBreath && breath == nil {
+                    throw PolyCoreError.invalidOperation("This cut cannot carry the existing breath. Keep the current cut.")
+                }
+                if !previous.contains(where: { !portrait.owns($0, on: id) }), ordered != previous {
                     commands.append(.setShapeKeys(objectID: id, keys: ordered, label: "Fit portrait clothing"))
+                    // A recut keeps the old track and IDs. A newly added garment
+                    // follows each breathing take with independent animation IDs.
+                    if let breath, !hadBreath {
+                        commands += portrait.followBreath(in: self, on: id, key: breath.id)
+                    }
                 }
             }
             let pulls = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), fit.pulls))
@@ -316,6 +327,7 @@ public struct PortraitCut: Sendable {
 
     private let wearer: ObjectID
     private let field: Field
+    fileprivate let breathing: Bool
     private let weights: [Control: Double]
     public var installed: Bool { !weights.isEmpty }
 
@@ -328,6 +340,7 @@ public struct PortraitCut: Sendable {
               let data = object.kind.meshData else { throw Self.mismatch }
         self.wearer = wearer
         field = Field(form)
+        breathing = data.shapeKeys.contains { $0.id == Self.breathID(on: wearer) }
         let garments = scene.garments(on: wearer)
         guard !scene.objects.values.contains(where: {
             $0.parentID == wearer && $0.garment != nil && !garments.contains($0.id)
@@ -347,14 +360,15 @@ public struct PortraitCut: Sendable {
     }
 
     fileprivate static func active(in scene: DocumentSnapshot, wearer: ObjectID, data: MeshObjectData) throws -> Self? {
-        guard data.shapeKeys.contains(where: { key in Control.allCases.contains { $0.key(on: wearer) == key.id } }) else {
+        guard data.shapeKeys.contains(where: { key in key.id == breathID(on: wearer) || Control.allCases.contains { $0.key(on: wearer) == key.id } }) else {
             // A duplicated rig may have retained display names but lost the link.
             // Do not recut its clothes as though these were ordinary unbound keys.
             if data.vertexGroups.contains(where: { $0.name == "Portrait neckline" }) {
                 let ids = [wearer] + scene.garments(on: wearer)
                 if ids.contains(where: { id in
                     scene.objects[id]?.kind.meshData?.shapeKeys.contains { key in
-                        Control.allCases.contains { $0.name == key.name || $0.key(on: id) == key.id }
+                        key.id == breathID(on: id) || key.name == "Portrait breath" ||
+                            Control.allCases.contains { $0.name == key.name || $0.key(on: id) == key.id }
                     } == true
                 }) { throw mismatch }
             }
@@ -362,12 +376,14 @@ public struct PortraitCut: Sendable {
         }
         if scene.effectiveLocked(objectID: wearer) { throw PolyCoreError.objectLocked(wearer) }
         let cut = try Self(in: scene, wearer: wearer)
-        _ = try cut.checkedShapes(on: wearer, in: scene)
+        let shapes = try cut.checkedShapes(on: wearer, in: scene)
+        try cut.checkBreath(data, on: wearer, shapes: shapes)
         return cut
     }
 
     fileprivate func owns(_ key: ShapeKey, on owner: ObjectID) -> Bool {
-        Control.allCases.contains { $0.key(on: owner) == key.id }
+        (installed && Control.allCases.contains { $0.key(on: owner) == key.id }) ||
+            (breathing && key.id == Self.breathID(on: owner))
     }
 
     fileprivate func shapes(on mesh: MeshHandle, owner: ObjectID) -> [Control: ShapeKey] {
@@ -388,7 +404,7 @@ public struct PortraitCut: Sendable {
             throw PolyCoreError.invalidOperation("Restore the garment to the body's rest space before reshaping it.")
         }
         let keys = shapes(on: mesh, owner: owner)
-        let linked = data.shapeKeys.filter { owns($0, on: owner) }
+        let linked = data.shapeKeys.filter { key in Control.allCases.contains { $0.key(on: owner) == key.id } }
         guard linked.count == (installed ? keys.count : 0),
               !data.shapeKeys.contains(where: { key in
                   Control.allCases.contains { $0.name == key.name && $0.key(on: owner) != key.id }
@@ -417,11 +433,33 @@ public struct PortraitCut: Sendable {
         return keys
     }
 
+    private func checkBreath(_ data: MeshObjectData, on id: ObjectID, shapes: [Control: ShapeKey]) throws {
+        guard breathing else { return }
+        let actual = data.shapeKeys.first { $0.id == Self.breathID(on: id) }
+        guard actual == Self.breathShape(on: id, from: shapes) else {
+            throw PolyCoreError.invalidOperation("Restore the original portrait breath shape before refitting clothing.")
+        }
+    }
+
+    fileprivate func followBreath(in scene: DocumentSnapshot, on id: ObjectID, key: ShapeKeyID) -> [DocumentCommand] {
+        let source = TrackTarget.shapeKeyWeight(wearer, Self.breathID(on: wearer))
+        return scene.clips.values.sorted { $0.id.rawValue.uuidString < $1.id.rawValue.uuidString }.compactMap { clip in
+            guard let track = clip.tracks.first(where: { $0.target == source }) else { return nil }
+            let keys = track.keyframes.map {
+                Keyframe(tick: $0.tick, value: $0.value, interpolation: $0.interpolation,
+                         inTangent: $0.inTangent, outTangent: $0.outTangent)
+            }
+            let copy = AnimationTrack(target: .shapeKeyWeight(id, key), keyframes: keys, extrapolation: track.extrapolation)
+            return .setMotionKeys(clipID: clip.id, tracks: [copy])
+        }
+    }
+
     fileprivate func checkReplacement(of id: ObjectID, with mesh: MeshHandle?, in scene: DocumentSnapshot) throws {
         if scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
         guard let data = scene.objects[id]?.kind.meshData, let old = scene.meshes[data.meshID],
               scene.meshInstanceCount(meshID: data.meshID) == 1 else { throw Self.mismatch }
-        _ = try checkedShapes(on: id, in: scene)
+        let shapes = try checkedShapes(on: id, in: scene)
+        try checkBreath(data, on: id, shapes: shapes)
         if data.shapeKeys.contains(where: { !owns($0, on: id) }), mesh?.contentHashHex != old.contentHashHex {
             throw PolyCoreError.invalidOperation("Keep the current cut or save a copy before changing clothing with custom shape keys.")
         }
@@ -472,5 +510,35 @@ public struct PortraitCut: Sendable {
             }
             return result
         }
+    }
+}
+
+public extension PortraitCut {
+    static func breathID(on owner: ObjectID) -> ShapeKeyID {
+        var bytes = owner.rawValue.uuid
+        bytes.0 ^= 0x73
+        bytes.1 ^= 0x6d
+        bytes.2 ^= 0x05
+        return ShapeKeyID(rawValue: UUID(uuid: bytes))
+    }
+
+    /// The same rest-space displacement on the wearer and each fitted layer.
+    /// Expand the ribs more in front than behind, lift the outer shoulder a
+    /// fraction of a millimetre, and keep the neck seam and waistband still.
+    static func breathShape(on owner: ObjectID, from shapes: [Control: ShapeKey]) -> ShapeKey? {
+        var offsets = [UInt64: SIMD3<Double>]()
+        if let chest = shapes[.chest] {
+            for (id, p) in chest.vertexDeltas {
+                let delta = SIMD3(p.x * 0.09, max(0, p.z) * 0.03, p.z * (p.z >= 0 ? 0.13 : 0.045))
+                if delta != .zero { offsets[id] = delta }
+            }
+        }
+        if let shoulders = shapes[.shoulders] {
+            for (id, p) in shoulders.vertexDeltas where p.x != 0 {
+                offsets[id, default: .zero].y += abs(p.x) * 0.02
+            }
+        }
+        guard !offsets.isEmpty else { return nil }
+        return ShapeKey(id: breathID(on: owner), name: "Portrait breath", vertexDeltas: offsets)
     }
 }

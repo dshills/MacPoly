@@ -15106,6 +15106,8 @@ pub struct CharacterStudioEditTool<'a> {
     pub lip_gloss: Option<f64>,
     /// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
     pub lip_tint: Option<f64>,
+    /// Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues.
+    pub performance: Option<&'a Json>,
     /// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
     pub portrait: Option<&'a Json>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
@@ -15132,6 +15134,7 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("irisColor", &self.iris_color);
         out.optional("lipGloss", &self.lip_gloss);
         out.optional("lipTint", &self.lip_tint);
+        out.optional("performance", &self.performance);
         out.optional("portrait", &self.portrait);
         out.optional("profilePhoto", &self.profile_photo);
         out.optional("skinTone", &self.skin_tone);
@@ -17340,7 +17343,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
+    /// Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

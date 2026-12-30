@@ -2,41 +2,41 @@ import XCTest
 import PolyCore
 @testable import PolyEvaluation
 
+// Use an actual Studio shirt and carrier. A small mesh with the complete
+// study control signature stands in for the separately distributed portrait.
+func portraitFitFixture() throws -> (DocumentSnapshot, ObjectID, ObjectID, ObjectID) {
+    let made = try StudioCharacter.portraitBody.make(at: [0.4, 0.2, -0.3])
+    var scene = made.scene
+    let body = made.bodyID, head = ObjectID()
+    let shirt = try XCTUnwrap(scene.garments(on: body).first { scene.objects[$0]?.garment?.kind == .shirt })
+    var data = try XCTUnwrap(scene.objects[body]?.kind.meshData)
+    let seam = VertexGroup(name: "Portrait neckline")
+    data.vertexGroups.append(seam)
+    data.modifiers.append(.init(kind: .shape(.hide), reach: .init(.group(seam.id))))
+    scene.objects[body]?.kind = .mesh(data)
+
+    let signed = ["Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
+                  "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
+                  "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
+                  "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"]
+    let extra = ["Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
+                 "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
+                 "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
+                 "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
+                 "Cheek compression lines", "Helix span"]
+    let cube = MeshHandle.cube()
+    let headData = MeshObjectData(meshID: cube.meshID, skinBinding: .init(skeletonID: made.skeletonID),
+                                  shapeKeys: signed.map { ShapeKey(name: $0, range: -1...1) } + extra.map { ShapeKey(name: $0) })
+    scene.objects[head] = SceneObject(id: head, name: "Study", collectionID: scene.rootCollectionID,
+                                     parentID: body, kind: .mesh(headData))
+    scene.objectOrder.append(head)
+    scene.meshes[cube.meshID] = cube
+    return (scene, head, body, shirt)
+}
+
 final class PortraitProportionsTests: XCTestCase {
-    // Use an actual Studio shirt and carrier. A small mesh with the complete
-    // study control signature stands in for the separately distributed portrait.
-    private func fixture() throws -> (DocumentSnapshot, ObjectID, ObjectID, ObjectID) {
-        let made = try StudioCharacter.portraitBody.make(at: [0.4, 0.2, -0.3])
-        var scene = made.scene
-        let body = made.bodyID, head = ObjectID()
-        let shirt = try XCTUnwrap(scene.garments(on: body).first { scene.objects[$0]?.garment?.kind == .shirt })
-        var data = try XCTUnwrap(scene.objects[body]?.kind.meshData)
-        let seam = VertexGroup(name: "Portrait neckline")
-        data.vertexGroups.append(seam)
-        data.modifiers.append(.init(kind: .shape(.hide), reach: .init(.group(seam.id))))
-        scene.objects[body]?.kind = .mesh(data)
-
-        let signed = ["Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
-                      "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
-                      "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
-                      "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"]
-        let extra = ["Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
-                     "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
-                     "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
-                     "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
-                     "Cheek compression lines", "Helix span"]
-        let cube = MeshHandle.cube()
-        let headData = MeshObjectData(meshID: cube.meshID, skinBinding: .init(skeletonID: made.skeletonID),
-                                      shapeKeys: signed.map { ShapeKey(name: $0, range: -1...1) } + extra.map { ShapeKey(name: $0) })
-        scene.objects[head] = SceneObject(id: head, name: "Study", collectionID: scene.rootCollectionID,
-                                         parentID: body, kind: .mesh(headData))
-        scene.objectOrder.append(head)
-        scene.meshes[cube.meshID] = cube
-        return (scene, head, body, shirt)
-    }
-
     func testSignedBodyAndShirtShareTheFitWithoutReplacingKeys() throws {
-        let (scene, head, body, shirt) = try fixture()
+        let (scene, head, body, shirt) = try portraitFitFixture()
         let start = try XCTUnwrap(PortraitProportions(in: scene, portrait: head))
         XCTAssertNil(PortraitProportions(in: scene, portrait: body))
         var fit = start
@@ -77,7 +77,7 @@ final class PortraitProportionsTests: XCTestCase {
     }
 
     func testRejectsInvalidLockedEditedAndDrivenFits() throws {
-        let (scene, head, body, shirt) = try fixture()
+        let (scene, head, body, shirt) = try portraitFitFixture()
         var fit = try XCTUnwrap(PortraitProportions(in: scene, portrait: head))
         for value in [Double.nan, -.infinity, 1.1, -1.1] {
             fit.waist = value
@@ -123,7 +123,7 @@ final class PortraitProportionsTests: XCTestCase {
     }
 
     func testChangingTheCutAndReaddingAfterResetKeepSignedProportionsEditable() throws {
-        let (scene, head, body, shirt) = try fixture()
+        let (scene, head, body, shirt) = try portraitFitFixture()
         let start = try XCTUnwrap(PortraitProportions(in: scene, portrait: head))
         var fit = start
         fit.shoulders = 0.7
@@ -168,7 +168,7 @@ final class PortraitProportionsTests: XCTestCase {
     }
 
     func testProtectedOrEditedGarmentsCannotBeSilentlyRecut() throws {
-        let (scene, head, body, shirt) = try fixture()
+        let (scene, head, body, shirt) = try portraitFitFixture()
         var fit = try XCTUnwrap(PortraitProportions(in: scene, portrait: head))
         fit.hips = 0.5
         let fitted = try DocumentReducer.apply(command: fit.command(in: scene, portrait: head), to: scene, selection: .init()).get().snapshot
@@ -200,5 +200,46 @@ final class PortraitProportionsTests: XCTestCase {
             XCTAssertThrowsError(try copy.dressCommand([], on: body))
             XCTAssertEqual(copy.objects, before.objects)
         }
+    }
+
+    func testBreathingRefitsExistingAndNewClothingWithoutProportionKeys() throws {
+        let (scene, head, body, shirt) = try portraitFitFixture()
+        let history = TransactionHistory(initialSnapshot: scene)
+        func commit(_ command: DocumentCommand) throws -> DocumentSnapshot {
+            guard case .committed = history.commit(command: command) else {
+                throw PolyCoreError.invalidOperation("Could not tailor breathing clothing.")
+            }
+            return history.committedSnapshot
+        }
+        let take = AnimationClip(name: "Breathe", fps: 30, startFrame: 0, endFrame: 77, terminalKeyFrame: 78)
+        let breath = try PortraitBreath.prepare(in: scene, portrait: head, clip: take, strength: 0.75)
+        let dressed = try commit(.batch(commands: breath.commands + [
+            .createClip(clip: take), .setMotionKeys(clipID: take.id, tracks: breath.tracks)
+        ], label: "Breathe"))
+        let key = PortraitCut.breathID(on: shirt)
+        let old = try XCTUnwrap(dressed.objects[shirt]?.kind.meshData?.shapeKeys.key(key))
+        XCTAssertNotNil(dressed.portraitWeightRestriction(key, on: shirt))
+        var piece = try XCTUnwrap(dressed.wardrobe(on: body).first { $0.kind == .shirt })
+        piece.sleeves = 0.25
+        let cropped = try commit(dressed.dressCommand([piece], on: body).command)
+        let next = try XCTUnwrap(cropped.objects[shirt]?.kind.meshData?.shapeKeys.key(key))
+        XCTAssertNotEqual(old.vertexDeltas, next.vertexDeltas)
+        XCTAssertEqual(cropped.clips[take.id], dressed.clips[take.id])
+        XCTAssertEqual(cropped.objects[shirt]?.kind.meshData?.shapeKeys.count, 1)
+        let bare = try commit(cropped.dressCommand([], on: body).command)
+        let redressed = try commit(bare.dressCommand([piece], on: body).command)
+        let fresh = try XCTUnwrap(redressed.garments(on: body).first)
+        let tracks = try XCTUnwrap(redressed.clips[take.id]).tracks
+        let chest = try XCTUnwrap(tracks.first { $0.target.objectID == body })
+        let cloth = try XCTUnwrap(tracks.first { $0.target == .shapeKeyWeight(fresh, PortraitCut.breathID(on: fresh)) })
+        XCTAssertEqual(chest.keyframes.map(\.value), cloth.keyframes.map(\.value))
+        XCTAssertEqual(chest.keyframes.map(\.tick), cloth.keyframes.map(\.tick))
+        XCTAssertNotEqual(chest.id, cloth.id)
+        XCTAssertTrue(Set(chest.keyframes.map(\.id)).isDisjoint(with: cloth.keyframes.map(\.id)))
+        XCTAssertFalse(tracks.contains { $0.target.objectID == shirt })
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot.clips, bare.clips)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.committedSnapshot.clips, redressed.clips)
     }
 }

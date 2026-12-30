@@ -5473,6 +5473,7 @@ private actor CharacterStudioPreview {
         var eyes: EyeFinish?
         var proportions: PortraitProportions?
         var complexion: PortraitComplexion?
+        var acting: PortraitActing
         var refined = false
         var finish: PortraitFinish?
         var fullSize = false
@@ -5488,7 +5489,7 @@ private actor CharacterStudioPreview {
         // must not create new key IDs or regenerate the same material maps.
         func sameEdit(as other: Self) -> Bool {
             weights == other.weights && fitRevision == other.fitRevision &&
-            proportions == other.proportions && complexion == other.complexion &&
+            proportions == other.proportions && complexion == other.complexion && acting == other.acting &&
             appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
         }
 
@@ -5654,7 +5655,7 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance, hair, expression, gaze, skin, eyes, body }
+    enum Page { case sculpt, photos, appearance, hair, expression, gaze, skin, eyes, body, acting }
 
     var expressions: [FaceControl] {
         guard let clip = original.shownClip, original.keyEditRefusal(clipID: clip.id) == nil, clip.action?.layers.isEmpty != false,
@@ -5869,6 +5870,19 @@ private actor CharacterStudioPreview {
     private(set) var proportions: PortraitProportions?
     let initialComplexion: PortraitComplexion?
     private(set) var complexion: PortraitComplexion?
+    let offersActing: Bool
+    private(set) var acting = PortraitActing()
+
+    func updateActing(_ change: (inout PortraitActing) -> Void) {
+        guard offersActing, !stale, !comparing, !loading else { return }
+        var draft = acting
+        change(&draft)
+        guard draft != acting, (-1...1).contains(draft.glance),
+              [draft.blink, draft.smile, draft.breath].allSatisfy({ (0...1).contains($0) }) else { return }
+        acting = draft
+        refined = false
+        problem = nil
+    }
 
     func setProportion(_ field: WritableKeyPath<PortraitProportions, Double>, _ value: Double) {
         guard !stale, !comparing, !loading, (-1.0...1.0).contains(value),
@@ -6134,6 +6148,7 @@ private actor CharacterStudioPreview {
             initialSkin = nil
         }
         skin = initialSkin
+        offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
         proportions = initialProportions
         initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
@@ -6162,11 +6177,12 @@ private actor CharacterStudioPreview {
              eyes: comparing ? initialEyes : eyes,
              proportions: comparing ? initialProportions : proportions,
              complexion: comparing ? initialComplexion : complexion,
+             acting: comparing ? PortraitActing() : acting,
              refined: refined, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
-    var changed: Bool { proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
+    var changed: Bool { acting != PortraitActing() || proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { numberIndex == nil && !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -6286,6 +6302,9 @@ private actor CharacterStudioPreview {
                 proportions: sample.proportions == initialProportions ? nil : sample.proportions,
                 complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
         }
+        if sample.acting != PortraitActing() {
+            edit = try await painter.perform(original, person: person, command: edit, acting: sample.acting)
+        }
         if !sample.poses.isEmpty {
             edit = try await painter.keyPoses(original, person: person, command: edit, sample: sample)
         }
@@ -6301,7 +6320,7 @@ private actor CharacterStudioPreview {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.proportions != initialProportions || state.complexion != initialComplexion ||
+            if state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
                 state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
                 if !expensive.contains(where: { $0.sameEdit(as: state) }) { expensive.append(state) }
@@ -6369,6 +6388,16 @@ private actor StudioPortraitPainter {
 
     func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
         try depth.edit(in: base, to: target)
+    }
+
+    func perform(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+                 acting: PortraitActing) throws -> DocumentCommand {
+        // Breathing must follow the proportions and clothing in the reviewed pose.
+        let scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                              nextRevision: base.revision).get().snapshot
+        try Task.checkCancellation()
+        let take = try acting.command(in: scene, portrait: person)
+        return .batch(commands: [command, take.command], label: "Create portrait performance")
     }
 
     func customize(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,

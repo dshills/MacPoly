@@ -684,6 +684,40 @@ extension CharacterToolTests {
         XCTAssertEqual(try XCTUnwrap(heightOnly["after"]?["measurements"]?["height"]?.doubleValue), 1.93, accuracy: 1e-8)
     }
 
+    func testStudioPerformanceRequiresTheFittedTakeAcrossHosts() async throws {
+        let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })
+        let field = try XCTUnwrap(live.inputSchema["properties"]?["performance"])
+        XCTAssertEqual(field, copy.inputSchema["properties"]?["performance"])
+        let controls = try XCTUnwrap(field["properties"]?.objectValue)
+        XCTAssertEqual(Set(controls.keys), ["glance", "blink", "smile", "breath", "speech"])
+        XCTAssertEqual(controls["speech"]?["type"]?.stringValue, "string")
+        for (name, slider) in controls where name != "speech" {
+            XCTAssertEqual(slider["minimum"]?.doubleValue, name == "glance" ? -1 : 0)
+            XCTAssertEqual(slider["maximum"]?.doubleValue, 1)
+        }
+
+        // A walking carrier with no attached study must keep its original take.
+        let made = try StudioCharacter.portraitBody.make(animated: true)
+        try await host.replaceDocument(snapshot: made.scene, selection: .init(), fileURL: nil)
+        let target: JSONValue = .string(made.bodyID.uuidString)
+        let inspected = try await studio("inspect", ["character": target])
+        XCTAssertNil(inspected["state"]?["performanceClipID"])
+        let settings: [String: JSONValue] = ["character": target, "performance": .object([
+            "glance": .double(0.625), "blink": .int(1), "breath": .double(0.75),
+            "smile": .double(0.875), "speech": .string(SpeechCues.example)
+        ])]
+        try await studio("review", settings, fails: true)
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let plan = try script.prepare("character_studio_edit", settings: JSONEncoder().encode(settings))
+        XCTAssertThrowsError(try script.run("character_studio_edit", settings: plan.settings,
+                                            scene: made.scene, selection: .init(), cancelled: { false }))
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), made.scene.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioRejectsUnsupportedDraftsAndProtectedInsertions() async throws {
         let preset = try await studio("recipe")
         let recipe = try XCTUnwrap(preset["recipe"])

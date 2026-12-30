@@ -899,7 +899,7 @@ public:
     mp_tool_reply character_studio_bake(mp_tool_character_studio_bake_settings settings) const { auto reply = mp_tool_character_studio_bake(raw, settings); check(raw); return reply; }
     /// Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
     mp_tool_reply character_studio_add(mp_tool_character_studio_add_settings settings = {}) const { auto reply = mp_tool_character_studio_add(raw, settings); check(raw); return reply; }
-    /// Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
+    /// Change a scene character's height, fitted portrait, performance, face or morphs on the script's copy. Returns before and after measurements.
     mp_tool_reply character_studio_edit(mp_tool_character_studio_edit_settings settings) const { auto reply = mp_tool_character_studio_edit(raw, settings); check(raw); return reply; }
 };
 

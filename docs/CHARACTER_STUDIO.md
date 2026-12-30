@@ -24,6 +24,13 @@ Reopen **Scene portrait…** after adding the body. Use **Body** with the **Full
 
 Use **Sculpt** to adjust facial proportions in the same review. A slider at zero returns to the starter value. **Reset body** or **Reset skin** restores that page to the values at the start of this edit. Check the preview and choose **Apply to Scene** to commit the changes together. Undo restores the previous fit.
 
+### Direct a new performance
+
+With a fitted portrait selected, choose its combined walk and portrait take. Open **Scene portrait… → Acting**, select **Portrait • motion**, and scrub the timeline. A signed **Glance** steers the eyes. **Blink** closes the lids, **Smile** raises the cheeks and mouth corners, and **Breath** moves the chest and fitted clothing. Zero leaves that part of the source motion alone.
+
+Under **Speech cues**, try the example or enter one frame, sound and optional strength per line. For example, enter `5 IY`, `16 UW` and `20 REST` on successive lines to spread the lips, round them and let them settle. This is silent animation. Choose **Apply to Scene** to create and select an editable copy. The original take stays available. Undo removes the copy and restores the previous selection. [MCP and script walkthrough](CHARACTER_STUDIO_MCP.md#direct-a-fitted-portrait-performance).
+
+
 [Reviewed MCP edits and scripting examples](CHARACTER_STUDIO_MCP.md#customize-a-fitted-portrait) use the same six values.
 
 ## Create and edit
