@@ -102,9 +102,11 @@ extension LibraryArchiveTests {
         let imported = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(30),
             root: SequenceEdit(name: "Cut", duration: 3, strips: [strip]), assets: [asset])
         // The sheet previews relative to its working directory before Apply.
-        let preview = try imported.rebased(from: source, to: root)
+        let working = URL(fileURLWithPath: root.path, isDirectory: false)
+        let preview = try imported.rebased(from: source, to: working)
+        XCTAssertEqual(try preview.assets.first?.url(root: working).path, source.appending(path: "take.wav").path)
         var scene = DocumentSnapshot.makeEmpty()
-        scene.sequenceTimeline = try preview.rebased(from: root, to: nil)
+        scene.sequenceTimeline = try preview.rebased(from: working, to: nil)
         let target = shot.appending(path: "First.macpoly")
         _ = try PackageWriter().write(snapshot: scene, to: target)
         let reopened = try PackageReader().read(at: target).snapshot

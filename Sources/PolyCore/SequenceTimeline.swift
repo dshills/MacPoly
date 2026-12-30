@@ -32,7 +32,7 @@ public struct SequenceAsset: Codable, Hashable, Sendable, Identifiable {
             throw SequenceError("Invalid local media reference or frame.")
         }
         let filename = path.replacingOccurrences(of: "{frame}", with: String(format: "%04d", index + firstFrame))
-        return URL(fileURLWithPath: filename, relativeTo: root).absoluteURL.standardizedFileURL
+        return mediaURL(filename, in: root)
     }
 }
 
@@ -287,8 +287,15 @@ public struct SequenceTimeline: Codable, Hashable, Sendable {
     }
 }
 
+// The caller supplies a directory even if Foundation inferred a file URL
+// before that directory existed. Never drop its last component.
+private func mediaURL(_ path: String, in directory: URL) -> URL {
+    let base = directory.hasDirectoryPath ? directory : URL(fileURLWithPath: directory.path, isDirectory: true)
+    return URL(fileURLWithPath: path, relativeTo: base).absoluteURL.standardizedFileURL
+}
+
 private func relativeMediaPath(_ path: String, from base: URL, to destination: URL?) -> String {
-    let address = URL(fileURLWithPath: path, relativeTo: base).absoluteURL.standardizedFileURL
+    let address = mediaURL(path, in: base)
     guard let destination else { return address.path }
     let source = address.pathComponents
     let directory = destination.standardizedFileURL.pathComponents
