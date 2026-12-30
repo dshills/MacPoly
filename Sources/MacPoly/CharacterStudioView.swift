@@ -4232,6 +4232,120 @@ private struct StudioSculptPin: View {
     }
 }
 
+// The divider clips two existing images. Its position stays local to this view,
+// outside StudioScenePortrait.View and the render and edit histories.
+private struct StudioPhotoComparison: View {
+    let photo, preview: CGImage
+    let profile: Bool
+    @State private var reference: StudioPhotoAlignment.Face?
+    @State private var alignment: StudioPhotoAlignment?
+    @State private var measured: CGImage?
+    @State private var separate = false
+    @State private var divider: CGFloat = 0.5
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label(photoTitle, systemImage: "photo")
+                Spacer()
+                Label("Portrait", systemImage: "person.crop.square")
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 12).frame(height: 36)
+            .overlay {
+                if measured !== preview {
+                    ProgressView().controlSize(.small)
+                } else if alignment != nil {
+                    Button(separate ? "Split view" : "Side by side") { separate.toggle() }
+                        .controlSize(.small)
+                        .help("Switch between the aligned split and both uncropped views.")
+                        .accessibilityIdentifier("studio.profile.compareLayout")
+                }
+            }
+            if !separate, let alignment, let measured {
+                split(alignment, image: measured)
+                    .opacity(measured === preview ? 1 : 0.55)
+            } else {
+                HStack(spacing: 4) {
+                    ForEach([photo, preview], id: \.self) { image in
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+        .task(id: ObjectIdentifier(preview)) {
+            if reference == nil {
+                let face = await StudioPhotoAlignment.Face.measure(photo, profile: profile)
+                guard !Task.isCancelled else { return }
+                reference = face
+            }
+            if let reference {
+                let face = await StudioPhotoAlignment.Face.measure(preview, profile: profile)
+                guard !Task.isCancelled else { return }
+                alignment = face.flatMap { StudioPhotoAlignment(photo: reference, portrait: $0, profile: profile) }
+            }
+            measured = preview
+        }
+    }
+
+    private var photoTitle: String {
+        if !separate, alignment?.mirror == true { return "Side · mirrored" }
+        return profile ? "Side photo" : "Front photo"
+    }
+
+    private func split(_ alignment: StudioPhotoAlignment, image: CGImage) -> some View {
+        GeometryReader { proxy in
+            let crop = alignment.crop
+            let scale = min(proxy.size.width / crop.width, proxy.size.height / crop.height)
+            let width = crop.width * scale, height = crop.height * scale
+            let x = width * divider
+            ZStack(alignment: .topLeading) {
+                aligned(image, alignment.portrait, crop, scale, mirror: false)
+                aligned(photo, alignment.photo, crop, scale, mirror: alignment.mirror)
+                    .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                Rectangle().fill(.white.opacity(0.9)).frame(width: 1, height: height)
+                    .shadow(color: .black.opacity(0.7), radius: 1)
+                    .position(x: x, y: height / 2)
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.72), in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.7)))
+                    .position(x: min(width - 18, max(18, x)), y: height - 26)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                if width > 0 { divider = min(1, max(0, value.location.x / width)) }
+            })
+            .help("Drag across the aligned views to reveal the photo or the portrait.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Photo and portrait divider")
+            .accessibilityValue("\(Int((divider * 100).rounded()))% photo")
+            .accessibilityIdentifier("studio.profile.divider")
+            .accessibilityAdjustableAction { direction in
+                divider = min(1, max(0, divider + (direction == .increment ? 0.1 : -0.1)))
+            }
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+    }
+
+    private func aligned(_ image: CGImage, _ face: StudioPhotoAlignment.Face,
+                         _ crop: CGRect, _ scale: CGFloat, mirror: Bool) -> some View {
+        let factor = scale / face.height
+        let eye = UnitPoint(x: face.eye.x / face.size.width, y: face.eye.y / face.size.height)
+        return Image(decorative: image, scale: 1).resizable().interpolation(.high)
+            .frame(width: face.size.width * factor, height: face.size.height * factor)
+            .rotationEffect(.radians(-face.roll), anchor: eye)
+            .scaleEffect(x: mirror ? -1 : 1, y: 1, anchor: eye)
+            .offset(x: -crop.minX * scale - face.eye.x * factor, y: -crop.minY * scale - face.eye.y * factor)
+            .frame(width: crop.width * scale, height: crop.height * scale, alignment: .topLeading)
+    }
+}
+
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
     weak var owner: StudioWindowController?
@@ -4349,7 +4463,16 @@ struct StudioScenePortraitView: View {
         }
     }
 
-    private var portraitPreview: some View {
+    @ViewBuilder private var portraitPreview: some View {
+        if let referencePhoto, let image = portrait.image, portrait.orbit == nil {
+            StudioPhotoComparison(photo: referencePhoto, preview: image, profile: reference == .side)
+                .id(ObjectIdentifier(referencePhoto))
+        } else {
+            standardPreview
+        }
+    }
+
+    private var standardPreview: some View {
         HStack(spacing: 4) {
             if let referencePhoto {
                 Image(decorative: referencePhoto, scale: 1).resizable().scaledToFit()
@@ -4386,7 +4509,7 @@ struct StudioScenePortraitView: View {
         Toggle(title, isOn: Binding(get: { reference == choice }, set: { compare($0 ? choice : .off) }))
             .toggleStyle(.button).disabled(!enabled)
             .accessibilityIdentifier("studio.profile.compare" + title)
-            .help("Show this photo alongside the portrait. Original toggles all staged edits.")
+            .help("Compare this photo with the portrait. Drag the divider when the faces align.")
     }
 
     private func compare(_ choice: Reference) {

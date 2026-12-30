@@ -9,6 +9,7 @@ import Metal
 import SwiftUI
 import simd
 import UniformTypeIdentifiers
+import Vision
 
 extension MacPolyDocumentController {
     @objc func openCharacterStudio(_ sender: Any?) {
@@ -5458,6 +5459,94 @@ private actor CharacterStudioPreview {
                 owner?.window?.makeKeyAndOrderFront(nil)
             } catch { self?.notice = ""; self?.error = error.localizedDescription }
         }
+    }
+}
+
+// Photo review is a display transform only. Never change the camera or the
+// fitted mesh to line up a reference. Coordinates here are in eye-to-chin units.
+struct StudioPhotoAlignment: Sendable {
+    struct Face: Sendable {
+        let eye: CGPoint
+        let roll: CGFloat
+        let height: CGFloat
+        let facingRight: Bool
+        let size: CGSize
+
+        // Keep Vision off the main actor. Only move the small set of measured
+        // values across the task boundary, never the Vision observations.
+        static func measure(_ image: CGImage, profile: Bool) async -> Self? {
+            let request = VNDetectFaceLandmarksRequest()
+            guard !Task.isCancelled,
+                  (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil,
+                  let faces = request.results, faces.count == 1, let face = faces.first,
+                  let landmarks = face.landmarks, let yaw = face.yaw?.doubleValue,
+                  profile ? abs(yaw) >= 1 : abs(yaw) <= 0.35 else { return nil }
+            let size = CGSize(width: image.width, height: image.height)
+            func points(_ region: VNFaceLandmarkRegion2D?) -> [CGPoint] {
+                region?.pointsInImage(imageSize: size).map { CGPoint(x: $0.x, y: size.height - $0.y) } ?? []
+            }
+            func center(_ region: VNFaceLandmarkRegion2D?) -> CGPoint? {
+                let ring = points(region)
+                guard ring.count >= 4 else { return nil }
+                return CGPoint(x: ring.map(\.x).reduce(0, +) / CGFloat(ring.count),
+                               y: ring.map(\.y).reduce(0, +) / CGFloat(ring.count))
+            }
+            guard let left = center(landmarks.leftEye), let right = center(landmarks.rightEye),
+                  right.x > left.x else { return nil }
+            let eye: CGPoint, roll: CGFloat
+            let facingRight = profile && yaw > 0
+            if profile {
+                // Only one eye is visible. Vision's far eye is inferred and its
+                // roll estimate can be 30° even on an upright profile.
+                eye = facingRight ? left : right
+                roll = 0
+                guard let nose = center(landmarks.noseCrest), nose.y > eye.y,
+                      facingRight ? nose.x > eye.x : nose.x < eye.x else { return nil }
+            } else {
+                guard right.x - left.x > 24 else { return nil }
+                eye = CGPoint(x: (left.x + right.x) / 2, y: (left.y + right.y) / 2)
+                roll = atan2(right.y - left.y, right.x - left.x)
+            }
+            let contour = points(landmarks.faceContour)
+            guard contour.count >= 10,
+                  let height = contour.map({ ($0.y - eye.y) * cos(roll) - ($0.x - eye.x) * sin(roll) }).max(),
+                  height > 45 else { return nil }
+            return Self(eye: eye, roll: roll, height: height, facingRight: facingRight, size: size)
+        }
+
+        // Conservatively trim corners exposed when leveling the eyes. The
+        // comparison crop reaches at most 1.8 units from the eye in either axis.
+        func bounds(mirrored: Bool) -> CGRect {
+            let inset = abs(sin(roll)) * 1.8
+            let origin = mirrored ? size.width - eye.x : eye.x
+            return CGRect(x: -origin / height + inset, y: -eye.y / height + inset,
+                          width: size.width / height - 2 * inset, height: size.height / height - 2 * inset)
+        }
+    }
+
+    let photo, portrait: Face
+    let mirror: Bool
+    let crop: CGRect
+
+    init?(photo: Face, portrait: Face, profile: Bool) {
+        let mirror = photo.facingRight != portrait.facingRight
+        let common = photo.bounds(mirrored: mirror).intersection(portrait.bounds(mirrored: false))
+        guard !common.isNull else { return nil }
+        let left, right: CGFloat
+        if profile {
+            left = min(-common.minX, portrait.facingRight ? 1.8 : 0.65)
+            right = min(common.maxX, portrait.facingRight ? 0.65 : 1.8)
+        } else {
+            left = min(-common.minX, common.maxX, 1.17)
+            right = left
+        }
+        let above = min(-common.minY, 1.18), below = min(common.maxY, 1.43)
+        guard above > 0.65, below > 1.03, min(left, right) > (profile ? 0.4 : 0.8),
+              left + right > 1.6 else { return nil }
+        self.photo = photo
+        self.portrait = portrait
+        self.mirror = mirror
+        crop = CGRect(x: -left, y: -above, width: left + right, height: above + below)
     }
 }
 

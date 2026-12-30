@@ -14,7 +14,9 @@ The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#sta
 
 ### Fit the face from photographs
 
-Choose **Scene portrait… → Photo fit** on a starter or a portrait already fitted to a body. Pick two upright pictures of the same person with open eyes and a resting mouth. Show the entire chin. Use a straight-on front view and a full profile facing either way. The picker reads a single JPEG, PNG, HEIC or TIFF up to 32 MB. **Fit photos** uses on-device landmarks and the visible side contour. Compare each photo with the corresponding camera. Return to **Sculpt** for local corrections.
+Choose **Scene portrait… → Photo fit** on a starter or a portrait already fitted to a body. Pick two upright pictures of the same person with open eyes and a resting mouth. Show the entire chin. Use a straight-on front view and a full profile facing either way. The picker reads a single JPEG, PNG, HEIC or TIFF up to 32 MB. **Fit photos** uses on-device landmarks and the visible side contour.
+
+Under **Compare**, choose **Front** or **Side**. Drag the divider to reveal more of the photo or portrait. Studio lines up the eyes and scales both views to the same eye-to-chin height. A mirrored label means the profile photo faces the other way. Choose **Side by side** for the full, uncropped pictures. Studio also shows them side by side when it cannot confidently align them. This comparison leaves the fit and the source photos unchanged. Return to **Sculpt** for local corrections.
 
 Adjust **Photo eyes**, **Photo nose**, **Photo mouth** and **Photo jaw** independently. **Base** turns the unlocked fit weights down to zero. **Full fit** sets them to one. **Apply to Scene** stores the four shapes as one undoable edit. A refit replaces those four shapes using the saved sculpt, so apply any changes you want included in its measurements first. Unlock all four before refitting. A renamed, animated or otherwise linked photo shape can still be edited separately, but blocks automatic replacement.
 

@@ -59,28 +59,53 @@ import PolyStorage
             guard Date() < deadline else { throw PolyCoreError.invalidOperation("Timeout waiting for " + action) }
             try await Task.sleep(for: .milliseconds(100))
         }
-        func press(_ control: String) async throws {
-            try await pause(control)
+        func find(_ control: String, pressing: Bool = false) -> AnyObject? {
             var seen = Set<ObjectIdentifier>(), pending: [AnyObject] = [host]
             while let node = pending.popLast() {
                 guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
                 if node.accessibilityIdentifier?() == "studio.profile." + control,
-                   node.accessibilityPerformPress?() == true {
-                    try await Task.sleep(for: .milliseconds(150))
-                    return
-                }
+                   !pressing || node.accessibilityPerformPress?() == true { return node }
                 pending += (node.accessibilityChildren?() ?? []).map { $0 as AnyObject }
                 pending += (node as? NSView)?.subviews ?? []
             }
-            throw PolyCoreError.invalidOperation("Cannot press " + control)
+            return nil
         }
-        func capture(_ name: String) async throws {
-            while !pane.ready { try await pause("preview") }
+        func press(_ control: String) async throws {
+            try await pause(control)
+            guard find(control, pressing: true) != nil else {
+                throw PolyCoreError.invalidOperation("Cannot press " + control)
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        func capture(_ name: String) async throws -> Data {
             try await pause("display")
             host.layoutSubtreeIfNeeded()
             let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
             host.cacheDisplay(in: host.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])!.write(to: output.appending(path: name + ".png"))
+            let bytes = rep.representation(using: .png, properties: [:])!
+            try bytes.write(to: output.appending(path: name + ".png"))
+            return bytes
+        }
+        func review(_ name: String) async throws {
+            while !pane.ready { try await pause("preview") }
+            let image = pane.image, view = pane.view
+            let limit = Date().addingTimeInterval(8)
+            while find("compareLayout") == nil && Date() < limit { try await pause("registration") }
+            guard let divider = find("divider") else {
+                throw PolyCoreError.invalidOperation("No aligned divider for " + name)
+            }
+            let centered = try await capture(name)
+            guard divider.accessibilityPerformIncrement?() == true else {
+                throw PolyCoreError.invalidOperation("Cannot adjust " + name + " divider")
+            }
+            let swept = try await capture(name + "Sweep")
+            precondition(centered != swept)
+            try await press("compareLayout")
+            precondition(find("divider") == nil)
+            _ = try await capture(name + "Pair")
+            try await press("compareLayout")
+            precondition(find("divider") != nil)
+            precondition(image != nil && pane.image === image && pane.view == view && pane.ready)
         }
 
         try await press("fit")
@@ -108,9 +133,9 @@ import PolyStorage
         pane.set(sculpt, base[sculpt])
         precondition(pane.values == base + [1,1,1,1])
         try await press("compareSide")
-        try await capture("Profile")
+        try await review("Profile")
         try await press("compareFront")
-        try await capture("Front")
+        try await review("Front")
         precondition(editor.committedSnapshot.semanticHash() == original)
         try await press("apply")
         while !pane.stale { try await pause("apply") }
@@ -162,6 +187,6 @@ import PolyStorage
         blocked.set(sculpt, amount)
         precondition(blocked.changed && blocked.values[sculpt] == amount)
         precondition(conflictEditor.committedSnapshot.semanticHash() == changed.semanticHash())
-        print("PASS", input.lastPathComponent, "front and side fit, locks, compare, apply, undo, redo, reopen and conflict", digest)
+        print("PASS", input.lastPathComponent, "front and side fit, locks, aligned divider, full views, apply, undo, redo, reopen and conflict", digest)
     }
 }
