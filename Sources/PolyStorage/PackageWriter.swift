@@ -87,6 +87,7 @@ public struct PackageWriter: Sendable {
         // 3. Inspect existing destination before staging (for external conflict detection)
         let destinationExists = fileSystem.itemExists(at: destinationURL)
         var priorManifestIdentity: FileIdentity?
+        var emptyDirectoryIdentity: FileIdentity?
         var expectedGeneration: UInt64?
 
         if destinationExists {
@@ -131,6 +132,15 @@ public struct PackageWriter: Sendable {
                 }
                 priorManifestIdentity = currentIdentity
                 expectedGeneration = expGen ?? currentGen
+            } else {
+                // An empty directory may be the caller's staging area. Never
+                // treat an ordinary file or a folder of unrelated work as one.
+                guard try fileSystem.attributes(at: destinationURL).isDirectory,
+                      try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
+                    throw StorageError.invalidPath(path: destinationURL.path,
+                        reason: "Choose a new project location. This destination contains other work.")
+                }
+                emptyDirectoryIdentity = try fileSystem.fileIdentity(at: destinationURL)
             }
         }
 
@@ -413,6 +423,14 @@ public struct PackageWriter: Sendable {
                     actualGeneration: try? readExistingGeneration(at: targetManifestURL, limits: limits),
                     reason: "Another process changed or removed the package during save."
                 )
+            }
+        } else if let prior = emptyDirectoryIdentity {
+            guard fileSystem.itemExists(at: destinationURL),
+                  try !fileSystem.isSymlink(at: destinationURL),
+                  try fileSystem.fileIdentity(at: destinationURL) == prior,
+                  try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
+                throw StorageError.externalConflict(expectedGeneration: snapshot.generation, actualGeneration: nil,
+                    reason: "The destination directory changed during save.")
             }
         } else if !destinationExists && fileSystem.itemExists(at: destinationURL) {
             throw StorageError.externalConflict(

@@ -114,6 +114,29 @@ extension LibraryArchiveTests {
         XCTAssertEqual(try media.url(root: shot).path, source.appending(path: "take.wav").path)
     }
 
+    func testProjectSaveLeavesOtherFilesAndNonemptyFoldersUntouched() throws {
+        let root = try temp()
+        let writer = PackageWriter(), scene = DocumentSnapshot.makeDefault()
+        let folder = root.appending(path: "Drawings.macpoly", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let file = root.appending(path: "Still.macpoly")
+        let original = Data("Keep this take".utf8)
+        let hidden = folder.appending(path: ".working")
+        try original.write(to: file)
+        try original.write(to: hidden)
+        for copy in [false, true] {
+            for destination in [file, folder] {
+                XCTAssertThrowsError(try writer.write(snapshot: scene, to: destination, options: .init(isSaveCopy: copy)))
+                XCTAssertEqual(try Data(contentsOf: file), original)
+                XCTAssertEqual(try Data(contentsOf: hidden), original)
+            }
+        }
+        let empty = root.appending(path: "New.macpoly", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: false)
+        _ = try writer.write(snapshot: scene, to: empty)
+        XCTAssertEqual(try PackageReader().read(at: empty).snapshot.documentID, scene.documentID)
+    }
+
     func testSaveCopyProtectsSourceEvenDuringStaging() throws {
         let root = try temp()
         let shot = root.appending(path: "Shot.macpoly"), stage = root.appending(path: "Temp.macpoly")
