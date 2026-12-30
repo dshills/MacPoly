@@ -253,3 +253,37 @@ source project for a matched before view. MCP uses `shape_key_set_weight` with
 `tools.run`, use `scene.tools.shape_key_set_weight(object="Head II", shape_key="Nose planes", weight=0.65)`.
 The study adds no control, tool or file version. Fitting these four inputs is a developer
 experiment only.
+
+## Portrait lamp balance
+
+This offline study tests whether the light intended to put a dot in the eyes
+was overpowering the other four lamps. The [replay](LampBalance/run.sh) works
+on the four private Detail projects with the original Studio collection enabled.
+
+```sh
+PRODUCTS="$releaseProducts" bash Scripts/Iona/HeadStudy/LampBalance/run.sh "$detail" "$newFolder"
+```
+
+The command writes new editable projects and never replaces the gallery.
+It changes the power of five area lights and the position, orientation and
+dimensions of the first two. All four heads get the same values. Power is total
+watts per source under calibrated lighting. The other collections stay off.
+The comparison uses the same front camera, performance and Film finish.
+The [check](LampBalance/check.py) compares the saved scenes and every mesh,
+clip, material, image and render settings file with the originals.
+
+To audition less frontal light, expand **Studio** in the scene, select
+**05  Catch** and adjust **Light → Brightness** to 0.5. The lamp name has
+two spaces. Use its ID instead if it has been renamed.
+
+* In MCP call `light_edit` with `{"action":"set","light":"05  Catch","intensity":0.5}`.
+  Use `action: "inspect"` and omit intensity to read back the power.
+* In a script with `tools.run`, use
+  `scene.tools.light_edit(action="set", light="05  Catch", intensity=0.5)`.
+  Inspect the script output before adopting the change.
+
+The area lamp has width and height. Passing a bulb size is refused. Use undo
+to restore the previous power after a native or MCP edit. Script edits run
+on a separate project copy. This uses the existing lamp editor, independently
+of the portrait's **Skin → Relight skin** control. The lighting study does
+not add a Studio preset or require a new package version.
