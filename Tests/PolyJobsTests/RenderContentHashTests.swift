@@ -116,6 +116,75 @@ final class RenderContentHashTests: XCTestCase {
         refuse(original, "glass", "revert glass to opaque")
     }
 
+    func testTransformConstraintParametersCountEvenWhenTheKindIsUnchanged() throws {
+        let base = DocumentSnapshot.makeDefault()
+        let subject = try XCTUnwrap(base.defaultInitialSelection.activeObjectID)
+        let target = try XCTUnwrap(base.renderSettings.activeCameraID)
+        let changes: [(ObjectConstraintKind, ObjectConstraintKind)] = [
+            (.trackTo(targetObjectID: target, trackAxis: .negZ, upAxis: .y),
+             .trackTo(targetObjectID: target, trackAxis: .posZ, upAxis: .y)),
+            (.copyLocation(targetObjectID: target, useX: true, useY: true, useZ: true, offset: .zero),
+             .copyLocation(targetObjectID: target, useX: true, useY: true, useZ: true, offset: [3, 0, 0])),
+            (.copyRotation(targetObjectID: target, useX: true, useY: false, useZ: true),
+             .copyRotation(targetObjectID: target, useX: true, useY: true, useZ: true)),
+            (.copyScale(targetObjectID: target, useX: true, useY: true, useZ: true),
+             .copyScale(targetObjectID: nil, useX: true, useY: true, useZ: true)),
+            (.limitLocation(min: .zero, max: nil), .limitLocation(min: nil, max: .zero)),
+            (.limitRotation(minDegrees: nil, maxDegrees: [45, 60, 90]),
+             .limitRotation(minDegrees: nil, maxDegrees: [45, 60, 180])),
+            (.orbitAround(targetObjectID: target, radius: 2, speedDegreesPerSecond: 30, axis: .y, phaseDegrees: 0),
+             .orbitAround(targetObjectID: target, radius: 2, speedDegreesPerSecond: 30, axis: .y, phaseDegrees: 45)),
+            (.followPath(controlPoints: [.zero, [1, 0, 0]], cyclic: false, speed: 1, phase: 0, alignToTangent: false),
+             .followPath(controlPoints: [.zero, [2, 0, 0]], cyclic: false, speed: 1, phase: 0, alignToTangent: false))
+        ]
+        func content(_ scene: DocumentSnapshot) -> String {
+            RenderSequenceManifest.computeContentHash(snapshot: scene, cameraID: target, clipID: nil,
+                settings: scene.renderSettings, startFrame: 0, endFrame: 1)
+        }
+        for (before, after) in changes {
+            var scene = base
+            scene.objects[subject]?.constraints = [ObjectConstraint(kind: before)]
+            let original = content(scene), legacy = scene.semanticHash()
+            scene.revision += 1
+            XCTAssertEqual(content(scene), original, before.schemaName)
+            scene.objects[subject]?.constraints[0].kind = after
+            XCTAssertNotEqual(content(scene), original, before.schemaName)
+            XCTAssertEqual(scene.semanticHash(), legacy, "Stored library fingerprint for \(before.schemaName)")
+            scene.objects[subject]?.constraints[0].kind = before
+            XCTAssertEqual(content(scene), original, before.schemaName)
+        }
+    }
+
+    func testMovingAConstrainedObjectRefusesCompletedFrames() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        let goal = SceneObject(name: "Goal", collectionID: scene.rootCollectionID, kind: .empty)
+        func apply(_ command: DocumentCommand) throws {
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(), nextRevision: scene.revision + 1).get().snapshot
+        }
+        try apply(.addObject(object: goal, mesh: nil))
+        var rule = ObjectConstraint(kind: .copyLocation(targetObjectID: goal.id, useX: true, useY: true, useZ: true, offset: .zero))
+        try apply(.addConstraint(objectID: cube, constraint: rule))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func request(_ policy: RenderCollisionPolicy) -> RenderJobRequest {
+            RenderJobRequest(snapshot: scene, settings: .init(width: 64, height: 48),
+                             target: .sequence(startFrame: 0, endFrame: 1, outputDirectory: folder, filenamePrefix: "Move"),
+                             collisionPolicy: policy)
+        }
+        let job = request(.refuseExisting)
+        let plan = try RenderJobRunner.preflight(request: job)
+        let result = RenderJobRunner.execute(jobID: RenderJobID(), request: job, preflight: plan,
+                                             backend: MockFrameRenderBackend(rendererBuild: job.rendererBuild))
+        XCTAssertEqual(result.state, .completed)
+        XCTAssertEqual(try RenderJobRunner.preflight(request: request(.resume)).framesToRender, [])
+        rule.kind = .copyLocation(targetObjectID: goal.id, useX: true, useY: true, useZ: true, offset: [3, 0, 0])
+        try apply(.updateConstraint(objectID: cube, constraint: rule))
+        XCTAssertThrowsError(try RenderJobRunner.preflight(request: request(.resume))) { error in
+            guard case RenderJobError.staleResumeManifest = error else { return XCTFail("\(error)") }
+        }
+    }
+
     func testEveryPartOfTheLookAndTheSkyCounts() {
         let changes: [String: (inout EnvironmentSettings) -> Void] = [
             "tone": { $0.postProcess.toneMapper = ToneMapperMode.allCases.first { $0 != .aces }! },

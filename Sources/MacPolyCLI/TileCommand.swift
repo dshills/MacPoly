@@ -158,12 +158,15 @@ enum TileCommand {
                 links: links)
             let settings = PathTracerSettings(samplesPerPixel: options.samples, maxBounces: options.bounces,
                 enableDenoiser: options.denoise, enableAOVExport: options.passes, motionBlurShutter: options.shutter)
+            // Keep the public document hash stable, but key persisted tiles on
+            // the same appearance and constraint inputs as sequence renders.
+            let tileSource = options.checkpoint == nil ? digest : doc.comparisonHash()
             let plan = PathTraceTilePlan(width: options.width ?? doc.renderSettings.width,
                 height: options.height ?? doc.renderSettings.height, tileSize: options.tileSize,
                 overscan: options.overscan, cropX: options.crop?[0], cropY: options.crop?[1],
                 cropWidth: options.crop?[2], cropHeight: options.crop?[3], sampleStart: options.sampleStart,
                 transparentBackground: options.transparent || doc.renderSettings.transparentBackground,
-                calibrated: options.calibrated, memoryLimitBytes: options.memory, sourceIdentity: digest, transport: transport,
+                calibrated: options.calibrated, memoryLimitBytes: options.memory, sourceIdentity: tileSource, transport: transport,
                 indirectClamp: options.indirectClamp)
             try plan.validate(settings: settings)
             let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip, frame: options.frame, quality: .full,
