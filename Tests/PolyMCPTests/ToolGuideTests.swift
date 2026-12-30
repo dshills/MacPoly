@@ -28,6 +28,30 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertEqual(all["tools"]?.arrayValue?.count, MCPToolRegistry.allSchemas.count)
     }
 
+    func testPortraitStartersAreDiscoverableAndUnknownNamesPreserveTheScene() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let catalog = try await ask(server, "tools/list")
+        let tool = try XCTUnwrap(catalog["tools"]?.arrayValue?.first { $0["name"] == .string("scene_new") })
+        let names = try XCTUnwrap(tool["inputSchema"]?["properties"]?["template"]?["enum"]?.arrayValue)
+        XCTAssertEqual(names.compactMap(\.stringValue), ["default", "empty", "kenji", "evan", "amara", "priya", "iona"])
+        for name in ["Kenji", "Evan", "Amara", "Priya"] {
+            XCTAssertEqual(MCPToolGuide.search(name).first?.name, "scene_new")
+        }
+        let full = try XCTUnwrap(MCPToolGuide.byName["scene_new"]?.jsonValue)
+        XCTAssertNotNil(full["annotations"]?["title"])
+        XCTAssertEqual(tool["inputSchema"], full["inputSchema"])
+        for hint in ["readOnlyHint", "destructiveHint", "openWorldHint"] {
+            XCTAssertEqual(tool["annotations"]?[hint], full["annotations"]?[hint])
+        }
+        let before = await host.readSnapshot()
+        let result = try await call(server, "scene_new", ["template": .string("unknown")])
+        XCTAssertTrue(result.isError)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.documentID, after.documentID)
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+    }
+
     /// Nobody should be asked for permission when an agent only wants to look.
     func testToolsThatOnlyReadSaySo() {
         for tool in ["geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points"] {

@@ -26,7 +26,7 @@ extension MacPolyDocumentController {
         }
         guard let owner = doc.windowControllers.first as? StudioWindowController else { return }
         if let studio = owner.characterStudio { studio.showWindow(nil); return }
-        let studio = CharacterStudioWindow(owner: owner)
+        let studio = CharacterStudioWindow(owner: owner, choosePortrait: StudioScenePortrait.target(in: owner.state) == nil)
         owner.characterStudio = studio
         studio.showWindow(nil)
     }
@@ -36,12 +36,13 @@ extension MacPolyDocumentController {
     let session = CharacterStudioSession()
     weak var host: StudioWindowController?
 
-    init(owner: StudioWindowController, portrait: StudioScenePortrait? = nil) {
+    init(owner: StudioWindowController, portrait: StudioScenePortrait? = nil, choosePortrait: Bool = false) {
         host = owner
         let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
         super.init(window: panel)
         session.owner = owner
+        session.choosingPortrait = choosePortrait && portrait == nil && session.hasStarters
         panel.title = "Character Studio"
         panel.tabbingMode = .disallowed
         panel.isReleasedWhenClosed = false
@@ -64,7 +65,7 @@ extension MacPolyDocumentController {
     @objc func performStudioRedo(_ sender: Any?) { session.redo() }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard !session.busy else { return false }
+        guard !session.busy, !session.choosingPortrait else { return false }
         if item.action == #selector(saveDocument(_:)) || item.action == #selector(saveDocumentAs(_:)) {
             return !session.reviewingFit && !session.previewingKey && !session.draggingMarker
         }
@@ -3543,17 +3544,22 @@ private actor CharacterStudioPreview {
 }
 
 @MainActor @Observable final class CharacterStudioSession {
-    var loadingIona = false
+    let hasStarters = StudioStarter.featured.contains { $0.project != nil }
+    var choosingPortrait = false
+    private(set) var loadingPortrait: StudioStarter?
+    var starterError = ""
 
-    func newIona() async {
-        guard !loadingIona, !busy, let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
-        loadingIona = true
-        defer { loadingIona = false }
+    func newPortrait(_ starter: StudioStarter) async {
+        guard loadingPortrait == nil, !busy, !reviewingFit, !editingKey,
+              let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+        loadingPortrait = starter
+        starterError = ""
+        defer { loadingPortrait = nil }
         do {
             // Reading a fully groomed portrait is expensive. Never block the
             // current draft or replace it with the new portrait.
             let scene = try await Task.detached(priority: .userInitiated) {
-                try PackageReader().newIona()
+                try PackageReader().newPortrait(starter)
             }.value
             guard !Task.isCancelled, owner?.characterStudio?.session === self else { return }
             let doc = MacPolyDocument(imported: scene)
@@ -3564,7 +3570,7 @@ private actor CharacterStudioPreview {
             let studio = CharacterStudioWindow(owner: owner, portrait: portrait)
             owner.characterStudio = studio
             studio.showWindow(nil)
-        } catch { self.error = error.localizedDescription }
+        } catch { starterError = error.localizedDescription }
     }
 
     enum Section: String, CaseIterable, Identifiable {

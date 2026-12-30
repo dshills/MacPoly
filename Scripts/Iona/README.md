@@ -2,15 +2,17 @@
 
 This is a local character and lighting fixture. Start from the v7 Headland draft in `Original.mpcharacter`. The unstyled control and the new study both switch to High and remove the fitted hair for inspection. The original file stays unchanged. The control still has the stock painted cap. The study gives it a skin finish.
 
+## Local portrait gallery
+
+For a local build, run `bash Scripts/Iona/prepare-starters.sh /path/to/Head-XXII` from the checkout before building the MacPoly app. The input contains Kenji, Evan, Amara and Priya, each with `Name.macpoly` and `After-Studio.png` under its own name. The script copies these into the ignored `LocalAssets/CharacterStudio` folder. It refuses to replace a previous set. Xcode embeds this folder under `Resources/CharacterStudio/Starters`. Builds without the local projects still offer the procedural body presets. The unmodified master projects and pictures stay private.
+
+Open **File → Character Studio…** on a fresh scene. Press a portrait to open an untitled copy or choose **Full-body presets**. See [MCP and script equivalents](../../docs/CHARACTER_STUDIO_MCP.md#start-a-portrait-project). Each approved file is checked against its own content fingerprint before starting a document. Save edits as a new `.macpoly` project.
+
+For local verification with testable Debug products, compile `Foundation/StarterCheck.swift` like `PortraitCheck.swift` below. Put the executable beside MacPoly.app and use the isolated home and offscreen settings below. Run once per lowercase name, optionally passing an existing output directory as a second argument for gallery snapshots. Collect the four runs in one log. Run `python3 Scripts/Iona/Foundation/check-starters.py native LOG`, then repeat with `mcp` and `scripts` in place of `native` and the path to the CLI in place of LOG. For the storage checks, link `Foundation/StarterRoundTrip.swift` with PolyStorage, PolyCore and PolyGeometry. Run it beside the app with an empty directory for its four saved projects.
+
 ## Iona foundation
 
-Use the local MacPoly build with the approved scene resource. In **File → Character
-Studio… → New Iona**, the app creates a separate untitled document and opens
-**Scene portrait**. Each new copy has its own document identity. The original
-draft and any open project remain separate. To resume later, open the saved
-`.macpoly` file and choose **File → Character Studio… → Scene portrait…**.
-The portrait is a rigged scene with textures, clips and hair. Save it as a
-project. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.
+Iona is a compatibility fixture. To resume an older project, open its saved `.macpoly` file and choose **File → Character Studio… → Scene portrait…**. A legacy kit can also create a copy through MCP or the CLI. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.
 
 Choose **Sculpt** and a region. Reset restores only unlocked controls in that
 region. Apply to Scene commits the proposed values together. Use Undo to
@@ -84,10 +86,9 @@ comparison takes the bundled CLI path and the resulting `native.macpoly`.
 
 For a separate launch check, compile `Foundation/StarterCheck.swift` with the
 same testable app flags as PortraitCheck.swift. Place the master in
-`CharacterStudio/Iona.macpoly` next to the executable. Run without arguments
+`CharacterStudio/Iona.macpoly` next to the executable. Run with the argument `iona`
 with `MACPOLY_OFFSCREEN=1`, `MACPOLY_ISOLATED_DEFAULTS=1` and isolated
-`HOME`, `CFFIXED_USER_HOME` and `MACPOLY_RECOVERY_DIR` scratch paths. It presses
-New Iona through accessibility and checks the new untitled document, original
+`HOME`, `CFFIXED_USER_HOME` and `MACPOLY_RECOVERY_DIR` scratch paths. It verifies Iona is absent from the gallery, invokes the legacy loader and checks the new untitled document, original
 scene, content fingerprint and sculpt sheet.
 
 ## Master portrait

@@ -719,12 +719,32 @@ extension PackageCodec.DecodedScenePayload {
     }
 }
 
-// A versioned local resource. Open a new document on every request, never
-// associate the source URL with a window, history or scripting destination.
-public extension PackageReader {
-    static var ionaTemplate: URL? {
+/// A portrait opens as a new scene. The stored object and animation IDs stay linked.
+public enum StudioStarter: String, CaseIterable, Sendable {
+    case kenji, evan, amara, priya, iona
+
+    public static let featured: [Self] = [.kenji, .evan, .amara, .priya]
+    public var title: String { rawValue.capitalized }
+
+    // Content fingerprints exclude the document ID and generation. Validate
+    // before giving the copy its new identity or applying a custom scene name.
+    var fingerprint: String {
+        switch self {
+        case .kenji: "d4b4b7393f1e6093cfbddbaa4f908b8621fe591d3e4d58f6297d67bdf690947c"
+        case .evan: "f8ee1dd6cbedc8fa1940c28f015cde0c91ae39cda7bce2e579e5abae807bb3cf"
+        case .amara: "45f235ea7e711c41ecfe6635abc279c6fe3f91fe977816c6b83f094eb5483fa9"
+        case .priya: "9df17103e17a0b8c70d3bac979c8153b7f4400be95e73ac3144ee3ae290b81cb"
+        case .iona: "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344"
+        }
+    }
+
+    public var preview: URL? { resource("png") }
+    public var project: URL? { resource("macpoly") }
+
+    private func resource(_ suffix: String) -> URL? {
         let bundle = Bundle.main
-        let relative = "CharacterStudio/Iona.macpoly"
+        let folder = self == .iona ? "CharacterStudio" : "CharacterStudio/Starters"
+        let relative = "\(folder)/\(title).\(suffix)"
         let inside = bundle.resourceURL?.appendingPathComponent(relative)
         // The standalone CLI ships alongside the app. It uses the same asset.
         let sibling = bundle.executableURL?.deletingLastPathComponent()
@@ -734,20 +754,31 @@ public extension PackageReader {
         return [inside, sibling, helper].compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+}
+
+public extension PackageReader {
+    // Legacy local kits and compatibility tests use the original location.
+    static var ionaTemplate: URL? { StudioStarter.iona.project }
+
     func newIona(name: String? = nil) throws -> DocumentSnapshot {
-        guard let url = Self.ionaTemplate else {
-            throw PolyCoreError.invalidOperation("This build needs the local Iona foundation. You can also open an editable Iona project.")
-        }
-        let loaded = try read(at: url)
-        return try Self.ionaCopy(of: loaded, name: name)
+        try newPortrait(.iona, name: name)
     }
 
     static func ionaCopy(of loaded: PackageLoadResult, name: String? = nil) throws -> DocumentSnapshot {
+        try portraitCopy(of: loaded, starter: .iona, name: name)
+    }
+
+    func newPortrait(_ starter: StudioStarter, name: String? = nil) throws -> DocumentSnapshot {
+        guard let url = starter.project else {
+            throw PolyCoreError.invalidOperation("This build does not include the local \(starter.title) portrait. Open a saved .macpoly project or use a build with the portrait installed.")
+        }
+        return try Self.portraitCopy(of: read(at: url), starter: starter, name: name)
+    }
+
+    internal static func portraitCopy(of loaded: PackageLoadResult, starter: StudioStarter, name: String?) throws -> DocumentSnapshot {
         var scene = loaded.snapshot
-        // Released content fingerprint excludes the document ID and generation.
-        guard !scene.isReadOnly, !loaded.requiresRepair,
-              scene.semanticHash() == "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344" else {
-            throw PolyCoreError.invalidOperation("The local Iona foundation is damaged or belongs to a different version. Open a saved portrait instead.")
+        guard !scene.isReadOnly, !loaded.requiresRepair, scene.semanticHash() == starter.fingerprint else {
+            throw PolyCoreError.invalidOperation("The local \(starter.title) portrait is damaged or belongs to a different version. Open a saved portrait instead.")
         }
         scene.documentID = DocumentID()
         scene.revision = 0

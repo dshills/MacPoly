@@ -11,7 +11,7 @@ import PolyMetal
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
-    Usage: macpoly script run <script> [--project <package.macpoly> | --template iona] (--output <new.macpoly> | --preview)
+    Usage: macpoly script run <script> [--project <package.macpoly> | --template <portrait>] (--output <new.macpoly> | --preview)
                    [--allow <permission,...>] [--files <folder>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
            macpoly script describe [--tools]
 
@@ -20,8 +20,9 @@ struct ScriptOptions: Sendable, Equatable {
 
     Options:
       --project <package>    Project to work on. It is never changed.
-      --template iona        Start a new Iona portrait from the local app. With neither
-                             option the script starts with an empty project.
+      --template <portrait>  Start from kenji, evan, amara or priya in the local app.
+                             Legacy kits also support iona. With neither option
+                             the script starts with an empty project.
       --output <package>     New project to write.
       --preview              Run the script without saving anything.
       --allow <list>         What the script may do, separated by commas: document.read,
@@ -44,7 +45,7 @@ struct ScriptOptions: Sendable, Equatable {
     var script = URL(filePath: "/")
     /// Nil for a new project.
     var project: URL?
-    var iona = false
+    var portrait: StudioStarter?
     var output: URL?
     var files: URL?
     var describesTools = false
@@ -87,8 +88,10 @@ struct ScriptOptions: Sendable, Equatable {
         script = URL(fileURLWithPath: files[0])
         project = values["--project"].map { URL(fileURLWithPath: $0) }
         if let template = values["--template"] {
-            guard template == "iona", project == nil else { throw usage("Use --template iona or --project, separately.") }
-            iona = true
+            guard project == nil, let starter = StudioStarter(rawValue: template.lowercased()) else {
+                throw usage("Use one local portrait template (kenji, evan, amara, priya) or --project, separately.")
+            }
+            portrait = starter
         }
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
@@ -131,8 +134,8 @@ enum ScriptCommand {
                 return fail(.ioOrPermission, "Choose a new project path. \(output.path) already exists.")
             }
             let start: DocumentSnapshot
-            if options.iona {
-                start = try PackageReader().newIona()
+            if let portrait = options.portrait {
+                start = try PackageReader().newPortrait(portrait)
             } else if let project = options.project {
                 let source = try PackageReader().read(at: project)
                 guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }

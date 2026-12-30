@@ -393,12 +393,14 @@ public struct MCPToolSchema: Sendable {
         self.inputSchema = inputSchema
     }
 
-    public var jsonValue: JSONValue {
+    public var jsonValue: JSONValue { listing(includeTitle: true) }
+
+    func listing(includeTitle: Bool) -> JSONValue {
         .object([
             "name": .string(name),
             "description": .string(description),
             "inputSchema": inputSchema,
-            "annotations": MCPToolGuide.annotations(for: name)
+            "annotations": MCPToolGuide.annotations(for: name, includeTitle: includeTitle)
         ])
     }
 }
