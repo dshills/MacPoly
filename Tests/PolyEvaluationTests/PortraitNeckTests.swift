@@ -96,4 +96,45 @@ final class PortraitNeckTests: XCTestCase {
         XCTAssertThrowsError(try PortraitNeck.fit(in: &scene, body: body, head: head, rig: rig))
         XCTAssertEqual(scene, previous)
     }
+
+    func testFrameUsesWeightedThroatSpanAndKeepsTheGeneratedBandClosed() throws {
+        let actor = PortraitNeck.frame(width: 0.10)
+        XCTAssertEqual(actor.width, PortraitNeck.frame(width: 0.04).width, accuracy: 1e-8)
+        XCTAssertLessThan(actor.width, PortraitNeck.frame(width: 0.11).width)
+        XCTAssertLessThan(PortraitNeck.frame(width: 0.11).width, PortraitNeck.frame(width: 0.12).width)
+        let made = try actor.make(at: [0.5, 0, 0.25])
+        var scene = made.scene
+        let mesh = try study()
+        let head = ObjectID()
+        var deltas = [UInt64: SIMD3<Double>]()
+        for v in mesh.vertices[382 * 344 ..< 383 * 344] {
+            // A non-centred sculpt. Width must be invariant to translation.
+            deltas[v.id] = [0.01 - v.position.x / 3, 0, 0]
+        }
+        let key = ShapeKey(name: "Neck", weight: 0.5, vertexDeltas: deltas)
+        let data = MeshObjectData(meshID: mesh.meshID, shapeKeys: [key])
+        scene.objects[head] = SceneObject(id: head, name: "Study", collectionID: scene.rootCollectionID,
+                                        childOrder: scene.objectOrder.count, kind: .mesh(data))
+        scene.meshes[mesh.meshID] = mesh
+        let fitted = try PortraitNeck.frame(in: scene, head: head)
+        XCTAssertEqual(fitted.width, actor.width, accuracy: 1e-8)
+        let shirt = try XCTUnwrap(scene.objects.values.first { $0.garment?.kind == .shirt })
+        let id = try XCTUnwrap(shirt.kind.meshData?.meshID)
+        let before = try XCTUnwrap(scene.meshes[id])
+        _ = try PortraitNeck.fit(in: &scene, body: made.bodyID, head: head, rig: made.skeletonID, crew: true)
+        try PortraitNeck.crewNeck(in: &scene, body: made.bodyID, height: actor.height)
+        let after = try XCTUnwrap(scene.meshes[id])
+        XCTAssertEqual(scene.objects[shirt.id], shirt)
+        XCTAssertEqual(before.faceCount, after.faceCount)
+        XCTAssertEqual(before.vertices.map(\.id), after.vertices.map(\.id))
+        var moved = 0
+        for (a, b) in zip(before.vertices, after.vertices) {
+            if SIMD3<Double>(pgVec3d: a.position) == SIMD3<Double>(pgVec3d: b.position) { continue }
+            moved += 1
+            XCTAssertGreaterThan(a.position.y, actor.height * 0.77)
+            XCTAssertLessThan(abs(a.position.x), actor.height * 0.09)
+        }
+        XCTAssertEqual(moved, 3 * 32)
+        XCTAssertEqual(scene.objects[head]?.kind.meshData?.shapeKeys, [key])
+    }
 }

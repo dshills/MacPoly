@@ -6507,7 +6507,7 @@ struct StudioPhotoAlignment: Sendable {
         defer { attachingBody = false }
         do {
             let task = Task.detached(priority: .userInitiated) { [original, person] in
-                try StudioCharacter.portraitBody.makeWithPortrait(person, in: original).command
+                try StudioCharacter.makePortraitBody(person, in: original).command
             }
             let command = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             try Task.checkCancellation()

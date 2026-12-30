@@ -1496,7 +1496,11 @@ extension MCPToolRegistry {
         let made: StudioCharacter.Result
         if let portrait {
             place = args["translation"]?.vec3Value ?? .zero
-            made = try draft.makeWithPortrait(portrait.id, in: scene, at: place)
+            if args["recipe"] == nil {
+                made = try StudioCharacter.makePortraitBody(portrait.id, in: scene, at: place)
+            } else {
+                made = try draft.makeWithPortrait(portrait.id, in: scene, at: place)
+            }
         } else {
             draft.name = draft.sceneName(in: scene)
             place = args["translation"]?.vec3Value ?? Self.figurePlace(in: scene, height: draft.height, turn: 0)
