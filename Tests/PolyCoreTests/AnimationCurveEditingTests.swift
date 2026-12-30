@@ -270,6 +270,31 @@ final class AnimationCurveEditingTests: XCTestCase {
         }
     }
 
+    func testDirectAndBatchScaleEditsRejectZeroCrossingsForBonesAndObjects() throws {
+        let scene = try CurveScene()
+        for target in [TrackTarget.jointScale(scene.rig, scene.bone), .objectScale(scene.box)] {
+            let curve = try scene.curve(target)
+            var bad = curve.keys
+            bad[1].value = .vec3([2, -1, 3])
+            let track = AnimationTrack(target: target, keyframes: bad)
+            let changes: [DocumentCommand] = [
+                .insertKeyframe(clipID: scene.clip, target: target, keyframe: bad[1]),
+                .setMotionKeys(clipID: scene.clip, tracks: [track]),
+                .createClip(.init(name: "Invalid scale", tracks: [track])),
+                .updateKeyframeTangents(clipID: scene.clip, keyID: bad[0].id, interpolation: .cubicHermite, outTangent: [-100, 0, 0])
+            ]
+            for change in changes {
+                XCTAssertThrowsError(try scene.reduce(change)) { error in
+                    guard let problem = error as? PolyCoreError, case .scaleCrossesZero = problem else {
+                        return XCTFail("Expected a zero-crossing refusal, got \(error)")
+                    }
+                }
+            }
+            let reflected = bad.map { Keyframe(tick: $0.tick, value: .vec3([-2, 1, 1])) }
+            XCTAssertNoThrow(try scene.reduce(.setMotionKeys(clipID: scene.clip, tracks: [.init(target: target, keyframes: reflected)])))
+        }
+    }
+
     // MARK: ANIM-07 and ANIM-08, stored settings
 
     func testEasesFollowTheirKeys() throws {

@@ -732,6 +732,19 @@ private struct EditedCurve {
     }
 }
 
+extension AnimationTrack {
+    /// Direct edits and the curve editor must agree, including a dip between two positive keys.
+    func validateScale(in action: ActionSettings?) throws {
+        guard CurveTarget.track(target).isScale else { return }
+        guard keyframes.allSatisfy({ $0.value.matches(target: target) && $0.value.isFinite && $0.tick.magnitude <= 1 << 60 }) else {
+            throw PolyCoreError.invalidAnimationParameter("Scale keys need three finite values and a valid tick.")
+        }
+        let channel = action?.channels.first { $0.trackID == id } ?? ActionChannel(trackID: id)
+        let curve = EditedCurve(target: .track(target), keys: keyframes, extrapolation: extrapolation, channel: channel)
+        if curve.crossesZero { throw PolyCoreError.scaleCrossesZero(trackID: id) }
+    }
+}
+
 /// The values a Hermite segment passes through.
 func hermiteRange(_ p0: Double, _ p1: Double, _ m0: Double, _ m1: Double) -> ClosedRange<Double> {
     let a = 2 * p0 - 2 * p1 + m0 + m1, b = -3 * p0 + 3 * p1 - 2 * m0 - m1
