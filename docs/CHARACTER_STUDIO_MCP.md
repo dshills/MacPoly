@@ -2,6 +2,19 @@
 
 A Studio recipe is a portable draft. Draft tools return new values without changing the Studio window or open scene. Keep earlier drafts for comparison, undo and redo. An inserted figure is independent of its recipe. Save the scene to preserve later sculpting, rig changes and other scene edits.
 
+## Start a portrait project
+
+The four portraits are full **.macpoly** scenes. With the local portrait assets installed, choose a card in **File → Character Studio…**. The equivalent MCP call is `scene_new` with `{"template":"kenji"}`. Use `kenji`, `evan`, `amara` or `priya`. Save pending changes first because MCP replaces its host scene. The native gallery opens a new window.
+
+Start a script from the same local template in any supported language. For example, from the checkout, give Kenji the eye finish used in the [optics check](../Scripts/Iona/HeadStudy/eyes.py).
+
+```sh
+macpoly script run Scripts/Iona/HeadStudy/eyes.py --template kenji --libraries Scripts \
+  --allow material.read,material.edit --output Kenji-study.macpoly
+```
+
+Choose either `--template` or `--project`. Scripts work on a private copy. A project change such as `scene_new` stays outside the script transaction. The old `iona` template remains available with the separate legacy fixture.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

@@ -4,6 +4,14 @@
 
 Open **File → Character Studio…** in the MacPoly window that should receive the character. Starting the app with `--character-studio --empty` opens the workspace on an empty scene. The Studio window belongs to that document. You can switch to another window without applying the draft.
 
+## Start with a portrait
+
+On a local build with the [four portrait projects](../Scripts/Iona/README.md#local-portrait-gallery), **File → Character Studio…** opens a gallery for a fresh scene. Choose **Kenji**, **Evan**, **Amara** or **Priya**. The new untitled document opens with **Scene portrait** ready to edit. Its 45 sculpt controls are independent of the 12 shapes used by the animation. Use **Apply to Scene**, then save the document as a **.macpoly** project to keep the groom, expression, eye materials, lights and cameras together.
+
+Choose **Full-body presets** to start a procedural draft. From a draft, **Portraits…** brings back the gallery without replacing the draft. If the open scene already contains a portrait, use **Scene portrait…** to resume editing it. Portraits are head studies. Use the full-body presets for wardrobe, walking and dynamics.
+
+The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#start-a-portrait-project).
+
 ## Create and edit
 
 1. Choose a starting point from **Presets**. Theo and Kai use natural proportions. Mira and Aya use illustrated faces. The presets are editable starting shapes.

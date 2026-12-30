@@ -8,3 +8,6 @@ __pycache__/
 /output/web/
 /output/MacPoly-Studio-Guide.zip
 /output/pdf/current/
+
+# Private portrait masters for local Studio builds
+/LocalAssets/

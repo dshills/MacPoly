@@ -376,6 +376,15 @@ targets:
             "${SRCROOT}/Scripts/app_examples.sh" "${SRCROOT}/Examples" \
               "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples" "${DERIVED_FILE_DIR}/examples.sha256"
           fi
+          # Private portrait resources are separate from the public source tree.
+          portraits="${SRCROOT}/LocalAssets/CharacterStudio"
+          gallery="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/CharacterStudio/Starters"
+          if [ -d "$portraits" ]; then
+            mkdir -p "$gallery"
+            /usr/bin/rsync -a --delete --exclude .DS_Store "$portraits/" "$gallery/"
+          elif [ -d "$gallery" ]; then
+            rm -rf "$gallery"
+          fi
           # Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.
           # Ones that were taken out must not stay behind.
           libraries="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries"
@@ -407,7 +416,7 @@ targets:
           fi
           # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
           stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
-          copied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Scripts/geometry_bridge.py Scripts/Parity/geometry_bridge_blender.py Libraries .build/Libraries; do
+          copied=$(for folder in Examples docs LocalAssets/CharacterStudio Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Scripts/geometry_bridge.py Scripts/Parity/geometry_bridge_blender.py Libraries .build/Libraries; do
             if [ -e "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
           done | sort | shasum -a 256)
           if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi

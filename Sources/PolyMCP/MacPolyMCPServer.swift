@@ -185,7 +185,8 @@ public final class MacPolyMCPServer: Sendable {
             return encodeResponse(JSONRPCResponse(id: responseID, result: .object([:])))
 
         case "tools/list":
-            let toolsArray = (listsAllTools ? MCPToolRegistry.allSchemas : MCPToolGuide.everydaySchemas).map(\.jsonValue)
+            let tools = listsAllTools ? MCPToolRegistry.allSchemas : MCPToolGuide.everydaySchemas
+            let toolsArray = tools.map { $0.listing(includeTitle: listsAllTools) }
             return encodeResponse(JSONRPCResponse(id: responseID, result: .object(["tools": .array(toolsArray)])))
 
         case "tools/call":

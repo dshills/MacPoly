@@ -3,6 +3,7 @@ import simd
 import PolyCore
 import PolyEvaluation
 import PolyMetal
+import PolyStorage
 
 private struct StudioFingerHandles: NSViewRepresentable {
     let session: CharacterStudioSession
@@ -135,6 +136,91 @@ final class StudioFingerCanvas: NSView {
     }
 }
 
+/// Only load the four preview images here. Opening a full scene happens on demand.
+private struct StudioStarterGallery: View {
+    @Bindable var session: CharacterStudioSession
+    @State private var hovered: StudioStarter?
+    private let mint = Color(red: 0.37, green: 0.91, blue: 0.79)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("CHARACTER STUDIO", systemImage: "person.crop.square.stack")
+                    .font(.system(size: 12, weight: .semibold)).tracking(1.7).foregroundStyle(mint)
+                Spacer()
+                Button(session.image == nil ? "Full-body presets" : "Back to draft", systemImage: "figure.stand") {
+                    session.choosingPortrait = false
+                }
+                .accessibilityIdentifier("studio.bodyPresets")
+                .disabled(session.loadingPortrait != nil)
+                .controlSize(.large)
+            }
+            Spacer(minLength: 20)
+            Text("Start with a portrait")
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
+            Text("Choose a face to open a new project with editable features, hair and animation.")
+                .foregroundStyle(.secondary).font(.system(size: 15)).padding(.top, 6)
+            HStack(spacing: 16) {
+                ForEach(StudioStarter.featured, id: \.self) { starter in
+                    card(starter)
+                }
+            }
+            .padding(.vertical, 26)
+            HStack(spacing: 10) {
+                if let starter = session.loadingPortrait {
+                    ProgressView().controlSize(.small)
+                    Text("Opening \(starter.title)…")
+                } else if !session.starterError.isEmpty {
+                    Label(session.starterError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                } else {
+                    Label("Each portrait opens in its own window. Your current project stays open.", systemImage: "macwindow.on.rectangle")
+                }
+            }.font(.callout).foregroundStyle(.secondary).frame(minHeight: 32)
+            Spacer(minLength: 12)
+        }
+        .padding(.horizontal, 40).padding(.vertical, 26)
+        .frame(maxWidth: 1280, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: [Color(white: 0.13), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
+    }
+
+    private func card(_ starter: StudioStarter) -> some View {
+        let present = starter.project != nil
+        let highlight = hovered == starter || session.loadingPortrait == starter
+        return Button {
+            Task { await session.newPortrait(starter) }
+        } label: {
+            VStack(spacing: 0) {
+                Color(white: 0.22).aspectRatio(0.8, contentMode: .fit)
+                    .overlay {
+                        if let url = starter.preview, let image = NSImage(contentsOf: url) {
+                            Image(nsImage: image).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "person.crop.square").font(.largeTitle)
+                        }
+                    }.clipped()
+                HStack {
+                    Text(starter.title).font(.system(size: 19, weight: .medium))
+                    Spacer()
+                    if present {
+                        Image(systemName: "arrow.up.right").foregroundStyle(highlight ? mint : Color.secondary)
+                    } else { Text("Unavailable").font(.caption) }
+                }.padding(.horizontal, 16).frame(height: 54)
+            }
+            .background(Color(white: highlight ? 0.22 : 0.16))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(highlight ? mint : .white.opacity(0.10), lineWidth: highlight ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!present || session.loadingPortrait != nil)
+        .accessibilityLabel("New " + starter.title)
+        .accessibilityIdentifier("studio.new" + starter.title)
+        .onHover { inside in
+            if inside { hovered = starter } else if hovered == starter { hovered = nil }
+        }
+    }
+}
+
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var scenePortrait: StudioScenePortrait?
@@ -166,6 +252,28 @@ struct CharacterStudioView: View {
     private typealias Section = CharacterStudioSession.Section
 
     var body: some View {
+        Group {
+            if session.choosingPortrait {
+                StudioStarterGallery(session: session)
+            } else {
+                workspace.onAppear { if session.image == nil { session.refresh() } }
+            }
+        }
+        .frame(minWidth: 940, minHeight: 630)
+        .background(panel)
+        .preferredColorScheme(.dark)
+        .tint(accent)
+        .disabled(session.busy)
+        .sheet(item: $scenePortrait) { StudioScenePortraitView(portrait: $0) }
+        .onChange(of: draft.face.style) { group = "Face" }
+        .onChange(of: draft.layers) { session.chooseCombLayer() }
+        .onChange(of: draft.strandHair != nil) { session.combMirror = false }
+        .onChange(of: draft.wearsHair) { session.combMirror = false }
+        .onChange(of: hairPage) { session.combMirror = false }
+        .onChange(of: session.section) { session.combMirror = false }
+    }
+
+    private var workspace: some View {
         VStack(spacing: 0) {
             header.disabled(session.previewingKey || session.draggingMarker)
             Divider()
@@ -179,19 +287,6 @@ struct CharacterStudioView: View {
             Divider()
             status
         }
-        .frame(minWidth: 940, minHeight: 630)
-        .background(panel)
-        .preferredColorScheme(.dark)
-        .tint(accent)
-        .disabled(session.busy)
-        .sheet(item: $scenePortrait) { StudioScenePortraitView(portrait: $0) }
-        .onAppear { if session.image == nil { session.refresh() } }
-        .onChange(of: draft.face.style) { group = "Face" }
-        .onChange(of: draft.layers) { session.chooseCombLayer() }
-        .onChange(of: draft.strandHair != nil) { session.combMirror = false }
-        .onChange(of: draft.wearsHair) { session.combMirror = false }
-        .onChange(of: hairPage) { session.combMirror = false }
-        .onChange(of: session.section) { session.combMirror = false }
     }
 
     private var header: some View {
@@ -204,12 +299,16 @@ struct CharacterStudioView: View {
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
                 .disabled(session.reviewingFit)
                 .accessibilityIdentifier("studio.save")
-            Button(session.loadingIona ? "Loading Iona…" : "New Iona") {
-                Task { await session.newIona() }
+            if session.hasStarters {
+                Button("Portraits…") {
+                    session.playing = false
+                    session.starterError = ""
+                    session.choosingPortrait = true
+                }
+                .disabled(session.reviewingFit || session.editingKey)
+                .accessibilityIdentifier("studio.portraits")
+                .help("Choose a starting portrait without replacing this draft.")
             }
-            .disabled(session.loadingIona || session.reviewingFit || session.editingKey)
-            .accessibilityIdentifier("studio.newIona")
-            .help("Open the local Iona foundation in a separate editable portrait project.")
             if let editor = session.owner?.state, StudioScenePortrait.target(in: editor) != nil {
                 Button("Scene portrait…", systemImage: "person.crop.rectangle") {
                     do {

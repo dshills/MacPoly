@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyStorage
 
 /// Helps an agent choose among several hundred tools: a short everyday list, a search for the rest,
 /// and whether a tool only looks or also changes something.
@@ -25,15 +26,15 @@ enum MCPToolGuide {
     static let schemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "tools_find",
-            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\", with all you need to call them.",
+            description: "Find tools by task and get their input schemas.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "query": MCPSchemaBuilder.string("What you want to make or do, in a few words."),
-                "limit": MCPSchemaBuilder.integer("How many tools to describe in full (1-10, default 4).")
+                "query": MCPSchemaBuilder.string("Task, e.g. spiral staircase."),
+                "limit": MCPSchemaBuilder.integer("Full results (1-10, default 4).")
             ], required: ["query"])
         ),
         MCPToolSchema(
             name: "tools_run",
-            description: "Run any MacPoly tool by name, including those that tools_find returns.",
+            description: "Run any tool by name.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "tool": MCPSchemaBuilder.string("Tool name from tools_find."),
                 "settings": .object(["type": .string("object"), "description": .string("As in its inputSchema.")])
@@ -77,15 +78,17 @@ enum MCPToolGuide {
         return looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
     }
 
-    static func annotations(for tool: String) -> JSONValue {
+    static func annotations(for tool: String, includeTitle: Bool = true) -> JSONValue {
         let still = onlyLooks(tool)
         let writes = writesFiles.contains(tool) || ["export_", "scene_export_"].contains { tool.hasPrefix($0) }
-        return .object([
-            "title": .string(words(tool)),
+        var hints: [String: JSONValue] = [
             "readOnlyHint": .bool(still && !writes),
             "destructiveHint": .bool(["_delete", "_remove", "_clear", "_purge_unused_materials"].contains { tool.hasSuffix($0) }),
             "openWorldHint": .bool(tool == "asset_library")
-        ])
+        ]
+        // The short list already carries the name from which this label is derived.
+        if includeTitle { hints["title"] = .string(words(tool)) }
+        return .object(hints)
     }
 
     // MARK: Search
@@ -173,7 +176,7 @@ enum MCPToolGuide {
         "object_duplicate": ["copy", "clone", "copies", "another", "twice", "row", "several"],
         "scene_undo": ["undo", "back", "wrong", "revert", "before", "mistake", "oops"],
         "object_add_3d_text": ["write", "words", "letters", "sign"],
-        "scene_new": ["start", "scratch", "fresh", "blank"],
+        "scene_new": Set(["start", "scratch", "fresh", "blank"]).union(StudioStarter.featured.map(\.rawValue)),
         "scene_open": ["open", "load"],
         "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see"],
         "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],

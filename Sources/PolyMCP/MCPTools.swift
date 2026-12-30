@@ -132,18 +132,18 @@ internal struct MCPToolRegistry: Sendable {
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
-            description: "Start a new scene (template: 'default' with cube/camera/light, 'empty' or 'iona' for a fresh editable Character Studio portrait with the local foundation).",
+            description: "Start with a cube, camera and light, an empty scene or a local Character Studio portrait. Iona is legacy.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty", "iona"]),
+                "template": MCPSchemaBuilder.string("Scene or portrait name.", enumValues: ["default", "empty"] + StudioStarter.allCases.map(\.rawValue)),
                 "name": MCPSchemaBuilder.string("Optional scene name.")
             ])
         ),
         MCPToolSchema(
             name: "scene_open",
-            description: "Open a .macpoly project from disk, or an example that comes with MacPoly by its name, such as Blacksmith's Forge.",
+            description: "Open a .macpoly project or bundled example by name.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "path": MCPSchemaBuilder.string("Path of the .macpoly project, or the name of an example.")
+                    "path": MCPSchemaBuilder.string("Project path or example name.")
                 ],
                 required: ["path"]
             )
@@ -5268,14 +5268,15 @@ internal struct MCPToolRegistry: Sendable {
             snapshot = DocumentSnapshot.makeDefault(name: name).asNewScene()
         case "empty":
             snapshot = DocumentSnapshot.makeEmpty(name: name).asNewScene()
-        case "iona":
-            snapshot = try PackageReader().newIona(name: args["name"]?.stringValue)
         default:
-            throw MCPToolError(
-                code: "INVALID_TEMPLATE",
-                message: "Unknown scene template '\(template)'.",
-                suggestedAction: "Use template 'default', 'empty' or 'iona'."
-            )
+            guard let starter = StudioStarter(rawValue: template) else {
+                throw MCPToolError(
+                    code: "INVALID_TEMPLATE",
+                    message: "Unknown scene template '\(template)'.",
+                    suggestedAction: "Use default, empty or a local portrait (kenji, evan, amara, priya)."
+                )
+            }
+            snapshot = try PackageReader().newPortrait(starter, name: args["name"]?.stringValue)
         }
         try await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
         return .json(.object([
