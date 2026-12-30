@@ -8,6 +8,52 @@ import PolyEvaluation
 
 /// Rays aimed at the bright parts of a sky: less grain, the same picture.
 final class SkyAimTests: XCTestCase {
+    func testCheckpointTracksSkyRotationVisibilityBlurAndReplacement() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil {
+            scene.objects[id]?.renderVisible = false
+        }
+        let id = ImageID()
+        func gradient(level: Float) throws -> PolyCore.ImageResource {
+            var cells: [Float] = []
+            for x in 0..<128 { cells += [Float(x % 16) / 4, level, 0.078, 1] }
+            let hdr = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: cells)
+            return PolyCore.ImageResource(id: id, name: "Sky", format: .hdr, width: 16, height: 8, encodedBytes: hdr)
+        }
+        scene.images[id] = try gradient(level: 0.25)
+        scene.environment.hdriImageID = id
+        scene.environment.backgroundColor = .zero
+        scene.environment.hdriVisibleInBackground = true
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, transparentBackground: false, sourceIdentity: "shot")
+        func check(reused: Int = 0, line: UInt = #line) throws -> [SIMD4<Float>] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+            var cached = [SIMD4<Float>](), fresh = [SIMD4<Float>]()
+            let metrics = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan,
+                                                           checkpointDirectory: directory) { cached += $0.beauty }
+            _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { fresh += $0.beauty }
+            XCTAssertEqual(metrics.resumedTiles, reused, line: line)
+            XCTAssertEqual(cached.count, 256, line: line)
+            XCTAssertTrue(cached == fresh, "Resumed pixels differ from a fresh render", line: line)
+            return fresh
+        }
+        let original = try check()
+        XCTAssertTrue(try check(reused: 1) == original)
+        scene.environment.hdriRotationDegrees = 90
+        XCTAssertFalse(try check() == original)
+        scene.environment.hdriRotationDegrees = 0
+        scene.environment.hdriVisibleInBackground = false
+        XCTAssertFalse(try check() == original)
+        scene.environment.hdriVisibleInBackground = true
+        XCTAssertTrue(try check(reused: 1) == original)
+        scene.environment.hdriBackgroundBlur = 0.75
+        let blurred = try check()
+        scene.images[id] = try gradient(level: 1)
+        XCTAssertFalse(try check() == blurred)
+    }
+
     private static let sun = simd_normalize(SIMD3<Float>(0.5, 0.7, 0.35))
 
     /// A gray sky with a round sun, all of it `level` times as bright.

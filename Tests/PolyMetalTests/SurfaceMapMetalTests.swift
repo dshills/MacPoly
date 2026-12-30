@@ -164,6 +164,41 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertEqual(grazing.y, 0, accuracy: 0.01)
     }
 
+    func testCPUCheckpointFollowsRepaintedMapAndUDIMButIgnoresUnboundImages() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mesh = try quad()
+        let layer = try XCTUnwrap(mesh.uvLayers.first { $0.name == "Tiles" }).id
+        var base = try image(255, 0, 0), other = try image(0, 255, 0), unused = try image(0, 0, 255)
+        let binding = TextureBinding(imageID: base.id, uvLayerID: layer,
+                                     udimTiles: [1002: other.id, 1011: base.id, 1012: other.id])
+        let material = MaterialResource(baseColorFactor: .one, baseColorTexture: binding)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, sourceIdentity: "stable")
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        func check(reused: Int = 0, line: UInt = #line) throws -> [SIMD4<Float>] {
+            let shot = packet(mesh, material, [base, other, unused], lit: true)
+            var cached = [SIMD4<Float>](), fresh = [SIMD4<Float>]()
+            let result = try CPUPathTracer().renderTiles(packet: shot, settings: settings, plan: plan,
+                                                           checkpointDirectory: folder) { cached += $0.beauty }
+            _ = try CPUPathTracer().renderTiles(packet: shot, settings: settings, plan: plan) { fresh += $0.beauty }
+            XCTAssertEqual(result.resumedTiles, reused, line: line)
+            XCTAssertTrue(cached == fresh, "Repainted image did not reach the checkpoint", line: line)
+            return fresh
+        }
+        func repaint(_ old: PolyCore.ImageResource, with patch: PolyCore.ImageResource) -> PolyCore.ImageResource {
+            .init(id: old.id, name: old.name, format: old.format, width: old.width,
+                  height: old.height, encodedBytes: patch.encodedBytes)
+        }
+        let first = try check()
+        unused = repaint(unused, with: base)
+        XCTAssertTrue(try check(reused: 1) == first)
+        base = repaint(base, with: try image(0, 0, 255))
+        let second = try check()
+        XCTAssertFalse(first == second)
+        other = repaint(other, with: try image(255, 255, 0))
+        XCTAssertFalse(try check() == second)
+    }
+
     func testPaintPreviewUpdatesOnlyChangedUDIMAndLeavesCacheUntouched() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let queue = try XCTUnwrap(device.makeCommandQueue())

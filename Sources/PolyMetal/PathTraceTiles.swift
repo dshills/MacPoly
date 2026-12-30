@@ -143,7 +143,7 @@ public extension PathTraceTilePlan {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             var hash = SHA256()
-            let key = ["MacPoly.tiles.v2", PolyCoreModule.version, engine,
+            let key = ["MacPoly.tiles.v3", PolyCoreModule.version, engine,
                        sourceIdentity ?? packet.packetIdentity.uuidString,
                        String(packet.evaluatedTick), packet.clipID?.uuidString ?? ""]
             hash.update(data: try encoder.encode(key))
@@ -152,12 +152,19 @@ public extension PathTraceTilePlan {
             }
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
+            // Source IDs may be stable across sky edits. Include the evaluated world
+            // and the actual image behind its slot, even for a hidden background
+            // (it can still light the scene). v3 also retires pre-clip-plane tiles.
+            hash.update(data: try encoder.encode(packet.environment))
+            var imageIDs = Set(packet.lights.compactMap { $0.shaping.pattern?.pictureID })
+            if let id = packet.environment.hdriImageID { imageIDs.insert(id) }
             for id in packet.materials.keys.sorted() {
                 guard let material = packet.materials[id] else { continue }
                 // The document fingerprint omits some surface properties, including
                 // transmission. Include even default materials so that reverting a
                 // glass edit can never pick up an old, unversioned glass tile.
                 hash.update(data: try encoder.encode(material))
+                imageIDs.formUnion(material.referencedImageIDs)
                 guard let program = material.shaderGraph?.program else { continue }
                 if program.containsPortal {
                     hash.update(data: try encoder.encode(["ray-portal.v1",id.uuidString]))
@@ -165,8 +172,14 @@ public extension PathTraceTilePlan {
                     // A resumed render must never mix a center sample with a map,
                     // or reuse a tile after a shader image changes in place.
                     hash.update(data: try encoder.encode(["live-uv.v2",id.uuidString]))
-                    hash.update(data: try encoder.encode(program.textures.map { packet.images[$0.imageID]?.sha256 }))
                 } else { continue }
+            }
+            // A paint stroke or relink may change a map without changing any
+            // binding. Visit just the referenced images, once each, in stable order.
+            for id in imageIDs.sorted() {
+                let image = packet.images[id]
+                hash.update(data: try encoder.encode([id.uuidString, image?.sha256, image?.format.rawValue]))
+                hash.update(data: try encoder.encode(image?.isMissingOrCorrupt))
             }
             if !shader.outputs.isEmpty {
                 hash.update(data: try encoder.encode(shader.outputs))
