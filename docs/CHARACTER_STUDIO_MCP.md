@@ -141,9 +141,18 @@ then choose **Apply to Scene**. Undo restores the previous weights in one step.
 
 Each slider appears only when the project has that independent shape. It must
 have offsets, a unique name and a 0–1 range. Muted, relative, masked, linked or
-animated finish shapes stay in their own editors. The four optional shapes are
+animated finish shapes stay in their own editors. The five optional shapes are
 independent of the required sculpt set and the four replaceable photo shapes.
 Opening an older character adds no geometry or keys.
+
+On the [Kenji scan study](../Scripts/Iona/HeadStudy/ScanRelief/README.md), scroll
+down in **Cheeks** to **Scan relief**. This adjusts the depth of the cheek
+and chin surface. At zero, Kenji keeps the new skin maps. Only the shape
+returns to its previous position. In MCP use `shape_key_set_weight` with
+`{"object":"Head II","shapeKey":"Scan relief","weight":0.65}`. In a Python
+script with `tools.run` use
+`scene.tools.shape_key_set_weight(object="Head II", shape_key="Scan relief", weight=.65)`.
+The scan registration itself is an offline experiment with one source pair.
 
 For MCP, read the selected object's `shapeKeys` with `scene_inspect`. On a project
 with a unique Head II, call `shape_key_set_weight` with

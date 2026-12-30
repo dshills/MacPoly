@@ -5939,7 +5939,7 @@ typedef struct {
     const char *shape_key; /* Required. Shape key name or UUID. */
     mp_number weight; /* Required. Weight inside the range of the key. */
 } mp_tool_shape_key_set_weight_settings;
-/* Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume and Surface • contour keys take 0 to 1. */
+/* Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. */
 static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

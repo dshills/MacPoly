@@ -11,7 +11,8 @@ for n in CommandLine.arguments.dropFirst(2) {
     let out = URL(fileURLWithPath: n)
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     let s = try PackageReader().read(at: input).snapshot
-    let b = s.objects.values.first { $0.kind.meshData?.shapeKeys.count == 66 }!.kind.meshData!
+    let count = ProcessInfo.processInfo.environment["MP_SCAN_RELIEF"] == "1" ? 67 : 66
+    let b = s.objects.values.first { $0.kind.meshData?.shapeKeys.count == count }!.kind.meshData!
     let m = s.meshes[b.meshID]!
     let verts = m.vertices
     let index = Dictionary(uniqueKeysWithValues: verts.enumerated().map { ($1.id, $0) })

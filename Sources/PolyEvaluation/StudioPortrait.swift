@@ -2191,7 +2191,7 @@ public enum StudioPortraitFoundation {
         }
         let properties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
             (scene.propertyAnimation?.drivers.map(\.target) ?? [])
-        return ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"].compactMap { name in
+        return ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour", "Scan relief"].compactMap { name in
             guard let matches = groups[name], matches.count == 1, let key = matches.first,
                   key.range == 0...1, key.range.contains(key.weight), !key.vertexDeltas.isEmpty,
                   key.basis == nil, key.area == nil, !key.isMuted, !key.isSolo,
@@ -2209,7 +2209,7 @@ public enum StudioPortraitFoundation {
             switch name {
             case "Mouth width", "Lip fullness", "Lip contour", "Mouth surround", "Lip anatomy", "Dental character": .mouth
             case "Cheek plane", "Malar volume", "Cheeks and folds", "Cheekbone arc", "Midface volume",
-                 "Cheek compression lines", "Skin relief", "Skin transitions", "Surface • volume": .cheeks
+                 "Cheek compression lines", "Skin relief", "Skin transitions", "Surface • volume", "Scan relief": .cheeks
             case "Nasal length", "Alar width", "Bridge arch", "Alar structure", "Nose planes": .nose
             case "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth", "Brow ridge",
                  "Brow contour", "Orbital shape", "Lid softness", "Lower lid roll", "Eye • rest", "Brow finesse": .eyes

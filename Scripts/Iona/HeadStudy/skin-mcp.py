@@ -1,9 +1,10 @@
 import json,sys,subprocess
 from pathlib import Path
 cli,proj,folder=sys.argv[1:4]
-contact = '--contact' in sys.argv[4:]
+scan = '--scan' in sys.argv[4:]
+contact = scan or '--contact' in sys.argv[4:]
 finish = contact or '--finish' in sys.argv[4:]
-target = 'Brow finesse' if finish else 'Cheek compression lines'
+target = 'Scan relief' if scan else 'Brow finesse' if finish else 'Cheek compression lines'
 def assert_key(keys):
     return {k["name"]:k["weight"] for k in keys}
 with subprocess.Popen([cli,'mcp','--all-tools','--file',proj],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as server:
@@ -32,7 +33,7 @@ with subprocess.Popen([cli,'mcp','--all-tools','--file',proj],stdin=subprocess.P
             data=call("scene_inspect",match="Head II")
             return next(o for o in data["objects"] if "shapeKeys" in o)
         obj=head()
-        before=assert_key(obj["shapeKeys"]);assert len(before)==(66 if contact else 65 if finish else 57)
+        before=assert_key(obj["shapeKeys"]);assert len(before)==(67 if scan else 66 if contact else 65 if finish else 57)
         if contact:assert before["Lid contact"] == 0
         print(obj['name'],len(before),before[target])
         bad=ask('tools/call',dict(name='shape_key_set_weight',arguments=dict(object=obj['id'],shapeKey='Unknown shape',weight=.65)))

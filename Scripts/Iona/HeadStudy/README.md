@@ -327,3 +327,10 @@ object ID. In MCP use `shape_key_set_weight` with that object, `shapeKey`
 set to `Jaw width` and `weight` set to `0.145`. With Python and `tools.run`,
 call `scene.tools.shape_key_set_weight(object=target, shape_key="Jaw width", weight=0.145)`.
 The study uses existing editing operations. It adds no new tool or preset.
+
+
+## Registered scan detail
+
+[Study 56](ScanRelief/README.md) adds optional **Scan relief** in **Cheeks**
+to the bound Kenji study. `check.sh` accepts `--scan` for the 67-key project.
+The two original inputs and derived assets remain local.

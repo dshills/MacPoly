@@ -26,10 +26,11 @@ import PolyEvaluation
        if case let .shapeKeyWeight(body,shape)=track.target, body==id {return shape}
        return nil
     })
-    let contact = args.contains("--contact")
+    let scan = args.contains("--scan")
+    let contact = scan || args.contains("--contact")
     let finish = contact || args.contains("--finish")
-    let target = finish ? "Brow finesse" : "Cheek compression lines"
-    precondition(keys.count == (finish ? 53 : 45) && keys.count + animated.count + (contact ? 1 : 0) == names.count)
+    let target = scan ? "Scan relief" : finish ? "Brow finesse" : "Cheek compression lines"
+    precondition(keys.count == (scan ? 54 : finish ? 53 : 45) && keys.count + animated.count + (contact ? 1 : 0) == names.count)
     if contact {
         let lid = data.shapeKeys.first { $0.name == "Lid contact" }!
         let blink = data.shapeKeys.first { $0.name == "Blink" }!
@@ -45,23 +46,23 @@ import PolyEvaluation
         print("Blink", w, "Lid contact", actual)
     }
     if finish {
-        let ordered = ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"]
-        precondition(pane.baseCount == 49 && Array(keys[45..<49].map(\.name)) == ordered)
+        let ordered = ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"] + (scan ? ["Scan relief"] : [])
+        precondition(pane.baseCount == 45 + ordered.count && Array(keys[45..<pane.baseCount].map(\.name)) == ordered)
         precondition(pane.photoIndices.count == 4)
         let index = data.shapeKeys.firstIndex { $0.name == target }!
-        func withoutBrow(_ alter: (inout MeshObjectData) -> Void) {
+        func withoutTarget(_ alter: (inout MeshObjectData) -> Void) {
             var sample = s, mesh = data
             alter(&mesh)
             sample.objects[id]!.kind = .mesh(mesh)
             let rest = StudioPortraitFoundation.studyFinishControls(in: sample, person: id)
-            precondition(rest.map(\.name) == Array(ordered.dropFirst()))
+            precondition(rest.map(\.name) == ordered.filter { $0 != target })
         }
-        withoutBrow { $0.shapeKeys[index].isMuted = true }
-        withoutBrow { $0.shapeKeys[index].basis = data.shapeKeys[0].id }
-        withoutBrow { $0.shapeKeys[index].range = -1...1 }
-        withoutBrow { $0.shapeKeys.append(ShapeKey(name:target)) }
-        withoutBrow { $0.shapeKeys[index].vertexDeltas.removeAll() }
-        withoutBrow {
+        withoutTarget { $0.shapeKeys[index].isMuted = true }
+        withoutTarget { $0.shapeKeys[index].basis = data.shapeKeys[0].id }
+        withoutTarget { $0.shapeKeys[index].range = -1...1 }
+        withoutTarget { $0.shapeKeys.append(ShapeKey(name:target)) }
+        withoutTarget { $0.shapeKeys[index].vertexDeltas.removeAll() }
+        withoutTarget {
             let linked = $0.shapeKeys.firstIndex { animated.contains($0.id) }!
             $0.shapeKeys[index].name = "Other"
             $0.shapeKeys[linked].name = target
@@ -72,6 +73,7 @@ import PolyEvaluation
     precondition(StudioPortraitFoundation.studyControls(in:data.shapeKeys+[data.shapeKeys[0]]).isEmpty)
     precondition(StudioPortraitFoundation.studyControls(in:data.shapeKeys.filter { $0.name != "Helix span" }).isEmpty)
     precondition(pane.angleCameras.count==3)
+    if scan { precondition(PortraitSkinLight(in: s, portrait: id) != nil) }
     let i=keys.firstIndex{$0.name==target}!
     let j=keys.firstIndex{$0.name=="Jaw width"}!
     pane.enterNumber(j);pane.numberText="-101";precondition(pane.parsedNumber==nil)
@@ -79,7 +81,7 @@ import PolyEvaluation
     precondition(pane.values[j] == -0.15)
     pane.region = .profile
     pane.reset();precondition(!pane.changed)
-    pane.region = finish ? .eyes : .cheeks
+    pane.region = finish && !scan ? .eyes : .cheeks
     precondition(pane.sculptIndices.contains(i))
     pane.set(i,1.01); precondition(!pane.changed)
     pane.locked.insert(i);pane.set(i,0.65);precondition(!pane.changed)
@@ -94,7 +96,7 @@ import PolyEvaluation
     if let issue=pane.problem {print(issue);exit(1)}
     guard pane.ready && pane.frames.count==3 else {print("preview not ready",pane.frames.count);exit(1)}
     if args.count>5 {
-        pane.region = finish ? .eyes : .cheeks
+        pane.region = finish && !scan ? .eyes : .cheeks
         let host=NSHostingView(rootView:StudioScenePortraitView(portrait:pane).environment(\.colorScheme,.dark))
         let win=NSWindow(contentRect:NSRect(x:0,y:0,width:810,height:608),styleMask:[.borderless],backing:.buffered,defer:false)
         win.appearance=NSAppearance(named:.darkAqua)
@@ -103,6 +105,19 @@ import PolyEvaluation
         win.orderFrontRegardless()
         try await Task.sleep(for:.milliseconds(650))
         host.layoutSubtreeIfNeeded()
+        if scan {
+            func revealEnd(of view: NSView) {
+                if let scroll = view as? NSScrollView, let doc = scroll.documentView,
+                   doc.bounds.height > scroll.contentSize.height {
+                    let end = doc.isFlipped ? doc.bounds.height - scroll.contentSize.height : 0
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: end))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+                for subview in view.subviews { revealEnd(of: subview) }
+            }
+            revealEnd(of: host)
+            try await Task.sleep(for: .milliseconds(300))
+        }
         win.display()
         let bounds=host.bounds
         let buffer=host.bitmapImageRepForCachingDisplay(in:bounds)!
