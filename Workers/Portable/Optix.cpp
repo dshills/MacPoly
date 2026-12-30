@@ -9,6 +9,7 @@
 #include "Scene.hpp"
 #include "OpenSurface.hpp"
 
+#include <cstdlib>
 #include <iostream>
 #include <utility>
 
@@ -20,6 +21,7 @@ static_assert(sizeof(CUdeviceptr) == sizeof(void*));
 
 void cudaCheck(CUresult status, const char* operation) {
     if (status == CUDA_SUCCESS) return;
+    if (status == CUDA_ERROR_OUT_OF_MEMORY) throw CapacityError("CUDA out of memory");
     const char* name = nullptr;
     cuGetErrorName(status, &name);
     throw std::runtime_error(std::string(operation) + ": " +
@@ -28,6 +30,7 @@ void cudaCheck(CUresult status, const char* operation) {
 
 void optixCheck(OptixResult status, const char* operation) {
     if (status == OPTIX_SUCCESS) return;
+    if (status == OPTIX_ERROR_DEVICE_OUT_OF_MEMORY || status == OPTIX_ERROR_HOST_OUT_OF_MEMORY) throw CapacityError("OptiX out of memory");
     // The OptiX dispatch table may not have initialized yet.
     throw std::runtime_error(std::string(operation) + ": OptiX error " + std::to_string(status));
 }
@@ -116,8 +119,16 @@ struct Budget {
     Budget() {
         cudaCheck(cuMemGetInfo(&available, &total), "cuMemGetInfo");
         constexpr size_t reserve = 128U << 20;
-        require(available > reserve, "Insufficient free CUDA memory");
+        if (available <= reserve) throw CapacityError("Insufficient free CUDA memory");
         limit = available - reserve;
+        if (const char* text = std::getenv("MACPOLY_CUDA_BUDGET_MIB")) {
+            size_t mib = 0;
+            auto end = text + std::strlen(text);
+            auto parsed = std::from_chars(text, end, mib);
+            require(parsed.ec == std::errc{} && parsed.ptr == end && mib && mib <= (SIZE_MAX >> 20),
+                    "Invalid MACPOLY_CUDA_BUDGET_MIB");
+            limit = std::min(limit, mib << 20);
+        }
     }
 };
 
@@ -127,7 +138,8 @@ struct Buffer {
     size_t size;
 
     Buffer(Budget& pool, size_t bytes) : budget(pool), size(bytes) {
-        require(size && size <= budget.limit - budget.live, "CUDA allocation exceeds worker budget");
+        require(size != 0, "Empty GPU buffer");
+        if (size > budget.limit - budget.live) throw CapacityError("CUDA allocation exceeds worker budget");
         cudaCheck(cuMemAlloc(&address, size), "cuMemAlloc");
         budget.live += size;
         budget.peak = std::max(budget.peak, budget.live);
@@ -234,10 +246,11 @@ Matrix inverse(const Matrix& m) {
     return result;
 }
 
-void camera(const Scene& scene, mp::Params& params) {
+RGB camera(const Scene& scene, mp::Params& params) {
     auto world = inverse(scene.view);
     auto camera = inverse(scene.projection);
-    params.eye = {float(world[12]), float(world[13]), float(world[14])};
+    RGB eye{world[12], world[13], world[14]};
+    params.eye = {};
     world[12] = world[13] = world[14] = 0;
     // inverse(P * relativeView) = inverse(relativeView) * inverse(P).
     for (int c = 0; c < 4; ++c) {
@@ -250,12 +263,13 @@ void camera(const Scene& scene, mp::Params& params) {
     }
     params.nearClip = float(scene.nearClip);
     params.farClip = float(scene.farClip);
-    require(std::isfinite(params.eye.x) && std::isfinite(params.eye.y) && std::isfinite(params.eye.z) &&
+    require(std::isfinite(eye[0]) && std::isfinite(eye[1]) && std::isfinite(eye[2]) &&
             params.nearClip > 0 && params.farClip > params.nearClip && std::isfinite(params.farClip),
             "Camera out of GPU range");
+    return eye;
 }
 
-void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, OptixDeviceContext context) {
+void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, OptixDeviceContext context, const RGB& eye) {
     std::vector<mp::Material> materials;
     for (const auto& src : scene.materials) {
         mp::Material dst{};
@@ -269,18 +283,21 @@ void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, Optix
     }
     params.materials = storage.table(materials);
     std::vector<mp::Lamp> lights;
-    for (const auto& src : scene.lights)
-        lights.push_back({vec(src.position), vec(src.color), float(src.intensity)});
+    // As in Metal, subtract the eye in double precision before uploading floats.
+    for (const auto& src : scene.lights) {
+        RGB p = src.position;
+        for (int i = 0; i < 3; ++i) p[i] -= eye[i];
+        lights.push_back({vec(p), vec(src.color), float(src.intensity)});
+    }
     params.lights = storage.table(lights);
     params.lightCount = unsigned(lights.size());
 
     std::vector<mp::Mesh> meshes;
     std::vector<OptixTraversableHandle> geometry;
-    std::map<std::pair<CUdeviceptr, CUdeviceptr>, OptixTraversableHandle> built;
+    std::map<std::pair<CUdeviceptr, CUdeviceptr>, std::pair<OptixTraversableHandle, unsigned>> built;
     for (const auto& src : scene.meshes) {
         mp::Mesh mesh{storage.blob<float3>(src.positions), storage.blob<float3>(src.normals),
-                      storage.blob<float2>(src.uv), storage.blob<uint3>(src.indices), unsigned(isOpen(src))};
-        meshes.push_back(mesh);
+                      storage.blob<float2>(src.uv), storage.blob<uint3>(src.indices), 0};
         const auto vertices = reinterpret_cast<CUdeviceptr>(mesh.positions);
         const auto indices = reinterpret_cast<CUdeviceptr>(mesh.indices);
         auto [entry, missing] = built.try_emplace(std::pair{vertices, indices});
@@ -299,9 +316,11 @@ void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, Optix
             triangles.numIndexTriplets = unsigned(src.triangles);
             triangles.flags = &flags;
             triangles.numSbtRecords = 1;
-            entry->second = storage.build(context, input);
+            entry->second = {storage.build(context, input), unsigned(isOpen(src))};
         }
-        geometry.push_back(entry->second);
+        mesh.open = entry->second.second;
+        meshes.push_back(mesh);
+        geometry.push_back(entry->second.first);
     }
     params.meshes = storage.table(meshes);
 
@@ -316,7 +335,7 @@ void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, Optix
         auto& m = dst.transform;
         for (int row = 0; row < 3; ++row)
             for (int col = 0; col < 4; ++col)
-                m[4 * row + col] = float(src.model[4 * col + row]);
+                m[4 * row + col] = float(src.model[4 * col + row] - (col == 3 ? eye[row] : 0));
         const double det = double(m[0]) * (double(m[5])*m[10] - double(m[6])*m[9])
                          - double(m[1]) * (double(m[4])*m[10] - double(m[6])*m[8])
                          + double(m[2]) * (double(m[4])*m[9] - double(m[5])*m[8]);
@@ -342,7 +361,7 @@ std::vector<float> renderGPU(const Scene& scene, unsigned mode, std::string_view
             std::all_of(dome.begin(), dome.end(), [](float v) { return std::isfinite(v); })),
             "Expected a finite 256x128 RGBA dome");
     mp::Params params{};
-    camera(scene, params);
+    const RGB eye = camera(scene, params);
     params.width = unsigned(scene.width);
     params.height = unsigned(scene.height);
     params.transparent = scene.transparent;
@@ -353,11 +372,14 @@ std::vector<float> renderGPU(const Scene& scene, unsigned mode, std::string_view
     Renderer render;
     render.initialize(ptx);
     Storage storage;
+    const size_t pixels = scene.width * scene.height;
+    size_t minimum = pixels * sizeof(float4) + dome.size_bytes() + sizeof(params);
+    for (const auto& blob : scene.blobs.inventory) minimum += blob.second;
+    if (minimum > storage.budget.limit) throw CapacityError("Film and assets exceed CUDA budget");
     auto sbt = bindingTable(storage, render);
     if (!dome.empty()) params.dome = reinterpret_cast<const float4*>(storage.upload(dome.data(), dome.size_bytes()));
-    uploadScene(scene, params, storage, render.context);
+    uploadScene(scene, params, storage, render.context, eye);
 
-    const size_t pixels = scene.width * scene.height;
     Buffer film(storage.budget, pixels * sizeof(float4));
     params.film = reinterpret_cast<float4*>(film.address);
     cudaCheck(cuMemsetD8(film.address, 0, film.size), "Clear CUDA film");

@@ -15,7 +15,7 @@ struct Params {
     const float4 *dome; // 256 x 128 top-down
     float4 *film;
     float invVP[16]; // column-major inverse of projection * camera-relative view
-    float3 eye, environment; // world positions, geometry and lights in world space
+    float3 eye, environment; // eye at zero, geometry and lights camera-relative
     float nearClip, farClip;
     unsigned width, height, lightCount, transparent, bounces, sampleStart, sampleCount;
     unsigned mode; // 0 beauty, 1 unlit center sample, 2 (instance+1,primitive+1,u,v), 3 normal.xyz+hit

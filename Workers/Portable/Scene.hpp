@@ -8,6 +8,8 @@
 
 namespace portable {
 
+struct CapacityError : std::runtime_error { using std::runtime_error::runtime_error; };
+
 using RGB = std::array<double, 3>;
 using Matrix = std::array<double, 16>;
 using Bytes = std::span<const uint8_t>;
@@ -59,6 +61,8 @@ class BlobStore {
     std::unique_ptr<File> directory;
     std::map<std::string, Bytes> embedded;
     std::map<std::string, std::vector<uint8_t>> cache;
+    std::map<const uint8_t*, bool> validatedFloats;
+    std::map<const uint8_t*, uint32_t> maximumIndex;
     size_t remaining = 512U << 20;
 public:
     std::map<std::string, size_t> inventory;
@@ -90,9 +94,22 @@ public:
         return bytes;
     }
 
+    Bytes indices(JSON source, size_t triangles, size_t vertices) {
+        auto data = get(source, "indices", 12 * triangles);
+        if (inspecting()) return {};
+        auto [entry, missing] = maximumIndex.try_emplace(data.data(), 0);
+        if (missing) {
+            for (size_t i = 0; i < 3 * triangles; ++i)
+                entry->second = std::max(entry->second, scalar<uint32_t>(data, i));
+        }
+        require(entry->second < vertices, "Invalid vertex index");
+        return data;
+    }
+
     Bytes floats(JSON source, const char* name, size_t count) {
         auto data = get(source, name, count * 4);
         if (inspecting()) return {};
+        if (!validatedFloats.emplace(data.data(), true).second) return data;
         for (size_t i = 0; i < count; ++i)
             require(std::isfinite(scalar<float>(data, i)), "Nonfinite float in blob");
         return data;
@@ -202,9 +219,7 @@ struct Scene {
             auto positions = blobs.floats(src, "positions", 3 * vertices);
             auto normals = blobs.floats(src, "normals", 3 * vertices);
             auto uvs = blobs.floats(src, "uvs", 2 * vertices);
-            auto indices = blobs.get(src, "indices", 12 * triangles);
-            for (size_t j = 0; !blobs.inspecting() && j < 3 * triangles; ++j)
-                require(scalar<uint32_t>(indices, j) < vertices, "Invalid vertex index");
+            auto indices = blobs.indices(src, triangles, vertices);
             meshes.push_back({positions, uvs, indices, normals, triangles});
         }
 

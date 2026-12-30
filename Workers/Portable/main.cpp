@@ -3,6 +3,11 @@
 #include "Replay.hpp"
 #include "NvidiaProbe.hpp"
 #include <iostream>
+#ifdef __linux__
+#include <cstdlib>
+#include <csignal>
+#include <sys/prctl.h>
+#endif
 
 namespace portable {
 
@@ -136,8 +141,18 @@ int main(int argc, char** argv) {
         (argc >= 2 && std::string_view(argv[1]) == "distributed")) {
         try {
             require(argc != 2 || std::string_view(argv[1]) == "--self-test", "Missing action");
+#ifdef __linux__
+            if (const char* pid = std::getenv("MACPOLY_WORKER_PID")) {
+                // Arm before checking the parent to cover its death during startup.
+                require(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && std::to_string(getppid()) == pid,
+                        "GPU worker exited before replay");
+            }
+#endif
             distributed(argc, argv);
             return 0;
+        } catch (const CapacityError& e) {
+            std::cerr << e.what() << '\n';
+            return 75;
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return 1;
