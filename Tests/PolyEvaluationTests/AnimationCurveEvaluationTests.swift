@@ -42,6 +42,64 @@ final class AnimationCurveEvaluationTests: XCTestCase {
 
     private func x(_ value: Double) -> KeyframeValue { .vec3([value, 0, 0]) }
 
+    func testPastedRootKeysFollowOffsetsAndOmittedParentDuringPlayback() throws {
+        for scalar in [false, true] {
+            var doc = DocumentSnapshot.makeEmpty()
+            let parent = SceneObject(name: "Parent", collectionID: doc.rootCollectionID, transform: .init(translation: [10, 0, 0]), kind: .empty)
+            let child = SceneObject(name: "Child", collectionID: doc.rootCollectionID, parentID: parent.id, transform: .init(translation: [1, 0, 0]), kind: .empty)
+            for item in [parent, child] {
+                doc.objects[item.id] = item
+                doc.objectOrder.append(item.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(item.id)
+            }
+            var clip = AnimationClip(name: "Move")
+            if scalar {
+                let curve = PropertyCurve(clipID: clip.id, target: .init(child.id.rawValue, .locationX), keys: keys([.scalar(1), .scalar(3)]))
+                doc.propertyAnimation = PropertyAnimation(curves: [curve])
+            } else {
+                clip.tracks = [.init(target: .objectTranslation(child.id), keyframes: keys([x(1), x(3)]))]
+            }
+            doc.clips[clip.id] = clip
+            doc.renderSettings.activeClipID = clip.id
+
+            func pasted(_ ids: [ObjectID], into destination: DocumentSnapshot, offset: Double = 0) throws -> (DocumentSnapshot, ObjectID) {
+                let paste = try destination.paste(doc.copyObjects(ids), offset: [offset, 0, 0])
+                let after = try DocumentReducer.apply(command: paste.command, to: destination, selection: .init()).get().snapshot
+                let copy = try XCTUnwrap(paste.objects.first { after.objects[$0]?.name.hasPrefix("Child") == true })
+                return (after, copy)
+            }
+            func check(_ result: (DocumentSnapshot, ObjectID), from start: Double) throws {
+                let (after, copy) = result
+                XCTAssertEqual(after.objects[copy]?.transform.translation.x, start)
+                for tick in [0, second / 2, second] {
+                    let pose = AnimationEvaluator.evaluate(snapshot: after, clipID: after.renderSettings.activeClipID, tick: tick)
+                    let transform = try XCTUnwrap(pose.objectTransforms[copy])
+                    XCTAssertEqual(transform.translation.x, start + 2 * TimeClock.ticksToSeconds(tick), accuracy: 1e-9)
+                }
+            }
+
+            try check(pasted([child.id], into: doc, offset: 0.5), from: 1.5)
+            try check(pasted([child.id], into: .makeEmpty()), from: 11)
+            try check(pasted([child.id], into: .makeEmpty(), offset: 2), from: 13)
+            try check(pasted([parent.id], into: .makeEmpty(), offset: 2), from: 1)
+
+            doc.objects[parent.id]?.transform.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 90)
+            if scalar {
+                XCTAssertThrowsError(try pasted([child.id], into: .makeEmpty()))
+            } else {
+                let (after, copy) = try pasted([child.id], into: .makeEmpty())
+                let pose = AnimationEvaluator.evaluate(snapshot: after, clipID: after.renderSettings.activeClipID, tick: second)
+                let rotated = try XCTUnwrap(pose.objectTransforms[copy]).translation
+                XCTAssertEqual(rotated.x, 10, accuracy: 1e-9)
+                XCTAssertEqual(rotated.y, 3, accuracy: 1e-9)
+            }
+            doc.objects[parent.id]?.transform.rotation = .identity
+            doc.clips[clip.id]?.tracks.append(.init(target: .objectTranslation(parent.id), keyframes: keys([x(10), x(15)])))
+            XCTAssertThrowsError(try pasted([child.id], into: .makeEmpty()))
+            try check(pasted([parent.id], into: .makeEmpty()), from: 1)
+        }
+    }
+
     // MARK: ANIM-07
 
     func testEasesShapeOneSegmentAndKeepItsEnds() throws {

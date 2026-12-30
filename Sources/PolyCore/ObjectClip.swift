@@ -17,6 +17,8 @@ public struct ObjectClip: Sendable {
     struct Contents: Sendable {
         let scene: DocumentSnapshot
         let worlds: [ObjectID: simd_double4x4]
+        /// A single matrix cannot describe the parent space of these animated roots over time.
+        let movingParents: Set<ObjectID>
         /// Drivers that read something outside of the copy.
         let looseDrivers: Int
     }
@@ -170,7 +172,20 @@ public extension DocumentSnapshot {
             kept.action = action
             clip.clips[id] = kept
         }
-        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }), looseDrivers: loose)
+        var movingParents = Set<ObjectID>()
+        for (id, object) in clip.objects {
+            guard let parent = object.parentID, clip.objects[parent] == nil, clip.isPlacedByAnimation(id) else { continue }
+            var current: ObjectID? = parent, seen = Set<ObjectID>()
+            while let ancestor = current, seen.insert(ancestor).inserted, let item = objects[ancestor] {
+                if isPlacedByAnimation(ancestor) || !item.constraints.isEmpty {
+                    movingParents.insert(id)
+                    break
+                }
+                current = item.parentID
+            }
+        }
+        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, places[$0] ?? worldMatrix(objectID: $0)) }),
+                     movingParents: movingParents, looseDrivers: loose)
     }
 
     /// Removes what `copyObjects` copies, and what is animated on it, as one undo step.
@@ -255,7 +270,7 @@ public extension DocumentSnapshot {
 
         let fallback = chosen.flatMap { collections[$0] == nil ? nil : $0 } ?? sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID
         var plainParticles: [String] = []
-        var stepped = Set<ObjectID>()
+        var rebases = [ObjectID: PastedMotion]()
         for id in added {
             guard let original = source.objects[id] else { continue }
             var object = try ns.remap(original)
@@ -282,6 +297,9 @@ public extension DocumentSnapshot {
             } else {
                 if let parent = original.parentID, home, objects[parent] != nil { object.parentID = parent }
                 else {
+                    guard !contents.movingParents.contains(id) else {
+                        throw PolyCoreError.invalidOperation("Copy the animated parent with ‘\(original.name)’ to keep its motion.")
+                    }
                     object.parentID = nil
                     if original.parentID != nil || !home || placementTransform(for: collection) != nil {
                         do {
@@ -291,7 +309,9 @@ public extension DocumentSnapshot {
                     }
                 }
                 object.transform.translation += offset
-                if offset != .zero { stepped.insert(object.id) }
+                if object.transform != original.transform {
+                    rebases[object.id] = PastedMotion(from: original.transform, to: object.transform)
+                }
             }
             next.objects[object.id] = object
             next.objectOrder.append(object.id)
@@ -378,12 +398,10 @@ public extension DocumentSnapshot {
             }
             var moved = try ns.remap(value)
             moved.setBlockHeels(moved.blockHeels ?? [])
-            // What steps aside takes its keys along.
             for t in moved.tracks.indices {
-                guard case .objectTranslation(let id) = moved.tracks[t].target, stepped.contains(id) else { continue }
-                for k in moved.tracks[t].keyframes.indices {
-                    if case .vec3(let place) = moved.tracks[t].keyframes[k].value { moved.tracks[t].keyframes[k].value = .vec3(place + offset) }
-                }
+                let target = moved.tracks[t].target
+                guard target.isTransformChannel, let rebase = rebases[target.objectID] else { continue }
+                try rebase.apply(to: &moved.tracks[t])
             }
             if next.clips[moved.id] != nil {
                 next.clips[moved.id]!.tracks += moved.tracks
@@ -452,6 +470,11 @@ public extension DocumentSnapshot {
                     owners.contains(driver.target.typedOwner) && driver.variables.values.allSatisfy { known?.contains($0.typedOwner) ?? true }
                 },
                 custom: motion.custom.filter { owners.contains($0.path.typedOwner) }))
+            for i in moved.curves.indices {
+                let path = moved.curves[i].target
+                guard path.channel.isPlace, let rebase = rebases[ObjectID(path.owner)] else { continue }
+                try rebase.apply(to: &moved.curves[i])
+            }
             if !twins.isEmpty { moved = moved.following(second) }
             if !moved.isEmpty {
                 var all = next.propertyAnimation ?? PropertyAnimation()
@@ -515,5 +538,70 @@ public extension DocumentSnapshot {
             }
         }
         return found
+    }
+}
+
+/// Root keys are absolute in their original parent space. Map their displacement from rest
+/// into the new parent space. A child that comes with its parent keeps all its local keys.
+private struct PastedMotion {
+    let before, after: SIMD3<Double>
+    let basis: simd_double3x3
+
+    init(from source: Transform, to destination: Transform) {
+        before = source.translation
+        after = destination.translation
+        basis = source.rotation == destination.rotation && source.scale == destination.scale
+            ? matrix_identity_double3x3
+            : destination.matrix.upperLeft3x3 * source.matrix.upperLeft3x3.inverse
+    }
+
+    private var unsupported: PolyCoreError {
+        .invalidOperation("Copy the parent with the animated object to preserve its axes, or keep the same collection transform.")
+    }
+
+    private var translatedOnly: Bool {
+        (0..<3).allSatisfy { simd_distance(basis[$0], matrix_identity_double3x3[$0]) < 1e-12 }
+    }
+
+    func apply(to track: inout AnimationTrack) throws {
+        guard case .objectTranslation = track.target else {
+            guard translatedOnly else { throw unsupported }
+            return
+        }
+        func slope(_ values: [Double]?) -> [Double]? {
+            guard let v = values, v.count == 3 else { return values }
+            let result = basis * SIMD3(v[0], v[1], v[2])
+            return [result.x, result.y, result.z]
+        }
+        for i in track.keyframes.indices {
+            guard case .vec3(let position) = track.keyframes[i].value else { throw unsupported }
+            let value = after + basis * (position - before)
+            guard value.isFinite else { throw unsupported }
+            track.keyframes[i].value = .vec3(value)
+            track.keyframes[i].inTangent = slope(track.keyframes[i].inTangent)
+            track.keyframes[i].outTangent = slope(track.keyframes[i].outTangent)
+        }
+    }
+
+    func apply(to curve: inout PropertyCurve) throws {
+        switch curve.target.channel {
+        case .locationX, .locationY, .locationZ:
+            let axis = curve.target.channel.component
+            // A rotation mixing axes would need new curves on the other axes too.
+            for i in 0..<3 where i != axis {
+                guard abs(basis[axis][i]) < 1e-12, abs(basis[i][axis]) < 1e-12 else { throw unsupported }
+            }
+            let factor = basis[axis][axis]
+            for i in curve.keys.indices {
+                guard case .scalar(let position) = curve.keys[i].value else { throw unsupported }
+                let value = after[axis] + factor * (position - before[axis])
+                guard value.isFinite else { throw unsupported }
+                curve.keys[i].value = .scalar(value)
+                curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 * factor }
+                curve.keys[i].outTangent = curve.keys[i].outTangent?.map { $0 * factor }
+            }
+        default:
+            guard translatedOnly else { throw unsupported }
+        }
     }
 }
