@@ -145,6 +145,9 @@ final class ShapeKeyTool {
     }
 
     func setWeight(_ value: Double, of key: ShapeKey, on objectID: ObjectID, key keyed: Bool = false, editor: DocumentEditorState) {
+        if let reason = editor.committedSnapshot.portraitWeightRestriction(key.id, on: objectID) {
+            return editor.reportTransientError(reason)
+        }
         let value = key.limited(value)
         apply("Set \(key.name)", editor) {
             let set = DocumentCommand.setShapeKeyWeight(objectID: objectID, shapeKeyID: key.id, weight: value)

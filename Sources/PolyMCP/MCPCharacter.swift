@@ -388,6 +388,24 @@ extension MCPToolRegistry {
         "translation": MCPSchemaBuilder.vec3("Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.")
     ])
 
+    private static let portraitFields: JSONValue = {
+        func slider(_ description: String) -> JSONValue {
+            .object(["type": .string("number"), "description": .string(description),
+                     "minimum": .int(-1), "maximum": .int(1)])
+        }
+        return .object([
+            "type": .string("object"), "additionalProperties": .bool(false), "minProperties": .int(1),
+            "description": .string("Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve."),
+            "properties": .object([
+                "shoulders": slider("Shoulder width with fitted clothing."),
+                "chest": slider("Chest with fitted clothing."),
+                "waist": slider("Waist with fitted clothing."),
+                "hips": slider("Hips with fitted clothing."),
+                "age": slider("Relative age from younger to older."),
+                "skinTone": slider("Relative skin tone from deeper to lighter.")
+            ])
+        ])
+    }()
 
     private static let boneParameters: [String: JSONValue] = [
         "frequency": MCPSchemaBuilder.number("Frequency in Hz, 0.5 to 16."),
@@ -523,7 +541,7 @@ extension MCPToolRegistry {
         MCPToolSchema(name: "character_studio_add",
                       description: "Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.", inputSchema: studioAddFields),
         MCPToolSchema(name: "character_studio_edit",
-                      description: "Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.",
+                      description: "Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.",
                       inputSchema: studioSchemas.first { $0.name == "character_studio_review" }!.inputSchema)
     ]
 
@@ -634,12 +652,13 @@ extension MCPToolRegistry {
                 description: "Prepare a Studio figure or fit a body to an existing portrait. Review the state and placement with the person before character_studio_apply.",
                 inputSchema: studioAddFields),
             MCPToolSchema(name: "character_studio_inspect",
-                description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.",
+                description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.",
                 inputSchema: S.object(properties: ["character": target])),
             MCPToolSchema(name: "character_studio_review",
-                description: "Preview an editable Character Studio change. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
+                description: "Preview an editable Character Studio change, including portrait controls on a fitted Head II character. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
                 inputSchema: S.object(properties: [
                     "character": target,
+                    "portrait": portraitFields,
                     "frontPhoto": S.string("Front reference picture name or UUID in the scene. With profilePhoto, fit four editable photo shapes on Iona. Select an existing scene_reference_picture by name or ID. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
@@ -682,12 +701,20 @@ extension MCPToolRegistry {
     private struct StudioFigure {
         let body: SceneObject
         let bones: HumanBones
+        let portraitID: ObjectID?
 
         init?(_ object: SceneObject, in scene: DocumentSnapshot) {
             guard let id = object.kind.meshData?.skinBinding?.skeletonID, let rig = scene.skeletons[id],
                   rig.carrier?.objectID == object.id, let human = try? HumanBones(rig) else { return nil }
             body = object
             bones = human
+            // The visible head and the carrier are separate meshes. Never choose by display name.
+            let heads = scene.objectOrder.filter { candidate in
+                guard let child = scene.objects[candidate], child.parentID == object.id,
+                      let data = child.kind.meshData, data.skinBinding?.skeletonID == id else { return false }
+                return !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty
+            }
+            portraitID = heads.count == 1 ? heads.first : nil
         }
 
         func identity(in scene: DocumentSnapshot) -> [String: JSONValue] {
@@ -802,14 +829,30 @@ extension MCPToolRegistry {
             face["sliders"] = .array(controls.map { slider in
                 .object(["name": .string(slider.name), "x": .double(slider.value.x), "y": .double(slider.value.y)])
             })
-            return .object([
+            var result: [String: JSONValue] = [
                 "measurements": try measurements(in: scene), "scale": .from(body.transform.scale), "face": .object(face),
                 "shapeKeys": .array(keys.map { key in
                     .object(["name": .string(key.name), "id": .string(key.id.uuidString), "weight": .double(key.weight),
                              "minimum": .double(key.range.lowerBound), "maximum": .double(key.range.upperBound),
                              "muted": .bool(key.isMuted), "solo": .bool(key.isSolo)])
                 })
-            ])
+            ]
+            if let portraitID {
+                var sliders = [String: JSONValue]()
+                if let form = PortraitProportions(in: scene, portrait: portraitID) {
+                    sliders["shoulders"] = .double(form.shoulders)
+                    sliders["chest"] = .double(form.chest)
+                    sliders["waist"] = .double(form.waist)
+                    sliders["hips"] = .double(form.hips)
+                }
+                if let look = PortraitComplexion(in: scene, portrait: portraitID) {
+                    sliders["age"] = .double(look.age)
+                    sliders["skinTone"] = .double(look.skinTone)
+                }
+                result["portraitID"] = .string(portraitID.uuidString)
+                result["portrait"] = .object(sliders)
+            }
+            return .object(result)
         }
 
         func inspect(in scene: DocumentSnapshot) throws -> JSONValue {
@@ -968,6 +1011,53 @@ extension MCPToolRegistry {
         let details: [String: JSONValue]
     }
 
+    /// Keep both native edits in the same reviewed transaction. Each group is optional,
+    /// including on projects where the other group has been customized beyond recognition.
+    private func portraitChanges(_ patch: JSONValue, figure: StudioFigure, in scene: DocumentSnapshot,
+                                 lockChecks: inout [ObjectID]) throws -> [DocumentCommand] {
+        guard let head = figure.portraitID else {
+            throw Self.refused("Choose a body with one fitted Head II portrait.")
+        }
+        guard let fields = patch.objectValue, !fields.isEmpty else {
+            throw Self.refused("Give at least one portrait slider.")
+        }
+        var values = [String: Double]()
+        for (name, value) in fields {
+            guard Self.portraitFields["properties"]?[name] != nil,
+                  let amount = value.doubleValue, (-1...1).contains(amount) else {
+                throw Self.refused("Use an available portrait slider from -1 to 1. Check portrait.\(name).")
+            }
+            values[name] = amount
+        }
+        let shape = ["shoulders", "chest", "waist", "hips"].contains { values[$0] != nil }
+        lockChecks = [head]
+        for id in lockChecks where scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+        var edits = [DocumentCommand]()
+        if shape {
+            guard let saved = PortraitProportions(in: scene, portrait: head) else {
+                throw Self.refused("Restore the fitted body and clothing before shaping this portrait.")
+            }
+            var form = saved
+            if let value = values["shoulders"] { form.shoulders = value }
+            if let value = values["chest"] { form.chest = value }
+            if let value = values["waist"] { form.waist = value }
+            if let value = values["hips"] { form.hips = value }
+            if form != saved {
+                edits.append(try form.command(in: scene, portrait: head))
+            }
+        }
+        if values["age"] != nil || values["skinTone"] != nil {
+            guard let saved = PortraitComplexion(in: scene, portrait: head) else {
+                throw Self.refused("Restore the fitted portrait's independent skin controls first.")
+            }
+            var look = saved
+            if let value = values["age"] { look.age = value }
+            if let value = values["skinTone"] { look.skinTone = value }
+            if look != saved { edits.append(try look.command(in: scene, portrait: head)) }
+        }
+        return edits
+    }
+
     private func reviewStudio(_ args: [String: JSONValue], figure: StudioFigure, in scene: DocumentSnapshot) throws -> Proposal {
         let id = figure.body.id
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
@@ -978,7 +1068,7 @@ extension MCPToolRegistry {
         let styling = ["hairRoots", "hairTips", "hairChildren", "hairClump", "hairFlyaways", "hairLuster"].contains { args[$0] != nil }
         if args["frontPhoto"] != nil || args["profilePhoto"] != nil {
             guard let front = args["frontPhoto"]?.stringValue, let side = args["profilePhoto"]?.stringValue,
-                  args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil,
+                  args["face"] == nil, args["weights"] == nil, args["heightMeters"] == nil, args["portrait"] == nil,
                   args["cranialDepthMM"] == nil, args["age"] == nil, args["skinTone"] == nil, args["irisColor"] == nil, !styling, !lipFinish else {
                 throw Self.refused("Review frontPhoto and profilePhoto together, separately from other edits.")
             }
@@ -993,7 +1083,13 @@ extension MCPToolRegistry {
         }
         let target = args["heightMeters"]?.doubleValue
         if let target, !(0.1...20).contains(target) { throw Self.refused("heightMeters goes from 0.1 to 20.") }
-        var commands = [DocumentCommand]()
+        var commands = [DocumentCommand](), lockChecks = [ObjectID]()
+        if let patch = args["portrait"] {
+            guard args.keys.allSatisfy({ ["character", "heightMeters", "portrait"].contains($0) }) else {
+                throw Self.refused("Review portrait sliders with optional heightMeters. Edit facial shape keys on the portrait object separately.")
+            }
+            commands += try portraitChanges(patch, figure: figure, in: scene, lockChecks: &lockChecks)
+        }
         if let photoFit { commands.append(StudioPhotoFit.command(photoFit, for: id, existing: data.shapeKeys)) }
         if let face = args["face"]?.objectValue {
             guard face["character"] == nil else { throw Self.refused("Give character only at the top level.") }
@@ -1011,6 +1107,9 @@ extension MCPToolRegistry {
                 }
                 guard let weight = input.doubleValue, key.range.contains(weight) else {
                     throw Self.refused("‘\(key.name)’ takes a number from \(key.range.lowerBound) to \(key.range.upperBound).")
+                }
+                if let reason = scene.portraitWeightRestriction(key.id, on: id) {
+                    throw Self.refused(reason)
                 }
                 guard key.id != StudioPortraitAppearance.reliefID(id) else {
                     throw Self.refused("Set age directly to keep skin, hair and facial relief together.")
@@ -1092,7 +1191,7 @@ extension MCPToolRegistry {
             }
             if value != depth.millimeters { commands.append(try depth.edit(in: scene, to: value)) }
         }
-        guard target != nil || !commands.isEmpty else { throw Self.refused("Change heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Change portrait, heightMeters, cranialDepthMM, age, skinTone, irisColor, lip finish, hair, face or weights to review.") }
 
         // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
         // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.
@@ -1117,9 +1216,13 @@ extension MCPToolRegistry {
             let resized = try simulate([scale])
             after = try resized.state(in: preview)
         }
+        if args["portrait"] != nil {
+            lockChecks += scene.garments(on: id).filter { scene.objects[$0] != preview.objects[$0] }
+        }
         guard before != after || (photoFit != nil && preview.objects[id] != scene.objects[id]) else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id, command: .batch(commands: commands, label: label))
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id,
+                                  command: .batch(commands: commands, label: label), lockChecks: lockChecks)
         return Proposal(review: review, details: ["before": before, "after": after])
     }
 

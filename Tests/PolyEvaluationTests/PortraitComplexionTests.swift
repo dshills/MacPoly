@@ -1,0 +1,144 @@
+import XCTest
+import PolyCore
+import PolyEvaluation
+
+final class PortraitComplexionTests: XCTestCase {
+    private let head = ObjectID(), body = ObjectID()
+    private let faceID = MaterialID(), bodyID = MaterialID()
+
+    // The complete study signature on a small stand-in mesh. No reference portraits are required.
+    private func fixture() -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty(name: "Study")
+        let signed = [
+            "Skull depth", "Crown", "Temple width", "Cheek plane", "Jaw width", "Chin projection",
+            "Chin breadth", "Lower face length", "Nose projection", "Bridge arch", "Alar width",
+            "Brow ridge", "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth",
+            "Mouth width", "Lip fullness", "Nasal length", "Malar volume", "Neck width", "Photo contours"
+        ]
+        let refinements = [
+            "Brow contour", "Orbital shape", "Cheeks and folds", "Alar structure", "Lip contour",
+            "Jaw and pinna", "Profile relief", "Nose planes", "Ear anatomy", "Lid softness",
+            "Nostril rims", "Inner ear folds", "Cheekbone arc", "Midface volume", "Mouth surround",
+            "Lip anatomy", "Dental character", "Skin transitions", "Skin relief", "Lower lid roll",
+            "Cheek compression lines", "Helix span"
+        ]
+        let mesh = MeshHandle.cube(), torso = MeshHandle.cube()
+        let skin = MeshSkinBinding(skeletonID: SkeletonID())
+        var keys = signed.map { ShapeKey(name: $0, weight: -0.25, range: -1...1) }
+        keys += refinements.map { ShapeKey(name: $0, weight: 0.75, vertexDeltas: [1: [0, 0, -0.0003]]) }
+        let blink = ShapeKey(name: "Blink")
+        keys.append(blink)
+        let image = ImageResource(name: "Map", format: .png, width: 1, height: 1, encodedBytes: Data([0]))
+        scene.images[image.id] = image
+        var face = MaterialResource(id: faceID, name: "Face", normalScale: 0.82,
+                                    baseColorTexture: .init(imageID: image.id), normalTexture: .init(imageID: image.id))
+        face.skinProfile = .standard
+        scene.materials[faceID] = face
+        scene.materials[bodyID] = MaterialResource(id: bodyID, name: "Neck", roughnessFactor: 0.99)
+        let eye = MaterialResource(name: "Eye")
+        scene.materials[eye.id] = eye
+        let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [faceID, eye.id], skinBinding: skin, shapeKeys: keys)
+        scene.meshes[mesh.meshID] = mesh
+        scene.meshes[torso.meshID] = torso
+        scene.objects[head] = SceneObject(id: head, name: "Study", collectionID: scene.rootCollectionID,
+                                         parentID: body, kind: .mesh(data))
+        scene.objects[body] = SceneObject(id: body, name: "Body", collectionID: scene.rootCollectionID,
+                                         kind: .mesh(.init(meshID: torso.meshID, materialSlots: [bodyID], skinBinding: skin)))
+        scene.objects[body]?.figure = FigureShape(CharacterBody(.realistic))
+        scene.objectOrder = [body, head]
+        let clip = AnimationClip(name: "Blink", fps: 24, endFrame: 24, tracks: [
+            .init(target: .shapeKeyWeight(head, blink.id), keyframes: [.init(tick: 0, value: .scalar(1))])
+        ])
+        scene.clips[clip.id] = clip
+        scene.propertyAnimation = .init(custom: [.init(objectID: head, key: "Artist", value: 0.2)])
+        return scene
+    }
+
+    func testAttachedPortraitRestoresSculptColorsAndMotionWithoutDrift() throws {
+        let original = fixture(), history = TransactionHistory(initialSnapshot: original)
+        let base = try XCTUnwrap(PortraitComplexion(in: original, portrait: head))
+        XCTAssertEqual(base.age, 0)
+        XCTAssertEqual(base.skinTone, 0)
+        var edit = base
+        edit.age = 1
+        edit.skinTone = -0.9
+        let command = try edit.command(in: original, portrait: head)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let result = history.currentSnapshot
+        XCTAssertEqual(PortraitComplexion(in: result, portrait: head), edit)
+        let age = try XCTUnwrap(result.objects[head]?.kind.meshData?.shapeKeys.last)
+        XCTAssertTrue(PortraitComplexion.isManaged(age.id, on: head))
+        XCTAssertFalse(age.vertexDeltas.isEmpty)
+        XCTAssertEqual(age.weight, 1)
+        XCTAssertEqual(result.clips, original.clips)
+        XCTAssertEqual(result.images, original.images)
+        XCTAssertEqual(result.materials.filter { ![faceID, bodyID].contains($0.key) },
+                       original.materials.filter { ![faceID, bodyID].contains($0.key) })
+        XCTAssertEqual(result.materials[bodyID]?.baseColorFactor, result.materials[faceID]?.baseColorFactor)
+        XCTAssertLessThan(try XCTUnwrap(result.materials[bodyID]?.baseColorFactor.x), 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(result.materials[faceID]?.normalScale), 0.82)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), original.semanticHash())
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), result.semanticHash())
+        edit.age = -0.62
+        edit.skinTone = 0.5
+        let next = try edit.command(in: result, portrait: head)
+        XCTAssertTrue(history.commit(command: next).isCommitted)
+        let back = try base.command(in: history.currentSnapshot, portrait: head)
+        XCTAssertTrue(history.commit(command: back).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), original.semanticHash())
+    }
+
+    func testComposesWithMaterialFinishAndIndependentWeightsInEitherOrder() throws {
+        let source = fixture()
+        func apply(_ command: DocumentCommand, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        var finish = try XCTUnwrap(source.materials[faceID])
+        finish.skinProfile?.detail = 1.36
+        finish.roughnessFactor = 0.38
+        let key = try XCTUnwrap(source.objects[head]?.kind.meshData?.shapeKeys.first)
+        let sculpt = DocumentCommand.setShapeKeyWeight(objectID: head, shapeKeyID: key.id, weight: 0.27)
+        let first = DocumentCommand.updateMaterial(material: finish)
+        let base = try apply(first, to: source)
+        var edit = try XCTUnwrap(PortraitComplexion(in: base, portrait: head))
+        edit.age = 0.7
+        let aging = try edit.command(in: base, portrait: head)
+        let older = try apply(.batch(commands: [first, sculpt, aging], label: "Portrait"), to: source)
+        XCTAssertEqual(older.materials[faceID]?.skinProfile, finish.skinProfile)
+        XCTAssertEqual(older.materials[faceID]?.roughnessFactor, 0.38)
+        XCTAssertEqual(older.objects[head]?.kind.meshData?.shapeKeys.first?.weight, 0.27)
+        edit.skinTone = 0.9
+        let staged = try apply(edit.command(in: older, portrait: head), to: older)
+        let direct = try apply(.batch(commands: [sculpt, edit.command(in: base, portrait: head)], label: "Portrait"), to: base)
+        XCTAssertEqual(staged.semanticHash(), direct.semanticHash())
+    }
+
+    func testRefusesSharedLockedDrivenAndEditedAgeShapes() throws {
+        let source = fixture()
+        var edit = try XCTUnwrap(PortraitComplexion(in: source, portrait: head))
+        edit.age = .infinity
+        XCTAssertThrowsError(try edit.command(in: source, portrait: head))
+        edit.age = 0.6
+        edit.skinTone = 1
+        var scene = source
+        scene.objects[body]?.locked = true
+        XCTAssertThrowsError(try edit.command(in: scene, portrait: head))
+        scene = source
+        var mesh = try XCTUnwrap(scene.objects[head]?.kind.meshData)
+        mesh.materialSlots.append(bodyID)
+        scene.objects[head]?.kind = .mesh(mesh)
+        XCTAssertThrowsError(try edit.command(in: scene, portrait: head))
+        scene = source
+        scene.propertyAnimation?.drivers = [.init(target: .init(faceID.rawValue, .baseRed), expression: "0.1", variables: [:])]
+        XCTAssertThrowsError(try edit.command(in: scene, portrait: head))
+        let command = try edit.command(in: source, portrait: head)
+        scene = try DocumentReducer.apply(command: command, to: source, selection: .init()).get().snapshot
+        mesh = try XCTUnwrap(scene.objects[head]?.kind.meshData)
+        mesh.shapeKeys[mesh.shapeKeys.count - 1].vertexDeltas = [1: [0, 0, 0.004]]
+        scene.objects[head]?.kind = .mesh(mesh)
+        edit.age = 0
+        XCTAssertThrowsError(try edit.command(in: scene, portrait: head))
+    }
+}

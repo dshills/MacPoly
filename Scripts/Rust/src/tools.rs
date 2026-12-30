@@ -15106,6 +15106,8 @@ pub struct CharacterStudioEditTool<'a> {
     pub lip_gloss: Option<f64>,
     /// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
     pub lip_tint: Option<f64>,
+    /// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
+    pub portrait: Option<&'a Json>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
     pub profile_photo: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
@@ -15130,6 +15132,7 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("irisColor", &self.iris_color);
         out.optional("lipGloss", &self.lip_gloss);
         out.optional("lipTint", &self.lip_tint);
+        out.optional("portrait", &self.portrait);
         out.optional("profilePhoto", &self.profile_photo);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);
@@ -15577,7 +15580,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_export", &settings)
     }
 
-    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
     pub fn character_studio_inspect(&self, settings: CharacterStudioInspectTool) -> Result<ToolReply> {
         self.0.tool("character_studio_inspect", &settings)
     }
@@ -17337,7 +17340,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+    /// Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

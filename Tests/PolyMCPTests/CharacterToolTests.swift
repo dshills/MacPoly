@@ -644,6 +644,46 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioFittedPortraitControlsRequireAnAttachedHeadOnBothHosts() async throws {
+        let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })
+        XCTAssertEqual(live.inputSchema, copy.inputSchema)
+        let controls = try XCTUnwrap(live.inputSchema["properties"]?["portrait"]?["properties"]?.objectValue)
+        XCTAssertEqual(Set(controls.keys), ["shoulders", "chest", "waist", "hips", "age", "skinTone"])
+        for slider in controls.values {
+            XCTAssertEqual(slider["minimum"]?.doubleValue, -1)
+            XCTAssertEqual(slider["maximum"]?.doubleValue, 1)
+        }
+
+        // A human with the right display name must never be mistaken for the bound study.
+        let actor = StudioCharacter.portraitBody
+        let made = try actor.make(animated: false)
+        try await host.replaceDocument(snapshot: made.scene, selection: .init(), fileURL: nil)
+        let target: JSONValue = .string(made.bodyID.uuidString)
+        let inspected = try await studio("inspect", ["character": target])
+        XCTAssertNil(inspected["state"]?["portrait"])
+        XCTAssertNil(inspected["state"]?["portraitID"])
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let invalid: [JSONValue] = [
+            .object([:]), .object(["waist": .double(-0.25)]), .object(["age": .double(0.4)]),
+            .object(["age": .double(0.4), "hip": .double(-0.25)]), .object(["skinTone": .double(1.01)]),
+            .object(["chest": .bool(true)])
+        ]
+        for patch in invalid {
+            let settings: [String: JSONValue] = ["character": target, "portrait": patch, "heightMeters": .double(1.93)]
+            try await studio("review", settings, fails: true)
+            let plan = try script.prepare("character_studio_edit", settings: JSONEncoder().encode(settings))
+            XCTAssertThrowsError(try script.run("character_studio_edit", settings: plan.settings,
+                                                scene: made.scene, selection: .init(), cancelled: { false }))
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), made.scene.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+        let heightOnly = try await studio("review", ["character": target, "heightMeters": .double(1.93)])
+        XCTAssertEqual(try XCTUnwrap(heightOnly["after"]?["measurements"]?["height"]?.doubleValue), 1.93, accuracy: 1e-8)
+    }
+
     func testStudioRejectsUnsupportedDraftsAndProtectedInsertions() async throws {
         let preset = try await studio("recipe")
         let recipe = try XCTUnwrap(preset["recipe"])

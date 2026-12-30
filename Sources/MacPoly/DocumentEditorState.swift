@@ -4320,11 +4320,17 @@ public final class DocumentEditorState {
 
     public func setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double) {
         guard !hasActivePreview else { return }
+        if let reason = committedSnapshot.portraitWeightRestriction(shapeKeyID, on: objectID) {
+            return reportTransientError(reason)
+        }
         _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: weight))
     }
 
     public func removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID) {
         guard !hasActivePreview else { return }
+        if let reason = committedSnapshot.portraitWeightRestriction(shapeKeyID, on: objectID) {
+            return reportTransientError(reason)
+        }
         _ = commit(.removeShapeKey(objectID: objectID, shapeKeyID: shapeKeyID))
     }
 
@@ -4332,6 +4338,9 @@ public final class DocumentEditorState {
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
+        }
+        if let reason = committedSnapshot.portraitWeightRestriction(shapeKeyID, on: objectID) {
+            return reportTransientError(reason)
         }
         let clip: AnimationClip
         if let existing = activeClip {

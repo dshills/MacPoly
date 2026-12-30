@@ -5471,6 +5471,8 @@ private actor CharacterStudioPreview {
         var appearance: StudioPortraitAppearance
         var skin: MaterialResource?
         var eyes: EyeFinish?
+        var proportions: PortraitProportions?
+        var complexion: PortraitComplexion?
         var refined = false
         var finish: PortraitFinish?
         var fullSize = false
@@ -5486,6 +5488,7 @@ private actor CharacterStudioPreview {
         // must not create new key IDs or regenerate the same material maps.
         func sameEdit(as other: Self) -> Bool {
             weights == other.weights && fitRevision == other.fitRevision &&
+            proportions == other.proportions && complexion == other.complexion &&
             appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
         }
 
@@ -5651,7 +5654,7 @@ private actor CharacterStudioPreview {
         !comparing && sculptIndices.contains { !locked.contains($0) && values[$0] != keys[$0].weight }
     }
 
-    enum Page { case sculpt, photos, appearance, hair, expression, gaze, skin, eyes }
+    enum Page { case sculpt, photos, appearance, hair, expression, gaze, skin, eyes, body }
 
     var expressions: [FaceControl] {
         guard let clip = original.shownClip, original.keyEditRefusal(clipID: clip.id) == nil, clip.action?.layers.isEmpty != false,
@@ -5801,7 +5804,8 @@ private actor CharacterStudioPreview {
             }
             if let animation = scene.propertyAnimation {
                 let owners = Set(ids.map(\.rawValue))
-                if animation.curves.contains(where: { owners.contains($0.target.owner) }) { return nil }
+                if animation.curves.contains(where: { owners.contains($0.target.owner) }) ||
+                    animation.drivers.contains(where: { owners.contains($0.target.owner) }) { return nil }
             }
             materials = selected
         }
@@ -5861,6 +5865,35 @@ private actor CharacterStudioPreview {
         problem = nil
     }
 
+    let initialProportions: PortraitProportions?
+    private(set) var proportions: PortraitProportions?
+    let initialComplexion: PortraitComplexion?
+    private(set) var complexion: PortraitComplexion?
+
+    func setProportion(_ field: WritableKeyPath<PortraitProportions, Double>, _ value: Double) {
+        guard !stale, !comparing, !loading, (-1.0...1.0).contains(value),
+              var result = proportions, result[keyPath: field] != value else { return }
+        result[keyPath: field] = value
+        proportions = result
+        refined = false
+        problem = nil
+    }
+
+    func setComplexion(_ field: WritableKeyPath<PortraitComplexion, Double>, _ value: Double) {
+        guard !stale, !comparing, !loading, (-1.0...1.0).contains(value),
+              var result = complexion, result[keyPath: field] != value else { return }
+        result[keyPath: field] = value
+        complexion = result
+        refined = false
+        problem = nil
+    }
+
+    func resetProportions() {
+        guard !stale, !comparing, !loading else { return }
+        proportions = initialProportions
+        problem = nil
+    }
+
     let initialSkin: MaterialResource?
     private(set) var skin: MaterialResource?
 
@@ -5897,6 +5930,7 @@ private actor CharacterStudioPreview {
     func resetSkin() {
         guard !stale, !comparing, !loading else { return }
         skin = initialSkin
+        complexion = initialComplexion
         problem = nil
     }
 
@@ -6051,14 +6085,15 @@ private actor CharacterStudioPreview {
                 return false
             }
         }
+        let animatedProperties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
+            (scene.propertyAnimation?.drivers.map(\.target) ?? [])
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
               (shapes + photoKeys).allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
-              !(scene.propertyAnimation?.curves.contains { curve in
-                  let path = curve.target
-                  return path.owner == id.rawValue && path.channel == .shapeWeight
-                      && ids.contains { $0.rawValue == path.element }
-              } ?? false) else {
+              !animatedProperties.contains(where: { path in
+                  path.owner == id.rawValue && path.channel == .shapeWeight &&
+                      ids.contains { $0.rawValue == path.element }
+              }) else {
             throw PolyCoreError.invalidOperation("Use independent, unmuted portrait shapes with their original ranges. Check solo mode and animation.")
         }
         let shots = scene.objectOrder.filter { scene.objects[$0]?.kind.cameraData != nil }
@@ -6091,14 +6126,18 @@ private actor CharacterStudioPreview {
            material.normalTexture != nil, material.metallicRoughnessTexture != nil,
            !scene.objects.values.contains(where: {
                $0.id != id && $0.kind.meshData?.materialSlots.contains(materialID) == true
-           }), !(scene.propertyAnimation?.curves.contains(where: {
-               $0.target.owner == materialID.rawValue && $0.target.channel == .roughness
-           }) ?? false) {
+           }), !animatedProperties.contains(where: {
+               $0.owner == materialID.rawValue && $0.channel == .roughness
+           }) {
             initialSkin = material
         } else {
             initialSkin = nil
         }
         skin = initialSkin
+        initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
+        proportions = initialProportions
+        initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
+        complexion = initialComplexion
         initialEyes = study ? EyeFinish(in: scene, person: id) : nil
         eyes = initialEyes
         name = actor.name
@@ -6121,11 +6160,13 @@ private actor CharacterStudioPreview {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, skin: comparing ? initialSkin : skin,
              eyes: comparing ? initialEyes : eyes,
+             proportions: comparing ? initialProportions : proportions,
+             complexion: comparing ? initialComplexion : complexion,
              refined: refined, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
-    var changed: Bool { eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
+    var changed: Bool { proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes || skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance || staged != nil || values != keys.map(\.weight) }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
     var ready: Bool { numberIndex == nil && !loading && !pendingPhotos && !stale && !comparing && changed && displayed == view && problem == nil }
 
@@ -6240,6 +6281,11 @@ private actor CharacterStudioPreview {
             let change = try await painter.reshape(original, depth: depth, target: target)
             edit = .batch(commands: [edit, change], label: "Edit portrait of \(name)")
         }
+        if sample.proportions != initialProportions || sample.complexion != initialComplexion {
+            edit = try await painter.customize(original, person: person, command: edit,
+                proportions: sample.proportions == initialProportions ? nil : sample.proportions,
+                complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
+        }
         if !sample.poses.isEmpty {
             edit = try await painter.keyPoses(original, person: person, command: edit, sample: sample)
         }
@@ -6255,7 +6301,8 @@ private actor CharacterStudioPreview {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.fitRevision != 0 || state.appearance != initialAppearance ||
+            if state.proportions != initialProportions || state.complexion != initialComplexion ||
+                state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
                 if !expensive.contains(where: { $0.sameEdit(as: state) }) { expensive.append(state) }
             }
@@ -6322,6 +6369,20 @@ private actor StudioPortraitPainter {
 
     func reshape(_ base: DocumentSnapshot, depth: StudioCranialDepth, target: Double) throws -> DocumentCommand {
         try depth.edit(in: base, to: target)
+    }
+
+    func customize(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+                   proportions: PortraitProportions?, complexion: PortraitComplexion?) throws -> DocumentCommand {
+        var edits = [command]
+        if let proportions { edits.append(try proportions.command(in: base, portrait: person)) }
+        if let complexion {
+            // Combine with the reviewed material, including the skin finish sliders.
+            let staged = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                                   nextRevision: base.revision).get().snapshot
+            try Task.checkCancellation()
+            edits.append(try complexion.command(in: staged, portrait: person))
+        }
+        return .batch(commands: edits, label: "Customize portrait")
     }
 
     func keyPoses(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,

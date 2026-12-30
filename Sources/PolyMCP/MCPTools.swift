@@ -8627,6 +8627,10 @@ internal struct MCPToolRegistry: Sendable {
             )
         }
 
+        if let reason = snapshot.portraitWeightRestriction(matched.id, on: obj.id) {
+            throw MCPToolError(code: "LINKED_PORTRAIT_WEIGHT", message: reason,
+                               suggestedAction: "Use the portrait sliders on character_studio_review or character_studio_edit.")
+        }
         let clamped = matched.limited(weight)
         _ = try await host.applyCommand(
             .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),

@@ -8787,6 +8787,8 @@ export interface CharacterStudioEditTool {
   readonly lipGloss?: number;
   /** Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
   readonly lipTint?: number;
+  /** Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
+  readonly portrait?: { readonly age?: number; readonly chest?: number; readonly hips?: number; readonly shoulders?: number; readonly skinTone?: number; readonly waist?: number; };
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
   readonly profilePhoto?: string;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
@@ -9242,7 +9244,7 @@ export class Tools {
     return this.session.tool("character_studio_export", settings);
   }
 
-  /** List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */
+  /** List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing. */
   characterStudioInspect(settings: CharacterStudioInspectTool = {}): Promise<ToolReply> {
     return this.session.tool("character_studio_inspect", settings);
   }
@@ -11002,7 +11004,7 @@ export class Tools {
     return this.session.tool("character_studio_add", settings);
   }
 
-  /** Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
+  /** Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements. */
   characterStudioEdit(settings: CharacterStudioEditTool): Promise<ToolReply> {
     return this.session.tool("character_studio_edit", settings);
   }

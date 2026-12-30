@@ -1228,7 +1228,7 @@ class Tools:
         return self._run('character_studio_export', {"acceptReview": accept_review, "character": character, "outputPath": output_path, "recipe": recipe})
 
     def character_studio_inspect(self, *, character: str | None = None) -> Any:
-        """List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+        """List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
 
         character: Body or armature name or UUID from character_studio_inspect.
         """
@@ -6382,8 +6382,8 @@ class Tools:
         """
         return self._run('character_studio_add', {"portrait": portrait, "recipe": recipe, "translation": translation})
 
-    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
-        """Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, portrait: Mapping[str, Any] | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+        """Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
 
         character: Body or armature name or UUID from character_studio_inspect.
         age: Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
@@ -6399,8 +6399,9 @@ class Tools:
         iris_color: Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep.
         lip_gloss: Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve.
         lip_tint: Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
+        portrait: Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
         profile_photo: Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
         skin_tone: Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
         weights: Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
         """
-        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})
+        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "portrait": portrait, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})

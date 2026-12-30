@@ -2096,7 +2096,7 @@ static inline mp_tool_reply mp_tool_character_studio_export(mp_scene *scene, mp_
 typedef struct {
     const char *character; /* Body or armature name or UUID from character_studio_inspect. */
 } mp_tool_character_studio_inspect_settings;
-/* List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */
+/* List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing. */
 static inline mp_tool_reply mp_tool_character_studio_inspect(mp_scene *scene, mp_tool_character_studio_inspect_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -10999,11 +10999,12 @@ typedef struct {
     mp_vector iris_color; /* Iona scene portrait with optical eyes only. Linear RGB components from 0 to 1. Preserves the iris texture, pupil and cornea. Omit to keep. */
     mp_number lip_gloss; /* Fitted Iona lips. Relative gloss from -1 (matte) to 1 (glossy). Zero restores the original finish. Omit to preserve. */
     mp_number lip_tint; /* Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve. */
+    const char *portrait; /* JSON. Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
-/* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
+/* Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -11021,6 +11022,7 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_vector(&w, "irisColor", settings.iris_color);
     mp_set_number(&w, "lipGloss", settings.lip_gloss);
     mp_set_number(&w, "lipTint", settings.lip_tint);
+    mp_set_json(&w, "portrait", settings.portrait);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);

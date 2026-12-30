@@ -8,7 +8,7 @@ Open **File → Character Studio…** in the MacPoly window that should receive 
 
 On a local build with the [four portrait projects](../Scripts/Iona/README.md#local-portrait-gallery), **File → Character Studio…** opens a gallery for a fresh scene. Choose **Kenji**, **Evan**, **Amara** or **Priya**. The new untitled document opens with **Scene portrait** ready to edit. Its 45 sculpt controls are independent of the 12 shapes used by the animation. Use **Apply to Scene**, then save the document as a **.macpoly** project to keep the groom, expression, eye materials, lights and cameras together.
 
-Choose **Full-body presets** to start a procedural draft. From a draft, **Portraits…** brings back the gallery without replacing the draft. If the open scene already contains a portrait, use **Scene portrait…** to resume editing it. Portraits are head studies. Use the full-body presets for wardrobe, walking and dynamics.
+Choose **Full-body presets** to start a procedural draft. From a draft, **Portraits…** brings back the gallery without replacing the draft. If the open scene already contains a portrait, use **Scene portrait…** to resume editing it. Portraits start as head studies. Add a body for a fitted walk, or start from a full-body preset for a procedural draft.
 
 The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#start-a-portrait-project).
 
@@ -17,6 +17,14 @@ The same four names work through [MCP and scripting](CHARACTER_STUDIO_MCP.md#sta
 In **Scene portrait…**, apply any face edits first, then choose **Add body**. Use an unparented starter with its original facial take active. The operation fits the neck to a clothed figure, binds the head and hair to the same skeleton, and selects a new take that combines the walk with the portrait's expressions. Choose **Full length** to see the feet, or **Portrait • motion** to watch the face. The cameras stay in the studio.
 
 Use **Undo** to restore the bust. Save the assembled figure as a new `.macpoly` project to keep its original portrait controls, grooms, separate source clips and combined performance. The custom portrait and its new stage live in the scene. Saving a procedural body recipe alone cannot recreate them. [Review and apply with MCP or automate the fit in a script](CHARACTER_STUDIO_MCP.md#fit-a-body-to-a-portrait).
+
+### Customize a fitted portrait
+
+Reopen **Scene portrait…** after adding the body. Use **Body** with the **Full length** camera to adjust shoulders, chest, waist and hips. The fitted clothes follow the same changes. Use **Portrait • motion** and **Skin** for age and skin tone. Age adds or softens fine relief. These controls are relative to the original portrait and do not estimate a person's age.
+
+Use **Sculpt** to adjust facial proportions in the same review. A slider at zero returns to the starter value. **Reset body** or **Reset skin** restores that page to the values at the start of this edit. Check the preview and choose **Apply to Scene** to commit the changes together. Undo restores the previous fit.
+
+[Reviewed MCP edits and scripting examples](CHARACTER_STUDIO_MCP.md#customize-a-fitted-portrait) use the same six values.
 
 ## Create and edit
 

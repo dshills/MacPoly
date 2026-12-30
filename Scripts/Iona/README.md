@@ -10,6 +10,8 @@ Open **File → Character Studio…** on a fresh scene. Press a portrait to open
 
 For local verification with testable Debug products, compile `Foundation/StarterCheck.swift` like `PortraitCheck.swift` below. Put the executable beside MacPoly.app and use the isolated home and offscreen settings below. Run once per lowercase name, optionally passing an existing output directory as a second argument for gallery snapshots. Collect the four runs in one log. Run `python3 Scripts/Iona/Foundation/check-starters.py native LOG`, then repeat with `mcp` and `scripts` in place of `native` and the path to the CLI in place of LOG. For the storage checks, link `Foundation/StarterRoundTrip.swift` with PolyStorage, PolyCore and PolyGeometry. Run it beside the app with an empty directory for its four saved projects.
 
+For the fitted portraits, run `bash Scripts/Iona/Ensemble/check.sh /absolute/path/to/Debug --customize`. This runs the offscreen panel and replays the [body and skin edits](../../docs/CHARACTER_STUDIO_MCP.md#customize-a-fitted-portrait) on disposable copies using MCP and Python. It requires a testable build and the private starter projects. To render the two camera views of each attached starter, use `--render` instead.
+
 ## Iona foundation
 
 Iona is a compatibility fixture. To resume an older project, open its saved `.macpoly` file and choose **File → Character Studio… → Scene portrait…**. A legacy kit can also create a copy through MCP or the CLI. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.

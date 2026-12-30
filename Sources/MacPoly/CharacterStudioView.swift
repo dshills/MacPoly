@@ -4575,10 +4575,14 @@ struct StudioScenePortraitView: View {
                         }
                     }
                 }.pickerStyle(.menu).accessibilityIdentifier("studio.profile.pages")
-            } else if portrait.initialSkin != nil || portrait.initialEyes != nil {
+            } else if portrait.initialSkin != nil || portrait.initialEyes != nil ||
+                        portrait.initialProportions != nil || portrait.initialComplexion != nil {
                 Picker("Portrait controls", selection: $portrait.page) {
                     Text("Sculpt").tag(StudioScenePortrait.Page.sculpt)
-                    if portrait.initialSkin != nil {
+                    if portrait.initialProportions != nil {
+                        Text("Body").tag(StudioScenePortrait.Page.body)
+                    }
+                    if portrait.initialSkin != nil || portrait.initialComplexion != nil {
                         Text("Skin").tag(StudioScenePortrait.Page.skin)
                     }
                     if portrait.initialEyes != nil {
@@ -4586,10 +4590,12 @@ struct StudioScenePortraitView: View {
                     }
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("studio.profile.pages")
             }
-            if portrait.page == .eyes, let eyes = portrait.view.eyes {
+            if portrait.page == .body, let proportions = portrait.view.proportions {
+                bodyControls(proportions)
+            } else if portrait.page == .eyes, let eyes = portrait.view.eyes {
                 eyeControls(eyes)
-            } else if portrait.page == .skin, let material = portrait.view.skin {
-                skinControls(material)
+            } else if portrait.page == .skin {
+                skinControls(portrait.view.skin)
             } else if portrait.page == .gaze, let eyes = portrait.gazeControl {
                 gazeControls(eyes)
             } else if portrait.page == .expression {
@@ -4673,33 +4679,77 @@ struct StudioScenePortraitView: View {
         }.disabled(portrait.comparing || portrait.loading || portrait.stale)
     }
 
-    private func skinControls(_ material: MaterialResource) -> some View {
+    private func signedSlider(_ title: String, _ id: String, _ value: Double,
+                              set: @escaping (Double) -> Void) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value, format: .number.precision(.fractionLength(2)))
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: { value }, set: set), in: -1...1, step: 0.025)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("studio.profile." + id)
+        }
+    }
+
+    private func bodyControls(_ body: PortraitProportions) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(material.name).font(.headline)
+                    Text("Proportions").font(.headline)
+                    Spacer()
+                    Button("Reset body") { portrait.resetProportions() }
+                        .disabled(body == portrait.initialProportions)
+                        .accessibilityIdentifier("studio.profile.body.reset")
+                }
+                signedSlider("Shoulders", "body.shoulders", body.shoulders) { portrait.setProportion(\.shoulders, $0) }
+                signedSlider("Chest", "body.chest", body.chest) { portrait.setProportion(\.chest, $0) }
+                signedSlider("Waist", "body.waist", body.waist) { portrait.setProportion(\.waist, $0) }
+                signedSlider("Hips", "body.hips", body.hips) { portrait.setProportion(\.hips, $0) }
+                Text("The clothes follow the body. Zero restores the original width at each region.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.trailing, 8)
+        }.disabled(portrait.comparing || portrait.loading || portrait.stale)
+    }
+
+    private func skinControls(_ material: MaterialResource?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(material?.name ?? "Complexion").font(.headline)
                     Spacer()
                     Button("Reset skin") { portrait.resetSkin() }
-                        .disabled(material == portrait.initialSkin)
+                        .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion)
                         .accessibilityIdentifier("studio.profile.skin.reset")
                 }
-                ForEach(StudioScenePortrait.SkinControl.allCases, id: \.self) { field in
-                    VStack(spacing: 4) {
-                        HStack {
-                            Text(field.rawValue)
-                            Spacer()
-                            Text(field.read(material), format: .number.precision(.fractionLength(2)))
-                                .monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        Slider(value: Binding(get: { field.read(portrait.view.skin ?? material) },
-                                              set: { portrait.setSkin(field, $0) }),
-                               in: field.range, step: 0.01)
-                            .accessibilityLabel(field.rawValue)
-                            .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
-                    }
+                if let complexion = portrait.view.complexion {
+                    signedSlider("Age", "skin.age", complexion.age) { portrait.setComplexion(\.age, $0) }
+                    signedSlider("Skin tone", "skin.skinTone", complexion.skinTone) { portrait.setComplexion(\.skinTone, $0) }
+                    Text("Move right to age the face or lighten the skin. Zero restores the starter setting.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let material {
+                    if portrait.initialComplexion != nil { Divider() }
+                    ForEach(StudioScenePortrait.SkinControl.allCases, id: \.self) { field in
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text(field.rawValue)
+                                Spacer()
+                                Text(field.read(material), format: .number.precision(.fractionLength(2)))
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(get: { field.read(portrait.view.skin ?? material) },
+                                                  set: { portrait.setSkin(field, $0) }),
+                                   in: field.range, step: 0.01)
+                                .accessibilityLabel(field.rawValue)
+                                .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
+                        }
+                    }
+                    Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }.padding(.trailing, 8)
         }.disabled(portrait.comparing || portrait.loading || portrait.stale)
     }

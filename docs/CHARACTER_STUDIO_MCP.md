@@ -34,6 +34,43 @@ with macpoly.script("Fit walking body", needs=["tools.run"]) as scene:
 
 On both hosts, optional `translation` places the feet in metres. To use a custom body, supply a complete `recipe` with `portrait`. Use a natural body at medium or high detail with the fitted outfit. The portrait supplies its own skin tone, hair, teeth and facial performance. An unsupported mesh, a locked portrait, an already bound character or a legacy Iona rig cannot be used as a new head. Omit `portrait` to keep the ordinary recipe insertion workflow.
 
+## Customize a fitted portrait
+
+After **Add body**, open **File → Character Studio… → Scene portrait…** on the fitted head. Adjust the build and complexion, compare the result and use **Apply to Scene**. The sliders are offsets from that character's starting appearance.
+
+Use `character_studio_inspect` with the body's `characterID`. Its `state.portraitID` identifies the visible head. Use `state.portrait` to see the available settings and current values. Each takes a number from −1 to 1. Positive values widen the named region, increase age or lighten skin. Zero resets one setting. Omitted settings stay as they were.
+
+For MCP, request a preview using the body ID.
+
+```json
+{"tool":"character_studio_review","settings":{"character":"<body UUID>","portrait":{"shoulders":0.25,"chest":-0.125,"waist":-0.375,"hips":0.25,"age":0.375,"skinTone":-0.125}}}
+```
+
+Compare `before.portrait` with `after.portrait`. After approval, pass the checkpoint to `character_studio_apply` with `accept` set to true. One undo restores the previous body and complexion. You may include `heightMeters` for a uniform resize of the rig and head. Without it, the character keeps its scale. Use separate calls for other edits.
+
+The body measurements describe the rest cage and joints. Use `state.portrait` to read the fitted offsets. Change linked weights through those settings so a shirt cannot move independently of its wearer. A new cut rebuilds these shapes for its own vertices. If you have sculpted the linked shapes or keyed their weights, restore them before changing the cut.
+
+The visible face has its own shape keys. Use `scene_inspect` with `match` set to the portrait ID for the names and ranges. For example, use `shape_key_set_weight` with `{"object":"<portrait UUID>","shapeKey":"Nose projection","weight":-0.25}`. This applies immediately as its own edit. The carrier's `state.face` and `state.shapeKeys` describe the carrier mesh.
+
+In a script opened on an assembled character, use the same settings with `tools.run` permission.
+
+```python
+import macpoly
+
+with macpoly.script("Customize portrait", needs=["tools.run"]) as scene:
+    studio = scene.tools
+    actor, = studio.character_studio_inspect()["characters"]
+    body = actor["characterID"]
+    state = studio.character_studio_inspect(character=body)["state"]
+    studio.shape_key_set_weight(object=state["portraitID"], shape_key="Nose projection", weight=-0.25)
+    studio.character_studio_edit(character=body, portrait={
+        "shoulders": 0.25, "chest": -0.125, "waist": -0.375, "hips": 0.25,
+        "age": 0.375, "skinTone": -0.125
+    })
+```
+
+[Replay the MCP and Python checks](../Scripts/Iona/Ensemble/customize.py) with a local CLI, a fitted `.macpoly` project and a fresh output directory. The replay checks a signed facial edit, refusal, undo, redo, a resized preview and a saved project after reopening.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

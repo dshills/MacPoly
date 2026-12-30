@@ -2424,7 +2424,7 @@ type CharacterStudioInspectTool struct {
 	Character *string `json:"character,omitempty"`
 }
 
-// CharacterStudioInspect: List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+// CharacterStudioInspect: List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing, clips and any fitted Head II portrait. Changes nothing.
 func (t Tools) CharacterStudioInspect(settings CharacterStudioInspectTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_inspect", settings)
 }
@@ -12482,6 +12482,22 @@ type CharacterStudioEditFace struct {
 	UpperLid *float64 `json:"upperLid,omitempty"`
 }
 
+// CharacterStudioEditPortrait is one part of CharacterStudioEditPortrait.
+type CharacterStudioEditPortrait struct {
+	// Relative age from younger to older.
+	Age *float64 `json:"age,omitempty"`
+	// Chest with fitted clothing.
+	Chest *float64 `json:"chest,omitempty"`
+	// Hips with fitted clothing.
+	Hips *float64 `json:"hips,omitempty"`
+	// Shoulder width with fitted clothing.
+	Shoulders *float64 `json:"shoulders,omitempty"`
+	// Relative skin tone from deeper to lighter.
+	SkinTone *float64 `json:"skinTone,omitempty"`
+	// Waist with fitted clothing.
+	Waist *float64 `json:"waist,omitempty"`
+}
+
 // CharacterStudioEditTool holds the settings of Tools.CharacterStudioEdit.
 type CharacterStudioEditTool struct {
 	// Body or armature name or UUID from character_studio_inspect.
@@ -12513,6 +12529,8 @@ type CharacterStudioEditTool struct {
 	LipGloss *float64 `json:"lipGloss,omitempty"`
 	// Fitted Iona lips. Relative pigment from -1 (pale) to 1 (rose). Zero restores the underlying color. Omit to preserve.
 	LipTint *float64 `json:"lipTint,omitempty"`
+	// Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
+	Portrait *CharacterStudioEditPortrait `json:"portrait,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces the four photo shapes.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
@@ -12521,7 +12539,7 @@ type CharacterStudioEditTool struct {
 	Weights map[string]any `json:"weights,omitempty"`
 }
 
-// CharacterStudioEdit: Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+// CharacterStudioEdit: Change a scene character's height, fitted portrait, face or morphs on the script's copy. Returns before and after measurements.
 func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_edit", settings)
 }

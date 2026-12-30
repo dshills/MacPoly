@@ -84,6 +84,12 @@ public extension DocumentSnapshot {
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
         var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment](), created = [(MaterialID, Bool)]()
         let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
+        // Once the linked shapes exist, even a neutral weight still owns a
+        // deformation field. Recut that field along with the garment mesh.
+        let portrait = try PortraitCut.active(in: self, wearer: wearer, data: data)
+        if let portrait {
+            for id in gone { try portrait.checkReplacement(of: id, with: nil, in: self) }
+        }
         if !gone.isEmpty { commands.append(.deleteObjects(objectIDs: gone, keepChildren: true)) }
         var names = Set(objects.values.filter { !gone.contains($0.id) }.map { $0.name.lowercased() })
         let pieces = pieces.sorted { $0.kind.layer < $1.kind.layer }
@@ -154,6 +160,15 @@ public extension DocumentSnapshot {
                 names.insert(name.lowercased())
                 // It hangs from the figure, so that it goes along when the figure is moved, copied or deleted.
                 commands.append(.addObject(object: SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, childOrder: objectOrder.count + order, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots))), mesh: mesh, meshName: name))
+            }
+            if let portrait {
+                if before != nil { try portrait.checkReplacement(of: id, with: mesh, in: self) }
+                let keys = portrait.shapes(on: mesh, owner: id)
+                let ordered = PortraitCut.Control.allCases.compactMap { keys[$0] }
+                if before?.kind.meshData?.shapeKeys.contains(where: { !portrait.owns($0, on: id) }) != true,
+                   ordered != (before?.kind.meshData?.shapeKeys ?? []) {
+                    commands.append(.setShapeKeys(objectID: id, keys: ordered, label: "Fit portrait clothing"))
+                }
             }
             let pulls = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), fit.pulls))
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
@@ -270,5 +285,192 @@ public extension DocumentSnapshot {
         }
         let set = DocumentCommand.setVertexGroups(objectID: id, groups: groups + [group])
         return known != nil ? [set] : [set, .addModifier(objectID: id, modifier: ModifierSpec(name: title, kind: .shape(.hide), reach: .init(.group(group.id))), index: 0)]
+    }
+}
+
+/// The shared, rest-space contract between the Studio sliders and a wardrobe
+/// refit. It has no persisted state besides the signed keys on each mesh.
+public struct PortraitCut: Sendable {
+    public enum Control: UInt8, CaseIterable, Sendable {
+        case shoulders = 1, chest, waist, hips
+
+        public var name: String {
+            switch self {
+            case .shoulders: "Portrait shoulders"
+            case .chest: "Portrait chest"
+            case .waist: "Portrait waist"
+            case .hips: "Portrait hips"
+            }
+        }
+
+        // As for Portrait age, derive IDs independently of display names and
+        // of the order in which the user first moves the sliders.
+        public func key(on owner: ObjectID) -> ShapeKeyID {
+            var bytes = owner.rawValue.uuid
+            bytes.0 ^= 0x73
+            bytes.1 ^= 0x6d
+            bytes.2 ^= rawValue
+            return ShapeKeyID(rawValue: UUID(uuid: bytes))
+        }
+    }
+
+    private let wearer: ObjectID
+    private let field: Field
+    private let weights: [Control: Double]
+    public var installed: Bool { !weights.isEmpty }
+
+    private static var mismatch: PolyCoreError {
+        .invalidOperation("Restore the matching portrait shapes on the body and its clothing.")
+    }
+
+    public init(in scene: DocumentSnapshot, wearer: ObjectID) throws {
+        guard let object = scene.objects[wearer], let form = object.figure, form.problem == nil,
+              let data = object.kind.meshData else { throw Self.mismatch }
+        self.wearer = wearer
+        field = Field(form)
+        let garments = scene.garments(on: wearer)
+        guard !scene.objects.values.contains(where: {
+            $0.parentID == wearer && $0.garment != nil && !garments.contains($0.id)
+        }) else {
+            throw PolyCoreError.invalidOperation("Rebind the clothing to this portrait's skeleton before editing its proportions.")
+        }
+        var saved = [Control: Double]()
+        for control in Control.allCases {
+            let id = control.key(on: wearer)
+            if let key = data.shapeKeys.first(where: { $0.id == id }) {
+                guard key.range == -1...1, key.range.contains(key.weight) else { throw Self.mismatch }
+                saved[control] = key.weight
+            }
+        }
+        guard saved.isEmpty || saved.count == Control.allCases.count else { throw Self.mismatch }
+        weights = saved
+    }
+
+    fileprivate static func active(in scene: DocumentSnapshot, wearer: ObjectID, data: MeshObjectData) throws -> Self? {
+        guard data.shapeKeys.contains(where: { key in Control.allCases.contains { $0.key(on: wearer) == key.id } }) else {
+            // A duplicated rig may have retained display names but lost the link.
+            // Do not recut its clothes as though these were ordinary unbound keys.
+            if data.vertexGroups.contains(where: { $0.name == "Portrait neckline" }) {
+                let ids = [wearer] + scene.garments(on: wearer)
+                if ids.contains(where: { id in
+                    scene.objects[id]?.kind.meshData?.shapeKeys.contains { key in
+                        Control.allCases.contains { $0.name == key.name || $0.key(on: id) == key.id }
+                    } == true
+                }) { throw mismatch }
+            }
+            return nil
+        }
+        if scene.effectiveLocked(objectID: wearer) { throw PolyCoreError.objectLocked(wearer) }
+        let cut = try Self(in: scene, wearer: wearer)
+        _ = try cut.checkedShapes(on: wearer, in: scene)
+        return cut
+    }
+
+    fileprivate func owns(_ key: ShapeKey, on owner: ObjectID) -> Bool {
+        Control.allCases.contains { $0.key(on: owner) == key.id }
+    }
+
+    fileprivate func shapes(on mesh: MeshHandle, owner: ObjectID) -> [Control: ShapeKey] {
+        var keys = [Control: ShapeKey]()
+        for (control, offsets) in field.offsets(on: mesh) {
+            keys[control] = ShapeKey(id: control.key(on: owner), name: control.name, weight: weights[control] ?? 0,
+                                     vertexDeltas: offsets, range: -1...1)
+        }
+        return keys
+    }
+
+    /// Only alter keys that still match their complete original fit. Independent
+    /// corrective animation can coexist, but must never be silently retargeted.
+    public func checkedShapes(on owner: ObjectID, in scene: DocumentSnapshot) throws -> [Control: ShapeKey] {
+        guard let object = scene.objects[owner], let data = object.kind.meshData,
+              let mesh = scene.meshes[data.meshID],
+              owner == wearer || (object.parentID == wearer && object.transform == .identity) else {
+            throw PolyCoreError.invalidOperation("Restore the garment to the body's rest space before reshaping it.")
+        }
+        let keys = shapes(on: mesh, owner: owner)
+        let linked = data.shapeKeys.filter { owns($0, on: owner) }
+        guard linked.count == (installed ? keys.count : 0),
+              !data.shapeKeys.contains(where: { key in
+                  Control.allCases.contains { $0.name == key.name && $0.key(on: owner) != key.id }
+              }) else { throw Self.mismatch }
+        guard !keys.isEmpty || owner == wearer else { return [:] }
+        guard scene.geometrySources[data.meshID] == nil, data.geometryGraph == nil,
+              !data.shapeKeys.contains(where: \.isSolo), owner != wearer || keys.count == Control.allCases.count else {
+            throw PolyCoreError.invalidOperation("Use a fitted Studio mesh with no solo shape keys.")
+        }
+        for key in keys.values {
+            let id = key.id
+            let target = AnimatedPath(owner.rawValue, .shapeWeight, element: id.rawValue)
+            guard !scene.clips.values.contains(where: { $0.tracks.contains { $0.target == .shapeKeyWeight(owner, id) } }),
+                  scene.propertyAnimation?.curves.contains(where: { $0.target == target }) != true,
+                  scene.propertyAnimation?.drivers.contains(where: { $0.target == target }) != true,
+                  !data.faceControls.contains(where: { $0.links.contains { $0.shapeKeyID == id } }),
+                  data.blinking?.keys.contains(id) != true,
+                  !scene.skeletons.values.contains(where: { $0.rigAuthoring?.correctives.contains { $0.shapeKeyID == id } == true }) else {
+                throw PolyCoreError.invalidOperation("Disconnect animation or drivers on “\(key.name)” before adjusting proportions.")
+            }
+            if installed && !linked.contains(key) {
+                throw PolyCoreError.invalidOperation("“\(key.name)” on “\(object.name)” has changed. Restore its original fit first.")
+            }
+        }
+        try (data.shapeKeys + (installed ? [] : Array(keys.values))).validateShapeKeys()
+        return keys
+    }
+
+    fileprivate func checkReplacement(of id: ObjectID, with mesh: MeshHandle?, in scene: DocumentSnapshot) throws {
+        if scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+        guard let data = scene.objects[id]?.kind.meshData, let old = scene.meshes[data.meshID],
+              scene.meshInstanceCount(meshID: data.meshID) == 1 else { throw Self.mismatch }
+        _ = try checkedShapes(on: id, in: scene)
+        if data.shapeKeys.contains(where: { !owns($0, on: id) }), mesh?.contentHashHex != old.contentHashHex {
+            throw PolyCoreError.invalidOperation("Keep the current cut or save a copy before changing clothing with custom shape keys.")
+        }
+    }
+
+    /// The shirt and the body share the same T-pose coordinates, but have
+    /// different vertices and weights. A continuous field moves coincident
+    /// points by exactly the same amount, before either surface is skinned.
+    private struct Field: Sendable {
+        typealias Point = SIMD3<Double>
+        let height, hips, trunk, half: Double
+
+        init(_ form: FigureShape) {
+            height = form.height
+            hips = height * form.legs
+            trunk = height * (1 - form.head - 0.022) - hips
+            half = min(height * 0.112 * form.width, trunk * 0.62)
+        }
+
+        private func smooth(_ a: Double, _ b: Double, _ x: Double) -> Double {
+            let t = min(1, max(0, (x - a) / (b - a)))
+            return t * t * (3 - 2 * t)
+        }
+
+        func offsets(on mesh: MeshHandle) -> [Control: [UInt64: Point]] {
+            var result = [Control: [UInt64: Point]]()
+            for vertex in mesh.vertices {
+                let p = Point(pgVec3d: vertex.position)
+                let t = (p.y - hips) / trunk
+                let side = abs(p.x) / half
+                guard t > -0.44, t < 1.06, side < 2.55 else { continue }
+                let torso = smooth(1.72, 1.02, side)
+                let chest = smooth(0.32, 0.67, t) * smooth(0.96, 0.70, t) * torso
+                let waist = smooth(0.02, 0.33, t) * smooth(0.65, 0.33, t) * torso
+                let pelvis = smooth(-0.44, -0.04, t) * smooth(0.31, 0.03, t) * torso
+                // Let the deltoid and upper sleeve travel together. Fade out
+                // toward the elbow and leave the collar and neck rings still.
+                let span = smooth(0.56, 1.12, side) * smooth(2.55, 1.24, side)
+                let shoulder = span * smooth(0.60, 0.80, t) * smooth(1.06, 0.92, t)
+                    * (1 - smooth(0.91, 0.98, t) * smooth(0.086, 0.066, abs(p.x) / height))
+                if shoulder > 0 {
+                    let shift = half * 0.125 * shoulder
+                    result[.shoulders, default: [:]][vertex.id] = [p.x < 0 ? -shift : shift, 0, p.z * 0.06 * shoulder]
+                }
+                if chest > 0 { result[.chest, default: [:]][vertex.id] = [p.x * 0.105 * chest, 0, p.z * 0.16 * chest] }
+                if waist > 0 { result[.waist, default: [:]][vertex.id] = [p.x * 0.155 * waist, 0, p.z * 0.13 * waist] }
+                if pelvis > 0 { result[.hips, default: [:]][vertex.id] = [p.x * 0.12 * pelvis, 0, p.z * 0.105 * pelvis] }
+            }
+            return result
+        }
     }
 }
