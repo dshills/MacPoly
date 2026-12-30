@@ -60,6 +60,36 @@ generation script has Mira-specific indices, proportions and artist choices.
 The scene is a portrait bust. It cannot yet use the Head II body binding
 or photo solver, and it is not a gallery preset.
 
+## Mira’s eye and lash studies
+
+Use the **archived Studio 57 folder** for this replay. It contains
+`Projects/Mira.macpoly`, `CREDIT.md` and `Infinite-Scan_License.txt`.
+The two passes check the exact input document hashes. A new run of the
+original builder can create different shape and animation IDs.
+
+```sh
+study=Scripts/Iona/HeadStudy/Recognition
+PRODUCTS="$RELEASE_PRODUCTS" bash "$study/refine.sh" "$STUDIO_57" "$FRESH_OUTPUT"
+bash "$study/check.sh" "$DEBUG_PRODUCTS" "$FRESH_OUTPUT/Mira.macpoly"
+```
+
+- **Eyes.macpoly** adds synchronized gaze, iris and sclera maps, adjusted
+  optical materials and lid contact. The fixation check samples both eyes
+  at every frame and half frame.
+- **Mira.macpoly** adds the upper lash roll on closure, individual guide
+  thicknesses and localized skin color and normal detail. The guide check
+  verifies 444 roots at 143 times, including the blink at frame 12.
+- In the scene editor, select **Upper lashes** or **Lower lashes** and use
+  **Hair and Fur → Thickness**. The MCP equivalent is `mesh_groom` with
+  `action="stroke"`, `brush="radius"` and `invert=true` to thin the hairs.
+  [The Python example](Lashes/feather.py) applies a stroke on the upper
+  guides and checks that the lower guides stay unchanged. Run it with
+  `macpoly script run` on a copy with `--allow tools.run`.
+- Use **Detail** or **Grazing** to inspect individual hairs. The skin maps
+  belong to **Head-4096**. The project carries the changes as ordinary
+  scene assets. Only the original eight independent facial controls appear
+  in the Studio portrait panel.
+
 ## Attribution
 
 “Infinite, 3D Head Scan” by Lee Perry-Smith, © I-R Entertainment Ltd., via
