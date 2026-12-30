@@ -143,7 +143,7 @@ public extension PathTraceTilePlan {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             var hash = SHA256()
-            let key = ["MacPoly.tiles.v2", PolyCoreModule.version, engine,
+            let key = ["MacPoly.tiles.v3", PolyCoreModule.version, engine,
                        sourceIdentity ?? packet.packetIdentity.uuidString,
                        String(packet.evaluatedTick), packet.clipID?.uuidString ?? ""]
             hash.update(data: try encoder.encode(key))
@@ -152,6 +152,15 @@ public extension PathTraceTilePlan {
             }
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
+            // Source IDs may be stable across sky edits. Include the evaluated world
+            // and the actual image behind its slot, even for a hidden background
+            // (it can still light the scene). v3 also retires pre-clip-plane tiles.
+            hash.update(data: try encoder.encode(packet.environment))
+            if let id = packet.environment.hdriImageID {
+                let image = packet.images[id]
+                hash.update(data: try encoder.encode([image?.sha256, image?.format.rawValue]))
+                hash.update(data: try encoder.encode(image?.isMissingOrCorrupt))
+            }
             for id in packet.materials.keys.sorted() {
                 guard let material = packet.materials[id] else { continue }
                 // The document fingerprint omits some surface properties, including

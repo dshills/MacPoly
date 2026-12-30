@@ -1171,7 +1171,7 @@ extension MCPToolRegistry {
         }
         details["after"] = after
         let command = DocumentCommand.batch(commands: commands, label: "Style portrait hair")
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: figure.body.id,
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: figure.body.id,
                                   command: command, lockChecks: locks)
         return Proposal(review: review, details: details)
     }
@@ -1199,7 +1199,7 @@ extension MCPToolRegistry {
               changed.portraitID == head, preview.shownClip?.id == made.clip.id else {
             throw Self.refused("The reviewed take must remain active on this fitted portrait.")
         }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: figure.body.id,
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: figure.body.id,
                                   command: made.command, lockChecks: [head])
         return Proposal(review: review, details: [
             "before": try figure.state(in: scene), "after": try changed.state(in: preview),
@@ -1379,7 +1379,7 @@ extension MCPToolRegistry {
         }
         guard before != after || (photoFit != nil && preview.objects[id] != scene.objects[id]) else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id,
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: id,
                                   command: .batch(commands: commands, label: label), lockChecks: lockChecks)
         return Proposal(review: review, details: ["before": before, "after": after])
     }
@@ -1415,7 +1415,7 @@ extension MCPToolRegistry {
         }
         guard let body = made.scene.objects[made.bodyID], let figure = StudioFigure(body, in: made.scene),
               !made.scene.effectiveLocked(objectID: body.id) else { throw Self.refused("Cannot insert an editable figure here.") }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: body.id,
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: body.id,
                                   command: made.command, lockChecks: portrait == nil ? [] : scene.objectOrder)
         var details: [String: JSONValue] = [
             "character": .string(body.name), "skeletonID": .string(made.skeletonID.uuidString),
@@ -1462,7 +1462,7 @@ extension MCPToolRegistry {
         let after = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
         guard let id = after.renderSettings.activeClipID, scene.clips[id] == nil, let take = after.clips[id],
               after.clips[clip.id] == clip else { throw Self.refused("Could not verify a separate baked take.") }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: carrier,
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: carrier,
                                   command: command, lockChecks: bound)
         return Proposal(review: review, details: [
             "skeletonID": .string(rig.id.uuidString), "skeleton": .string(rig.name),
@@ -1537,7 +1537,7 @@ extension MCPToolRegistry {
         for id in review.lockChecks + [review.character].compactMap({ $0 }) where scene.effectiveLocked(objectID: id) {
             throw PolyCoreError.objectLocked(id)
         }
-        guard SceneMark(scene) == review.mark, scene.semanticHash() == review.hash else {
+        guard SceneMark(scene) == review.mark, scene.comparisonHash() == review.hash else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The project changed after review. Inspect and review again. Nothing was applied.")
         }
         try Task.checkCancellation()
@@ -1545,7 +1545,7 @@ extension MCPToolRegistry {
         return .json(.object([
             "applied": .bool(true), "characterID": review.character.map { .string($0.uuidString) } ?? .null,
             "documentID": .string(done.documentID.uuidString), "revision": .int(Int64(clamping: done.revision)),
-            "semanticHash": .string(done.semanticHash()), "previousHash": .string(review.hash),
+            "semanticHash": .string(done.comparisonHash()), "previousHash": .string(review.hash),
             "undoLabel": .string(review.command.undoLabel),
             "next": .string("Inspect or capture the result. If this is still the last edit, scene_undo takes it back in one step.")
         ]))

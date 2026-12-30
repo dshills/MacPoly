@@ -5284,7 +5284,7 @@ internal struct MCPToolRegistry: Sendable {
             "name": .string(snapshot.name),
             "documentID": .string(snapshot.documentID.uuidString),
             "objectCount": .int(Int64(snapshot.objects.count)),
-            "semanticHash": .string(snapshot.semanticHash())
+            "semanticHash": .string(snapshot.comparisonHash())
         ]))
     }
 
@@ -5302,7 +5302,7 @@ internal struct MCPToolRegistry: Sendable {
             "objectCount": .int(Int64(current.objects.count)),
             "wasMigrated": .bool(loaded.wasMigrated),
             "requiresRepair": .bool(loaded.requiresRepair),
-            "semanticHash": .string(current.semanticHash()),
+            "semanticHash": .string(current.comparisonHash()),
             "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
         ].merging(url.isInsideAnApp ? ["note": .string("This example is part of MacPoly. To keep changes, give scene_save a path of your own.")] : [:]) { a, _ in a }))
     }
@@ -5533,7 +5533,7 @@ internal struct MCPToolRegistry: Sendable {
             "generation": .int(Int64(snapshot.generation)),
             "fileURL": fileURL.map { .string($0.path) } ?? .null,
             "displayUnit": .string(snapshot.displayUnit.rawValue),
-            "semanticHash": .string(snapshot.semanticHash()),
+            "semanticHash": .string(snapshot.comparisonHash()),
             "counts": .object([
                 "objects": .int(Int64(snapshot.objects.count)),
                 "meshes": .int(Int64(snapshot.meshes.count)),
@@ -5632,7 +5632,7 @@ internal struct MCPToolRegistry: Sendable {
             "isValid": .bool(errorCount == 0 && !packet.hasBlockingErrors),
             "errorCount": .int(Int64(errorCount)),
             "warningCount": .int(Int64(warningCount)),
-            "semanticHash": .string(snapshot.semanticHash()),
+            "semanticHash": .string(snapshot.comparisonHash()),
             "diagnostics": .array(diagnostics.map(JSONValue.from))
         ])
     }
@@ -5643,7 +5643,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneDiff(_ args: [String: JSONValue]) async -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let currentHash = snapshot.semanticHash()
+        let currentHash = snapshot.comparisonHash()
         let baselineHash = args["baselineHash"]?.stringValue
 
         let currentNames = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.name }
@@ -5703,7 +5703,7 @@ internal struct MCPToolRegistry: Sendable {
             "takenBack": .array(before.suffix(count).reversed().map { .string($0) }),
             "stepsBefore": .array(before.dropLast(count).suffix(5).reversed().map { .string($0) }),
             "revision": .int(Int64(snapshot.revision)),
-            "semanticHash": .string(snapshot.semanticHash()),
+            "semanticHash": .string(snapshot.comparisonHash()),
             "history": historySummaryJSON(summary)
         ]))
     }
@@ -5713,7 +5713,7 @@ internal struct MCPToolRegistry: Sendable {
         let summary = await host.readHistorySummary()
         return .json(.object([
             "revision": .int(Int64(snapshot.revision)),
-            "semanticHash": .string(snapshot.semanticHash()),
+            "semanticHash": .string(snapshot.comparisonHash()),
             "history": historySummaryJSON(summary)
         ]))
     }
