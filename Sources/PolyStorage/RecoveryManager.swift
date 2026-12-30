@@ -1183,7 +1183,34 @@ private enum RecoveryIO {
 /// The on-disk document and its library and object identities remain unchanged.
 public struct RecoverySession: Sendable {
     public let id = DocumentID()
+    private var lastRequestedRevision: UInt64?
+    private var hasRequestedCheckpoint = false
+
     public init() {}
+
+    /// Coalesce timer and lifecycle requests only within a single edit history.
+    public mutating func requestCheckpoint(_ scene: DocumentSnapshot) -> DocumentSnapshot? {
+        guard lastRequestedRevision != scene.revision else { return nil }
+        lastRequestedRevision = scene.revision
+        hasRequestedCheckpoint = true
+        return checkpoint(scene)
+    }
+
+    /// A clean save can cancel a pending checkpoint or retry. Undo must be able
+    /// to request that same revision again. A stale save leaves protection intact.
+    public mutating func recordSave(writtenRevision: UInt64, currentRevision: UInt64) -> Bool {
+        guard writtenRevision == currentRevision else { return false }
+        lastRequestedRevision = nil
+        return true
+    }
+
+    /// A replacement history can reuse revision numbers. Return a previous key
+    /// only if it could have pending or persisted recovery data.
+    public mutating func beginNewHistory() -> DocumentID? {
+        let previous = hasRequestedCheckpoint ? id : nil
+        self = RecoverySession()
+        return previous
+    }
 
     public func checkpoint(_ scene: DocumentSnapshot) -> DocumentSnapshot {
         var copy = scene

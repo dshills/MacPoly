@@ -46,7 +46,7 @@ public final class MacPolyDocument: NSDocument {
     public private(set) var editorState: DocumentEditorState
     public private(set) var saveState: DocumentSaveState
     private var recoveryTimer: Timer?
-    private var lastCheckpointedRevision: UInt64?
+    private var recoveryOperation: Task<Void, Never>?
     fileprivate var recoverySession = RecoverySession()
     private var closed = false
     private var saveDestination: URL?
@@ -177,6 +177,8 @@ public final class MacPolyDocument: NSDocument {
                     self.editorState.resume(view)
                 } else { self.editorState.adoptOpeningView() }
             }
+            // Only a successful reload supersedes the previous edit history.
+            self.beginRecoveryHistory(retirePrevious: true)
             self.replaceEditorState(
                 // Characters imported before 2026-12-25 left their skeleton behind when they were moved.
                 with: loadResult.snapshot.carryingFigures(),
@@ -198,6 +200,7 @@ public final class MacPolyDocument: NSDocument {
     // MARK: - Durable Atomic Writing (DOC-03)
 
     private struct WriteSnapshotPayload: Sendable {
+        let recoverySessionID: DocumentID
         let hadPreview: Bool
         let committed: DocumentSnapshot
         let source: URL?
@@ -229,6 +232,7 @@ public final class MacPolyDocument: NSDocument {
                 : self.saveState.lastSavedGeneration
             let expId: FileIdentity? = (isSaveCopy || isSaveAs) ? nil : self.saveState.lastSavedFileIdentity
             return WriteSnapshotPayload(
+                recoverySessionID: self.recoverySession.id,
                 hadPreview: self.editorState.hasActivePreview,
                 committed: committed,
                 source: self.fileURL ?? committed.packageURL,
@@ -261,12 +265,14 @@ public final class MacPolyDocument: NSDocument {
         do {
             let result = try writer.write(snapshot: payload.committed, to: url, options: options)
             try runOnMainActorSync {
+                // A replacement history can have the same revision as this outstanding save.
+                guard self.recoverySession.id == payload.recoverySessionID else { return }
                 if !isSaveCopy {
                     self.saveState.recordSaveCompletion(result)
                     self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: payload.destination)
                     self.editorState.wasMigratedFromVersion = nil
                     self.recordSaveForRecovery(result)
-                    self.updateChangeCount(.changeCleared)
+                    if !self.saveState.isDirty { self.updateChangeCount(.changeCleared) }
                     self.syncWindowDirtyState()
                 }
                 if payload.hadPreview {
@@ -515,48 +521,62 @@ public final class MacPolyDocument: NSDocument {
     public override func close() {
         LastViews.remember(self)
         editorState.closeEvaluation()
-        recoveryTimer?.invalidate()
-        recoveryTimer = nil
-
         if !closed {
             closed = true
-            let docID = recoverySession.id
-            let manager = AppRecoveryCoordinator.shared.manager
-            Task {
-                try? await manager.retireCheckpoints(for: docID)
-            }
+            beginRecoveryHistory(retirePrevious: true)
         }
         super.close()
     }
 
     // MARK: - Recovery Checkpointing (DOC-04)
 
-    public func triggerImmediateRecoveryCheckpointIfDirty() {
-        guard !closed, editorState.isDirty else { return }
-        let snap = recoverySession.checkpoint(editorState.committedSnapshot)
-        guard lastCheckpointedRevision != snap.revision else { return }
-        lastCheckpointedRevision = snap.revision
-        let isUntitled = (fileURL == nil)
+    /// Submit checkpoints, saves and retirement in editor order. The recovery
+    /// actor still coalesces writes and performs the actual disk I/O separately.
+    private func submitRecovery(_ operation: @escaping @Sendable (RecoveryManager) async -> Void) {
         let manager = AppRecoveryCoordinator.shared.manager
-        Task {
+        let previous = recoveryOperation
+        recoveryOperation = Task {
+            await previous?.value
+            await operation(manager)
+        }
+    }
+
+    private func beginRecoveryHistory(retirePrevious: Bool) {
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+        let previous = recoverySession.beginNewHistory()
+        if retirePrevious, let previous {
+            submitRecovery { manager in try? await manager.retireCheckpoints(for: previous) }
+        }
+    }
+
+    public func triggerImmediateRecoveryCheckpointIfDirty() {
+        guard !closed, editorState.isDirty,
+              let snap = recoverySession.requestCheckpoint(editorState.committedSnapshot) else { return }
+        let isUntitled = (fileURL == nil)
+        submitRecovery { manager in
             await manager.scheduleCheckpoint(for: snap, isUntitled: isUntitled)
         }
     }
 
     private func recordSaveForRecovery(_ result: PackageWriteResult) {
         let id = recoverySession.id
-        let current = editorState.committedSnapshot.revision == result.writtenRevision
-        let manager = AppRecoveryCoordinator.shared.manager
-        Task { await manager.recordSave(of: id, revision: result.writtenRevision, isCurrentRevision: current) }
+        let written = result.writtenRevision
+        let current = recoverySession.recordSave(writtenRevision: written, currentRevision: editorState.committedSnapshot.revision)
+        submitRecovery { manager in
+            await manager.recordSave(of: id, revision: written, isCurrentRevision: current)
+        }
     }
 
     private func scheduleRecoveryCheckpointSoon() {
-        guard recoveryTimer == nil else { return }
+        guard !closed, recoveryTimer == nil else { return }
+        let sessionID = recoverySession.id
         // Schedule within 30s of the first unprotected commit (using 10s so it's reliably well inside 30s).
         recoveryTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.recoveryTimer = nil
-                self?.triggerImmediateRecoveryCheckpointIfDirty()
+                guard let self, self.recoverySession.id == sessionID else { return }
+                self.recoveryTimer = nil
+                self.triggerImmediateRecoveryCheckpointIfDirty()
             }
         }
     }
@@ -618,13 +638,7 @@ public final class MacPolyDocument: NSDocument {
     ) {
         // This cannot be undone, so leave unsaved work where recovery can find it.
         triggerImmediateRecoveryCheckpointIfDirty()
-        let previous = recoverySession
-        if !editorState.isDirty {
-            let manager = AppRecoveryCoordinator.shared.manager
-            Task { try? await manager.retireCheckpoints(for: previous.id) }
-        }
-        recoverySession = RecoverySession()
-        lastCheckpointedRevision = nil
+        beginRecoveryHistory(retirePrevious: !editorState.isDirty)
         undoManager?.removeAllActions()
         replaceEditorState(
             with: snapshot,
