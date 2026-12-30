@@ -173,3 +173,23 @@ Run the following from the repository root with a testable Debug build and an or
 ```sh
 bash Scripts/Iona/HeadStudy/check-light.sh "$debugProducts" "$portrait"
 ```
+
+## Brow and lid fit for the private gallery
+
+This offline pass rebuilds the existing four pairs of **Projects** and **Walk** documents. Supply the unchanged Studio-41 directory before the skin lighting pass. It contains the original front references and the two sets of packages. The builder refits the orbital region and applies the existing Relight skin operation last. A current local build with PolyEvaluation, PolyCore, PolyGeometry, PolyStorage, PolyMetal and PolyAutomation is required. Use a Python environment with NumPy, SciPy and OpenCV. From the checkout root run
+
+```sh
+PRODUCTS="$debugProducts" PYTHON=python3 bash Scripts/Iona/HeadStudy/ExpressionFrame/run.sh "$source41" "$newDirectory"
+```
+
+The source manifest and reference digests pin the chart and vertex layout. The script refuses an existing destination. It uses CPU Vision eye and eyebrow points, the visible boundary of each modeled eye, and local contrast against the forehead. The two eyes and outer brow tips can vary independently. The skin patch bridges the lower lid and cheek while carrying the tear line and optical surfaces through the eye adjustment. The brow fit follows 560 existing strands per head, including those sharing the lash material. The builder rounds changed offsets to a micrometre and softens the shadow and brow pigment in the fitted face chart. It leaves scalp guides, normal maps, shape IDs, cameras, lights, animation and the blink driver intact.
+
+Select **Head II** and open **File → Character Studio → Scene portrait → Sculpt → Eyes**. Adjust **Brow finesse**, **Eye • rest** or **Lower lid roll**, then choose **Apply to Scene**. For the same weight through MCP use `shape_key_set_weight` with `{"object":"Head II","shapeKey":"Brow finesse","weight":0.65}`. In a Python script with the `tools.run` permission use
+
+```python
+scene.tools.shape_key_set_weight(object="Head II", shape_key="Brow finesse", weight=0.65)
+```
+
+These controls adjust the fitted shapes. Zeroing them does not recover a previous build. **Skin → Relight skin** switches between the new fitted chart and its relit variant. Retain the input projects for a full comparison. The generator does not replace any installed starter kit or add a general photo import option.
+
+Each build checks undo, redo, package readback and restoration of both light states. After reopening, it samples the original take at half-frame intervals in local head coordinates. It checks iris and cap clearance over the sclera, full blink coverage, and strand centers entering the forehead. These are sampled surface checks. They do not guarantee collision-free geometry at arbitrary slider combinations.
