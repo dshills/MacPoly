@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Last Train • Rain Check</title>
+<style>
+*{box-sizing:border-box}
+:root{background:#07090b;color:#e8ebed;font:14px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+body{height:100vh;height:100dvh;margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;user-select:none}
+header,footer,nav,.cluster{display:flex;align-items:center;gap:1rem}
+header,footer{padding:14px max(22px,env(safe-area-inset-left));background:#0d1013;justify-content:space-between}
+header{border-bottom:1px solid #25292b}
+footer{border-top:1px solid #25292b;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+h1{letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;font-size:14px;margin:0;font-weight:660}
+h1:before{content:"";display:inline-block;border:2px solid #ff6346;box-shadow:0 0 10px #e8594638;width:12px;height:12px;border-radius:50%;margin-right:12px;vertical-align:-2px}
+small,output{color:#aeb8c1;font-size:12px}
+time{color:#f59b62;font:12px ui-monospace,monospace;letter-spacing:.08em}
+nav,.cluster{gap:5px}
+button,a{color:#c2c9ce;background:none;border:1px solid transparent;font:inherit;font-size:13px;cursor:pointer;padding:9px 14px;border-radius:6px;min-height:36px;white-space:nowrap;text-decoration:none}
+button:hover,a:hover{color:white;background:#242a2f}
+button[aria-pressed=true]{background:#252d32;color:white;border-color:#384349}
+button:focus-visible,a:focus-visible,main:focus-visible{outline:2px solid #78d6df;outline-offset:-2px}
+main{position:relative;overflow:hidden;touch-action:none;cursor:grab;outline:none;background:#060809}
+main:active{cursor:grabbing}
+#plane,#plane img{position:absolute;top:0;left:0;transform-origin:left top;pointer-events:none;max-width:none}
+#plane{overflow:hidden}
+#plane img{display:block}
+#plane .lens{display:none}
+#readout{width:62px;text-align:center;font:13px ui-monospace,monospace;color:#f1f1f1}
+#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#090e12d9;color:#dce6ee;pointer-events:none;white-space:nowrap;border-radius:7px;padding:10px 16px;font-size:12px}
+#in,#out{font-size:21px;padding:2px 10px}
+#open{border-color:#3b434a}
+@media(max-width:860px){header{flex-wrap:wrap;gap:10px;padding:12px}nav{order:3;flex:1 0 100%}nav button{flex:1;padding:8px 4px}footer{padding:10px 9px max(10px,env(safe-area-inset-bottom))}footer small{display:none}header small{display:none}h1{font-size:13px}#hint{font-size:11px;padding:9px}#open{padding:9px}#readout{width:51px}button{font-size:12px}footer .cluster{gap:1px}footer button{padding:8px 7px}#open{font-size:12px}}
+@media(max-width:355px){footer #pixels{display:none}#open{padding:7px}}
+</style>
+<header>
+<div class="cluster"><h1>Last Train · Rain Check</h1> <small>黒瀬駅 南口</small></div>
+<nav aria-label="Cameras">
+<button data-scene="Midnight" aria-pressed="true">Street</button>
+<button data-scene="Arcade">Wide</button>
+<button data-scene="Umbrella">Rain</button>
+<button data-scene="Supper">Bar</button>
+<button data-scene="Priya">Portrait</button>
+</nav>
+<time>00:17 JST</time>
+</header>
+<main id="view" tabindex="0" aria-label="Last Train. Drag to pan. Scroll, pinch or double-click to zoom. Press 1 through 4 to change views, or 0 to reset.">
+<div id="plane"><img id="back" alt="Kurose station on a rainy night"><img id="Umbrella" class="lens" alt=""><img id="Supper" class="lens" alt=""><canvas id="patchUmbrella"></canvas><canvas id="patchSupper"></canvas></div>
+<div id="hint">Scroll or pinch to zoom · Drag to pan</div>
+</main>
+<footer>
+<div class="cluster"><button id="out" aria-label="Zoom out">−</button><output id="readout">1×</output><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="pixels" title="Show one image pixel per display pixel">1:1</button></div>
+<small id="caption"></small><a href="Midnight.png" id="open" target="_blank" rel="noopener">Open PNG ↗</a>
+</footer>
+<script>
+'use strict'
+const $=s=>document.querySelector(s), buttons=Array.from(document.querySelectorAll('nav button'))
+const view=$('#view'),plane=$('#plane'),back=$('#back'),hint=$('#hint')
+const camera={
+  Priya:[1280,1600,83],
+  Midnight:[3200,4000,25.1,-.231,2.655,-6.5],
+  Arcade:[2304,1440,27.2,-.31,1.758,-6.62],
+  Umbrella:[1600,2000,131,-.156,1.094,-2.734],
+  Supper:[1920,1200,78,-3.029,1.243,.075]
+}
+const eye=[.507,1.261,6.3],detail=['Umbrella','Supper']
+const unit=v=>v.map(x=>x/Math.hypot(...v)),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0)
+function axes(c){
+ const f=unit(c.slice(3).map((x,i)=>x-eye[i])),r=unit([-f[2],0,f[0]])
+ return [r,[f[1]*r[2],f[2]*r[0]-f[0]*r[2],-f[1]*r[0]],f]
+}
+// Project rays between lenses that share a single camera centre. No resampled image is saved.
+function lensMatrix(base,close){
+ const a=axes(base),b=axes(close),fb=base[0]*base[2]/36,fc=close[0]*close[2]/36
+ function point(x,y){
+   const ray=b[2].map((v,i)=>v+(x-close[0]/2)*b[0][i]/fc+(y-close[1]/2)*b[1][i]/fc)
+   const depth=dot(ray,a[2])
+   return [depth*base[0]/2+fb*dot(ray,a[0]),depth*base[1]/2+fb*dot(ray,a[1]),0,depth]
+ }
+ const origin=point(0,0),col=(x,y)=>point(x,y).map((v,i)=>v-origin[i])
+ return [...col(1,0),...col(0,1),0,0,1,0,...origin]
+}
+// A canvas patch grid also works in WebKit previews that flatten CSS perspective.
+function projectDetail(base,img){
+ const layer=$('#patch'+img.id), w=img.width,h=img.height
+ const M=lensMatrix(base,camera[img.id])
+ function point(x,y){
+   const z=M[3]*x+M[7]*y+M[15]
+   return [(M[0]*x+M[4]*y+M[12])/z,(M[1]*x+M[5]*y+M[13])/z]
+ }
+ const corners=[point(0,0),point(w,0),point(w,h),point(0,h)]
+ const l=Math.floor(Math.min(...corners.map(p=>p[0]))), t=Math.floor(Math.min(...corners.map(p=>p[1])))
+ const r=Math.ceil(Math.max(...corners.map(p=>p[0]))), b=Math.ceil(Math.max(...corners.map(p=>p[1])))
+ const density=Math.min(2800/(r-l),2550/(b-t),w/(r-l)*1.24)
+ layer.width=Math.ceil((r-l)*density);layer.height=Math.ceil((b-t)*density)
+ Object.assign(layer.style,{position:'absolute',left:l+'px',top:t+'px',width:layer.width/density+'px',height:layer.height/density+'px',pointerEvents:'none'})
+ const ctx=layer.getContext('2d'),src=document.createElement('canvas')
+ src.width=w;src.height=h
+ const s=src.getContext('2d')
+ s.drawImage(img,0,0,w,h)
+ s.globalCompositeOperation='destination-in'
+ for(const grad of [s.createLinearGradient(0,0,w,0),s.createLinearGradient(0,0,0,h)]){
+   for(const [a,c] of [[0,'transparent'],[.065,'black'],[.935,'black'],[1,'transparent']])grad.addColorStop(a,c)
+   s.fillStyle=grad;s.fillRect(0,0,w,h)
+ }
+ function pixel(x,y){let p=point(x,y);return [(p[0]-l)*density,(p[1]-t)*density]}
+ const dx=w/52,dy=h/44
+ function triangle(x,y,u,v){
+   const A=pixel(x,y),B=pixel(x+u,y),C=pixel(x,y+v)
+   const ax=(B[0]-A[0])/u,ay=(B[1]-A[1])/u,bx=(C[0]-A[0])/v,by=(C[1]-A[1])/v
+   ctx.save();ctx.beginPath()
+   // Cover the antialiased seam inside each cell.
+   let cx=(A[0]+B[0]+C[0])/3,cy=(A[1]+B[1]+C[1])/3
+   for(let p of [A,B,C])ctx.lineTo(cx+1.105*(p[0]-cx),cy+1.105*(p[1]-cy))
+   ctx.closePath();ctx.clip()
+   ctx.setTransform(ax,ay,bx,by,A[0]-ax*x-bx*y,A[1]-ay*x-by*y)
+   const x0=Math.max(0,Math.min(x,x+u)-6),y0=Math.max(0,Math.min(y,y+v)-6)
+   ctx.drawImage(src,x0,y0,dx+12,dy+12,x0,y0,dx+12,dy+12)
+   ctx.restore()
+ }
+ for(let j=0;j<44;j++)for(let i=0;i<52;i++){
+   triangle(i*dx,j*dy,dx,dy)
+   triangle((i+1)*dx,(j+1)*dy,-dx,-dy)
+ }
+ src.width=1;src.height=1;layer.dataset.source=selected
+}
+let selected='Midnight',zoom=1,tx=0,ty=0,scale=1
+function draw(){
+ const [w,h]=camera[selected],W=view.clientWidth,H=view.clientHeight
+ scale=Math.min(W/w,H/h)*zoom
+ const limX=Math.max(0,(scale*w-W)/2),limY=Math.max(0,(scale*h-H)/2)
+ tx=Math.min(limX,Math.max(-limX,tx));ty=Math.min(limY,Math.max(-limY,ty))
+ plane.style.transform='translate('+(tx+(W-scale*w)/2)+'px,'+(ty+(H-scale*h)/2)+'px) scale('+scale+')'
+ for(const n of detail)$('#patch'+n).style.opacity=String((selected==='Priya'||detail.includes(selected))?0:Math.min(1,Math.max(0,(zoom-1.38)/.66)))
+ $('#readout').value=Number(zoom.toFixed(2))+'×'
+}
+function choose(n){
+ selected=n;zoom=1;tx=ty=0
+ back.alt={Priya:'Priya beneath the red umbrella',Midnight:'A commuter with a red umbrella in a rainy Tokyo side street',Arcade:'The street between the ramen bar and the laundry',Umbrella:'The commuter crossing wet asphalt with a red umbrella and satchel',Supper:'Two customers and a cook under the paper lanterns'}[n]
+ const spec=camera[n]
+ buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.scene===n?'true':'false'))
+ $('#open').href=back.src=n+'.png'
+ back.width=spec[0];back.height=spec[1]
+ plane.style.width=spec[0]+'px';plane.style.height=spec[1]+'px'
+ $('#caption').textContent=spec[2]+' mm   /   '+spec[0]+' × '+spec[1]+'   /   MacPoly'
+ for(const name of detail){
+   let img=$('#'+name)
+   img.onload=()=>{if(!(selected==='Priya'||detail.includes(selected)))projectDetail(camera[selected],img)}
+   img.width=camera[name][0];img.height=camera[name][1]
+   if(!img.src)img.src=name+'.png'
+   else if(n!=='Priya'&&!detail.includes(n)&&img.complete&&img.naturalWidth&&$('#patch'+name).dataset.source!==selected)projectDetail(spec,img)
+ }
+ draw()
+}
+function dismiss(){hint.hidden=true}
+function adjust(mult,x=0,y=0){
+ let next=Math.max(1,Math.min(20,zoom*mult)),ratio=next/zoom
+ tx=x+(tx-x)*ratio;ty=y+(ty-y)*ratio;zoom=next;dismiss();draw()
+}
+function local(e){
+ const box=view.getBoundingClientRect()
+ return [e.clientX-box.left-box.width/2,e.clientY-box.top-box.height/2]
+}
+view.addEventListener('wheel',e=>{e.preventDefault();adjust(Math.exp(-e.deltaY*(e.deltaMode?0.041:0.0026)),...local(e))},{passive:false})
+view.ondblclick=e=>adjust(zoom>1.1?1/zoom:3.8,...local(e))
+const pointers=new Map()
+function gesture(){
+ let [p,q]=pointers.values()
+ if(!q)return [...p,0]
+ return [(p[0]+q[0])/2,(p[1]+q[1])/2,Math.hypot(p[0]-q[0],p[1]-q[1])]
+}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);pointers.set(e.pointerId,local(e));dismiss()}
+view.onpointermove=e=>{
+ if(!pointers.has(e.pointerId))return
+ let [x,y,g]=gesture();pointers.set(e.pointerId,local(e));let [u,v,h]=gesture()
+ tx+=u-x;ty+=v-y;adjust(g&&h?h/g:1,u,v)
+}
+view.onlostpointercapture=view.onpointerup=view.onpointercancel=e=>pointers.delete(e.pointerId)
+buttons.forEach(b=>b.onclick=()=>{dismiss();choose(b.dataset.scene)})
+$('#in').onclick=()=>adjust(1.5)
+$('#out').onclick=()=>adjust(1/1.5)
+$('#fit').onclick=()=>{dismiss();choose(selected)}
+$('#pixels').onclick=()=>adjust(1/(devicePixelRatio*scale))
+
+window.addEventListener('resize',draw)
+window.onkeydown=e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.key==='p')$('#pixels').click()
+ else if('12345'.includes(e.key))buttons[Number(e.key)-1].click()
+ else if(['0','Escape'].includes(e.key))choose(selected)
+ else if(['=','+'].includes(e.key))adjust(1.5)
+ else if(e.key==='-')adjust(1/1.5)
+ else if(e.key.startsWith('Arrow')){
+    e.preventDefault();tx+=e.key==='ArrowLeft'?64:e.key==='ArrowRight'?-64:0;ty+=e.key==='ArrowUp'?64:e.key==='ArrowDown'?-64:0;draw()
+ }
+}
+choose(selected);setTimeout(dismiss,4600)
+</script>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Last Train · The people</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d11;color:#e8ecf0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;display:grid;grid-template-rows:auto 1fr auto;height:100dvh}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:14px max(3vw,16px);background:#10151a;flex-wrap:wrap}
+h1{font-size:13px;margin:0;letter-spacing:.165em;text-transform:uppercase}
+h1:before{content:'◉';color:#ff704d;margin-right:10px}
+nav{gap:4px}
+button,a{color:#cdd6df;font:inherit;text-decoration:none;background:none;border:none;border-radius:6px;padding:10px 12px;cursor:pointer}
+button:hover,a:hover,button[aria-pressed=true]{background:#283139;color:white}
+a{color:#9ee5ec}
+main{position:relative;min-height:0;margin:12px;overflow:hidden}
+#frame{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);overflow:hidden;cursor:ew-resize;touch-action:none;user-select:none;--split:39%}
+#frame>div{position:absolute;inset:0;pointer-events:none}
+#frame img{display:block;position:absolute;max-width:none}
+#older{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#frame #edge{left:var(--split);width:1.5px;background:#f1f3eb;box-shadow:0 0 6px #0008}
+#edge:after{content:'‹  ›';white-space:pre;position:absolute;top:85%;left:50%;transform:translate(-50%,-50%);padding:6px 9px;font:18px/1.2 system-ui;background:#10171ddb;border-radius:24px;border:1px solid #eee}
+footer{justify-content:center}
+input{accent-color:#c6fbff;width:min(36vw,420px);cursor:ew-resize}
+small{color:#aab9be;text-align:center}
+@media(max-width:830px){header{padding:10px 12px;gap:4px}nav{order:3;width:100%}button,a{font-size:12px;padding:9px 7px}main{margin:4px}h1{font-size:11px}footer{font-size:12px;gap:7px;padding:12px 4px}small{flex-basis:100%}}
+</style>
+<header><h1>Last Train · The people</h1><nav aria-label="Compare details"></nav><a href="Last Train.html">Gallery ↗</a></header>
+<main><section id="frame" aria-label="Drag horizontally to compare">
+<div><img id="new" alt="Rain Check"></div><div id="older"><img id="before" alt="Night Shift"></div><div id="edge"></div>
+</section></main>
+<footer>Night Shift <input type="range" id="bar" min="0" max="100" value="39" aria-label="Amount of original picture"> Rain Check <small>Drag to compare · Same camera in both renders</small></footer>
+<script>
+const by=id=>document.getElementById(id),frame=by('frame'),bar=by('bar'),nav=document.querySelector('nav')
+const regions={
+ Portrait:['Priya',0,0,1280,1600],Eyes:['Priya',436,533,396,266],Grip:['Priya',0,991,541,608],Coat:['Priya',260,806,1010,792],Street:['Umbrella',235,290,1080,1600],Bar:['Supper',496,233,857,660]
+}
+let current='Portrait'
+function layout(){
+ let [file,x,y,w,h]=regions[current]
+ const f=Math.min(frame.parentNode.clientWidth/w,frame.parentNode.clientHeight/h)
+ Object.assign(frame.style,{width:w*f+'px',height:h*f+'px'})
+ for (const im of document.images)Object.assign(im.style,{width:({Priya:1280,Umbrella:1600,Supper:1920}[file]*f)+'px',left:-x*f+'px',top:-y*f+'px'})
+}
+function go(label){
+ current=label
+ const name=regions[label][0]+'.png'
+ by('new').src=name
+ by('before').src='Before/'+name
+ for (const btn of nav.children)btn.setAttribute('aria-pressed',String(label===btn.textContent))
+ layout()
+}
+for (const key of Object.keys(regions)){const b=document.createElement('button'); b.textContent=key; b.onclick=()=>go(key); nav.appendChild(b)}
+function slide(){frame.style.setProperty('--split',bar.value+'%')}
+bar.oninput=slide
+function drag(e){const r=frame.getBoundingClientRect();bar.value=100*(e.clientX-r.left)/r.width;slide()}
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);drag(e)}
+frame.onpointermove=e=>{if(frame.hasPointerCapture(e.pointerId))drag(e)}
+window.onresize=layout
+go('Portrait')
+</script></html>

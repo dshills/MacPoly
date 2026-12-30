@@ -1,0 +1,5 @@
+set -e
+mkdir -p versions; for p in Rig.macpoly "Last Train.macpoly"; do if [ -d "$p" ]; then mv "$p" "versions/$(date +%s)-$p"; fi; done
+python3 -Bu night.py rig
+python3 -Bu night.py build >build.log 2>&1 || { tail -c 940 build.log; exit 1; }
+tail -4 build.log
