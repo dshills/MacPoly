@@ -1535,6 +1535,34 @@ final class PolyJobsTests: XCTestCase {
         XCTAssertThrowsError(try MovieEncoder.validateRequest(request, frameCount: 1))
     }
 
+    func testClipMovieKeepsRationalTimingAndPlateOverride() async throws {
+        let output = try makeTempDirectory().appendingPathComponent("Clock.mov")
+        let rate = try RationalRate(24_000, 1_001)
+        let clip = AnimationClip(name: "Clock", fps: 24, action: .init(frameRate: rate))
+        func request(_ source: AnimationClip?, plate: RationalRate? = nil) -> MovieExportRequest {
+            MovieExportRequest(outputURL: output, format: .proRes422, width: 160, height: 90,
+                               clip: source, matchingRate: plate)
+        }
+        let movie = request(clip)
+        XCTAssertEqual(movie.frameRate, rate)
+        let plate = try RationalRate(30_000, 1_001)
+        XCTAssertEqual(request(clip, plate: plate).frameRate, plate)
+        XCTAssertEqual(request(nil, plate: plate).frameRate, plate)
+        XCTAssertEqual(request(nil).fps, 24)
+        let plain = request(AnimationClip(name: "Plain", fps: 25))
+        XCTAssertNil(plain.frameRate)
+        XCTAssertEqual(plain.fps, 25)
+
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0)
+        let png = try MockFrameRenderBackend().renderFrame(packet: packet, width: movie.width, height: movie.height,
+                                                           samplesPerPixel: 1, transparentBackground: false)
+        let result = try await MovieEncoder.encodeSequence(framePNGs: Array(repeating: png, count: 6), request: movie)
+        let expected = 6 * 1001 / 24000.0
+        XCTAssertEqual(result.durationSeconds, expected, accuracy: 1e-10)
+        let duration = try await AVURLAsset(url: output).load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(duration), expected, accuracy: 0.0001)
+    }
+
     func testMovieEncoderMP4AndProRes4444() async throws {
         let dir = try makeTempDirectory()
         let width = 160

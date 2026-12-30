@@ -726,7 +726,7 @@ internal enum RenderCommand {
                     return .ioOrPermission
                 }
 
-                let fps = explicitClipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
+                let clip = explicitClipID.flatMap { snapshot.clips[$0] }
                 CLIIO.writeStderr("Encoding \(framePNGs.count) frame(s) to \(movieFormat.displayName)...\n")
 
                 let encodeRequest = MovieExportRequest(
@@ -734,9 +734,10 @@ internal enum RenderCommand {
                     format: movieFormat,
                     width: effectiveSettings.width,
                     height: effectiveSettings.height,
-                    fps: fps,
+                    clip: clip,
                     overwrite: options.overwrite
                 )
+                let fps = encodeRequest.frameRate.map { "\($0.numerator)/\($0.denominator)" } ?? String(encodeRequest.fps)
 
                 do {
                     let movieResult = try encodeMovieSynchronously(framePNGs: framePNGs, request: encodeRequest)

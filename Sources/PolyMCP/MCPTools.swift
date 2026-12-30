@@ -7330,7 +7330,6 @@ internal struct MCPToolRegistry: Sendable {
             clip = snapshot.clips.values.first
         }
 
-        let fps = clip?.fps ?? 24
         let startFrame = args["startFrame"]?.intValue ?? clip?.startFrame ?? 0
         let endFrame = args["endFrame"]?.intValue ?? clip?.endFrame ?? 23
         guard startFrame <= endFrame else {
@@ -7349,15 +7348,15 @@ internal struct MCPToolRegistry: Sendable {
         try refuseMotionBlur(args, on: isTraced ? .pathTracer : .raster)
         let tracing = try tracingSettings(args, in: snapshot.renderSettings)
 
-        var request = MovieExportRequest(
+        let request = MovieExportRequest(
             outputURL: outURL,
             format: format,
             width: width,
             height: height,
-            fps: fps,
+            clip: clip,
+            matchingRate: plate?.rate,
             overwrite: overwrite
         )
-        request.frameRate = plate?.rate
         let (span, overflow) = endFrame.subtractingReportingOverflow(startFrame)
         guard !overflow, span < Self.maxMovieFrames else {
             throw MCPToolError(code: "INVALID_FRAME_RANGE", message: "A movie may contain at most \(Self.maxMovieFrames) frames.",
@@ -7386,7 +7385,7 @@ internal struct MCPToolRegistry: Sendable {
             "outputPath": .string(result.outputURL.path),
             "format": .string(result.format.rawValue),
             "frameCount": .int(Int64(result.frameCount)),
-            "fps": .int(Int64(fps)),
+            "fps": request.frameRate.map { .double($0.value) } ?? .int(Int64(request.fps)),
             "durationSeconds": .double(result.durationSeconds),
             "bytes": .int(result.bytes),
             "sha256": .string(result.sha256)
