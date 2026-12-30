@@ -203,3 +203,22 @@ The local Detail kits include the fitted brows, lid contact, original motion and
 Stage the approved set with `bash Scripts/Iona/prepare-starters.sh --detail /path/to/Studio-47`. Supply a directory with `Projects/Name.macpoly` and `Portraits/Name/Front.png` for each person. The script refuses to overwrite an existing set. It leaves earlier kits in `LocalAssets/CharacterStudio` intact. Xcode prefers `LocalAssets/CharacterStudioDetail` when present. To use the earlier set again, move the Detail folder outside LocalAssets and rebuild the app. Do not check either directory into Git.
 
 Open **File → Character Studio…** and press a portrait. Use `scene_new` with the lowercase template name through MCP, or `macpoly script run … --template kenji` in a script host. For a standalone portrait, inspect **Scene portrait… → Traced** or **Film** before fitting a body. A custom display setting takes precedence. See the [gallery checks](../README.md#local-portrait-gallery). For this set, run the native helper with `MACPOLY_CHECK_DETAIL=1` and append `--detail` to each of the native log, MCP and script checks. Run the storage helper beside the app to test another save, reopen and mismatched-template refusal.
+
+## Ear and jaw study from two views
+
+The **Auricle** study is an offline experiment for the four local Detail portraits. It writes new projects in a fresh directory and leaves the gallery alone. It requires the original front and side reference images and the neutral renders at the recorded camera settings. It cannot fit arbitrary photographs. Run from the checkout with the same local libraries and Python environment as the Outline study.
+
+```sh
+PRODUCTS="$releaseProducts" PYTHON="$python" bash Scripts/Iona/HeadStudy/Auricle/run.sh "$detail" "$newFolder"
+```
+
+The script checks the 20 source digests, projects the upper ear rim into the original profile camera and fits its visible edge in the side reference and render. It estimates the frontal width from the face silhouette. A second constraint limits how much the ear can turn inward in the front view. It uses the same model on all four heads, assumes a mirrored hidden ear and uses a shared prior for the internal folds. Perspective, hairstyle and lighting can shift the visible edges. The images do not establish real-world dimensions.
+
+The saved results retain all 66 keys. Open a project from the new **Projects** directory. Use **File → Character Studio → Scene portrait → Sculpt → Profile** to set **Helix span** or **Jaw and pinna** to 65%, then choose **Apply to Scene**. The edits include the earlier outline changes on those same keys. Reopen the previous package for a faithful comparison with the gallery.
+
+| Native slider | MCP tool and arguments | Python |
+| --- | --- | --- |
+| Helix span | `shape_key_set_weight` with `{"object":"Head II","shapeKey":"Helix span","weight":0.65}` | `scene.tools.shape_key_set_weight(object="Head II", shape_key="Helix span", weight=0.65)` |
+| Jaw and pinna | `shape_key_set_weight` with `{"object":"Head II","shapeKey":"Jaw and pinna","weight":0.65}` | `scene.tools.shape_key_set_weight(object="Head II", shape_key="Jaw and pinna", weight=0.65)` |
+
+The builder verifies transaction history and saved scene identity. After reopening each project it compares the saved performance, checks the ear attachments and tests both possible triangle splits across the affected grid cells at integer and half frames. The checks cover the saved take at the fitted weights. They do not certify every possible combination of sliders.

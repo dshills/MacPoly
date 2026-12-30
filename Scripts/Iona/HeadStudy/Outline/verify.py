@@ -41,7 +41,7 @@ def sample(points):
     return np.hstack([clearance(points, 159517, 1), clearance(points, 166969, -1)])
 
 
-for name in sys.argv[1:]:
+def check(name):
     saved = Path(name)
     original = Path('..') / name
     before = load(original / 'base')
@@ -59,3 +59,8 @@ for name in sys.argv[1:]:
         raise ValueError("Unverified attachment in neutral or at an expression endpoint")
     print(name, "initial exposure", np.count_nonzero(sample(before) < 0),
           "minimum clearance after fitting (mm)", np.min(poses))
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:]:
+        check(name)
