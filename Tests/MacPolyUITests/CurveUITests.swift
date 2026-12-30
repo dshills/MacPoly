@@ -175,5 +175,14 @@ final class CurveUITests: XCTestCase {
             drag(middle, from: CGVector(dx: step, dy: step), by: CGVector(dx: 24, dy: -6))
         }
         XCTAssertEqual(undoTitle(app), "Undo Move Lattice Points", "Dragging a corner must move it.")
+        // A lattice is edited in Object mode, where R otherwise selects the scale gizmo.
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey("r", modifierFlags: [])
+        app.typeKey("3", modifierFlags: [])
+        app.typeKey("0", modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(undoTitle(app), "Undo Rotate Lattice Points")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(undoTitle(app), "Undo Move Lattice Points")
     }
 }

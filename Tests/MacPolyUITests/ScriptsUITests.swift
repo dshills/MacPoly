@@ -17,14 +17,13 @@ final class ScriptsUITests: XCTestCase {
         return (app, window)
     }
 
-    /// Replaces the script. Pasting keeps the editor from adding indentation of its own.
+    /// Keep the system clipboard untouched. Use short statements without auto-indented blocks.
     @MainActor
     private func write(_ text: String, _ app: XCUIApplication, _ window: XCUIElement) {
         window.textViews.firstMatch.click()
         app.typeKey("a", modifierFlags: .command)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        app.typeKey("v", modifierFlags: .command)
+        app.typeText(text)
+        XCTAssertEqual(window.textViews.firstMatch.value as? String, text)
     }
 
     @MainActor
@@ -38,7 +37,7 @@ final class ScriptsUITests: XCTestCase {
         let (app, window) = open()
         defer { app.terminate() }
         let run = window.buttons["scripts.run"]
-        write("import macpoly, time\nwith macpoly.script('Ball', needs=['document.edit']) as scene:\n    scene.add('Ball', 'sphere')\n", app, window)
+        write("import macpoly, time\nwith macpoly.script('Ball', needs=['document.edit']) as scene: scene.add('Ball', 'sphere')", app, window)
         run.click()
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
         XCTAssertFalse(run.isEnabled, "The question comes first.")
