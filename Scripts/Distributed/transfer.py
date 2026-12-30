@@ -14,6 +14,7 @@ import sys
 import time
 
 CHUNK = 4 << 20
+BACKENDS = ("metal", "cudaOptix")
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -26,6 +27,8 @@ class Connection:
     def __init__(self, config, epoch, heartbeat=None):
         self.heartbeat = heartbeat
         self.config = config
+        self.backend = config.get("backend", "metal")
+        require(self.backend in BACKENDS, "Unsupported paired backend")
         self.epoch = str(epoch)
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -57,13 +60,17 @@ class Connection:
     def info(self):
         info = self.request("GET", "info")
         require(info["version"] == 1 and info["profile"] == "surface-1" and
-                info["backend"] == "metal" and info["workerID"] == self.config["id"] and
+                info["backend"] == self.backend and info["workerID"] == self.config["id"] and
                 info["build"] == self.config["build"], "Worker identity or profile mismatch")
         require(type(info["busy"]) is bool and type(info["maxBytes"]) is int and
                 0 < info["maxBytes"] <= 65536 << 20 and isinstance(info["build"], str)
                 and 0 < len(info["build"].encode()) <= 128, "Bad worker limits")
-        return {key: info[key] for key in
-                ("version", "profile", "backend", "workerID", "build", "busy", "maxBytes")}
+        fields = ("version", "profile", "backend", "workerID", "build", "busy", "maxBytes")
+        if self.backend == "cudaOptix":
+            require(info.get("qualified") is True and info.get("enabled") is True
+                    and re.fullmatch("[a-f0-9]{64}", info["build"]), "Unqualified CUDA worker")
+            fields += ("qualified", "enabled")
+        return {key: info[key] for key in fields}
 
     def transfer(self, args):
         start = time.monotonic()
@@ -130,7 +137,7 @@ class Connection:
                     raise
             done = True
             return dict(sha256=sha.hexdigest(), scene=args.digest, workerID=info["workerID"],
-                        epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
+                        backend=info["backend"], epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
                         prepareSeconds=tracing-start, renderSeconds=returning-tracing,
                         returnSeconds=time.monotonic()-returning)
         finally:
@@ -151,17 +158,22 @@ def main():
         p.add_argument("--" + key, required=True)
     for key in ("attempt", "cli", "package", "digest", "output", "heartbeat", "expected-peer", "expected-id", "expected-build"):
         p.add_argument("--" + key)
+    p.add_argument("--expected-backend", choices=BACKENDS)
     args = p.parse_args()
     require(ID.fullmatch(args.job) and ID.fullmatch(args.epoch), "Invalid job or epoch")
     config = json.loads(Path(args.config).read_text())
     require(ID.fullmatch(config["id"]), "Invalid worker ID")
     conn = Connection(config, args.epoch, args.heartbeat)
+    if args.expected_backend or args.expected_peer:
+        # A legacy reviewed request was always for Metal.
+        require(conn.backend == (args.expected_backend or "metal"), "Reviewed backend changed")
     if args.expected_peer:
         require(conn.pin == args.expected_peer and config["id"] == args.expected_id
                 and config["build"] == args.expected_build, "Reviewed pairing changed")
     if args.operation == "info":
         result = conn.info()
     elif args.operation == "purge":
+        conn.info()
         result = conn.request("POST", f"jobs/{args.job}/purge")
     else:
         require(args.attempt and ID.fullmatch(args.attempt), "Invalid attempt")

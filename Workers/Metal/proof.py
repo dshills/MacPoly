@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise two loopback Metal replays and verify all returned film bytes."""
+"""Exercise two loopback replays and verify all returned film bytes."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -30,8 +30,8 @@ def digest(path):
 
 
 @contextmanager
-def worker(cli, worker_id="loopback", build=None, *, scratch=None, tls_extension=None):
-    """Provide one paired, independently disposable Metal worker configuration."""
+def worker(cli, worker_id="loopback", build=None, *, scratch=None, tls_extension=None, backend="metal"):
+    """Provide one paired, independently disposable worker configuration."""
     check(ssl.HAS_TLSv1_3, "Use Python with TLS 1.3 support")
     cli = Path(cli).resolve(strict=True)
     scratch = Path(scratch or SCRATCH).resolve()
@@ -45,20 +45,21 @@ def worker(cli, worker_id="loopback", build=None, *, scratch=None, tls_extension
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         build = build or digest(cli)
         command = [sys.executable, HERE / "worker.py", "--id", worker_id, "--build", build,
-                   "--cli", cli, "--cert", "worker.pem", "--key", "worker.key",
+                   "--backend", backend, "--cli", cli, "--cert", "worker.pem", "--key", "worker.key",
                    "--peer", "client.pem", "--root", "scratch", "--bind", "127.0.0.1", "--port", "0"]
         if tls_extension:
             command[0] = "/usr/bin/python3"
             command.extend(["--tls-extension", Path(tls_extension).resolve(strict=True)])
         with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE) as proc:
             try:
-                check(select.select([proc.stdout], [], [], 15)[0], "Worker startup timed out")
+                check(select.select([proc.stdout], [], [], 135 if backend == "cudaOptix" else 15)[0], "Worker startup timed out")
                 line = proc.stdout.readline()
                 check(line, "Worker stopped during startup")
                 ready = json.loads(line)
-                check(ready["workerID"] == worker_id and 0 < ready["port"] <= 65535, "Unexpected worker")
+                check(ready["workerID"] == worker_id and ready["backend"] == backend
+                      and 0 < ready["port"] <= 65535, "Unexpected worker")
                 config = root / "pair.json"
-                config.write_text(json.dumps(dict(id=worker_id, build=build, host="127.0.0.1",
+                config.write_text(json.dumps(dict(id=worker_id, build=build, backend=backend, host="127.0.0.1",
                                                   port=ready["port"], cert=str(root / "client.pem"),
                                                   key=str(root / "client.key"), peer=str(root / "worker.pem"))))
                 yield config
@@ -125,7 +126,7 @@ def invoke(command, *, refusal=None):
     return json.loads(result.stdout)
 
 
-def proof(cli, driver, fixture, *, tls_extension=None):
+def proof(cli, driver, fixture, *, tls_extension=None, backend="metal", worker_cli=None):
     scene = fixture / "scene.json"
     manifest = json.loads(scene.read_bytes())
     width, height = manifest["width"], manifest["height"]
@@ -134,15 +135,19 @@ def proof(cli, driver, fixture, *, tls_extension=None):
     cold_bytes = sum(inventory["blobs"].values())
     check(cold_bytes > 0 and inventory["scene"] == reviewed and inventory["filmBytes"] == width * height * 16,
           "Unexpected scene inventory")
-    with worker(cli, tls_extension=tls_extension) as config:
+    with worker(worker_cli or cli, tls_extension=tls_extension, backend=backend) as config:
         root = config.parent
         pair = json.loads(config.read_text())
 
         def client(operation, *args, pairing=config, refusal=None):
             return invoke([sys.executable, driver, operation, "--config", pairing, "--job", "chart",
-                           "--epoch", "1", *args], refusal=refusal)
+                           "--epoch", "1", "--expected-backend", backend, *args], refusal=refusal)
 
-        check(client("info")["busy"] is False, "New worker is busy")
+        info = client("info")
+        check(info["busy"] is False and info["backend"] == backend, "Worker busy or backend mismatch")
+        changed = root / "changed-backend.json"
+        changed.write_text(json.dumps(dict(pair, backend="cudaOptix" if backend == "metal" else "metal")))
+        client("info", pairing=changed, refusal="Reviewed backend changed")
         unpaired = root / "wrong.json"
         unpaired.write_text(json.dumps(dict(pair, peer=pair["cert"])))
         client("info", pairing=unpaired, refusal="certificate")
@@ -155,7 +160,7 @@ def proof(cli, driver, fixture, *, tls_extension=None):
             film = root / (attempt + ".rgba")
             record = client("transfer", "--attempt", attempt, "--cli", cli, "--package", fixture,
                             "--digest", reviewed, "--output", film)
-            check(record["attempt"] == attempt and record["workerID"] == pair["id"]
+            check(record["backend"] == backend and record["attempt"] == attempt and record["workerID"] == pair["id"]
                   and record["epoch"] == "1" and record["scene"] == reviewed, "Wrong task receipt")
             check(record["uploaded"] == expected, f"Expected {expected} asset bytes for {attempt}")
             check(record["returned"] == film.stat().st_size == width * height * 16
@@ -164,28 +169,36 @@ def proof(cli, driver, fixture, *, tls_extension=None):
         check(receipts["cold"]["sha256"] == receipts["warm"]["sha256"], "Replay films differ")
         check(client("purge")["state"] == "purged" and not client("info")["busy"], "Cleanup failed")
         check(not any((root / "scratch").glob("session-*/cache/*")), "Cache purge left assets")
-        exr = root / "resolved.exr"
-        cmd = [cli, "distributed", "resolve", fixture, film, exr]
-        resolved = invoke(cmd)
-        check(resolved["sha256"] == receipts["warm"]["sha256"] and resolved["scene"] == reviewed,
-              "Resolve receipt did not match replay")
-        verify_exr(exr, film, width, height)
-        before = exr.stat()
-        fingerprint = digest(exr)
-        invoke(cmd, refusal="distributed:")
-        after = exr.stat()
-        check((before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
-              and digest(exr) == fingerprint, "Existing output changed")
+        refusals = ["certificate", "changedScene", "changedBackend"]
+        fingerprint = None
+        # A Linux-only proof has no MacPoly EXR resolver.
+        if backend == "metal" or (worker_cli and worker_cli != cli):
+            exr = root / "resolved.exr"
+            cmd = [cli, "distributed", "resolve", fixture, film, exr]
+            resolved = invoke(cmd)
+            check(resolved["sha256"] == receipts["warm"]["sha256"] and resolved["scene"] == reviewed,
+                  "Resolve receipt did not match replay")
+            verify_exr(exr, film, width, height)
+            before = exr.stat()
+            fingerprint = digest(exr)
+            invoke(cmd, refusal="distributed:")
+            after = exr.stat()
+            check((before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
+                  and digest(exr) == fingerprint, "Existing output changed")
+            refusals.append("existingOutput")
     check(not root.exists(), "Temporary keys or output remain")
-    return dict(transfers=receipts, exrSHA256=fingerprint, checkedPixels=width * height,
-                refusals=["certificate", "changedScene", "existingOutput"], cleaned=True)
+    return dict(backend=backend, transfers=receipts, exrSHA256=fingerprint,
+                checkedPixels=width * height if fingerprint else 0, refusals=refusals, cleaned=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("cli", "driver", "fixture"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--backend", choices=("metal", "cudaOptix"), default="metal")
+    parser.add_argument("--worker-cli", type=Path, help="Separate replay executable. The first CLI resolves EXRs.")
     parser.add_argument("--tls-extension", type=Path, help="Run worker with /usr/bin/python3 and this TLS module")
     args = parser.parse_args()
     print(json.dumps(proof(args.cli.resolve(), args.driver.resolve(), args.fixture.resolve(),
-                           tls_extension=args.tls_extension), indent=2))
+                           tls_extension=args.tls_extension, backend=args.backend,
+                           worker_cli=args.worker_cli.resolve() if args.worker_cli else None), indent=2))

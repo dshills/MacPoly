@@ -9,11 +9,16 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
+import proof
 import worker
 
+DRIVER = Path(__file__).resolve().parents[2] / "Scripts" / "Distributed" / "transfer.py"
+QUALIFIED = dict(backend="cudaOptix", enabled=True, qualified=True, profile="surface-1")
 BLOB = b"test input"
 NAME = hashlib.sha256(BLOB).hexdigest()
 FILM = b"test film" * 512
@@ -21,6 +26,9 @@ BASE = "/v1/jobs/test/attempts/"
 FAKE = f"""#!/usr/bin/env python3
 from pathlib import Path
 import hashlib, json, sys, time
+if sys.argv[1:] == ["--self-test"]:
+    print(json.dumps({QUALIFIED!r}))
+    sys.exit(0)
 assert sys.argv[1] == "distributed"
 path = Path(sys.argv[3])
 if sys.argv[2] == "inspect":
@@ -51,6 +59,64 @@ class Proof(unittest.TestCase):
     def call(self, method, path, data=b"", epoch="epoch"):
         return self.device.route(method, BASE + path, epoch, data)
 
+    def gpu(self):
+        directory = self.root / "gpu"
+        directory.mkdir(exist_ok=True)
+        args = argparse.Namespace(**vars(self.device.args), backend="cudaOptix")
+        args.build = worker.digest(Path(args.cli))
+        with mock.patch("worker.platform.system", return_value="Linux"), \
+                mock.patch("worker.platform.machine", return_value="x86_64"):
+            self.device = worker.Device(args, directory)
+        self.addCleanup(self.device.stop, "cancelled")
+
+    def test_legacy_proof_pair(self):
+        if sys.platform != "darwin":
+            with self.assertRaisesRegex(RuntimeError, "stopped during startup"):
+                with proof.worker(self.device.args.cli, scratch=self.root):
+                    self.fail("Metal listener started outside macOS")
+            return
+        with proof.worker(self.device.args.cli, scratch=self.root) as path:
+            config = json.loads(path.read_text())
+            self.assertEqual(config["backend"], "metal")
+            info = proof.invoke([sys.executable, "-IB", DRIVER, "info", "--job", "test", "--epoch", "one",
+                                 "--config", path, "--expected-backend", config["backend"]])
+            self.assertEqual(info["backend"], "metal")
+            self.assertEqual(info["build"], worker.digest(Path(self.device.args.cli)))
+        self.assertFalse(path.exists())
+
+    def test_cuda_qualification(self):
+        args = self.device.args
+        with mock.patch("worker.platform.system", return_value="Darwin"):
+            with self.assertRaisesRegex(worker.Refusal, "Linux x86_64"):
+                worker.qualify_cuda(args)
+        with mock.patch("worker.platform.system", return_value="Linux"), \
+                mock.patch("worker.platform.machine", return_value="x86_64"):
+            with self.assertRaisesRegex(worker.Refusal, "SHA-256"):
+                worker.qualify_cuda(args)
+            for report in [None, {}, dict(QUALIFIED, enabled=False), dict(QUALIFIED, qualified=1),
+                           dict(QUALIFIED, backend="metal"), dict(QUALIFIED, profile="future"),
+                           dict(backend="cudaOptix", status="PREFLIGHT_ONLY", qualified=False, enabled=False)]:
+                with self.subTest(report=report), mock.patch("worker.subprocess.run") as run:
+                    run.return_value.stdout = json.dumps(report).encode()
+                    with self.assertRaisesRegex(worker.Refusal, "did not qualify"):
+                        self.gpu()
+            with mock.patch("worker.subprocess.run") as run:
+                for failure in [subprocess.CalledProcessError(1, "cli"), subprocess.TimeoutExpired("cli", 120)]:
+                    run.side_effect = failure
+                    with self.assertRaisesRegex(worker.Refusal, "self-test failed"):
+                        self.gpu()
+        self.gpu()
+        self.assertEqual(self.device.info()["backend"], "cudaOptix")
+        self.call("PUT", "a/scene", b"scene")
+        self.call("PUT", f"a/blobs/{NAME}/0", BLOB)
+        Path(self.device.args.cli).write_text("# changed")
+        with self.assertRaisesRegex(worker.Refusal, "executable changed"):
+            self.device.info()
+        with self.assertRaisesRegex(worker.Refusal, "executable changed"):
+            self.call("POST", "a/start")
+        self.assertIsNone(self.device.process)
+        self.call("POST", "a/release")
+
     def test_roundtrip(self):
         self.assertEqual(self.call("PUT", "a/scene", b"scene")["missing"], [NAME])
         with self.assertRaises(worker.Refusal):
@@ -79,6 +145,13 @@ class Proof(unittest.TestCase):
         self.assertEqual(list(self.device.cache.iterdir()), [])
 
     def test_lease(self):
+        self.check_lease()
+
+    def test_cuda_lease(self):
+        self.gpu()
+        self.check_lease()
+
+    def check_lease(self):
         self.call("PUT", "a/scene", b"slow")
         self.call("PUT", f"a/blobs/{NAME}/0", BLOB)
         self.call("POST", "a/start")
@@ -108,15 +181,117 @@ class Proof(unittest.TestCase):
         self.check_tls("/usr/bin/python3", "--tls-extension",
                        str(Path(os.environ["MACPOLY_TEST_SYSTEM_TLS"]).resolve(strict=True)))
 
-    def check_tls(self, python, *options):
+    def certificates(self):
         for name in ("worker", "client"):
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
                             "-days", "1", "-subj", "/CN=" + name, "-keyout", name + ".key",
                             "-out", name + ".pem"], cwd=self.root, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_metal_transfer(self):
+        self.transfer("metal")
+
+    def test_cuda_transfer(self):
+        self.gpu()
+        self.transfer("cudaOptix")
+
+    def transfer(self, backend):
+        self.certificates()
+        args = self.device.args
+        args.bind, args.port, args.tls_extension = "127.0.0.1", 0, None
+        args.cert, args.key, args.peer = (str(self.root / name) for name in ("worker.pem", "worker.key", "client.pem"))
+        server = worker.Server(self.device)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        config = self.root / "pair.json"
+        pair = dict(id=args.id, build=args.build, host=args.bind, port=server.server_port,
+                    cert=args.peer, key=str(self.root / "client.key"), peer=args.cert)
+        if backend == "cudaOptix":
+            pair["backend"] = backend
+        config.write_text(json.dumps(pair))
+
+        def invoke(action, *flags, refusal=None):
+            result = subprocess.run([sys.executable, "-IB", DRIVER, action, "--job", "test", "--epoch", "one",
+                                     "--config", config, *flags], cwd=self.root, capture_output=True,
+                                    text=True, timeout=15)
+            if refusal:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(refusal, result.stderr)
+                return
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        self.assertEqual(invoke("info")["backend"], backend)
+        other = "metal" if backend == "cudaOptix" else "cudaOptix"
+        invoke("info", "--expected-backend", other, refusal="Reviewed backend changed")
+        config.write_text(json.dumps(dict(pair, backend=other)))
+        invoke("info", refusal="profile mismatch")
+        config.write_text(json.dumps(pair))
+        if backend == "cudaOptix":
+            bad = dict(self.device.info(), qualified=False)
+            with mock.patch.object(self.device, "info", return_value=bad):
+                invoke("transfer", "--attempt", "bad", refusal="Unqualified CUDA")
+            self.assertIsNone(self.device.active)
+
+        package = self.root / "package"
+        (package / "blobs").mkdir(parents=True)
+        (package / "scene.json").write_bytes(b"scene")
+        (package / "blobs" / NAME).write_bytes(BLOB)
+        heartbeat = self.root / "heartbeat"
+        checked = ["--expected-peer", worker.digest(Path(args.cert)), "--expected-id", args.id,
+                   "--expected-build", args.build]
+        if backend == "cudaOptix":
+            invoke("info", *checked, refusal="Reviewed backend changed")
+            checked += ["--expected-backend", backend]
+        for attempt, uploaded in [("cold", len(BLOB)), ("warm", 0)]:
+            film = self.root / attempt
+            receipt = invoke("transfer", *checked, "--attempt", attempt, "--cli", args.cli,
+                             "--digest", worker.digest(package / "scene.json"), "--package", package,
+                             "--output", film, "--heartbeat", heartbeat)
+            self.assertEqual(receipt["backend"], backend)
+            self.assertEqual(receipt["uploaded"], uploaded)
+            self.assertEqual(receipt["sha256"], worker.digest(film))
+            self.assertEqual(film.read_bytes(), FILM)
+            self.assertTrue(heartbeat.is_file())
+            self.assertIsNone(self.device.active)
+        # The coordinator stops an in-progress transfer with SIGTERM. Even a
+        # slow replay must be killed and released without publishing a film.
+        (package / "scene.json").write_bytes(b"slow")
+        partial = self.root / "partial"
+        command = [sys.executable, "-IB", DRIVER, "transfer", "--job", "test", "--epoch", "one",
+                   "--config", config, *checked, "--attempt", "slow", "--cli", args.cli,
+                   "--digest", worker.digest(package / "scene.json"), "--package", package, "--output", partial]
+        with subprocess.Popen(command, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as transfer:
+            try:
+                deadline = time.monotonic() + 5
+                while self.device.process is None and time.monotonic() < deadline and transfer.poll() is None:
+                    time.sleep(0.01)
+                replay = self.device.process
+                self.assertIsNotNone(replay)
+                transfer.terminate()
+                transfer.wait(timeout=5)
+                self.assertNotEqual(transfer.returncode, 0)
+                self.assertIsNone(self.device.active)
+                self.assertIsNotNone(replay.poll())
+                self.assertFalse(partial.exists())
+            finally:
+                if transfer.poll() is None:
+                    transfer.kill()
+        self.assertEqual(invoke("purge")["state"], "purged")
+
+    def check_tls(self, python, *options):
+        self.certificates()
         command = [python, str(Path(worker.__file__).resolve()), *options, "--id", "test", "--build", "cpu",
                    "--cli", self.device.args.cli, "--cert", "worker.pem", "--key", "worker.key",
                    "--peer", "client.pem", "--root", "scratch"]
+        if sys.platform != "darwin":
+            # Exercise a simulated Metal CLI without permitting a production
+            # Linux process to advertise itself as a Metal worker.
+            command[1:1] = ["-c", "import runpy,sys,platform; sys.argv.pop(0); "
+                             "platform.system=lambda:'Darwin'; runpy.run_path(sys.argv[0],run_name='__main__')"]
         with subprocess.Popen(command, cwd=self.root, stdout=subprocess.PIPE) as process:
             try:
                 port = json.loads(process.stdout.readline())["port"]

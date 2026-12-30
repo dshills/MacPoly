@@ -80,3 +80,26 @@ as above and run
 `(cd .build && MACPOLY_TEST_SYSTEM_TLS=metal_tls.so python3 -B ../Workers/Metal/test_worker.py -v)`.
 For a full loopback replay, pass `--tls-extension .build/metal_tls.so`
 to `proof.py` with its CLI, transfer driver and scene directory arguments.
+
+## Linux RTX
+
+Use the same certificate exchange on Linux with a [qualified portable build](../Portable/README.md).
+Use a different certificate and ID for each GPU. The coordinator's pairing JSON
+must include `"backend":"cudaOptix"`. Existing Metal files default to `metal`.
+
+```sh
+bin=.build/rtx/macpoly-portable
+build=$(sha256sum "$bin" | cut -d' ' -f1)
+python3 Workers/Metal/worker.py --backend cudaOptix --id rtx --build "$build" \
+  --cli "$bin" --cert local.pem --key local.key --peer peer.pem \
+  --root "$PWD/.build/rtx-scratch" --bind "$LAN_ADDRESS" --port 49501
+```
+
+The session keeps the CUDA driver initialized until shutdown. The worker checks
+the executable digest and runs a real render comparison before opening a listener.
+Changing the executable requires a restart and fresh review. To test the
+transport privately, run the following command without a running service.
+
+```sh
+python3 Workers/Metal/proof.py "$bin" Scripts/Distributed/transfer.py Fixtures/Distributed/Chart --backend cudaOptix
+```

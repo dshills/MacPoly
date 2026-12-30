@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in, single-device Metal proof worker. No listener is installed by MacPoly."""
+"""Opt-in, single-device Metal or CUDA/OptiX worker. No listener is installed by MacPoly."""
 import argparse
 import fcntl
 import hashlib
@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -45,11 +46,38 @@ def digest(path):
     return checksum.hexdigest()
 
 
+def executable_id(cli):
+    info = os.stat(cli)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def qualify_cuda(args):
+    """A driver probe alone cannot qualify a renderer. Run the pinned build's own render test."""
+    require(platform.system() == "Linux" and platform.machine() == "x86_64",
+            "cudaOptix requires Linux x86_64")
+    build = executable_id(args.cli)
+    require(digest(Path(args.cli)) == args.build, "CUDA build must match the executable SHA-256")
+    try:
+        result = subprocess.run([args.cli, "--self-test"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=120, check=True)
+        report = json.loads(result.stdout)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        raise Refusal(503, "CUDA render self-test failed. Run the local executable with --self-test for details.") from None
+    require(isinstance(report, dict) and report.get("backend") == "cudaOptix"
+            and report.get("profile") == "surface-1" and report.get("qualified") is True
+            and report.get("enabled") is True, "CUDA renderer did not qualify for surface-1", 503)
+    require(executable_id(args.cli) == build, "CUDA executable changed during qualification", 503)
+    return build
+
+
 class Device:
     """Serialize lease transitions against expiry, cancellation and publication."""
 
     def __init__(self, args, directory):
         self.args = args
+        self.backend = getattr(args, "backend", "metal")
+        require(self.backend in ("metal", "cudaOptix"), "Unsupported render backend")
+        self.qualified_build = qualify_cuda(args) if self.backend == "cudaOptix" else None
         self.directory = directory
         self.cache = directory / "cache"
         self.cache.mkdir()
@@ -64,9 +92,18 @@ class Device:
         self.deadline = self.cache_deadline = 0
         self.retired = set()
 
+    def check_build(self):
+        if self.backend == "cudaOptix":
+            require(self.qualified_build == executable_id(self.args.cli),
+                    "CUDA executable changed. Restart to requalify.", 503)
+
     def info(self):
-        return dict(version=1, profile="surface-1", backend="metal", workerID=self.args.id,
+        self.check_build()
+        info = dict(version=1, profile="surface-1", backend=self.backend, workerID=self.args.id,
                     build=self.args.build, maxBytes=min(self.args.cache_mib, 512) << 20, busy=self.active is not None)
+        if self.backend == "cudaOptix":
+            info.update(qualified=True, enabled=True)
+        return info
 
     def purge(self):
         require(not self.active, "Busy", 409)
@@ -105,6 +142,7 @@ class Device:
                 self.state = "ready"
 
     def inspect(self, data):
+        self.check_build()
         path = self.scene / "scene.json"
         path.write_bytes(data)
         try:
@@ -221,6 +259,7 @@ class Device:
         elif method == "POST" and action == "start":
             if self.state == "uploading":
                 require(all((self.blobs / k).is_file() for k in self.inventory["blobs"]), "Missing blobs")
+                self.check_build()
                 self.process = subprocess.Popen(
                     [self.args.cli, "distributed", "replay", str(self.scene), str(self.film)],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -364,6 +403,8 @@ class Server(http.server.HTTPServer):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=("metal", "cudaOptix"), default="metal",
+                        help="cudaOptix requires Linux x86_64 and a qualified macpoly-portable executable")
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--tls-extension", type=Path, help="Local metal_tls.so for macOS system Python")
@@ -383,6 +424,20 @@ def main():
     args.cli = str(Path(args.cli).resolve(strict=True))
     if not os.access(args.cli, os.X_OK) or not Path(args.cli).is_file():
         parser.error("Expected a local executable")
+    if args.backend == "cudaOptix":
+        # Keep the driver initialized while this opt-in listener lives. No
+        # retained primary context or allocations. Each frame runs in its own
+        # cancellable process and releases all scene resources on exit.
+        import ctypes
+        try:
+            driver = ctypes.CDLL("libcuda.so.1")
+            status = driver.cuInit(0)
+        except (OSError, AttributeError) as error:
+            parser.error(f"Cannot initialize the CUDA driver: {error}")
+        if status:
+            parser.error(f"cuInit failed ({status}). Check nvidia-smi and --probe-nvidia.")
+    elif platform.system() != "Darwin":
+        parser.error("Metal requires macOS. Select --backend cudaOptix for Linux RTX.")
     root = Path(args.root).absolute()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = root.stat()
@@ -396,7 +451,10 @@ def main():
                 shutil.rmtree(old)
         with tempfile.TemporaryDirectory(dir=root, prefix="session-") as directory:
             (Path(directory) / ".macpoly-metal-worker").touch()
-            device = Device(args, Path(directory))
+            try:
+                device = Device(args, Path(directory))
+            except Refusal as error:
+                parser.error(str(error))
             stopped = threading.Event()
 
             def watchdog():
@@ -412,7 +470,7 @@ def main():
                 thread = threading.Thread(target=watchdog, daemon=True)
                 thread.start()
                 signal.signal(signal.SIGTERM, signal.default_int_handler)
-                print(json.dumps(dict(workerID=args.id, port=server.server_port)), flush=True)
+                print(json.dumps(dict(workerID=args.id, backend=device.backend, port=server.server_port)), flush=True)
                 try:
                     server.serve_forever()
                 except KeyboardInterrupt:
