@@ -133,6 +133,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case boneGroups = "bone-groups.v1"
     case portraitBreeze = "portrait-breeze.v1"
     case indexedShapes = "indexed-shape-deltas.v1"
+    case compactShapeIDs = "compact-shape-ids.v1"
     case standaloneIndexedShapes = "standalone-indexed-shapes.v1"
     case rigidWeights = "rigid-weights.v1"
     case eightWeights = "eight-weights.v1"
@@ -142,7 +143,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .bodyDynamics, .animals, .largePictures, .portraitBreeze, .indexedShapes, .standaloneIndexedShapes, .rigidWeights, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
+        case .bodyDynamics, .animals, .largePictures, .portraitBreeze, .indexedShapes, .standaloneIndexedShapes, .compactShapeIDs, .rigidWeights, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
         case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .blockHeels, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .skinProfile, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -236,6 +237,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .quadSplits: return "Remember which triangles came from a four-sided face when its points moved."
         case .portraitBreeze: return "Bend fitted hair with animated portrait wind."
         case .indexedShapes: return "Index repeated components of dense shapes without rounding."
+        case .compactShapeIDs: return "Read exact 32-bit vertex identifiers in dense shapes on a bound mesh."
         case .standaloneIndexedShapes: return "Read indexed shape deltas on meshes without a skin binding."
         case .rigidWeights: return "Store one joint index for a fully attached point of a large mesh."
         case .eightWeights: return "Let points of a mesh follow up to eight bones."
@@ -316,7 +318,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     static func requirements(for snapshot: DocumentSnapshot, limits: StorageLimits,
                              compact: Bool = true, indexedShapes: Bool = true,
-                             standaloneIndexedShapes: Bool = false) throws -> Requirements {
+                             standaloneIndexedShapes: Bool = false, compactShapeIDs: Bool = false) throws -> Requirements {
         let links = try PackageLinks.inventory(in: snapshot, limits: limits)
         var hasCrease = false
         var weighted = false, bevelWeights = false
@@ -476,6 +478,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if indexedShapes {
+            if compactShapeIDs && IndexedShapeDeltas.hasBoundCandidate(in: snapshot) {
+                features.append(.compactShapeIDs)
+            }
             if standaloneIndexedShapes && IndexedShapeDeltas.hasStandaloneCandidate(in: snapshot) {
                 features += [.indexedShapes, .standaloneIndexedShapes]
             } else if snapshot.objects.values.contains(where: { object in
@@ -670,7 +675,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         let requirements = try requirements(for: snapshot, limits: limits,
             compact: manifest.requiredFeatures.contains(Self.rigidWeights.rawValue),
             indexedShapes: manifest.requiredFeatures.contains(Self.indexedShapes.rawValue),
-            standaloneIndexedShapes: manifest.requiredFeatures.contains(Self.standaloneIndexedShapes.rawValue))
+            standaloneIndexedShapes: manifest.requiredFeatures.contains(Self.standaloneIndexedShapes.rawValue),
+            compactShapeIDs: manifest.requiredFeatures.contains(Self.compactShapeIDs.rawValue))
         // Projects saved before gloves had a name of their own ask for outfits only.
         var known = manifest.requiredFeatures
         if known.contains(PackageFeature.outfits.rawValue), !known.contains(PackageFeature.gloves.rawValue), requirements.features.contains(PackageFeature.gloves.rawValue) {

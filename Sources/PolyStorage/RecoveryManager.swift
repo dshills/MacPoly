@@ -889,7 +889,8 @@ private enum RecoveryIO {
         let decodedScene = try PackageCodec.decodeScene(from: sceneDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits,
             rigidWeightsDeclared: manifest.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue),
             indexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.indexedShapes.rawValue),
-            standaloneIndexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.standaloneIndexedShapes.rawValue))
+            standaloneIndexedShapesDeclared: manifest.requiredFeatures.contains(PackageFeature.standaloneIndexedShapes.rawValue),
+            compactShapeIDsDeclared: manifest.requiredFeatures.contains(PackageFeature.compactShapeIDs.rawValue))
         lossless = lossless && decodedScene.losslessUnknowns
 
         guard let renderDict = jsonMembers["render.json"] else {

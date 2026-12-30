@@ -264,3 +264,93 @@ extension EightBoneStorageTests {
         XCTAssertEqual(try Data(contentsOf: compact.appending(path: "scene.json")), packed)
     }
 }
+
+extension EightBoneStorageTests {
+    func testBoundShapeIDsShortenOnlyOnOverflowAndRecoverExactly() async throws {
+        let single = VertexSkinInfluence(jointIndices: [4, 0, 0, 0])
+        var doc = scene(single)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var head = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.plane(id: head.meshID, width: 2, depth: 2, segX: 127, segZ: 127)
+        let ids = mesh.vertices.map(\.id)
+        let delta = SIMD3<Double>(0.001.nextUp, -0.0, -0.002)
+        let deltas = Dictionary(uniqueKeysWithValues: ids.map { ($0, delta) })
+        head.skinBinding?.vertexWeights = Dictionary(uniqueKeysWithValues: ids.map { ($0, single) })
+        head.shapeKeys = [ShapeKey(name: "Blink", weight: 0.5, vertexDeltas: deltas)]
+        doc.meshes[mesh.meshID] = mesh
+        doc.objects[id]?.kind = .mesh(head)
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let normal = try PackageCodec.encodeScene(from: doc)
+        let legacyURL = folder.appending(path: "legacy.macpoly")
+        let feature = "compact-shape-ids.v1"
+        var limits = StorageLimits(maxJSONMemberBytes: normal.count)
+        let legacy = try PackageWriter().write(snapshot: doc, to: legacyURL, options: .init(limits: limits)).manifest
+        XCTAssertFalse(legacy.requiredFeatures.contains(feature))
+        XCTAssertEqual(try Data(contentsOf: legacyURL.appending(path: "scene.json")), normal)
+        let url = folder.appending(path: "face.macpoly")
+        let path = url.appending(path: "scene.json")
+        limits.maxJSONMemberBytes -= 1
+        let compact = try PackageWriter().write(snapshot: doc, to: url, options: .init(limits: limits)).manifest
+        XCTAssertTrue(compact.requiredFeatures.contains(feature))
+        XCTAssertTrue(compact.requiredFeatures.contains("indexed-shape-deltas.v1"))
+        XCTAssertFalse(compact.requiredFeatures.contains("standalone-indexed-shapes.v1"))
+        let bytes = try Data(contentsOf: path)
+        XCTAssertLessThan(bytes.count, normal.count)
+        let back = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(back.semanticHash(), doc.semanticHash())
+        XCTAssertEqual(back.objects[id]?.kind.meshData?.shapeKeys, head.shapeKeys)
+        XCTAssertEqual(try PackageCodec.encodeScene(from: back), normal)
+        limits.maxJSONMemberBytes = bytes.count
+        XCTAssertEqual(try PackageCodec.encodeScene(from: back, limits: limits), bytes)
+        var unknown: [String: Data] = [:]
+        let rigid = compact.requiredFeatures.contains(PackageFeature.rigidWeights.rawValue)
+        for (data, declared) in [(normal, true), (bytes, false)] {
+            let dict = try CanonicalJSONParser.parseObject(data: data)
+            XCTAssertThrowsError(try PackageCodec.decodeScene(from: dict, unknownOptionalJSON: &unknown,
+                rigidWeightsDeclared: rigid, indexedShapesDeclared: true, compactShapeIDsDeclared: declared))
+        }
+        let manager = RecoveryManager(baseDirectory: folder.appending(path: "recovery"), limits: limits)
+        _ = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+        let candidates = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(candidates.first))
+        XCTAssertFalse(recovered.requiresRepair)
+        XCTAssertEqual(recovered.snapshot.objects[id]?.kind.meshData?.shapeKeys, head.shapeKeys)
+
+        limits.maxJSONMemberBytes -= 1
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: back, to: url, options: .init(limits: limits))) {
+            guard case StorageError.limitExceeded("jsonMemberBytes", let measured, _, "scene.json") = $0 else {
+                return XCTFail("Unexpected refusal: \($0)")
+            }
+            XCTAssertEqual(measured, UInt64(bytes.count))
+        }
+        XCTAssertEqual(try Data(contentsOf: path), bytes)
+    }
+
+    func testCompactShapeIDBoundaryAndDamagedRecords() throws {
+        let maximum = UInt64(UInt32.max)
+        let delta = SIMD3<Double>(0.2.nextUp, -0.0, 0.0)
+        var field = Dictionary(uniqueKeysWithValues: (1...16_383).map { (UInt64($0), delta) })
+        field[maximum] = delta
+        let packed = try XCTUnwrap(IndexedShapeDeltas.pack(field, shortenIDs: true))
+        let prefix = IndexedShapeDeltas.shortPrefix
+        XCTAssertTrue(packed.hasPrefix(prefix))
+        let restored = try IndexedShapeDeltas.unpack(packed, member: "test")
+        XCTAssertEqual(restored, field)
+        XCTAssertEqual(restored[maximum]?.y.bitPattern, delta.y.bitPattern)
+        let bytes = try XCTUnwrap(Data(base64Encoded: String(packed.dropFirst(prefix.count))))
+        let start = 4 + 3 * 8
+        var duplicate = bytes
+        duplicate[start+10] = duplicate[start]
+        var badIndex = bytes
+        badIndex[start+4] = 3
+        for bad in [duplicate, badIndex, Data(bytes.dropLast())] {
+            XCTAssertThrowsError(try IndexedShapeDeltas.unpack(prefix + bad.base64EncodedString(), member: "test"))
+        }
+        field[maximum + 1] = delta
+        let wide = try XCTUnwrap(IndexedShapeDeltas.pack(field, shortenIDs: true))
+        XCTAssertFalse(wide.hasPrefix(prefix))
+        XCTAssertEqual(try IndexedShapeDeltas.unpack(wide, member: "test"), field)
+    }
+}

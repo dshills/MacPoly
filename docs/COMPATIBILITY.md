@@ -50,6 +50,8 @@ Unbound meshes retain explicit records whenever the scene fits. If the scene wou
 
 A shape with at least 16,384 offsets can use a scalar table if the number of distinct component bit patterns is at most 65,536 and at most half the point count. Its `vertexDeltas` value is a base64 string. The little-endian payload starts with a UInt32 table length and that many Float64 bit patterns in first-use order. Records follow in ascending vertex ID order, each a UInt64 ID and three UInt16 table indices for X, Y and Z. The byte length determines the record count. The 64 MiB JSON limit still applies. There is no quantization.
 
+If an indexed scene still exceeds the member limit, bound shapes whose original IDs all fit in UInt32 may use `compact-shape-ids.v1` alongside `indexed-shape-deltas.v1`. The value begins with `u32:` followed by base64. The only binary change is the width of each vertex ID, now a little-endian UInt32. No point is renumbered. A shape that needs even one wider ID keeps its entire UInt64 stream. Readers without this required feature refuse the document. The same checks apply to recovery and ordinary saves. A scene that fits with the earlier representation continues to use it.
+
 ### 2.2 Frozen Safety & Resource Limits (`DOC-02`, `GEO-03`, `EDIT-01`, `REND-02`)
 
 Every untrusted package and import is checked against these hard bounds before allocation:
