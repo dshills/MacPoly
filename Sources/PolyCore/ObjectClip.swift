@@ -202,6 +202,9 @@ public extension DocumentSnapshot {
         }
         var movingParents = Set<ObjectID>()
         for (id, object) in clip.objects {
+            // A prop released from a hand is explicitly frozen at the copy frame.
+            // Its sampled world transform supersedes the ordinary parent motion.
+            guard places[id] == nil else { continue }
             // An unkeyed root still carries its parent's motion to its descendants.
             guard let parent = object.parentID, clip.objects[parent] == nil else { continue }
             var current: ObjectID? = parent, seen = Set<ObjectID>()
