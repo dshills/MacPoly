@@ -19,7 +19,10 @@ public struct PackageWriter: Sendable {
         options: PackageWriteOptions = PackageWriteOptions()
     ) throws -> PackageWriteResult {
         try StoragePipeline.measure("PackageWrite") {
-            try save(snapshot: snapshot, to: destinationURL, options: options)
+            var local = snapshot
+            if let source = options.sourcePackageURL { local.packageURL = source }
+            local.relocatePackage(to: options.finalPackageURL ?? destinationURL)
+            return try save(snapshot: local, to: destinationURL, options: options)
         }
     }
 

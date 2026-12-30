@@ -371,6 +371,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
 // MARK: - DocumentSnapshot
 
 public struct DocumentSnapshot: Sendable, Equatable {
+    /// Session-only location for resolving relative references. Never serialized or hashed.
+    public var packageURL: URL?
     public var documentID: DocumentID
     public var generation: UInt64
     public var revision: UInt64

@@ -1177,3 +1177,17 @@ private enum RecoveryIO {
         )
     }
 }
+
+/// Two windows can edit independent packages with the same persistent document ID
+/// (Save As, Finder duplication). Only the checkpoint copy uses this session key.
+/// The on-disk document and its library and object identities remain unchanged.
+public struct RecoverySession: Sendable {
+    public let id = DocumentID()
+    public init() {}
+
+    public func checkpoint(_ scene: DocumentSnapshot) -> DocumentSnapshot {
+        var copy = scene
+        copy.documentID = id
+        return copy
+    }
+}

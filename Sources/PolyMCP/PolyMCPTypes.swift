@@ -206,7 +206,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
 
     public func recordSave(_ result: PackageWriteResult) {
         guard history.committedSnapshot.documentID == result.documentID else { return }
-        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: result.url)
         fileURL = result.url
     }
 }

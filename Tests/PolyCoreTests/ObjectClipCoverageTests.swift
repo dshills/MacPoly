@@ -9,6 +9,7 @@ final class ObjectClipCoverageTests: XCTestCase {
     private let carried: Set = ["objects", "objectOrder", "meshes", "meshNames", "sculpts", "geometrySources", "materials", "paintStacks", "images", "skeletons",
                                 "grooms", "clips", "propertyAnimation", "physics", "volumeBakes", "meshCaches", "shatterGroups"]
     private let left = [
+        "packageURL": "The location of the open project.",
         "documentID": "Names the project it came from.", "generation": "Counts states of the project.", "revision": "Counts states of the project.",
         "name": "The project's own.", "displayUnit": "The project's own. Lengths are stored in meters.",
         "rootCollectionID": "A copy goes into a collection of its new project.", "collections": "A copy goes into a collection of its new project.",

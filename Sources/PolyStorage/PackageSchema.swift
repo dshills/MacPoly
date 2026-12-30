@@ -91,6 +91,9 @@ public struct PackageLoadResult: Sendable {
 public struct PackageWriteOptions: Sendable {
     /// When `true`, generates a distinct `DocumentID` while preserving all internal entity UUIDs (`DOC-01`).
     public var isSaveCopy: Bool
+    /// The host may know the source and final paths even when AppKit stages a temporary package.
+    public var sourcePackageURL: URL?
+    public var finalPackageURL: URL?
     /// Only migration uses a semantic reopen and an exclusive final rename.
     internal var isMigrationCopy: Bool = false
     /// Expected on-disk generation for conflict detection (`DOC-03`). Defaults to `snapshot.generation` if target exists.
@@ -106,6 +109,8 @@ public struct PackageWriteOptions: Sendable {
 
     public init(
         isSaveCopy: Bool = false,
+        sourcePackageURL: URL? = nil,
+        finalPackageURL: URL? = nil,
         expectedGeneration: UInt64? = nil,
         expectedFileIdentity: FileIdentity? = nil,
         previewPNGData: Data? = nil,
@@ -114,6 +119,8 @@ public struct PackageWriteOptions: Sendable {
         limits: StorageLimits = .default
     ) {
         self.isSaveCopy = isSaveCopy
+        self.sourcePackageURL = sourcePackageURL
+        self.finalPackageURL = finalPackageURL
         self.expectedGeneration = expectedGeneration
         self.expectedFileIdentity = expectedFileIdentity
         self.previewPNGData = previewPNGData

@@ -260,13 +260,8 @@ public struct SequenceTimeline: Codable, Hashable, Sendable {
     public func rebased(from base: URL, to destination: URL) throws -> Self {
         try validate()
         var copy = self
-        let directory = destination.standardizedFileURL.pathComponents
         for (i, asset) in assets.enumerated() {
-            let url = URL(fileURLWithPath: asset.path, relativeTo: base).standardizedFileURL
-            let source = url.pathComponents
-            let common = zip(directory, source).prefix { $0 == $1 }.count
-            let relative = Array(repeating: "..", count: directory.count - common) + Array(source.dropFirst(common))
-            copy.assets[i].path = relative.joined(separator:"/")
+            copy.assets[i].path = relativeMediaPath(asset.path, from: base, to: destination)
         }
         try copy.validate()
         return copy
@@ -287,5 +282,35 @@ public struct SequenceTimeline: Codable, Hashable, Sendable {
         let value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         try value.validate()
         return value
+    }
+}
+
+private func relativeMediaPath(_ path: String, from base: URL, to destination: URL) -> String {
+    let source = URL(fileURLWithPath: path, relativeTo: base).absoluteURL.standardizedFileURL.pathComponents
+    let directory = destination.standardizedFileURL.pathComponents
+    let common = zip(directory, source).prefix { $0 == $1 }.count
+    let relative = Array(repeating: "..", count: directory.count - common) + source.dropFirst(common)
+    return relative.joined(separator: "/")
+}
+
+public extension DocumentSnapshot {
+    /// Resolve against the old package before changing the base. The writer acts
+    /// on a copy. History adopts the same change only after a successful save.
+    mutating func relocatePackage(to destination: URL) {
+        let original = packageURL
+        packageURL = destination
+        guard let original else { return }
+        let old = original.deletingLastPathComponent()
+        let new = destination.deletingLastPathComponent()
+        guard old.standardizedFileURL.path != new.standardizedFileURL.path else { return }
+        for i in libraryLinks.indices where !libraryLinks[i].packed && !libraryLinks[i].path.hasPrefix("/") {
+            libraryLinks[i].path = relativeMediaPath(libraryLinks[i].path, from: old, to: new)
+        }
+        if var timeline = sequenceTimeline {
+            for i in timeline.assets.indices where !timeline.assets[i].path.hasPrefix("/") {
+                timeline.assets[i].path = relativeMediaPath(timeline.assets[i].path, from: old, to: new)
+            }
+            sequenceTimeline = timeline
+        }
     }
 }
