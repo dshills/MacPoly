@@ -114,3 +114,26 @@ bash Scripts/Iona/Ensemble/check-photos.sh .build/DD/Build/Products/Debug \
 ```
 
 The check exercises the offscreen panel, save and reopen, rejected changes, MCP review and the generated Python client. It compares all four persisted offset maps across the three workflows. Generated projects in the reported scratch folder can contain the two supplied pictures.
+
+## Crown study
+
+This is an offline art pass for the four private contact portraits and their matching walking projects. It preserves the source files. It does not install a gallery, add a brush or provide a general haircut from photographs. To replay with built MacPoly libraries, NumPy and SciPy, use a new output directory.
+
+```sh
+PRODUCTS="$releaseProducts" PYTHON=python3 bash Scripts/Iona/HeadStudy/Crown/run.sh "$study38" "$study39" "$study40"
+```
+
+The script checks both sets of source manifests. On the fitted head grid the last strip previously interpolated across the face atlas. The edit spans eight U coordinates per ring. It leaves the other UV layer, mapping flags and end caps alone. The checks compare the exact changed bytes between the two versions of each head because the walking project already has a different neckline.
+
+Only long, curved guides receive the wave treatment. Evan meets both thresholds in this set. The solver groups nearby guides across colour layers, sweeps them around the temples and estimates clearance on the neutral skin grid. The clearance check samples guide points. Children, interpolation between points and wind can still cross skin. The scalp projection and styling curves assume the scale and axes of these fitted heads.
+
+Open an output from **Walk** in **File → Character Studio → Scene portrait → Hair**. Try three children, clumping 0.325, luster 0.72 and breeze 0.75. Preview and apply. This creates a separate take. To automate the same edit, supply the character ID from `character_studio_inspect` to `character_studio_review` with `groom` set to the dictionary below. Inspect the proposed changes, then call `character_studio_apply` with the checkpoint and `accept=true`. In a permitted Python script the equivalent call is
+
+```python
+scene.tools.character_studio_edit(
+    character=body_id,
+    groom={"children": 3, "clump": 0.325, "luster": 0.72, "breeze": 0.75},
+)
+```
+
+The **Projects** directory holds the original portrait takes with the same groom and UV repairs. Attach a body before using the walking character's hair controls.
