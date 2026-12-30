@@ -700,7 +700,7 @@ extension MCPToolRegistry {
                     "groom": groomFields,
                     "performance": performanceFields,
                     "relightSkin": S.boolean("Legacy toggle. True selects even from source, false restores source. Review separately with character only."),
-                    "skinLightMode": S.string("Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first.", enumValues: PortraitSkinLight.Mode.allCases.map(\.rawValue)),
+                    "skinLightMode": S.string("Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first.", enumValues: PortraitSkinLight.Mode.allCases.map(\.rawValue)),
                     "frontPhoto": S.string("Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone."),
                     "profilePhoto": S.string("Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh."),
                     "age": S.number("Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve."),
@@ -1372,7 +1372,7 @@ extension MCPToolRegistry {
                     return try light.command(in: scene, portrait: portrait, mode: mode)
                 }
                 guard let enabled = args["relightSkin"]?.boolValue else {
-                    throw Self.refused("Choose source, even or detail, or give relightSkin a true or false value.")
+                    throw Self.refused("Choose source, even, detail or softLids, or give relightSkin a true or false value.")
                 }
                 return try light.command(in: scene, portrait: portrait, enabled: enabled)
             }

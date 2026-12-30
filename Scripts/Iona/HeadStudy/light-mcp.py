@@ -38,19 +38,25 @@ def exercise(call, args):
         target = actor["characterID"]
         assert inspect(target)["portraitID"] == head
     states = {who: inspect(who) for who in {head, target}}
-    assert all(state["relightSkin"] is False and state["skinLightMode"] == "source" for state in states.values())
+    start = states[target]["skinLightMode"]
+    assert start in ("source", "detail")
+    assert all(state["skinLightMode"] == start for state in states.values())
+    choice = "softLids" if start == "detail" else "detail"
+
+    def state_at(who, mode):
+        return dict(states[who], relightSkin=mode != "source", skinLightMode=mode)
 
     def verify(enabled):
-        for who, state in states.items():
-            assert inspect(who) == dict(state, relightSkin=enabled, skinLightMode="detail" if enabled else "source")
+        for who in states:
+            assert inspect(who) == state_at(who, choice if enabled else start)
 
     def review(enabled, **settings):
-        mode = "detail" if enabled else "source"
+        mode = choice if enabled else start
         return call("character_studio_review", character=target, skinLightMode=mode, **settings)
 
-    for invalid in (False, 1, "true", None):
+    for invalid in (start != "source", 1, "true", None):
         call("character_studio_review", character=target, relightSkin=invalid, refuse=True)
-    for invalid in ("source", "on", True, None):
+    for invalid in (start, "on", True, None):
         call("character_studio_review", character=target, skinLightMode=invalid, refuse=True)
     review(True, relightSkin=True, refuse=True)
     review(True, portrait={"age": 0.25}, refuse=True)
@@ -68,7 +74,7 @@ def exercise(call, args):
 
     plan = review(True)
     assert not plan["applied"] and plan["semanticHash"] == before
-    assert plan["before"] == states[target] and plan["after"] == dict(states[target], relightSkin=True, skinLightMode="detail")
+    assert plan["before"] == states[target] and plan["after"] == state_at(target, choice)
     token = plan["checkpoint"]
     call("character_studio_apply", checkpoint=token, accept=False, refuse=True)
     verify(False)
@@ -87,12 +93,12 @@ def exercise(call, args):
     call("scene_save", path=str(saved))
     assert opened(saved) == after
     verify(True)
-    # The legacy true request must not silently reset Detail to Even.
+    # The legacy true request must not silently reset a relit map to Even.
     call("character_studio_review", character=target, relightSkin=True, refuse=True)
     legacy_off = call("character_studio_review", character=target, relightSkin=False)
-    assert legacy_off["after"] == states[target]
+    assert legacy_off["after"] == state_at(target, "source")
     even = call("character_studio_review", character=target, skinLightMode="even")
-    assert even["after"] == dict(states[target], relightSkin=True, skinLightMode="even")
+    assert even["after"] == state_at(target, "even")
     call("character_studio_apply", checkpoint=even["checkpoint"], accept=True)
     back = review(True)
     assert back["after"] == plan["after"]
@@ -108,11 +114,16 @@ def exercise(call, args):
     call("scene_save", path=str(restored))
     assert opened(restored) == off and skin(restored) == source
     verify(False)
-    legacy = call("character_studio_review", character=target, relightSkin=True)
-    assert legacy["after"] == even["after"]
+    if start == "source":
+        legacy = call("character_studio_review", character=target, relightSkin=True)
+        assert legacy["after"] == even["after"]
+    else:
+        call("character_studio_review", character=target, relightSkin=True, refuse=True)
     print("PASS MCP", "attached" if head != target else "standalone", before, after, flush=True)
 
     code = Path(__file__).with_name("light.py").read_text()
+    if start == "detail":
+        code = Path(__file__).with_name("soft-lids.py").read_text()
     script, digest = script_run(args.cli, args.project, args.output, "Script", code)
     assert opened(script) == digest == after and skin(script) == changed
     verify(True)

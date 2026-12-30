@@ -30244,11 +30244,12 @@
             "type" : "boolean"
           },
           "skinLightMode" : {
-            "description" : "Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first.",
+            "description" : "Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first.",
             "enum" : [
               "source",
               "even",
-              "detail"
+              "detail",
+              "softLids"
             ],
             "type" : "string"
           },

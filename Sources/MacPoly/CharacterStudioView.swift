@@ -5024,10 +5024,11 @@ struct StudioScenePortraitView: View {
                             Text("Source").tag(PortraitSkinLight.Mode.source)
                             Text("Even").tag(PortraitSkinLight.Mode.even)
                             Text("Detail").tag(PortraitSkinLight.Mode.detail)
+                            Text("Soft lids").tag(PortraitSkinLight.Mode.softLids)
                         }
                         .labelsHidden().pickerStyle(.segmented)
                         .accessibilityIdentifier("studio.profile.skin.relight")
-                        Text("Even softens baked shadows. Detail keeps more freckles and lid folds. Source restores the original texture.")
+                        Text("Even reduces baked shadows. Detail preserves freckles and folds. Soft lids reduces shadows in the lid texture. Source restores the original.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }

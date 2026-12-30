@@ -228,7 +228,7 @@ public enum StudioPortraitFilm {
 /// overwritten. Painted, renamed or shared alternates disable the control.
 public struct PortraitSkinLight: Equatable, Sendable {
     public enum Mode: String, Sendable, CaseIterable {
-        case source, even, detail
+        case source, even, detail, softLids
     }
     public let mode: Mode
     public var enabled: Bool { mode != .source }
@@ -240,20 +240,26 @@ public struct PortraitSkinLight: Equatable, Sendable {
     private static let prefix = "Studio skin light • "
 
     private static let detailPrefix = prefix + "Detail • "
+    private static let softPrefix = prefix + "Soft lids • "
 
     // Reversible IDs. Keep the original even-light ID and title so existing
     // documents use their exact saved pixels, including when switching back.
     private static func mapID(_ image: ImageID, _ mode: Mode) -> ImageID {
-        if mode == .source { return image }
         var bytes = image.rawValue.uuid
         bytes.0 ^= 0x4d
         bytes.1 ^= 0xe3
-        bytes.2 ^= mode == .even ? 0x1a : 0x1b
+        switch mode {
+        case .source: return image
+        case .even: bytes.2 ^= 0x1a
+        case .detail: bytes.2 ^= 0x1b
+        case .softLids: bytes.2 ^= 0x1c
+        }
         return ImageID(rawValue: UUID(uuid: bytes))
     }
 
     private static func title(_ input: String, _ output: String, _ mode: Mode) -> String {
-        (mode == .detail ? detailPrefix : prefix) + input.prefix(24) + " • " + output.prefix(24)
+        let label = mode == .softLids ? softPrefix : (mode == .detail ? detailPrefix : prefix)
+        return label + input.prefix(24) + " • " + output.prefix(24)
     }
 
     public init?(in scene: DocumentSnapshot, portrait: ObjectID) {
@@ -267,7 +273,8 @@ public struct PortraitSkinLight: Equatable, Sendable {
               let binding = skin.baseColorTexture, binding.uvLayerID == 1,
               binding.udimTiles == nil, let current = scene.images[binding.imageID],
               !current.isMissingOrCorrupt else { return nil }
-        let active: Mode = current.name.hasPrefix(Self.detailPrefix) ? .detail
+        let active: Mode = current.name.hasPrefix(Self.softPrefix) ? .softLids
+            : current.name.hasPrefix(Self.detailPrefix) ? .detail
             : current.name.hasPrefix(Self.prefix) ? .even : .source
         let original = Self.mapID(current.id, active)
         guard let image = scene.images[original], !image.isMissingOrCorrupt,
@@ -333,6 +340,9 @@ public struct PortraitSkinLight: Equatable, Sendable {
     static func correct(_ rgba: [UInt8], mode: Mode = .even) throws -> [UInt8] {
         precondition(rgba.count == width * height * 4)
         if mode == .source { return rgba }
+        if mode == .softLids {
+            return try softenLids(correct(rgba, mode: .detail))
+        }
         let step = 8, cols = width / step, rows = height / step
         var pigment = [SIMD3<Double>](repeating: .zero, count: cols * rows)
         for y in 0..<height {
@@ -463,6 +473,60 @@ public struct PortraitSkinLight: Equatable, Sendable {
                 let i = (y*width+x)*4
                 for channel in i...i+2 {
                     result[channel] = UInt8(clamping: Int((Double(rgba[channel]) * gain[channel-i]).rounded()))
+                }
+            }
+        }
+        return result
+    }
+
+    // On this fixed Head II chart, a dark stripe in the colour map can
+    // duplicate the modeled lower fold. Subtract part of that band, keeping
+    // pore-scale variation and the broader colour of each side of the face.
+    // Use one integral table per channel, restricted to the eye and cheek rows.
+    private static func softenLids(_ pixels: [UInt8]) throws -> [UInt8] {
+        let row = 400, rows = 480, stride = width + 1
+        var table = [Int](repeating: 0, count: stride * (rows + 1))
+        var result = pixels
+        func ramp(_ t: Double) -> Double {
+            let u = min(1, max(0, t))
+            return u * u * (3 - 2 * u)
+        }
+        for c in 0..<3 {
+            for j in 0..<rows {
+                if j % 64 == 0 { try Task.checkCancellation() }
+                var total = 0
+                for x in 0..<width {
+                    total += Int(pixels[4 * ((j + row) * width + x) + c])
+                    table[(j+1)*stride+x+1] = table[j*stride+x+1] + total
+                }
+            }
+            for y in 498..<755 {
+                if y % 32 == 0 { try Task.checkCancellation() }
+                for x in 580..<1724 {
+                    let u = abs(Double(x) + 0.5 - 1152)
+                    let edge = ramp((u-65)/125) * ramp((552-u)/140)
+                    if edge == 0 { continue }
+                    // The two lower arcs rise towards their corners. Taper
+                    // across the upper lid too, stopping before the brow.
+                    let t = (u - 296)/192
+                    let v = Double(y) + 0.5 + min(38, 26*t*t)
+                    let lower = ramp((v-577)/50) * ramp((750-v)/71)
+                    let upper = ramp((Double(y)-498)/45) * ramp((610-Double(y))/57)
+                    let mask = edge * (lower + upper * 0.52)
+                    if mask == 0 { continue }
+                    func average(_ j: Int, _ rx: Int, _ ry: Int) -> Double {
+                        let a = (j-row-ry)*stride, b = (j-row+ry+1)*stride
+                        let l = x-rx, r = x+rx+1
+                        let sum = (table[b+r]-table[b+l]) - (table[a+r]-table[a+l])
+                        return Double(sum)/Double((rx*2+1)*(ry*2+1))
+                    }
+                    let local = average(y, 5, 4)
+                    let wide = 0.5 * (average(y, 41, 48) + average(y, 62, 71))
+                    let cheek = average(752, 76, 36)
+                    let correction = 0.74 * mask * (0.78*(wide-local) + 0.32*(cheek-wide))
+                    let index = 4*(y*width+x) + c
+                    let value = Double(pixels[index]) + min(54, max(-44, correction))
+                    result[index] = UInt8(clamping: Int(value.rounded()))
                 }
             }
         }

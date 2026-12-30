@@ -22,21 +22,23 @@ import PolyEvaluation
     precondition(!FileManager.default.fileExists(atPath: output.path))
     let original = s.semanticHash()
     pane.page = .skin
-    precondition(pane.initialSkinLightMode == .source && !pane.changed)
-    pane.setSkinLightMode(.detail)
+    let start = pane.initialSkinLightMode
+    let choice: PortraitSkinLight.Mode = start == .detail ? .softLids : .detail
+    precondition((start == .source || start == .detail) && !pane.changed)
+    pane.setSkinLightMode(choice)
     let modified = pane.view
-    precondition(modified.skinLightMode == .detail && pane.changed)
+    precondition(modified.skinLightMode == choice && pane.changed)
     pane.setSkinLightMode(.even)
     precondition(!modified.sameEdit(as: pane.view) && pane.view.skinLightMode == .even)
-    pane.setSkinLightMode(.detail)
+    pane.setSkinLightMode(choice)
     pane.comparing = true
     pane.setSkinLightMode(.even)
-    precondition(pane.view.skinLightMode == .source && !modified.sameEdit(as: pane.view))
+    precondition(pane.view.skinLightMode == start && !modified.sameEdit(as: pane.view))
     pane.comparing = false
     precondition(pane.changed && modified == pane.view)
     pane.resetSkin()
     precondition(!pane.changed)
-    pane.setSkinLightMode(.detail)
+    pane.setSkinLightMode(choice)
     let triple = pane.angleCameras.count == 3
     if triple { pane.camera = pane.angleCameras[0] }
     pane.frame = 0
@@ -75,7 +77,7 @@ import PolyEvaluation
     editor.performUndo();precondition(editor.committedSnapshot.semanticHash()==original)
     editor.performRedo();precondition(editor.committedSnapshot.semanticHash()==edited.semanticHash())
     let reopened = try StudioScenePortrait(DocumentEditorState(initialSnapshot: copy.snapshot))
-    precondition(reopened.initialSkinLightMode == .detail && !reopened.changed)
+    precondition(reopened.initialSkinLightMode == choice && !reopened.changed)
     print(label, pane.frames.count, "camera previews, reset, comparison, Apply, undo, redo passed")
  }
 }

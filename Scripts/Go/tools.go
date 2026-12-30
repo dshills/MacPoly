@@ -12567,7 +12567,7 @@ type CharacterStudioEditTool struct {
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
 	// Legacy toggle. True selects even from source, false restores source. Review separately with character only.
 	RelightSkin *bool `json:"relightSkin,omitempty"`
-	// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. One of: source, even, detail.
+	// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. One of: source, even, detail, softLids.
 	SkinLightMode *string `json:"skinLightMode,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`

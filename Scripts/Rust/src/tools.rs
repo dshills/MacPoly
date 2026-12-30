@@ -15116,7 +15116,7 @@ pub struct CharacterStudioEditTool<'a> {
     pub profile_photo: Option<&'a str>,
     /// Legacy toggle. True selects even from source, false restores source. Review separately with character only.
     pub relight_skin: Option<bool>,
-    /// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. One of: source, even, detail.
+    /// Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. One of: source, even, detail, softLids.
     pub skin_light_mode: Option<&'a str>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,

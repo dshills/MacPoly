@@ -63,6 +63,37 @@ final class PortraitComplexionTests: XCTestCase {
         XCTAssertEqual(detail[pixel(24,720)], source[pixel(24,720)])
     }
 
+    func testSoftLidsReducesThePaintedFoldWithoutRemovingFrecklesOrChangingOtherFeatures() throws {
+        func pixel(_ x: Int, _ y: Int) -> Int { 4 * (2304 * y + x) }
+        var source = [UInt8](repeating: 152, count: 2304 * 2048 * 4)
+        for y in 626..<659 {
+            for x in 1380..<1560 {
+                for c in 0..<3 { source[pixel(x, y)+c] = 96 }
+            }
+        }
+        let lid = pixel(1470, 642), speck = lid + 4
+        source[lid+3] = 21
+        for c in 0..<3 {
+            source[speck+c] = 68
+            source[pixel(1152, 670)+c] = 80
+            source[pixel(1470, 431)+c] = 72
+            source[pixel(1152, 1080)+c] = 99
+        }
+        let detail = try PortraitSkinLight.correct(source, mode: .detail)
+        let soft = try PortraitSkinLight.correct(source, mode: .softLids)
+        for c in 0..<3 {
+            XCTAssertGreaterThan(Int(soft[lid+c]), Int(detail[lid+c]) + 15)
+            XCTAssertLessThan(soft[lid+c], 145)
+            XCTAssertEqual(Int(soft[lid+c]) - Int(soft[speck+c]),
+                           Int(detail[lid+c]) - Int(detail[speck+c]), accuracy: 1)
+        }
+        XCTAssertEqual(soft[lid+3], 21)
+        XCTAssertEqual(soft[pixel(834, 642)], 152)
+        for i in [pixel(1152, 670), pixel(1470, 431), pixel(1152, 1080), pixel(1620, 972)] {
+            XCTAssertEqual(soft[i...i+3], detail[i...i+3])
+        }
+    }
+
     func testFilmChangesOnlyPreviewToneMappingAndEdgeSmoothing() throws {
         var (scene, head, body, _) = try portraitFitFixture()
         scene.environment.postProcess.vignetteIntensity = 0.2

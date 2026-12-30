@@ -8797,8 +8797,8 @@ export interface CharacterStudioEditTool {
   readonly profilePhoto?: string;
   /** Legacy toggle. True selects even from source, false restores source. Review separately with character only. */
   readonly relightSkin?: boolean;
-  /** Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves more freckles and eyelid contrast. Inspect state.skinLightMode first. */
-  readonly skinLightMode?: "source" | "even" | "detail";
+  /** Head II skin. Review separately with character only. Source restores original color, even softens baked shadows, detail preserves freckles and eyelid contrast, softLids softens lid shadows on the Detail texture. Inspect state.skinLightMode first. */
+  readonly skinLightMode?: "source" | "even" | "detail" | "softLids";
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
   readonly skinTone?: number;
   /** Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
