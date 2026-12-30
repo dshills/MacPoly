@@ -890,7 +890,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
     /// Render and automation comparisons need settings omitted by the original
     /// fingerprint. Keep the latter stable for stored library links and portrait
-    /// kits. For scenes with all the additional settings at defaults the two agree.
+    /// kits. They agree for scenes without any additional inputs to compare.
     public func comparisonHash() -> String {
         semanticHash(includingAppearance: true)
     }
@@ -1195,6 +1195,31 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedBool(c.enabled)
                     feedDouble(c.influence)
                     feedString(c.kind.schemaName)
+                    // These constraints originally recorded only their kind. Reusing
+                    // a frame after changing their target or motion can put the
+                    // subject in the wrong place even with an unchanged transform.
+                    if includingAppearance {
+                        switch c.kind {
+                        case .trackTo(let target, let aim, let up):
+                            feedOptionalID(target); feedString(aim.rawValue); feedString(up.rawValue)
+                        case .copyLocation(let target, let x, let y, let z, let offset):
+                            feedOptionalID(target); feedBool(x); feedBool(y); feedBool(z); feedVec3(offset)
+                        case .copyRotation(let target, let x, let y, let z), .copyScale(let target, let x, let y, let z):
+                            feedOptionalID(target); feedBool(x); feedBool(y); feedBool(z)
+                        case .limitLocation(let low, let high), .limitRotation(let low, let high):
+                            feedBool(low != nil); if let low { feedVec3(low) }
+                            feedBool(high != nil); if let high { feedVec3(high) }
+                        case .orbitAround(let target, let radius, let speed, let axis, let phase):
+                            feedOptionalID(target); feedDouble(radius); feedDouble(speed)
+                            feedString(axis.rawValue); feedDouble(phase)
+                        case .followPath(let points, let cyclic, let speed, let phase, let align):
+                            feedInt64(Int64(points.count))
+                            for point in points { feedVec3(point) }
+                            feedBool(cyclic); feedDouble(speed); feedDouble(phase); feedBool(align)
+                        case .childOf, .attachToBone, .rule, .followCurve:
+                            break // Already included below in both fingerprints.
+                        }
+                    }
                     if case .childOf(let target, let inverse) = c.kind {
                         feedString(target.uuidString)
                         for value in inverse.values { feedDouble(value) }
