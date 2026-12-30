@@ -58,6 +58,14 @@ final class StageTests: XCTestCase {
                 _ = try device.makeRenderPipelineState(descriptor: desc, options: .failOnBinaryArchiveMiss, reflection: nil)
             }
         }
+        for plain in [false, true] {
+            let glass = SurfacePipeline.Glass(plain: plain, mirrors: true, lamps: true)
+            let desc = try glass.descriptor(library: packaged.library, archive: archive)
+            _ = try device.makeRenderPipelineState(descriptor: desc, options: .failOnBinaryArchiveMiss, reflection: nil)
+            let state = try packaged.glass.surface(stage: false, colors: false, plain: plain, mirrors: true, lamps: true)
+            XCTAssertEqual(state.label, "MacPoly.PBR.Clear")
+        }
+        _ = try packaged.glass.surface(stage: true, colors: true, rippled: true)
         // The packaging list deliberately omits this combination. Rendering must still work.
         _ = try packaged.pointColors.pipelines(stage: true, colors: true, wet: true)
         let scene = packet()

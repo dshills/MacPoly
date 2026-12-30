@@ -41,6 +41,33 @@ enum SurfacePipeline {
         }
     }
 
+    /// Glass has a different set of defined constants from an opaque variant.
+    /// In particular, plain glass skips alpha testing and both paths enable refraction.
+    struct Glass: Hashable {
+        var stage = false, colors = false, plain = false, soft = false, varied = false
+        var rippled = false, mirrors = false, softSun = false, lamps = false
+
+        func descriptor(library: any MTLLibrary, archive: (any MTLBinaryArchive)? = nil) throws -> MTLRenderPipelineDescriptor {
+            let flags = MTLFunctionConstantValues()
+            set(flags, 0, !plain)
+            set(flags, 1, stage)
+            set(flags, 2, colors)
+            set(flags, 4, plain)
+            set(flags, 5, mirrors)
+            set(flags, 6, true)
+            set(flags, 11, varied)
+            set(flags, 12, rippled)
+            set(flags, 14, soft)
+            set(flags, 15, lamps)
+            set(flags, 16, softSun)
+            let vertex = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: flags)
+            let fragment = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: flags)
+            let result = SurfacePipeline.descriptor(vertex: vertex, fragment: fragment, blended: false, archive: archive)
+            result.label = "MacPoly.PBR.Clear"
+            return result
+        }
+    }
+
     private static func set(_ constants: MTLFunctionConstantValues, _ index: Int, _ value: Bool) {
         var flag = value
         constants.setConstantValue(&flag, type: .bool, index: index)

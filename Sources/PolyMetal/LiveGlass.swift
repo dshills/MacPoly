@@ -44,7 +44,8 @@ final class LiveGlass: @unchecked Sendable {
         }
     }
 
-    private struct Kind: Hashable { let stage, colors, plain, soft, varied, rippled, mirrors, softSun, lamps: Bool }
+    private typealias Kind = SurfacePipeline.Glass
+    private let archive: (any MTLBinaryArchive)?
     private let library: any MTLLibrary
     private let lock = NSLock()
     private var surfaces: [Kind: any MTLRenderPipelineState] = [:]
@@ -53,29 +54,9 @@ final class LiveGlass: @unchecked Sendable {
     let mirrorDepth = MirrorDepth()
     let mirrorSearch = MirrorSearch()
 
-    init(library: any MTLLibrary) { self.library = library }
-
-    private func surfaceDescriptor(stage: Bool, colors: Bool, plain: Bool, soft: Bool, varied: Bool, rippled: Bool, mirrors: Bool, softSun: Bool, lamps: Bool) throws -> MTLRenderPipelineDescriptor {
-        let constants = MTLFunctionConstantValues()
-        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled, mirrors = mirrors, softSun = softSun, lamps = lamps
-        constants.setConstantValue(&cutout, type: .bool, index: 0)
-        constants.setConstantValue(&stage, type: .bool, index: 1)
-        constants.setConstantValue(&colors, type: .bool, index: 2)
-        constants.setConstantValue(&plain, type: .bool, index: 4)
-        constants.setConstantValue(&mirrors, type: .bool, index: 5)
-        constants.setConstantValue(&clear, type: .bool, index: 6)
-        constants.setConstantValue(&varied, type: .bool, index: 11)
-        constants.setConstantValue(&soft, type: .bool, index: 14)
-        constants.setConstantValue(&lamps, type: .bool, index: 15)
-        constants.setConstantValue(&softSun, type: .bool, index: 16)
-        constants.setConstantValue(&rippled, type: .bool, index: 12)
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.label = "MacPoly.PBR.Clear"
-        descriptor.vertexFunction = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants)
-        descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
-        descriptor.colorAttachments[0].pixelFormat = .rgba16Float
-        descriptor.depthAttachmentPixelFormat = .depth32Float
-        return descriptor
+    init(library: any MTLLibrary, archive: (any MTLBinaryArchive)? = nil) {
+        self.library = library
+        self.archive = archive
     }
 
     private func exitDescriptor() throws -> MTLRenderPipelineDescriptor {
@@ -100,10 +81,10 @@ final class LiveGlass: @unchecked Sendable {
         let cached = lock.withLock {
             (surfaces[kSurface], surfaces[kPlain], exits, colors ? surfaces[kPainted] : nil)
         }
-        let pSurface: PendingPipeline? = cached.0 == nil ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: false, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
-        let pPlain: PendingPipeline? = cached.1 == nil ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
+        let pSurface: PendingPipeline? = cached.0 == nil ? PendingPipeline(library.device, try kSurface.descriptor(library: library, archive: archive)) : nil
+        let pPlain: PendingPipeline? = cached.1 == nil ? PendingPipeline(library.device, try kPlain.descriptor(library: library, archive: archive)) : nil
         let pExit: PendingPipeline? = cached.2 == nil ? PendingPipeline(library.device, try exitDescriptor()) : nil
-        let pPainted: PendingPipeline? = (colors && cached.3 == nil) ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: true, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
+        let pPainted: PendingPipeline? = (colors && cached.3 == nil) ? PendingPipeline(library.device, try kPainted.descriptor(library: library, archive: archive)) : nil
 
         let rSurface = try cached.0 ?? pSurface!.value()
         let rPlain = try cached.1 ?? pPlain!.value()
@@ -122,7 +103,7 @@ final class LiveGlass: @unchecked Sendable {
     func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> any MTLRenderPipelineState {
         let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
         if let ready = lock.withLock({ surfaces[kind] }) { return ready }
-        let descriptor = try surfaceDescriptor(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
+        let descriptor = try kind.descriptor(library: library, archive: archive)
         let made = try library.device.makeRenderPipelineState(descriptor: descriptor)
         lock.withLock { surfaces[kind] = made }
         return made

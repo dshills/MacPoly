@@ -61,6 +61,11 @@ import Metal
         try append(variant: .init(), mirrors: true)
         try append(variant: .init(colors: true), mirrors: true)
         try append(variant: .init(lamps: true), mirrors: true)
+        // Transmissive materials with reflections and shadow-casting lamps.
+        for plain in [false, true] {
+            let glass = SurfacePipeline.Glass(plain: plain, mirrors: true, lamps: true)
+            result.append(try glass.descriptor(library: library))
+        }
         return result
     }
 }

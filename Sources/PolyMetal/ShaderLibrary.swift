@@ -250,7 +250,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         surfaceArchive = archive
         let meshVertex = PendingFunction(loaded.library, "mesh_vertex_instanced", SurfacePipeline.meshConstants())
         pointColors = PointColorPipelines(library: loaded.library, archive: archive)
-        glass = LiveGlass(library: loaded.library)
+        glass = LiveGlass(library: loaded.library, archive: archive)
         clearShadows = ClearShadows(library: loaded.library)
         ink = InkPipelines(library: loaded.library)
         softShade = SoftShade(library: loaded.library)
