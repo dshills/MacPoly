@@ -45,6 +45,17 @@ enum PortraitLandmarks {
         return average - Point(0.90, 0.54)
     }
 
+    /// Let the cheek carry a large width change. Applying all of a deep
+    /// narrowing to the same short falloff can pinch the thin triangles
+    /// lining the mouth, especially when the lips are also being stretched.
+    static func cheekFalloff(_ width: Double, radius: Double, lipExtent: Double) -> Double {
+        let normal = ramp(16, 56, radius)
+        guard abs(width) > 5 else { return normal }
+        let inner = min(32, max(25, lipExtent + 1))
+        let excess = 1 - 5 / abs(width)
+        return normal + (ramp(inner, 56, radius) - normal) * excess
+    }
+
     /// Softly interpolate along the jaw and brow, with flat end tangents.
     static func curve(_ points: [Point], _ x: Double) -> Double {
         guard let first = points.first, let last = points.last else { return 0 }
@@ -537,9 +548,11 @@ extension PortraitLandmarks {
 
             let t = -dy / height
             // Keep the jaw width falloff forward of the inner ear folds.
-            let sideMask = ramp(16, 56, u) * ramp(-12, 8, z) * ramp(-0.14, 0.24, t) * ramp(1.13, 0.94, t)
+            let width = curve(widths, t)
+            let sideMask = cheekFalloff(width, radius: u, lipExtent: mouthX)
+                * ramp(-12, 8, z) * ramp(-0.14, 0.24, t) * ramp(1.13, 0.94, t)
             let helix = ramp(51, 85, u) * ramp(4, -12, z) * ramp(-79, -47, y) * ramp(42, 12, y)
-            let jaw = sideMask * curve(widths, t) + helix * ear
+            let jaw = sideMask * width + helix * ear
             let prominence = ramp(52, 23, u) * ramp(32, 69, z) * ramp(0, -20, lip) * ramp(1.11, 0.90, t)
             put(3, V(s * jaw, 0, chin * prominence))
         }

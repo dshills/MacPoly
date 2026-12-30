@@ -4,6 +4,28 @@ import PolyCore
 import XCTest
 
 final class PortraitLandmarkTests: XCTestCase {
+    func testCheekFalloffProtectsLipsDuringLargeJawChanges() {
+        for lipExtent in [20.0, 27, 33] {
+            for width in [-9.0, -5, 0, 4, 9] {
+                var previous = -1.0
+                for step in 0...128 {
+                    let radius = Double(step) / 2
+                    let shift = width * PortraitLandmarks.cheekFalloff(
+                        width, radius: radius, lipExtent: lipExtent)
+                    let ordinary = PortraitLandmarks.ramp(16, 56, radius)
+                    if abs(width) <= 5 {
+                        XCTAssertEqual(shift, width * ordinary)
+                    } else if radius <= min(32, lipExtent) {
+                        XCTAssertEqual(shift, (width < 0 ? -5 : 5) * ordinary, accuracy: 1e-12)
+                    }
+                    if radius >= 56 { XCTAssertEqual(shift, width) }
+                    XCTAssertGreaterThan(radius + shift, previous)
+                    previous = radius + shift
+                }
+            }
+        }
+    }
+
     func testVisibleApertureIsIndependentOfEyeSpacingAndHeightDifference() throws {
         typealias V = SIMD3<Double>
         func ring(_ center: V) -> [V] {
