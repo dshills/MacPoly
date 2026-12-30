@@ -29,6 +29,7 @@ def phases(raw, folder):
     require(raw["scene"] == folder.name, f"Wrong scene in {folder}")
     require(type(raw["shaderPreparation"]) is bool and type(raw["rasterReadyAtPanel"]) is bool,
             f"Bad startup flags in {folder}")
+    require(raw.get("rasterScope", "legacyViewport") in ("legacyViewport", "offscreen"), f"Unknown raster scope in {folder}")
     setup, draft, ready = raw["untilPanel"], raw["draft"], raw["ready"]
     gap, observed = raw["largestDraftPollGap"], raw.get("firstRasterObservation")
     require(all(map(duration, (setup, draft, ready, gap))) and 0 < draft <= ready and gap <= draft,
@@ -121,16 +122,19 @@ def analyze(reference, runs, scenes=SCENES):
     require(len({p["draftsChecked"] for p in projects.values()}) == 1, "Mixed draft coverage across projects")
     require(len({"editorInit" in s["raw"] for s in samples}) == 1, "Mixed setup timing coverage")
     require(len({"frameSelection" in s["raw"] for s in samples}) == 1, "Mixed frame timing coverage")
+    scopes = {s["raw"].get("rasterScope", "legacyViewport") for s in samples}
+    require(len(scopes) == 1, "Mixed raster readiness scopes")
     slowest = {}
     for k in ("entryToDraft", "panelToDraft", "entryToRefined", "largestDraftPollGap"):
         sample = max(samples, key=lambda s: s["phasesMS"][k])
         slowest[k] = dict(folder=sample["folder"], ms=sample["phasesMS"][k])
     return dict(reference=str(reference), exact=all(p["exact"] for p in projects.values()),
-                captures=len(samples), rasterReadyAtPanel=sum(s["raw"]["rasterReadyAtPanel"] for s in samples),
+                captures=len(samples), rasterScope=scopes.pop(),
+                rasterReadyAtPanel=sum(s["raw"]["rasterReadyAtPanel"] for s in samples),
                 slowest=slowest, projects=projects,
                 notes=[
                     "Raw seconds from benchmark entry and panel open. Deltas are candidate minus baseline.",
-                    "Raster observation checks shared availability. It cannot time shader compilation or scene-specific work.",
+                    "Offscreen checks ordinary raster readiness. Legacy captures used the viewport check, which can also require stage shaders. Neither times scene-specific work.",
                     "Draft and refinement are polled. Refinements use the replay anchor. Captured drafts use the first baseline draft.",
                     "Slow outliers exceed Q3 + 1.5 IQR with at least five observations. Pair IDs start at 1. No trimming."
                 ])

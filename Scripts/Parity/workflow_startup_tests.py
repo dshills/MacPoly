@@ -56,6 +56,25 @@ class Startup(unittest.TestCase):
         self.assertTrue(report["exact"])
         self.assertFalse(any(p["draftsChecked"] for p in report["projects"].values()))
 
+    def test_distinguish_offscreen_and_legacy_viewport_observations(self):
+        self.assertEqual(self.compare()["rasterScope"], "legacyViewport")
+        for run in self.runs:
+            for scene in self.scenes:
+                path = run / scene / "startup.json"
+                data = json.loads(path.read_bytes())
+                data.update(rasterScope="offscreen", rasterReadyAtPanel=True, firstRasterObservation=0)
+                path.write_text(json.dumps(data))
+            if run == self.runs[0]:
+                with self.assertRaisesRegex(ValueError, "Mixed raster readiness"):
+                    self.compare()
+        report = self.compare()
+        self.assertEqual(report["rasterScope"], "offscreen")
+        self.assertEqual(report["rasterReadyAtPanel"], 4)
+        data["rasterScope"] = "unknown"
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "Unknown raster scope"):
+            self.compare()
+
     def test_missing_setup_times(self):
         path = self.runs[1] / self.scenes[0] / "startup.json"
         raw = json.loads(path.read_bytes())

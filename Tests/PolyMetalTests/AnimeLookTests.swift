@@ -15,7 +15,9 @@ final class AnimeLookTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: url) }
         let bundle = try XCTUnwrap(Bundle(url: url))
+        XCTAssertFalse(SharedShaders.offscreenIsReady(device: device, bundle: bundle))
         let export = try OffscreenRenderer(device: device, bundle: bundle)
+        XCTAssertTrue(SharedShaders.offscreenIsReady(device: device, bundle: bundle))
         XCTAssertFalse(export.pipelines.stageIsReady)
         XCTAssertFalse(SharedShaders.rasterIsReady(device: device, bundle: bundle))
         let viewport = try SharedShaders.raster(device: device, bundle: bundle, warmStage: true)

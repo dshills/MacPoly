@@ -61,6 +61,11 @@ public enum SharedShaders {
         return catalog
     }
 
+    /// The ordinary catalog used by Quick Render. This excludes stage and scene-specific variants.
+    static func offscreenIsReady(device: any MTLDevice, bundle: Bundle = .main) -> Bool {
+        state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.isReady == true }
+    }
+
     /// Whether the shaders of the window are there now, without waiting for them.
     static func rasterIsReady(device: any MTLDevice, bundle: Bundle) -> Bool {
         state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.readyValue?.stageIsReady == true }

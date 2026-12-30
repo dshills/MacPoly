@@ -6,7 +6,7 @@ import SwiftUI
 @testable import MacPoly
 import PolyCore
 import PolyStorage
-import PolyMetal
+@testable import PolyMetal
 
 @main @MainActor
 struct PreviewWorkflow {
@@ -28,6 +28,7 @@ struct PreviewWorkflow {
         let editorInit: Double
         let frameSelection: Double
         let verificationHash: Double
+        let rasterScope: String
         let rasterReadyAtPanel: Bool
         let firstRasterObservation: Double?
         let largestDraftPollGap: Double
@@ -182,7 +183,11 @@ struct PreviewWorkflow {
         let verificationHash = now() - hashStart
         let startupOnly = ProcessInfo.processInfo.environment["MACPOLY_BENCH_STARTUP"] == "1"
         let device = startupOnly ? MTLCreateSystemDefaultDevice() : nil
-        let rasterReady = startupOnly && MetalViewportRenderer.canDrawNow(device: device)
+        func ordinaryReady() -> Bool {
+            guard let device else { return false }
+            return SharedShaders.offscreenIsReady(device: device)
+        }
+        let rasterReady = ordinaryReady()
         var rasterTime: Double? = rasterReady ? 0 : nil
         var largestGap = 0.0
         let untilPanel = now() - launch
@@ -211,7 +216,7 @@ struct PreviewWorkflow {
                     let poll = now()
                     largestGap = max(largestGap, poll - lastPoll)
                     lastPoll = poll
-                    if rasterTime == nil, MetalViewportRenderer.canDrawNow(device: device) {
+                    if rasterTime == nil, ordinaryReady() {
                         rasterTime = now() - t
                     }
                 }
@@ -257,7 +262,7 @@ struct PreviewWorkflow {
                 let record = Startup(scene: name, shaderPreparation: prepare, untilPanel: untilPanel,
                                      packageRead: read, editorInit: setup,
                                      frameSelection: frameSelection, verificationHash: verificationHash,
-                                     rasterReadyAtPanel: rasterReady, firstRasterObservation: rasterTime,
+                                     rasterScope: "offscreen", rasterReadyAtPanel: rasterReady, firstRasterObservation: rasterTime,
                                      largestDraftPollGap: largestGap, draft: draft, ready: elapsed)
                 try JSONEncoder().encode(record).write(to: out.appendingPathComponent("startup.json"),
                                                        options: .withoutOverwriting)
