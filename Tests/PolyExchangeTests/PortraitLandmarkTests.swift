@@ -4,6 +4,23 @@ import PolyCore
 import XCTest
 
 final class PortraitLandmarkTests: XCTestCase {
+    func testVisibleApertureIsIndependentOfEyeSpacingAndHeightDifference() throws {
+        typealias V = SIMD3<Double>
+        func ring(_ center: V) -> [V] {
+            var points = Array(repeating: center, count: 4255)
+            points[0] -= [13.45, 4.27, 0]
+            points[1] += [13.45, 4.27, 0]
+            return points
+        }
+        let left = ring([-27, -2, 60])
+        let right = ring([32, 3, 61])
+        let opening = try XCTUnwrap(PortraitLandmarks.aperture(left + right))
+        XCTAssertEqual(opening.x, 26, accuracy: 1e-10)
+        XCTAssertEqual(opening.y, 8, accuracy: 1e-10)
+        XCTAssertNil(PortraitLandmarks.aperture(left + left))
+        XCTAssertNil(PortraitLandmarks.aperture(left + right.dropLast()))
+    }
+
     func testJawInterpolationAndReversedFalloffs() {
         let samples: [SIMD2<Double>] = [[0.2, 70], [0.5, 60], [0.8, 40]]
         XCTAssertEqual(PortraitLandmarks.curve(samples, -1), 70)
@@ -14,6 +31,46 @@ final class PortraitLandmarkTests: XCTestCase {
         XCTAssertEqual(PortraitLandmarks.ramp(25, 5, 1), 1)
         XCTAssertEqual(PortraitLandmarks.ramp(25, 5, 15), 0.5)
         XCTAssertEqual(PortraitLandmarks.ramp(25, 5, 29), 0)
+    }
+
+    func testBrowRidgeShapesTheArchAndKeepsTheLashesFixed() throws {
+        typealias Point = SIMD2<Double>
+        let hairs = (0...400).map { Point(10 + Double($0) / 10, 18) }
+        let marks: [Point] = [[12, 17], [30, 20], [48, 18]]
+        let arch = try XCTUnwrap(PortraitLandmarks.Brow(hairs: hairs, marks: marks, floor: 7) { p in
+            let x = abs(p.x)
+            let y = x < 21 ? 17.0 : (x < 37 ? 20.0 : 18.0)
+            return abs(p.y - y) <= 1 ? 50 : 155
+        })
+        let inner = arch.shift([12, 18, 72]), peak = arch.shift([30, 18, 65])
+        let tail = arch.shift([48, 18, 52])
+        XCTAssertTrue((0.8...1).contains(inner.x))
+        XCTAssertTrue((-1 ... -0.8).contains(tail.x))
+        XCTAssertLessThan(inner.y, -0.3)
+        XCTAssertGreaterThan(peak.y, 1)
+        XCTAssertLessThan(tail.y, peak.y)
+        XCTAssertEqual(arch.shift([-12, 18, 72]), Point(-inner.x, inner.y))
+        XCTAssertEqual(arch.shift([12, 18, 71.85]), inner, "Carry the root with the skin")
+        XCTAssertEqual(arch.shift([24, 7, 70]), .zero, "Highest lash tip")
+        XCTAssertEqual(arch.shift([31, 2, 65]), .zero)
+        XCTAssertEqual(arch.shift([65, 18, 54]), .zero)
+        XCTAssertEqual(arch.shift([22, 18, -60]), .zero)
+        XCTAssertEqual(arch.shift([32, 40, 72]), .zero)
+    }
+
+    func testBrowCorrectionRequiresBilateralContrastAcrossTheArch() {
+        typealias Point = SIMD2<Double>
+        let hairs = (0...400).map { Point(10 + Double($0) / 10, 18) }
+        let marks: [Point] = [[12, 17], [30, 20], [48, 18]]
+        func fit(_ light: (Point) -> Double?) -> PortraitLandmarks.Brow? {
+            PortraitLandmarks.Brow(hairs: hairs, marks: marks, floor: 7, light: light)
+        }
+        XCTAssertNil(fit { _ in nil })
+        XCTAssertNil(fit { 220 - $0.y * 5 })
+        XCTAssertNil(fit { abs($0.y - 18) <= 1 ? 149 : 160 })
+        XCTAssertNil(fit { $0.x > 0 && abs($0.y - 18) <= 1 ? 30 : 160 })
+        XCTAssertNil(fit { abs($0.y - ($0.x > 0 ? 16 : 20)) <= 1 ? 30 : 160 })
+        XCTAssertNil(fit { abs($0.x) < 32 && abs($0.y - 18) <= 1 ? 30 : 160 })
     }
 
     func testPhotoSlotsReplaceOnlyTheirOwnOffsetsAndUndo() throws {
