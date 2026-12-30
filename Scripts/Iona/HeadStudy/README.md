@@ -334,3 +334,9 @@ The study uses existing editing operations. It adds no new tool or preset.
 [Study 56](ScanRelief/README.md) adds optional **Scan relief** in **Cheeks**
 to the bound Kenji study. `check.sh` accepts `--scan` for the 67-key project.
 The two original inputs and derived assets remain local.
+
+## Recognition
+
+[Study 57](Recognition/README.md) starts from the separate scan-derived Mira
+cage. Explicitly named shape keys opt an unbound mesh into the Scene portrait
+editor without giving it the layout-dependent Head II tools.

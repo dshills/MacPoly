@@ -2180,6 +2180,30 @@ public enum StudioPortraitFoundation {
     public static func studyFinishControls(in scene: DocumentSnapshot, person: ObjectID) -> [ShapeKey] {
         guard let head = scene.objects[person]?.kind.meshData,
               !studyControls(in: head.shapeKeys).isEmpty else { return [] }
+        let names = ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour", "Scan relief"]
+        return independentSculpts(in: scene, person: person, head: head, names: names, signed: false)
+    }
+
+    /// Let an artist opt an unbound sculpt into Scene portrait without claiming
+    /// that its vertices are compatible with Head II photo fitting or body attachment.
+    public static let sculptPrefix = "Portrait • "
+
+    public static func authoredSculpts(in scene: DocumentSnapshot, person: ObjectID) -> [ShapeKey] {
+        guard let head = scene.objects[person]?.kind.meshData, head.skinBinding == nil,
+              !head.shapeKeys.contains(where: \.isSolo),
+              studyControls(in: head.shapeKeys).isEmpty else { return [] }
+        let names = head.shapeKeys.compactMap { key -> String? in
+            guard key.name.hasPrefix(sculptPrefix) else { return nil }
+            let label = String(key.name.dropFirst(sculptPrefix.count))
+            guard !label.isEmpty, label == label.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+            return key.name
+        }
+        guard !names.isEmpty else { return [] }
+        return independentSculpts(in: scene, person: person, head: head, names: names, signed: true)
+    }
+
+    private static func independentSculpts(in scene: DocumentSnapshot, person: ObjectID, head: MeshObjectData,
+                                          names: [String], signed: Bool) -> [ShapeKey] {
         let groups = Dictionary(grouping: head.shapeKeys, by: \.name)
         var driven = Set(head.faceControls.flatMap { $0.links.map(\.shapeKeyID) })
         for clip in scene.clips.values {
@@ -2191,9 +2215,10 @@ public enum StudioPortraitFoundation {
         }
         let properties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
             (scene.propertyAnimation?.drivers.map(\.target) ?? [])
-        return ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour", "Scan relief"].compactMap { name in
+        return names.compactMap { name in
             guard let matches = groups[name], matches.count == 1, let key = matches.first,
-                  key.range == 0...1, key.range.contains(key.weight), !key.vertexDeltas.isEmpty,
+                  (key.range == 0...1 || (signed && key.range == -1...1)),
+                  key.range.contains(key.weight), !key.vertexDeltas.isEmpty,
                   key.basis == nil, key.area == nil, !key.isMuted, !key.isSolo,
                   !driven.contains(key.id), !properties.contains(where: {
                       $0.channel == .shapeWeight && $0.owner == person.rawValue && $0.element == key.id.rawValue

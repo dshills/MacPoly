@@ -6211,6 +6211,8 @@ struct StudioPhotoAlignment: Sendable {
         let people = scene.objectOrder.filter { id in
             guard let data = scene.objects[id]?.kind.meshData else { return false }
             if !StudioPortraitFoundation.studyControls(in: data.shapeKeys).isEmpty { return true }
+            if data.shapeKeys.contains(where: { $0.name.hasPrefix(StudioPortraitFoundation.sculptPrefix) }),
+               !StudioPortraitFoundation.authoredSculpts(in: scene, person: id).isEmpty { return true }
             guard let binding = data.skinBinding else { return false }
             guard scene.skeletons[binding.skeletonID]?.carrier?.objectID == id else { return false }
             return labels.allSatisfy { label in data.shapeKeys.filter { $0.name == label }.count == 1 }
@@ -6227,10 +6229,14 @@ struct StudioPhotoAlignment: Sendable {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
         let study = !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty
-        let shapes = study
-            ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
+        let authored = StudioPortraitFoundation.authoredSculpts(in: scene, person: id)
+        let shapes: [ShapeKey]
+        if study {
+            shapes = StudioPortraitFoundation.studyControls(in: body.shapeKeys)
                 + StudioPortraitFoundation.studyFinishControls(in: scene, person: id)
-            : StudioPortraitFoundation.controls(in: body.shapeKeys)
+        } else {
+            shapes = authored.isEmpty ? StudioPortraitFoundation.controls(in: body.shapeKeys) : authored
+        }
         isStudy = study
         // An artist key with a reserved name must not get sliders or prevent
         // an otherwise independent sculpt, material or body edit.
@@ -6252,7 +6258,7 @@ struct StudioPhotoAlignment: Sendable {
         let animatedProperties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
             (scene.propertyAnimation?.drivers.map(\.target) ?? [])
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
-              shapes.allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
+              shapes.allSatisfy({ !$0.isMuted && (study || !authored.isEmpty || $0.range == 0...1) }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
               !animatedProperties.contains(where: { path in
                   path.owner == id.rawValue && path.channel == .shapeWeight &&
@@ -6315,7 +6321,10 @@ struct StudioPhotoAlignment: Sendable {
         initialEyes = study ? EyeFinish(in: scene, person: id) : nil
         eyes = initialEyes
         name = actor.name
-        var controls = shapes.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
+        var controls = shapes.map { key in
+            let label = authored.isEmpty ? key.name : String(key.name.dropFirst(StudioPortraitFoundation.sculptPrefix.count))
+            return Control(id: key.id, name: label, range: key.range, weight: key.weight)
+        }
         depth = StudioCranialDepth(in: scene, person: id)
         if let depth {
             controls.append(Control(id: nil, name: "Cranial depth", range: StudioCranialDepth.range,

@@ -336,3 +336,61 @@ final class StudioPortraitOrbitTests: XCTestCase {
         refused(mismatch)
     }
 }
+
+final class PortraitSculptDiscoveryTests: XCTestCase {
+    func testExplicitSculptsAreIndependentOfTopologyAndAnimatedShapes() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.cube()
+        let first = try XCTUnwrap(mesh.vertices.first)
+        let deltas = [first.id: SIMD3<Double>(0, 0.002, 0)]
+        let nose = ShapeKey(name: "Portrait • Nose projection", weight: -0.3, vertexDeltas: deltas, range: -1...1)
+        let mouth = ShapeKey(name: "Portrait • Lip fullness", vertexDeltas: deltas)
+        let blink = ShapeKey(name: "Portrait • Blink", vertexDeltas: deltas)
+        let pad = ShapeKey(name: "Portrait • Lift", vertexDeltas: deltas)
+        var body = MeshObjectData(meshID: mesh.meshID, shapeKeys: [
+            ShapeKey(name: "Jaw width", vertexDeltas: deltas), nose, blink, pad, mouth,
+            ShapeKey(name: "Portrait • ", vertexDeltas: deltas),
+            ShapeKey(name: "Portrait • Missing offsets")
+        ])
+        body.faceControls = [FaceControl(name: "Brow", position: .zero, links: [.init(pad.id, .up)])]
+        let obj = SceneObject(name: "Example", collectionID: scene.rootCollectionID, kind: .mesh(body))
+        scene.objects[obj.id] = obj
+        scene.objectOrder = [obj.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = [obj.id]
+        scene.meshes[mesh.meshID] = mesh
+        let clip = AnimationClip(name: "Blink", tracks: [
+            .init(target: .shapeKeyWeight(obj.id, blink.id), keyframes: [.init(tick: 0, value: .scalar(1))])
+        ])
+        scene.clips[clip.id] = clip
+        func found() -> [ShapeKey] {
+            StudioPortraitFoundation.authoredSculpts(in: scene, person: obj.id)
+        }
+        XCTAssertEqual(found(), [nose, mouth])
+        XCTAssertTrue(StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty)
+        body.shapeKeys.append(ShapeKey(name: nose.name, vertexDeltas: deltas))
+        scene.objects[obj.id]?.kind = .mesh(body)
+        XCTAssertEqual(found(), [mouth])
+        body.shapeKeys[0].isSolo = true
+        scene.objects[obj.id]?.kind = .mesh(body)
+        XCTAssertTrue(found().isEmpty)
+    }
+
+    func testFittedHeadsKeepTheirOwnDiscoveryRules() throws {
+        let (source, head, _, _) = try portraitFitFixture()
+        var scene = source
+        var body = try XCTUnwrap(scene.objects[head]?.kind.meshData)
+        let mesh = try XCTUnwrap(scene.meshes[body.meshID])
+        let vertex = try XCTUnwrap(mesh.vertices.first)
+        let extra = ShapeKey(name: "Portrait • Jaw width", vertexDeltas: [vertex.id: [0.001, 0, 0]])
+        let finish = ShapeKey(name: "Scan relief", vertexDeltas: extra.vertexDeltas)
+        body.shapeKeys += [extra, finish]
+        body.skinBinding = nil
+        scene.objects[head]?.kind = .mesh(body)
+        XCTAssertTrue(StudioPortraitFoundation.authoredSculpts(in: scene, person: head).isEmpty)
+        XCTAssertEqual(StudioPortraitFoundation.studyFinishControls(in: scene, person: head), [finish])
+        body.shapeKeys = [extra]
+        body.skinBinding = source.objects[head]?.kind.meshData?.skinBinding
+        scene.objects[head]?.kind = .mesh(body)
+        XCTAssertTrue(StudioPortraitFoundation.authoredSculpts(in: scene, person: head).isEmpty)
+    }
+}

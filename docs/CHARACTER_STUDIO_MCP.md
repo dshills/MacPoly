@@ -131,6 +131,40 @@ with macpoly.script("Portrait performance", needs=["tools.run"]) as scene:
 
 [Replay the performance checks](../Scripts/Iona/Ensemble/acting.py) with `python3 -B Scripts/Iona/Ensemble/acting.py /path/to/macpoly /path/to/Studio-24 /fresh/output`. Append a name such as `Kenji` to check one portrait. Each character gets a separate `Acting.macpoly` in the output directory.
 
+## Edit an artist-defined portrait
+
+An unbound mesh can offer sculpt sliders without adopting a particular vertex
+layout. Give the independent shape keys you want to expose the exact prefix
+`Portrait • ` followed by the display name. For example, `Portrait • Jaw width`
+appears as **Jaw width**. Keys must have a unique name, vertex offsets and
+a range of 0 to 1 or −1 to 1. Use a camera in the scene. Select the mesh,
+open **File → Character Studio… → Scene portrait**, choose **Profile** or
+**All** if a region picker is shown, then adjust **Jaw width**. Enter 65 for
+65 percent. Compare with **Original**, then **Apply to Scene**. Undo and redo
+work on the whole edit. [Mira](../Scripts/Iona/HeadStudy/Recognition/README.md)
+has eight such sliders and a separate facial performance.
+
+The prefix is part of the stored name. In MCP use `scene_inspect` with
+`{"match":"Mira"}` to find the object and ranges. Use `shape_key_set_weight`
+with `{"object":"Mira","shapeKey":"Portrait • Jaw width","weight":0.65}`.
+Use the object UUID if a name is ambiguous. The equivalent Python script is
+
+```python
+import macpoly
+
+with macpoly.script("Mira jaw", needs=["tools.run"]) as scene:
+    scene.tools.shape_key_set_weight(
+        object="Mira", shape_key="Portrait • Jaw width", weight=0.65)
+```
+
+This panel skips muted, masked, relative, animated, face-pad and driven
+keys. Turn off shape solo mode first. Prefer independent keys that have
+no effect on any fitted attachments. Use the animation editor for a timed
+performance. MCP and scripts make direct shape edits, so check the target
+and its range before writing. Marking a custom mesh does not fit new
+geometry, create a rig, or enable the fitted-head photo or body tools.
+Existing Head II and rigged Studio characters use their own controls.
+
 ## Tune brows and lids on a fitted head
 
 Select a Head II mesh and open **File → Character Studio… → Scene portrait… → Sculpt**.

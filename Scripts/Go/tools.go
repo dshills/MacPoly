@@ -7094,7 +7094,7 @@ type ShapeKeySetWeightTool struct {
 	Weight float64 `json:"weight"`
 }
 
-// ShapeKeySetWeight: Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1.
+// ShapeKeySetWeight: Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume, Surface • contour and Scan relief keys take 0 to 1. For custom unbound Scene portrait sculpts include the full Portrait • prefix, for example Portrait • Jaw width.
 func (t Tools) ShapeKeySetWeight(settings ShapeKeySetWeightTool) (*ToolReply, error) {
 	return t.scene.Tool("shape_key_set_weight", settings)
 }
