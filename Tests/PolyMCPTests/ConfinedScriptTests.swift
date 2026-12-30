@@ -205,6 +205,15 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: done.output), done.output)
     }
 
+    func testStudioPhotoSettingsKeepScenePictureNames() throws {
+        let settings = Data(#"{"character":"Study","frontPhoto":"Front view","profilePhoto":"Side view"}"#.utf8)
+        let prepared = try MCPScriptTools(folder: nil).prepare("character_studio_edit", settings: settings)
+        let result = try JSONDecoder().decode(JSONValue.self, from: prepared.settings)
+        XCTAssertEqual(result["profilePhoto"], .string("Side view"))
+        XCTAssertEqual(result["frontPhoto"], .string("Front view"))
+        XCTAssertTrue(prepared.folders.isEmpty)
+    }
+
     /// A setting that names a file must be known, or a confined script could use it.
     func testEverySettingThatNamesAFileIsKnown() {
         let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
@@ -216,7 +225,9 @@ final class ConfinedScriptTests: XCTestCase {
             for (name, setting) in parts["properties"]?.objectValue ?? [:] {
                 let word = name.lowercased(), kind = setting["type"]?.stringValue
                 let isText = kind == "string" || (kind == "array" && setting["items"]?["type"]?.stringValue == "string")
-                if ["path", "file", "folder", "directory"].contains(where: word.contains), !others.contains(name), kind != "array" || word != "path" {
+                // "profilePhoto" contains "file" but selects a scene picture by name or ID.
+                let picture = tool == "character_studio_edit" && depth == 0 && name == "profilePhoto"
+                if !picture, ["path", "file", "folder", "directory"].contains(where: word.contains), !others.contains(name), kind != "array" || word != "path" {
                     XCTAssertTrue(depth == 0 && isText && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
                 }
                 check(setting, tool, depth: depth + 1)
