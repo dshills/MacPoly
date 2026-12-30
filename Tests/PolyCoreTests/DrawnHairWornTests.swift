@@ -51,6 +51,26 @@ final class DrawnHairWornTests: XCTestCase {
         }
     }
 
+    /// The preview mesh used for a fit has no owner in the document. Its vertex
+    /// storage must survive until the points for the entire hat have been read.
+    func testPuttingAHatBackOnDrawnHairRepeatsTheFit() throws {
+        let (bare, hero, hair) = try figure(.twinBraids, .lowPoly)
+        let original = try mesh(hair, bare).contentHashHex
+        let first = try run(bare.dressCommand([Garment(.hat)], on: hero).command, bare)
+        let firstHat = try mesh(XCTUnwrap(first.garments(on: hero).first), first)
+        let uncovered = try run(first.dressCommand([], on: hero).command, first)
+        XCTAssertEqual(try mesh(hair, uncovered).contentHashHex, original)
+        XCTAssertTrue(hidden(hair, uncovered).isEmpty)
+
+        let again = try run(uncovered.dressCommand([Garment(.hat)], on: hero).command, uncovered)
+        let secondHat = try mesh(XCTUnwrap(again.garments(on: hero).first), again)
+        XCTAssertTrue(secondHat.validate().isValid)
+        XCTAssertEqual(secondHat.contentHashHex, firstHat.contentHashHex)
+        XCTAssertFalse(hidden(hair, first).isEmpty)
+        XCTAssertEqual(hidden(hair, again), hidden(hair, first))
+        XCTAssertEqual(try mesh(hair, again).contentHashHex, try mesh(hair, first).contentHashHex)
+    }
+
     func testNoDrawnHairComesThroughAHat() throws {
         for cut in LayeredCut.allCases {
             let (bare, hero, hair) = try figure(cut), dressed = try run(bare.dressCommand([Garment(.hat)], on: hero).command, bare)
