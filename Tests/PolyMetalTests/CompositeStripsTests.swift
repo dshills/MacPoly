@@ -41,6 +41,28 @@ final class CompositeStripsTests: XCTestCase {
         SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
     }
 
+    func testDenoisedSilhouettesAgreeAcrossKernelsWithEvenAndOddSamples() throws {
+        guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
+        var scene = DocumentSnapshot.makeDefault()
+        scene.environment.postProcess = PostProcessSettings(vignetteIntensity: 0.3, anamorphicGlare: 0.5,
+                                                           chromaticAberration: 0.5, filmGrain: 0.2)
+        let width = 1100, height = 70
+        let packet = SceneEvaluator().evaluate(snapshot: scene, tick: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+        let tracer = try MetalPathTracer()
+        for samples in [2, 3, 4, 5] {
+            let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: 3)
+            func image(quick: Bool) throws -> [UInt8] {
+                tracer.usesQuickKernels = quick
+                return try tracer.renderFrame(packet: packet, width: width, height: height, settings: settings).rgba8SRGBBytes
+            }
+            let quick = try image(quick: true), full = try image(quick: false)
+            XCTAssertEqual(quick.count, width * height * 4)
+            XCTAssertEqual(full.count, quick.count)
+            let worst = zip(quick, full).lazy.map { abs(Int($0) - Int($1)) }.max()
+            XCTAssertLessThanOrEqual(try XCTUnwrap(worst), 1, "Denoised image at \(samples) samples")
+        }
+    }
+
     func testAPictureInStripsIsTheNormalOne() throws {
         guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
         var (scene, ball) = try scene()

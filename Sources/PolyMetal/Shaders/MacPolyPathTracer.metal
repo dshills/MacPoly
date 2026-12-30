@@ -6832,6 +6832,10 @@ kernel void pathtrace_rows_kernel(
     }
     if (kHasPasses && record) ptRecordPasses(passes, params, gid, curSample, layers, radiance, passScale);
     if (kLightGroups && kHasPasses && record) ptRecordGroups(passes, params, gid, curSample, groupStart, groupCount, parts, radiance, passScale);
+    // Match the wavefront tracer's per-sample half guides before averaging.
+    // Rounding only on texture store moves denoiser edges when passes are enabled.
+    primaryAlbedo = float3(half3(primaryAlbedo));
+    primaryNormal = float4(half4(primaryNormal));
     float4 sampleBeauty = float4(radiance, alpha);
     if (curSample == 0u) {
         accBeauty = sampleBeauty;
