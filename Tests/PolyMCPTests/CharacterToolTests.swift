@@ -644,6 +644,17 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioReviewCapturesTheAppearanceCheckedAtApply() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.materials.keys.first)
+        scene.materials[id]?.transmissionFactor = 0.7
+        let material = try XCTUnwrap(scene.materials[id])
+        let review = MCPToolRegistry.StudioReview(scene: scene, character: nil, command: .updateMaterial(material: material))
+        XCTAssertEqual(review.hash, scene.comparisonHash())
+        scene.materials[id]?.transmissionFactor = 0.4
+        XCTAssertNotEqual(review.hash, scene.comparisonHash())
+    }
+
     func testStudioPhotoFitDiscoversRenamedHeadsAndRequiresPairedScenePicturesAcrossHosts() async throws {
         let live = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
         let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })

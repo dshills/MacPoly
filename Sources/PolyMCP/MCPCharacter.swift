@@ -735,7 +735,16 @@ extension MCPToolRegistry {
         let hash: String
         let character: ObjectID?
         let command: DocumentCommand
-        var lockChecks: [ObjectID] = []
+        let lockChecks: [ObjectID]
+
+        // Every proposal must use the same fingerprint as apply and scene_diff.
+        init(scene: DocumentSnapshot, character: ObjectID?, command: DocumentCommand, lockChecks: [ObjectID] = []) {
+            self.mark = SceneMark(scene)
+            self.hash = scene.comparisonHash()
+            self.character = character
+            self.command = command
+            self.lockChecks = lockChecks
+        }
     }
 
     /// A study can be edited before fitting a body. Recognize the same controls as
@@ -1269,7 +1278,7 @@ extension MCPToolRegistry {
         }
         details["after"] = after
         let command = DocumentCommand.batch(commands: commands, label: "Style portrait hair")
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: figure.body.id,
+        let review = StudioReview(scene: scene, character: figure.body.id,
                                   command: command, lockChecks: locks)
         return Proposal(review: review, details: details)
     }
@@ -1297,7 +1306,7 @@ extension MCPToolRegistry {
               changed.portraitID == head, preview.shownClip?.id == made.clip.id else {
             throw Self.refused("The reviewed take must remain active on this fitted portrait.")
         }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: figure.body.id,
+        let review = StudioReview(scene: scene, character: figure.body.id,
                                   command: made.command, lockChecks: [head])
         return Proposal(review: review, details: [
             "before": try figure.state(in: scene), "after": try changed.state(in: preview),
@@ -1351,7 +1360,7 @@ extension MCPToolRegistry {
             }
             throw Self.refused("The portrait is no longer available.")
         }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: character,
+        let review = StudioReview(scene: scene, character: character,
                                   command: command, lockChecks: [person])
         return Proposal(review: review, details: ["before": try state(scene), "after": try state(preview)])
     }
@@ -1533,7 +1542,7 @@ extension MCPToolRegistry {
         }
         guard before != after else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: id,
+        let review = StudioReview(scene: scene, character: id,
                                   command: .batch(commands: commands, label: label), lockChecks: lockChecks)
         return Proposal(review: review, details: ["before": before, "after": after])
     }
@@ -1573,7 +1582,7 @@ extension MCPToolRegistry {
         }
         guard let body = made.scene.objects[made.bodyID], let figure = StudioFigure(body, in: made.scene),
               !made.scene.effectiveLocked(objectID: body.id) else { throw Self.refused("Cannot insert an editable figure here.") }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: body.id,
+        let review = StudioReview(scene: scene, character: body.id,
                                   command: made.command, lockChecks: portrait == nil ? [] : scene.objectOrder)
         var details: [String: JSONValue] = [
             "character": .string(body.name), "skeletonID": .string(made.skeletonID.uuidString),
@@ -1620,7 +1629,7 @@ extension MCPToolRegistry {
         let after = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
         guard let id = after.renderSettings.activeClipID, scene.clips[id] == nil, let take = after.clips[id],
               after.clips[clip.id] == clip else { throw Self.refused("Could not verify a separate baked take.") }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.comparisonHash(), character: carrier,
+        let review = StudioReview(scene: scene, character: carrier,
                                   command: command, lockChecks: bound)
         return Proposal(review: review, details: [
             "skeletonID": .string(rig.id.uuidString), "skeleton": .string(rig.name),
