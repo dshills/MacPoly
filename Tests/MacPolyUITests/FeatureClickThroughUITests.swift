@@ -145,32 +145,14 @@ final class FeatureClickThroughUITests: XCTestCase {
     /// Drags one file from a Finder window onto the 3D view.
     @MainActor
     private func dragFromFinder(_ source: URL, onto app: XCUIApplication) throws {
-        let folder = temporaryLocation()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: source, to: folder.appendingPathComponent(source.lastPathComponent))
-        XCTAssertTrue(NSWorkspace.shared.open(folder))
-        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
-        let window = finder.windows[folder.lastPathComponent].firstMatch
-        XCTAssertTrue(window.waitForExistence(timeout: 10), "Finder must show the folder.")
-        addTeardownBlock { @MainActor in
-            window.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
-        }
-        let name = source.deletingPathExtension().lastPathComponent
-        let file = window.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d AND value BEGINSWITH %@) OR (elementType == %d AND identifier BEGINSWITH %@)",
-            XCUIElement.ElementType.textField.rawValue, name, XCUIElement.ElementType.image.rawValue, name)).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 5), "Finder must list the file.")
-        // Any part of the 3D view that the Finder window does not cover.
-        let canvas = element("macpoly.viewport.canvas", in: app).frame
-        let spots = [0.1, 0.9, 0.5].flatMap { x in [0.85, 0.5, 0.2].map { y in
-            CGPoint(x: canvas.minX + canvas.width * x, y: canvas.minY + canvas.height * y) } }
-        let spot = try XCTUnwrap(spots.first { !window.frame.insetBy(dx: -12, dy: -12).contains($0) }, "The 3D view is covered.")
-        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-        let start = app.windows.firstMatch.frame.origin
-        let target = origin.withOffset(CGVector(dx: spot.x - start.x, dy: spot.y - start.y))
-        file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .click(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.8)
-        app.activate()
+        let canvas = element("macpoly.viewport.canvas", in: app)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        // Stay clear of the tools at the edges and the cube in the middle.
+        let frame = canvas.frame
+        let spots = [0.8, 0.2].flatMap { x in [0.4, 0.7, 0.25].map { y in
+            CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)
+        } }
+        try dragFinderFile(source, to: spots, in: app)
     }
 
     @MainActor
@@ -180,7 +162,8 @@ final class FeatureClickThroughUITests: XCTestCase {
         try dragFromFinder(fixtures.appendingPathComponent("textures/blade_quadrants.png"), onto: app)
         let list = element("macpoly.reference.list", in: app)
         XCTAssertTrue(list.waitForExistence(timeout: 10), "The dropped picture must be listed.")
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.reference.row.'")).firstMatch
+        let row = app.buttons["macpoly.reference.row.blade_quadrants"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The reference must be the dropped picture.")
         row.click()
         XCTAssertTrue(element("macpoly.reference.inspector", in: app).waitForExistence(timeout: 5), "Its settings must show.")
         app.typeKey(.delete, modifierFlags: [])
@@ -209,6 +192,7 @@ final class FeatureClickThroughUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 15), "The drop must open the \(format) review.")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: confirm)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 30), .completed, "The file must be read.")
+        XCTAssertTrue(element("macpoly.exchange.importContents", in: app).waitForExistence(timeout: 5), "The review must list the model contents.")
         XCTAssertFalse(element("macpoly.exchange.importFailure", in: app).exists)
         let addToScene = element("macpoly.exchange.addToScene", in: app)
         XCTAssertTrue(addToScene.exists)
