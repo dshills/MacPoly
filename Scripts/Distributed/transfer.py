@@ -31,9 +31,11 @@ class Connection:
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_3
         # The certificate is the paired identity. The LAN address can change.
         self.tls.check_hostname = False
-        self.tls.load_verify_locations(cafile=config["peer"])
+        peer = Path(config["peer"]).read_bytes()
+        self.pin = hashlib.sha256(peer).hexdigest()
+        self.tls.load_verify_locations(cadata=peer.decode("ascii"))
         self.tls.load_cert_chain(config["cert"], config["key"])
-        self.peer = ssl.PEM_cert_to_DER_cert(Path(config["peer"]).read_text())
+        self.peer = ssl.PEM_cert_to_DER_cert(peer.decode("ascii"))
 
     def request(self, method, path, data=None, binary=False):
         conn = http.client.HTTPSConnection(self.config["host"], self.config["port"], context=self.tls, timeout=15)
@@ -57,7 +59,11 @@ class Connection:
         require(info["version"] == 1 and info["profile"] == "surface-1" and
                 info["backend"] == "metal" and info["workerID"] == self.config["id"] and
                 info["build"] == self.config["build"], "Worker identity or profile mismatch")
-        return info
+        require(type(info["busy"]) is bool and type(info["maxBytes"]) is int and
+                0 < info["maxBytes"] <= 65536 << 20 and isinstance(info["build"], str)
+                and 0 < len(info["build"].encode()) <= 128, "Bad worker limits")
+        return {key: info[key] for key in
+                ("version", "profile", "backend", "workerID", "build", "busy", "maxBytes")}
 
     def transfer(self, args):
         start = time.monotonic()
@@ -143,13 +149,16 @@ def main():
     p.add_argument("operation", choices=["info", "transfer", "purge"])
     for key in ("config", "job", "epoch"):
         p.add_argument("--" + key, required=True)
-    for key in ("attempt", "cli", "package", "digest", "output", "heartbeat"):
+    for key in ("attempt", "cli", "package", "digest", "output", "heartbeat", "expected-peer", "expected-id", "expected-build"):
         p.add_argument("--" + key)
     args = p.parse_args()
     require(ID.fullmatch(args.job) and ID.fullmatch(args.epoch), "Invalid job or epoch")
     config = json.loads(Path(args.config).read_text())
     require(ID.fullmatch(config["id"]), "Invalid worker ID")
     conn = Connection(config, args.epoch, args.heartbeat)
+    if args.expected_peer:
+        require(conn.pin == args.expected_peer and config["id"] == args.expected_id
+                and config["build"] == args.expected_build, "Reviewed pairing changed")
     if args.operation == "info":
         result = conn.info()
     elif args.operation == "purge":

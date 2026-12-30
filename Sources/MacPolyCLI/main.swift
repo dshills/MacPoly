@@ -114,6 +114,15 @@ private func runCLI() -> CLIExitCode {
     }
 }
 
+if CommandLine.arguments.dropFirst().first == "distributed",
+   let action = CommandLine.arguments.dropFirst(2).first, ["check", "run", "resume"].contains(action) {
+    Task.detached {
+        let status = await DistributedHost.run(Array(CommandLine.arguments.dropFirst(2)))
+        Darwin.exit(status.rawValue)
+    }
+    dispatchMain()
+}
+
 let exitCode = runCLI()
 fflush(stdout)
 fflush(stderr)

@@ -62,7 +62,7 @@ enum DistributedCommand {
                 try DistributedFilm.writeEXR(bytes, package: package, to: url(3))
                 try emit(receipt)
             default:
-                CLIIO.writeStderr(help + "\n")
+                CLIIO.writeStderr(help + "\n" + DistributedHost.help + "\n")
                 return .usage
             }
             return .ok

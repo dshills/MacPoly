@@ -1425,7 +1425,7 @@ internal enum CLIArgumentParser {
               macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]
               macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path> [options]
               macpoly deliver <job.json> [--resume] [--json]
-              macpoly distributed inspect|export|replay|resolve ...
+              macpoly distributed check|run|resume|inspect|export|replay|resolve ...
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]

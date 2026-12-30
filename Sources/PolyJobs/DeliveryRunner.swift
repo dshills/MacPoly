@@ -65,6 +65,18 @@ public enum DeliveryRunner {
         guard plan.engine == nil || backend.engineKind == plan.engine else {
             throw DeliveryError("This plan asks for \(plan.engine == .pathTracer ? "Realistic" : "Quick") pictures, but another renderer was started.")
         }
+        return try execute(plan, root: root, resume: resume, input: .local(backend),
+                           cancellation: cancellation, progress: progress, boundary: boundary)
+    }
+
+    enum Input {
+        case local(CompositedFrameBackend)
+        case distributed(DistributedDelivery)
+    }
+
+    static func execute(_ plan: DeliveryPlan, root: URL, resume: Bool, input: Input,
+                        cancellation: RenderCancellationToken, progress: (DeliveryTaskID, Int, Int, Bool) -> Void,
+                        boundary: (DeliveryBoundary) throws -> Void) throws -> DeliveryResult {
         let files = DeliveryFiles(root: root, plan: plan)
         let fs = LocalFileSystem()
         let manager = FileManager.default
@@ -90,15 +102,24 @@ public enum DeliveryRunner {
             guard !snapshot.isReadOnly && snapshot.repairIssues.isEmpty else {
                 throw DeliveryError("Repair missing or unsupported source data before delivery.")
             }
-            let composite = try DeliveryCompositing(files: files, filmColor: snapshot.filmColor)
+            let identity: String
+            let delivery: DistributedDelivery?
+            switch input {
+            case .local(let backend):
+                let look = snapshot.environment.postProcess
+                let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
+                identity = rendererIdentity(plan, backend: backend, glow: glow, graph: snapshot.compositeGraph)
+                delivery = nil
+            case .distributed(let remote):
+                identity = remote.identity
+                delivery = remote
+            }
+            let composite = try DeliveryCompositing(files: files, filmColor: snapshot.filmColor, planningOnly: delivery != nil)
+            let exporter = delivery.map { _ in DistributedExport(snapshot: snapshot, preparation: composite) }
             let schedule = composite.schedule
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
-            // Realistic frames had no glow before, so a delivery must not go on with them.
-            let look = snapshot.environment.postProcess
-            let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
-            let frozen = FrozenDelivery(plan: plan,
-                renderer: rendererIdentity(plan, backend: backend, glow: glow, graph: snapshot.compositeGraph),
+            let frozen = FrozenDelivery(plan: plan, renderer: identity,
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage
@@ -174,13 +195,25 @@ public enum DeliveryRunner {
             let evaluator = SceneEvaluator()
             for (index, task) in schedule.tasks.enumerated() {
                 let shot = shots[task.shot]!
-                let upstream = (schedule.dependencies[task] ?? []).map { outputs[url($0).lastPathComponent]! }
+                try check()
+                var upstream = (schedule.dependencies[task] ?? []).map { outputs[url($0).lastPathComponent]! }
+                // Bind the local receipt to the exact task the coordinator requested. Reusing a
+                // verified output requires no callback, worker connection or access to remote state.
+                let prepared = try autoreleasepool { try shot.graph == nil ? exporter?.prepare(task) : nil }
+                if let prepared {
+                    upstream.append(DistributedPackage.digest(try DistributedPackage.manifest(prepared.package.scene)))
+                }
                 let skipped = try deliver(url(task), inputs: upstream, movie: false) { target in
                     try autoreleasepool {
                         if shot.graph != nil {
                             try composite.composite(shot: shot, frame: task.frame, target: target,
                                                     cancellation: cancellation, sourceURL: url)
+                        } else if let delivery, let prepared {
+                            try delivery.finish(prepared, shot: shot, target: target, cancellation: cancellation)
                         } else {
+                            guard case .local(let backend) = input else {
+                                throw DeliveryError("Missing distributed source for \(task).")
+                            }
                             var source = try selected(snapshot, shot, rate: plan.rate)
                             if !plan.usesProjectGraph(shot) { source.compositeGraph?.isActive = nil }
                             if let simulation = composite.simulations[shot.name] {

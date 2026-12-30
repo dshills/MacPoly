@@ -22,6 +22,11 @@ public struct DistributedExport {
             throw DeliveryError("Repair missing or unsupported source data before distributing a frame.")
         }
         let preparation = try DeliveryCompositing(files: files, filmColor: source.filmColor, planningOnly: true)
+        self.init(snapshot: source, preparation: preparation)
+    }
+
+    init(snapshot source: DocumentSnapshot, preparation: DeliveryCompositing) {
+        let plan = preparation.files.plan
         snapshot = source
         composite = preparation
         schedule = preparation.schedule
@@ -36,6 +41,15 @@ public struct DistributedExport {
     /// Only independent path-traced sources can leave this Mac. Composite, overlay and
     /// movie outputs require local finishing and never become worker input paths.
     public func frame(_ task: DeliveryTaskID) throws -> DistributedPackage {
+        try prepare(task).package
+    }
+
+    struct Frame {
+        let package: DistributedPackage
+        let packet: RenderPacket
+    }
+
+    func prepare(_ task: DeliveryTaskID) throws -> Frame {
         try Task.checkCancellation()
         let files = composite.files, plan = files.plan
         guard let shot = shots[task.shot], let dependencies = schedule.dependencies[task] else {
@@ -68,10 +82,16 @@ public struct DistributedExport {
         guard let camera, packet.activeCamera.objectID == camera else {
             throw DeliveryError("The selected camera is unavailable for \(task).")
         }
-        return try DistributedMetal.export(packet, shot: task.shot, frame: task.frame,
-                                           fps: [plan.rate.numerator, plan.rate.denominator],
-                                           width: plan.width, height: plan.height,
-                                           samples: tracing.samplesPerPixel, bounces: tracing.maxBounces,
-                                           transparent: plan.transparent == true)
+        let env = packet.environment
+        if shot.image != .exr, tracing.sceneGlow,
+           SceneGlow(env.postProcess, exposureStops: env.exposureStops) != nil {
+            throw DeliveryError("UNSUPPORTED_FEATURE: Disable scene glow before distributing \(shot.name).")
+        }
+        let package = try DistributedMetal.export(packet, shot: task.shot, frame: task.frame,
+                                                  fps: [plan.rate.numerator, plan.rate.denominator],
+                                                  width: plan.width, height: plan.height,
+                                                  samples: tracing.samplesPerPixel, bounces: tracing.maxBounces,
+                                                  transparent: plan.transparent == true)
+        return Frame(package: package, packet: packet)
     }
 }
