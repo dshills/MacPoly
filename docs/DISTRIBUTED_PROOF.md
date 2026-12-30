@@ -35,3 +35,11 @@ On the Ubuntu 24.04.4 x86-64 test machine, the [portable probe](../Workers/Porta
 An installation simulation for the matching module reported a dependency on `nvidia-kernel-common-580` version 580.142 or later. The host had 580.126.09. No driver or system packages were installed. The CUDA compiler and OptiX SDK were also unavailable.
 
 The portable diagnostic and simulated driver cases built and ran on Linux with GCC and on macOS with CMake. Hardware qualification still requires a working driver, SDK negotiation, an actual ray launch, matching diagnostics and beauty renders, interruption and a full delivery. The probe never advertises a worker.
+
+### Driver repair and verification
+
+The same host now sees its GeForce RTX 5070 Ti. The repair used Ubuntu's installed `nvidia-kernel-source-580-open` 580.126.09 and the headers for the running kernel, leaving the driver packages and previous kernel intact. An unprivileged build of the packaged source produced `nvidia.ko` and `nvidia-uvm.ko`. Both module versions and vermagic were checked. After interactive sudo authentication the two compute modules were installed in `/lib/modules/6.17.0-23-generic/updates/macpoly-nvidia-580`, checked again by SHA-256, indexed with depmod and loaded with modprobe. No reboot was required.
+
+Both modules resolved to that directory with `modinfo -n`. `nvidia-smi` reported 580.126.09 and 16,303 MiB. The phase 5 probe returned `PREFLIGHT_ONLY`, one device with compute capability 12.0, CUDA driver API 13000, 16,609,378,304 total bytes, 16,368,009,216 free and a visible OptiX query entry point.
+
+This is specific to the active kernel and NVIDIA package version. Before upgrading either, provision matching Ubuntu modules or DKMS for the target kernel. When switching to distribution modules for this kernel, drain workloads first, remove only the two locally built modules from the directory above and run depmod. Verify the selected module version and path before loading it. Other kernels, display modules and boot configuration were left alone.
