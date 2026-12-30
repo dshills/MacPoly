@@ -285,8 +285,10 @@ public struct SequenceTimeline: Codable, Hashable, Sendable {
     }
 }
 
-private func relativeMediaPath(_ path: String, from base: URL, to destination: URL) -> String {
-    let source = URL(fileURLWithPath: path, relativeTo: base).absoluteURL.standardizedFileURL.pathComponents
+private func relativeMediaPath(_ path: String, from base: URL, to destination: URL?) -> String {
+    let address = URL(fileURLWithPath: path, relativeTo: base).absoluteURL.standardizedFileURL
+    guard let destination else { return address.path }
+    let source = address.pathComponents
     let directory = destination.standardizedFileURL.pathComponents
     let common = zip(directory, source).prefix { $0 == $1 }.count
     let relative = Array(repeating: "..", count: directory.count - common) + source.dropFirst(common)
@@ -296,13 +298,14 @@ private func relativeMediaPath(_ path: String, from base: URL, to destination: U
 public extension DocumentSnapshot {
     /// Resolve against the old package before changing the base. The writer acts
     /// on a copy. History adopts the same change only after a successful save.
-    mutating func relocatePackage(to destination: URL) {
+    /// A recovered copy is untitled, so use absolute references until its next save.
+    mutating func relocatePackage(to destination: URL?) {
         let original = packageURL
         packageURL = destination
         guard let original else { return }
         let old = original.deletingLastPathComponent()
-        let new = destination.deletingLastPathComponent()
-        guard old.standardizedFileURL.path != new.standardizedFileURL.path else { return }
+        let new = destination?.deletingLastPathComponent()
+        guard old.standardizedFileURL.path != new?.standardizedFileURL.path else { return }
         for i in libraryLinks.indices where !libraryLinks[i].packed && !libraryLinks[i].path.hasPrefix("/") {
             libraryLinks[i].path = relativeMediaPath(libraryLinks[i].path, from: old, to: new)
         }

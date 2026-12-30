@@ -90,7 +90,7 @@ extension LibraryArchiveTests {
         }
     }
 
-    func testMovedShotRetainsLibrariesAndSequenceMediaAcrossSaveCopyUndoAndPreview() throws {
+    func testMovedShotRetainsLibrariesAndSequenceMediaAcrossSaveCopyUndoAndPreview() async throws {
         let root = try temp()
         let versions = root.appending(path: "Versions", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
@@ -124,6 +124,15 @@ extension LibraryArchiveTests {
             try check(reader.read(at: url).snapshot, url)
             try check(first, shot)
         }
+        // Recovery opens an untitled document without a parent folder.
+        let manager = RecoveryManager(baseDirectory: root.appending(path: "Recovery"))
+        _ = try await manager.writeCheckpoint(for: RecoverySession().checkpoint(first))
+        let records = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(records.first)).snapshot
+        XCTAssertNil(recovered.packageURL)
+        XCTAssertEqual(try LibraryArchive.locate(XCTUnwrap(recovered.libraryLinks.first), relativeTo: nil).path, source.path)
+        try check(recovered, versions.appending(path: "Recovered.macpoly"))
+
         let history = TransactionHistory(initialSnapshot: first)
         var cut = try XCTUnwrap(first.sequenceTimeline)
         cut.root.name = "Recut"

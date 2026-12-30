@@ -1188,6 +1188,7 @@ public struct RecoverySession: Sendable {
     public func checkpoint(_ scene: DocumentSnapshot) -> DocumentSnapshot {
         var copy = scene
         copy.documentID = id
+        copy.relocatePackage(to: nil)
         return copy
     }
 }
