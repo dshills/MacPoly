@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Distributed render worker capabilities",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "workerID", "backend", "build", "profile", "busy", "maxBytes"],
+  "properties": {
+    "version": {"const": 1},
+    "workerID": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+    "backend": {"enum": ["metal", "cudaOptix"]},
+    "build": {"type": "string", "minLength": 1, "maxLength": 128},
+    "profile": {"const": "surface-1"},
+    "busy": {"type": "boolean"},
+    "maxBytes": {"type": "integer", "minimum": 1}
+  }
+}

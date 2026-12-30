@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MacPoly distributed surface-1 scene",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "profile",
+    "shot",
+    "frame",
+    "tick",
+    "fps",
+    "width",
+    "height",
+    "samples",
+    "bounces",
+    "transparent",
+    "camera",
+    "environment",
+    "lights",
+    "materials",
+    "meshes",
+    "instances"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "const": "surface-1"
+    },
+    "shot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[ -~]+$"
+    },
+    "frame": {
+      "type": "integer",
+      "minimum": -1000000000,
+      "maximum": 1000000000
+    },
+    "tick": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+    },
+    "fps": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "samples": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+    },
+    "bounces": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "transparent": {
+      "type": "boolean"
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "projection",
+        "focalMM",
+        "near",
+        "far"
+      ],
+      "properties": {
+        "view": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "projection": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "focalMM": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "near": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "far": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1000000000000
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "lights": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "position",
+          "color",
+          "intensity"
+        ],
+        "properties": {
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "color": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "intensity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 65536
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "texture": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "width",
+              "height",
+              "rgba"
+            ],
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "rgba": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 65536
+    },
+    "meshes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "count",
+          "positions",
+          "normals",
+          "uvs",
+          "triangles",
+          "indices"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8000000
+          },
+          "positions": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "normals": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "uvs": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "triangles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8000000
+          },
+          "indices": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 65536
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mesh",
+          "material",
+          "transform"
+        ],
+        "properties": {
+          "mesh": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "material": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "transform": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 16,
+            "maxItems": 16
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 65536
+    }
+  }
+}

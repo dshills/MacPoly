@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MacPoly raw distributed film receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "scene",
+    "width",
+    "height",
+    "encoding",
+    "bytes",
+    "sha256"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "scene": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "encoding": {
+      "const": "linear-premultiplied-rgba32f-le"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 4096,
+      "maximum": 268435456
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

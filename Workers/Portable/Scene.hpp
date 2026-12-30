@@ -1,0 +1,200 @@
+#pragma once
+
+#include "IO.hpp"
+
+#include <cstring>
+#include <map>
+#include <optional>
+
+namespace portable {
+
+using RGB = std::array<double, 3>;
+using Matrix = std::array<double, 16>;
+using Bytes = std::span<const uint8_t>;
+
+inline void keys(JSON object, std::initializer_list<std::string_view> allowed) {
+    require(json_object_is_type(object, json_type_object), "Expected object");
+    json_object_object_foreach(object, name, value) {
+        (void)value;
+        require(std::find(allowed.begin(), allowed.end(), name) != allowed.end(), "Unsupported field");
+    }
+}
+
+inline RGB color(JSON object, const char* name) {
+    auto values = vector<3>(field(object, name));
+    for (double value : values)
+        require(value >= 0, "Invalid color");
+    return values;
+}
+
+template<typename T>
+T scalar(Bytes bytes, size_t index) {
+    // Buffers are tightly packed and may have no alignment or native object lifetime.
+    T value;
+    std::memcpy(&value, bytes.data() + sizeof(T) * index, sizeof(T));
+    return value;
+}
+
+struct Texture {
+    size_t width, height;
+    Bytes pixels;
+};
+
+struct Material {
+    RGB base;
+    std::optional<Texture> texture;
+};
+
+struct Mesh {
+    Bytes positions, uv, indices;
+    size_t triangles;
+};
+
+struct Instance {
+    size_t mesh, material;
+    Matrix model;
+};
+
+class BlobStore {
+    File directory;
+    std::map<std::string, std::vector<uint8_t>> cache;
+    size_t remaining = 512U << 20;
+public:
+    explicit BlobStore(const File& root) : directory(root.directory("blobs")) {}
+
+    Bytes get(JSON source, const char* name, size_t length) {
+        auto key = string(field(source, name));
+        require(key.size() == 64 && key.find_first_not_of("0123456789abcdef") == std::string::npos,
+                "Invalid digest");
+        auto [it, missing] = cache.try_emplace(key);
+        if (missing) {
+            require(length <= remaining, "Blob budget exceeded");
+            it->second = directory.readFile(key.c_str(), length, true);
+            require(digest(it->second) == key, "Blob digest mismatch");
+            remaining -= length;
+        }
+        require(it->second.size() == length, "Blob declared with incompatible lengths");
+        return it->second;
+    }
+
+    Bytes floats(JSON source, const char* name, size_t count) {
+        auto data = get(source, name, count * 4);
+        for (size_t i = 0; i < count; ++i)
+            require(std::isfinite(scalar<float>(data, i)), "Nonfinite float in blob");
+        return data;
+    }
+};
+
+inline Matrix affine(JSON value) {
+    auto m = vector<16>(value);
+    double det = m[0] * (m[5] * m[10] - m[6] * m[9])
+               - m[4] * (m[1] * m[10] - m[2] * m[9])
+               + m[8] * (m[1] * m[6] - m[2] * m[5]);
+    require(m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1 && std::abs(det) > 1e-18,
+            "Invalid affine transform");
+    return m;
+}
+
+struct Scene {
+    BlobStore blobs;
+    size_t width, height;
+    int64_t tick, frame, fpsNumerator, fpsDenominator;
+    bool transparent;
+    RGB environment;
+    Matrix view, projection;
+    std::vector<Material> materials;
+    std::vector<Mesh> meshes;
+    std::vector<Instance> instances;
+
+    Scene(const File& root, JSON scene) : blobs(root) {
+        keys(scene, {"version", "profile", "shot", "frame", "tick", "fps", "width", "height",
+                     "samples", "bounces", "transparent", "camera", "environment", "lights",
+                     "materials", "meshes", "instances"});
+        integer(field(scene, "version"), 1, 1);
+        require(string(field(scene, "profile")) == "surface-1", "Unsupported profile");
+        auto shot = string(field(scene, "shot"));
+        require(!shot.empty() && shot.size() <= 128 &&
+                std::all_of(shot.begin(), shot.end(), [](unsigned char x) { return 32 <= x && x <= 126; }),
+                "Invalid shot");
+        frame = integer(field(scene, "frame"), -1000000000, 1000000000);
+        auto time = string(field(scene, "tick"));
+        auto end = time.data() + time.size();
+        auto [ptr, ec] = std::from_chars(time.data(), end, tick);
+        require(ec == std::errc{} && ptr == end && std::to_string(tick) == time, "Invalid tick");
+        auto fps = field(scene, "fps");
+        require(count(fps, 2) == 2, "Missing rate");
+        fpsNumerator = integer(at(fps, 0), 1, 1000000);
+        fpsDenominator = integer(at(fps, 1), 1, 1000000);
+        require(fpsNumerator >= fpsDenominator && fpsNumerator <= 120 * fpsDenominator, "Invalid rate");
+        width = integer(field(scene, "width"), 16, 4096);
+        height = integer(field(scene, "height"), 16, 4096);
+        integer(field(scene, "samples"), 1, 4096);
+        integer(field(scene, "bounces"), 1, 16);
+        auto alpha = field(scene, "transparent");
+        require(json_object_is_type(alpha, json_type_boolean), "Expected transparent flag");
+        transparent = json_object_get_boolean(alpha);
+        environment = color(scene, "environment");
+
+        auto camera = field(scene, "camera");
+        keys(camera, {"view", "projection", "focalMM", "near", "far"});
+        view = affine(field(camera, "view"));
+        projection = vector<16>(field(camera, "projection"));
+        require(projection[0] > 0 && projection[5] > 0 && projection[11] == -1 &&
+                projection[15] == 0 && projection[14] != 0, "Invalid perspective projection");
+        auto near = number(field(camera, "near"));
+        require(number(field(camera, "focalMM")) > 0 && near > 0 && number(field(camera, "far")) > near,
+                "Invalid camera");
+        auto lights = field(scene, "lights");
+        for (size_t i = 0, n = count(lights, 65536); i < n; ++i) {
+            auto light = at(lights, i);
+            keys(light, {"position", "color", "intensity"});
+            vector<3>(field(light, "position"));
+            color(light, "color");
+            double intensity = number(field(light, "intensity"));
+            require(intensity >= 0 && intensity <= 1e12, "Invalid light intensity");
+        }
+
+        for (auto key : {"materials", "meshes", "instances"})
+            require(count(field(scene, key), 65536) != 0, "Empty scene table");
+        auto surfaces = field(scene, "materials");
+        for (size_t i = 0, n = count(surfaces, 65536); i < n; ++i) {
+            auto src = at(surfaces, i);
+            keys(src, {"color", "texture"});
+            Material material{color(src, "color"), std::nullopt};
+            JSON map = nullptr;
+            if (json_object_object_get_ex(src, "texture", &map)) {
+                keys(map, {"width", "height", "rgba"});
+                size_t w = integer(field(map, "width"), 1, 8192);
+                size_t h = integer(field(map, "height"), 1, 8192);
+                material.texture = Texture{w, h, blobs.get(map, "rgba", 4 * w * h)};
+            }
+            materials.push_back(material);
+        }
+
+        auto geometry = field(scene, "meshes");
+        for (size_t i = 0, n = count(geometry, 65536); i < n; ++i) {
+            auto src = at(geometry, i);
+            keys(src, {"count", "triangles", "positions", "normals", "uvs", "indices"});
+            size_t vertices = integer(field(src, "count"), 1, 8000000);
+            size_t triangles = integer(field(src, "triangles"), 1, 8000000);
+            auto positions = blobs.floats(src, "positions", 3 * vertices);
+            blobs.floats(src, "normals", 3 * vertices);
+            auto uvs = blobs.floats(src, "uvs", 2 * vertices);
+            auto indices = blobs.get(src, "indices", 12 * triangles);
+            for (size_t j = 0; j < 3 * triangles; ++j)
+                require(scalar<uint32_t>(indices, j) < vertices, "Invalid vertex index");
+            meshes.push_back({positions, uvs, indices, triangles});
+        }
+
+        auto objects = field(scene, "instances");
+        for (size_t i = 0, n = count(objects, 65536); i < n; ++i) {
+            auto src = at(objects, i);
+            keys(src, {"mesh", "material", "transform"});
+            size_t mesh = integer(field(src, "mesh"), 0, int64_t(meshes.size()) - 1);
+            size_t material = integer(field(src, "material"), 0, int64_t(materials.size()) - 1);
+            instances.push_back({mesh, material, affine(field(src, "transform"))});
+        }
+    }
+};
+
+} // namespace portable
