@@ -5496,10 +5496,10 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
-        // Smoke can block a shadow, but does not end a segment inside glass.
         float surfaceDistance = didHit ? hit.distance : 1e6f;
         float clearDistance = surfaceDistance;
 #if MACPOLY_VOLUMES
+        // Smoke can block a shadow, but does not end a segment inside glass.
         if (visibilityMode < 2u && smokeIndex < 0 && smokes.info.x > 0u) {
             // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
             SmokeHit event;
