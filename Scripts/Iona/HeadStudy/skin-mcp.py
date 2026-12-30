@@ -1,6 +1,8 @@
 import json,sys,subprocess
 from pathlib import Path
 cli,proj,folder=sys.argv[1:4]
+finish = '--finish' in sys.argv[4:]
+target = 'Brow finesse' if finish else 'Cheek compression lines'
 def assert_key(keys):
     return {k["name"]:k["weight"] for k in keys}
 with subprocess.Popen([cli,'mcp','--all-tools','--file',proj],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as server:
@@ -29,13 +31,13 @@ with subprocess.Popen([cli,'mcp','--all-tools','--file',proj],stdin=subprocess.P
             data=call("scene_inspect",match="Head II")
             return next(o for o in data["objects"] if "shapeKeys" in o)
         obj=head()
-        before=assert_key(obj["shapeKeys"]);assert len(before)==57
-        print(obj['name'],len(before),before['Cheek compression lines'])
+        before=assert_key(obj["shapeKeys"]);assert len(before)==(65 if finish else 57)
+        print(obj['name'],len(before),before[target])
         bad=ask('tools/call',dict(name='shape_key_set_weight',arguments=dict(object=obj['id'],shapeKey='Unknown shape',weight=.65)))
         assert bad.get('isError') and assert_key(head()["shapeKeys"])==before
         print("refusal passed")
-        r=call("shape_key_set_weight",object=obj['id'],shapeKey='Cheek compression lines',weight=.65)
-        new=before.copy();new['Cheek compression lines']=.65
+        r=call("shape_key_set_weight",object=obj['id'],shapeKey=target,weight=.65)
+        new=before.copy();new[target]=.65
         assert assert_key(head()["shapeKeys"])==new
         print("edit",str(r)[:300])
         call('scene_undo'); assert assert_key(head()["shapeKeys"])==before

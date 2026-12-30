@@ -26,22 +26,51 @@ import PolyEvaluation
        if case let .shapeKeyWeight(body,shape)=track.target, body==id {return shape}
        return nil
     })
-    precondition(keys.count==45 && keys.count+animated.count==names.count)
+    let finish = args.contains("--finish")
+    let target = finish ? "Brow finesse" : "Cheek compression lines"
+    precondition(keys.count == (finish ? 53 : 45) && keys.count+animated.count==names.count)
+    if finish {
+        let ordered = ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"]
+        precondition(pane.baseCount == 49 && Array(keys[45..<49].map(\.name)) == ordered)
+        precondition(pane.photoIndices.count == 4)
+        let index = data.shapeKeys.firstIndex { $0.name == target }!
+        func withoutBrow(_ alter: (inout MeshObjectData) -> Void) {
+            var sample = s, mesh = data
+            alter(&mesh)
+            sample.objects[id]!.kind = .mesh(mesh)
+            let rest = StudioPortraitFoundation.studyFinishControls(in: sample, person: id)
+            precondition(rest.map(\.name) == Array(ordered.dropFirst()))
+        }
+        withoutBrow { $0.shapeKeys[index].isMuted = true }
+        withoutBrow { $0.shapeKeys[index].basis = data.shapeKeys[0].id }
+        withoutBrow { $0.shapeKeys[index].range = -1...1 }
+        withoutBrow { $0.shapeKeys.append(ShapeKey(name:target)) }
+        withoutBrow { $0.shapeKeys[index].vertexDeltas.removeAll() }
+        withoutBrow {
+            let linked = $0.shapeKeys.firstIndex { animated.contains($0.id) }!
+            $0.shapeKeys[index].name = "Other"
+            $0.shapeKeys[linked].name = target
+        }
+    }
+    pane.page = .sculpt
     precondition(keys.allSatisfy{ !animated.contains($0.id!) })
     precondition(StudioPortraitFoundation.studyControls(in:data.shapeKeys+[data.shapeKeys[0]]).isEmpty)
-    precondition(StudioPortraitFoundation.studyControls(in:Array(data.shapeKeys.dropLast())).isEmpty)
+    precondition(StudioPortraitFoundation.studyControls(in:data.shapeKeys.filter { $0.name != "Helix span" }).isEmpty)
     precondition(pane.angleCameras.count==3)
-    let i=keys.firstIndex{$0.name=="Cheek compression lines"}!
+    let i=keys.firstIndex{$0.name==target}!
     let j=keys.firstIndex{$0.name=="Jaw width"}!
     pane.enterNumber(j);pane.numberText="-101";precondition(pane.parsedNumber==nil)
     pane.numberText="-15";pane.acceptNumber(j)
     precondition(pane.values[j] == -0.15)
     pane.region = .profile
     pane.reset();precondition(!pane.changed)
+    pane.region = finish ? .eyes : .cheeks
+    precondition(pane.sculptIndices.contains(i))
+    pane.set(i,1.01); precondition(!pane.changed)
     pane.locked.insert(i);pane.set(i,0.65);precondition(!pane.changed)
     pane.locked.remove(i);pane.set(i,0.65);precondition(pane.changed)
     let original=s.semanticHash()
-    print(label,"45 independent controls in",pane.regions.map(\.rawValue),"12 animated tracks preserved. Signed input, reset, locking and refusals passed.");fflush(stdout)
+    print(label,keys.count,"independent controls in",pane.regions.map(\.rawValue),"12 animated tracks preserved. Signed input, reset, locking and refusals passed.");fflush(stdout)
     if args.count==4 {return}
     pane.camera=pane.angleCameras[0]
     pane.frame=Int(args[4])!
@@ -50,7 +79,7 @@ import PolyEvaluation
     if let issue=pane.problem {print(issue);exit(1)}
     guard pane.ready && pane.frames.count==3 else {print("preview not ready",pane.frames.count);exit(1)}
     if args.count>5 {
-        pane.region = .cheeks
+        pane.region = finish ? .eyes : .cheeks
         let host=NSHostingView(rootView:StudioScenePortraitView(portrait:pane).environment(\.colorScheme,.dark))
         let win=NSWindow(contentRect:NSRect(x:0,y:0,width:810,height:608),styleMask:[.borderless],backing:.buffered,defer:false)
         win.appearance=NSAppearance(named:.darkAqua)

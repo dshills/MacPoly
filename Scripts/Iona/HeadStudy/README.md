@@ -8,6 +8,14 @@ For MCP, use `scene_inspect` with `match` set to `Head II`, then `shape_key_set_
 
 Run `bash Scripts/Iona/HeadStudy/check.sh "$products" "$project"` from the checkout with a testable Debug build and an unchanged study package. The check covers range entry, lock and reset, missing and duplicate controls, three-camera rendering, undo and redo, an invalid MCP shape and the Python result. The UI is exercised offscreen.
 
+## Optional finish controls
+
+On a saved study with **Brow finesse**, **Eye • rest**, **Surface • volume** and **Surface • contour**, use [the sculpt controls and their script equivalents](../../../docs/CHARACTER_STUDIO_MCP.md#tune-brows-and-lids-on-a-fitted-head). The check below expects all 45 base controls, four finish keys, four photo keys and twelve animated shapes. It edits a disposable in-memory snapshot and uses fresh output paths. Omit the last argument for the original Phase XVII fixture.
+
+```sh
+bash Scripts/Iona/HeadStudy/check.sh "$debugProducts" "$portrait" --finish
+```
+
 ## Mapped skin in Phase XIX
 
 Open one of the fitted head studies, choose **File → Character Studio… → Scene portrait… → Skin** and turn on **Path trace** to see the scattering. Subsurface scales the diffusion mask. Roughness scales the green channel of the finish map. Pore detail scales the normal map. Try 0.57, 0.86 and 0.75 respectively. **Original** shows the stored material. **Reset skin** discards this panel’s edits while retaining any staged sculpt work. Review and **Apply to Scene** for one undoable edit.

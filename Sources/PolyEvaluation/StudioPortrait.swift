@@ -2174,6 +2174,34 @@ public enum StudioPortraitFoundation {
         return result
     }
 
+    /// Later Head II studies can carry extra sculpt passes. Keep them outside
+    /// the required landmark set so they don't change fitting or class detection.
+    /// Never claim control of a key already driven by a take, pad or property.
+    public static func studyFinishControls(in scene: DocumentSnapshot, person: ObjectID) -> [ShapeKey] {
+        guard let head = scene.objects[person]?.kind.meshData,
+              !studyControls(in: head.shapeKeys).isEmpty else { return [] }
+        let groups = Dictionary(grouping: head.shapeKeys, by: \.name)
+        var driven = Set(head.faceControls.flatMap { $0.links.map(\.shapeKeyID) })
+        for clip in scene.clips.values {
+            for track in clip.tracks {
+                if case let .shapeKeyWeight(owner, key) = track.target, owner == person {
+                    driven.insert(key)
+                }
+            }
+        }
+        let properties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
+            (scene.propertyAnimation?.drivers.map(\.target) ?? [])
+        return ["Brow finesse", "Eye • rest", "Surface • volume", "Surface • contour"].compactMap { name in
+            guard let matches = groups[name], matches.count == 1, let key = matches.first,
+                  key.range == 0...1, key.range.contains(key.weight), !key.vertexDeltas.isEmpty,
+                  key.basis == nil, key.area == nil, !key.isMuted, !key.isSolo,
+                  !driven.contains(key.id), !properties.contains(where: {
+                      $0.channel == .shapeWeight && $0.owner == person.rawValue && $0.element == key.id.rawValue
+                  }) else { return nil }
+            return key
+        }
+    }
+
     public enum Region: String, CaseIterable, Sendable {
         case all = "All", eyes = "Eyes", nose = "Nose", cheeks = "Cheeks", mouth = "Mouth", profile = "Profile"
 
@@ -2181,10 +2209,10 @@ public enum StudioPortraitFoundation {
             switch name {
             case "Mouth width", "Lip fullness", "Lip contour", "Mouth surround", "Lip anatomy", "Dental character": .mouth
             case "Cheek plane", "Malar volume", "Cheeks and folds", "Cheekbone arc", "Midface volume",
-                 "Cheek compression lines", "Skin relief", "Skin transitions": .cheeks
+                 "Cheek compression lines", "Skin relief", "Skin transitions", "Surface • volume": .cheeks
             case "Nasal length", "Alar width", "Bridge arch", "Alar structure", "Nose planes": .nose
             case "Eye spacing", "Eye size", "Lid opening", "Eye tilt", "Orbital depth", "Brow ridge",
-                 "Brow contour", "Orbital shape", "Lid softness", "Lower lid roll": .eyes
+                 "Brow contour", "Orbital shape", "Lid softness", "Lower lid roll", "Eye • rest", "Brow finesse": .eyes
             case "Lid contour", "Orbital fold", "Iris scale", "Lash curl", "Canthal tilt", "Orbital support",
                  "Eye alignment", "Brow relief", "Upper lid drape", "Lower lid contour", "Inner corner taper",
                  "Upper lid fold", "Outer corner softness", "Upper lid cushion": .eyes

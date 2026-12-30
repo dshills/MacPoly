@@ -129,6 +129,36 @@ with macpoly.script("Portrait performance", needs=["tools.run"]) as scene:
 
 [Replay the performance checks](../Scripts/Iona/Ensemble/acting.py) with `python3 -B Scripts/Iona/Ensemble/acting.py /path/to/macpoly /path/to/Studio-24 /fresh/output`. Append a name such as `Kenji` to check one portrait. Each character gets a separate `Acting.macpoly` in the output directory.
 
+## Tune brows and lids on a fitted head
+
+Select a Head II mesh and open **File → Character Studio… → Scene portrait… → Sculpt**.
+Under **Eyes**, raise **Brow finesse** to thin the brow strands or **Eye • rest**
+to relax the outer lids and reduce the pupils. **Cheeks** includes **Surface • volume**
+and **Profile** includes **Surface • contour**. Compare the result on the take,
+then choose **Apply to Scene**. Undo restores the previous weights in one step.
+
+Each slider appears only when the project has that independent shape. It must
+have offsets, a unique name and a 0–1 range. Muted, relative, masked, linked or
+animated finish shapes stay in their own editors. The four optional shapes are
+independent of the required sculpt set and the four replaceable photo shapes.
+Opening an older character adds no geometry or keys.
+
+For MCP, read the selected object's `shapeKeys` with `scene_inspect`. On a project
+with a unique Head II, call `shape_key_set_weight` with
+`{"object":"Head II","shapeKey":"Brow finesse","weight":0.65}`. This is a direct
+shape edit. Use the mesh UUID when names repeat. In a Python script with
+`tools.run` permission, the equivalent edit is
+
+```python
+import macpoly
+
+with macpoly.script("Fine brows", needs=["tools.run"]) as scene:
+    scene.tools.shape_key_set_weight(object="Head II", shape_key="Brow finesse", weight=0.65)
+```
+
+The generic shape tool uses the key's stored bounds. The brow control affects
+the strand mesh. Pigment in the skin map and the scalp groom remain separate.
+
 ## Style a fitted portrait and add a breeze
 
 In **File → Character Studio… → Scene portrait… → Hair**, style the linked hair layers on a fitted Head II character. Select the combined performance first if you want wind. Preview the result and choose **Apply to Scene**. One undo restores the previous styling and take.

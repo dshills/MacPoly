@@ -9888,7 +9888,7 @@ export class Tools {
     return this.session.tool("shape_key_add", settings);
   }
 
-  /** Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
+  /** Set the weight of a shape key of a mesh object. Use the range from scene_inspect. On fitted Head II portraits, available Brow finesse, Eye • rest, Surface • volume and Surface • contour keys take 0 to 1. */
   shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
     return this.session.tool("shape_key_set_weight", settings);
   }

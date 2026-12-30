@@ -6214,8 +6214,10 @@ struct StudioPhotoAlignment: Sendable {
             throw PolyCoreError.invalidOperation("Select an unlocked portrait in an editable scene and finish any current edit.")
         }
         let study = !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty
-        let shapes = study ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
-                           : StudioPortraitFoundation.controls(in: body.shapeKeys)
+        let shapes = study
+            ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
+                + StudioPortraitFoundation.studyFinishControls(in: scene, person: id)
+            : StudioPortraitFoundation.controls(in: body.shapeKeys)
         isStudy = study
         // An artist key with a reserved name must not get sliders or prevent
         // an otherwise independent sculpt, material or body edit.
