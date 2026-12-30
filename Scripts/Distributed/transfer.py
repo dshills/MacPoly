@@ -23,6 +23,10 @@ def require(condition, message):
         raise ValueError(message)
 
 
+class CapacityError(Exception):
+    """A replay needs more GPU memory before its pinned frame can resume."""
+
+
 class Connection:
     def __init__(self, config, epoch, heartbeat=None):
         self.heartbeat = heartbeat
@@ -116,6 +120,9 @@ class Connection:
                 status = self.request("GET", path + "status")
                 if status["state"] == "ready":
                     break
+                if (self.backend == "cudaOptix" and status["state"] == "failed"
+                        and status.get("code") == "NO_CAPACITY" and status.get("exitCode") == 75):
+                    raise CapacityError(f"NO_CAPACITY: Free GPU memory on {info['workerID']}, then resume the job.")
                 require(status["state"] == "running", "Worker failed to render")
                 time.sleep(min(2, 0.1 + (time.monotonic() - tracing) / 20))
             returning = time.monotonic()
@@ -186,6 +193,9 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         main()
+    except CapacityError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(75)
     except (Exception, KeyboardInterrupt) as error:
         print(f"Transfer failed: {error}", file=sys.stderr)
         sys.exit(1)

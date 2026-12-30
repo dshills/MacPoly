@@ -105,7 +105,7 @@ public actor DistributedQueue {
     /// counts as an attempt, never as a finished frame.
     private struct Attempt: Codable, Sendable {
         let lease: Lease
-        let review: Int
+        var review: Int
         let count: Int
         var failure: Failure?
         var excluded: Set<String>
@@ -246,6 +246,17 @@ public actor DistributedQueue {
         return .running
     }
 
+    // A pinned GPU may have memory available after the owner explicitly resumes.
+    // Keep invalid films and qualified-pool exclusions fenced across every review.
+    private func exclusions(for frame: Frame) -> Set<String> {
+        guard let record = attempts[frame] else { return [] }
+        var excluded = record.excluded
+        if record.failure == .capacity, record.review < control.review, plan.qualifiedPools[frame.shot] == nil {
+            excluded.remove(record.lease.workerID)
+        }
+        return excluded
+    }
+
     private func next(for worker: Worker) -> Frame? {
         guard active[worker.id] == nil, plan.allowedWorkers.contains(worker.id),
               !control.revoked.contains(worker.id), !control.drained.contains(worker.id) else { return nil }
@@ -255,7 +266,7 @@ public actor DistributedQueue {
             guard frame.profile == worker.profile, frame.memoryBytes <= worker.memoryBytes,
                   frame.cacheBytes <= worker.cacheBytes, frame.transferBytes <= worker.transferBytes,
                   frame.requiredFeatures.isSubset(of: worker.features),
-                  attempts[frame]?.excluded.contains(worker.id) != true else { continue }
+                  !exclusions(for: frame).contains(worker.id) else { continue }
             if let pool = plan.qualifiedPools[frame.shot] {
                 guard pool.contains(worker.id) else { continue }
             } else if let pin = frame.pinnedWorker ?? control.pins[frame.shot], pin != worker.id { continue }
@@ -290,7 +301,7 @@ public actor DistributedQueue {
         if count == 3 && previous?.review != control.review { count = 0 }
         let lease = Lease(jobID: jobID, workerID: worker.id, attemptID: UUID().uuidString,
                           epoch: epoch, attempt: (previous?.lease.attempt ?? 0) + 1, frame: frame)
-        let record = Attempt(lease: lease, review: control.review, count: count + 1, excluded: previous?.excluded ?? [])
+        let record = Attempt(lease: lease, review: control.review, count: count + 1, excluded: exclusions(for: frame))
         if plan.qualifiedPools[frame.shot] == nil && control.pins[frame.shot] == nil {
             var updated = control
             updated.pins[frame.shot] = worker.id
@@ -315,6 +326,9 @@ public actor DistributedQueue {
             throw QueueError.staleAttempt
         }
         if reason == .invalidResult || reason == .capacity { record.excluded.insert(lease.workerID) }
+        // An in-flight render can finish after pause and resume. An OOM still
+        // needs a fresh decision made after the failure was observed.
+        if reason == .capacity { record.review = control.review }
         record.failure = reason
         try await save(record)
         active[lease.workerID] = nil
@@ -409,7 +423,14 @@ public actor DistributedQueue {
     public func resume() async throws {
         await enter()
         defer { leave() }
-        guard state != .complete, state != .running else { return }
+        guard state != .complete else { return }
+        // Waiting is derived from the available workers, so its stored state
+        // can still be running when the host asks to retry a pinned frame.
+        if state == .running {
+            guard active.isEmpty, attempts.contains(where: { frame, record in
+                record.failure == .capacity && record.review == control.review && plan.qualifiedPools[frame.shot] == nil
+            }) else { return }
+        }
         guard !attempts.values.contains(where: { $0.failure == .invalidInput }) else {
             throw QueueError.invalidInput
         }

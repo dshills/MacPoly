@@ -25,7 +25,7 @@ FILM = b"test film" * 512
 BASE = "/v1/jobs/test/attempts/"
 FAKE = f"""#!/usr/bin/env python3
 from pathlib import Path
-import hashlib, json, sys, time
+import hashlib, json, os, sys, time
 if sys.argv[1:] == ["--self-test"]:
     print(json.dumps({QUALIFIED!r}))
     sys.exit(0)
@@ -38,7 +38,16 @@ if sys.argv[2] == "inspect":
 else:
     assert sys.argv[2] == "replay" and len(sys.argv) == 5
     assert (path / "blobs" / {NAME!r}).read_bytes() == {BLOB!r}
-    if (path / "scene.json").read_bytes() == b"slow":
+    scene = (path / "scene.json").read_bytes()
+    if scene in (b"cuda-oom", b"metal-oom"):
+        if scene == b"cuda-oom":
+            assert os.getenv("MACPOLY_WORKER_PID") == str(os.getppid())
+        else:
+            assert os.getenv("MACPOLY_WORKER_PID") is None
+        sys.exit(75)
+    if scene == b"failed":
+        sys.exit(1)
+    if scene == b"slow":
         time.sleep(120)
     Path(sys.argv[4]).write_bytes({FILM!r})
 """
@@ -213,12 +222,12 @@ class Proof(unittest.TestCase):
             pair["backend"] = backend
         config.write_text(json.dumps(pair))
 
-        def invoke(action, *flags, refusal=None):
+        def invoke(action, *flags, refusal=None, exit_code=1):
             result = subprocess.run([sys.executable, "-IB", DRIVER, action, "--job", "test", "--epoch", "one",
                                      "--config", config, *flags], cwd=self.root, capture_output=True,
                                     text=True, timeout=15)
             if refusal:
-                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, exit_code, result.stderr)
                 self.assertIn(refusal, result.stderr)
                 return
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -256,6 +265,18 @@ class Proof(unittest.TestCase):
             self.assertEqual(receipt["sha256"], worker.digest(film))
             self.assertEqual(film.read_bytes(), FILM)
             self.assertTrue(heartbeat.is_file())
+            self.assertIsNone(self.device.active)
+        # Only CUDA exit 75 should become a retryable capacity exclusion.
+        cuda = backend == "cudaOptix"
+        for scene in ("failed", "cuda-oom" if cuda else "metal-oom"):
+            (package / "scene.json").write_text(scene)
+            output = self.root / scene
+            oom = cuda and scene == "cuda-oom"
+            invoke("transfer", *checked, "--attempt", scene, "--cli", args.cli,
+                   "--digest", worker.digest(package / "scene.json"), "--package", package, "--output", output,
+                   refusal="NO_CAPACITY: Free GPU memory on mock, then resume" if oom else "Worker failed to render",
+                   exit_code=75 if oom else 1)
+            self.assertFalse(output.exists())
             self.assertIsNone(self.device.active)
         # The coordinator stops an in-progress transfer with SIGTERM. Even a
         # slow replay must be killed and released without publishing a film.

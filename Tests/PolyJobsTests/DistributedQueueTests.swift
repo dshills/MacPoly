@@ -152,6 +152,64 @@ final class DistributedQueueTests: XCTestCase, @unchecked Sendable {
         await rejects(.invalidInput) { try await q.resume() }
     }
 
+    func testPinnedCapacityWaitsForResumeAndPreservesInvalidFilmExclusion() async throws {
+        let dir = try root()
+        let pinned = Queue.Frame(shot: "Room", frame: 0, sceneDigest: digest, profile: mini.profile, pinnedWorker: mini.id)
+        do {
+            let q = try open(dir, [pinned])
+            let first = try await take(q, mini)
+            try await q.pause()
+            try await q.resume()
+            try await q.fail(first, reason: .capacity)
+            let waiting = await q.status(workers: [mini, pro])
+            XCTAssertEqual(waiting.state, .waiting)
+            for worker in [mini, pro] {
+                let automatic = try await q.lease(for: worker)
+                XCTAssertNil(automatic)
+            }
+            try await q.resume()
+            let reassigned = try await q.lease(for: pro)
+            XCTAssertNil(reassigned)
+            let second = try await take(q, mini)
+            XCTAssertEqual(second.attempt, 2)
+            await rejects(.staleAttempt) { try await q.renew(first) }
+            try await q.fail(second, reason: .capacity)
+        }
+        let q = try open(dir, [pinned])
+        let automatic = try await q.lease(for: mini)
+        XCTAssertNil(automatic)
+        try await q.resume()
+        let third = try await take(q, mini)
+        XCTAssertEqual(third.attempt, 3)
+        try await q.fail(third, reason: .invalidResult)
+        try await q.resume()
+        let unavailable = await q.status(workers: [mini, pro])
+        XCTAssertEqual(unavailable.state, .waiting)
+    }
+
+    func testCapacityRetryClearsOnlyThePinnedWorkerExclusion() async throws {
+        let q = try open(root(), [frame()])
+        let first = try await take(q, mini)
+        try await q.fail(first, reason: .capacity)
+        try await q.resume()
+        let second = try await take(q, mini)
+        try await q.fail(second, reason: .transient)
+        let third = try await take(q, mini)
+        try await q.commit(third, data: image, sha256: digest)
+        let status = await q.status()
+        XCTAssertEqual(status.state, .complete)
+
+        let pool = try open(root(), [frame()], pool: true)
+        let lease = try await take(pool, mini)
+        try await pool.fail(lease, reason: .capacity)
+        try await pool.pause()
+        try await pool.resume()
+        let excluded = try await pool.lease(for: mini)
+        XCTAssertNil(excluded)
+        let alternate = try await take(pool, pro)
+        XCTAssertEqual(alternate.frame, lease.frame)
+    }
+
     func testRetryLimitNeedsExplicitReview() async throws {
         let q = try open(root(), [frame()])
         for number in 1...3 {

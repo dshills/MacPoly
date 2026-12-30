@@ -50,6 +50,9 @@ public struct DistributedClient: Sendable {
             task.waitUntilExit()
             throw error
         }
+        if operation == "transfer", task.terminationReason == .exit, task.terminationStatus == 75 {
+            throw DistributedDispatch.TransferFailure(.capacity, "Free GPU memory on the paired RTX worker, then resume.")
+        }
         guard task.terminationStatus == 0 else { throw DistributedError("The paired worker could not complete \(operation).") }
         return try pipe.fileHandleForReading.readToEnd() ?? Data()
     }

@@ -134,6 +134,7 @@ class Device:
             self.release()
         elif self.process is not None and self.process.poll() is not None:
             code = self.process.returncode
+            self.out_of_memory = self.backend == "cudaOptix" and code == 75
             self.process = None
             self.state = "failed"
             if (code == 0 and self.film.is_file() and not self.film.is_symlink()
@@ -260,9 +261,11 @@ class Device:
             if self.state == "uploading":
                 require(all((self.blobs / k).is_file() for k in self.inventory["blobs"]), "Missing blobs")
                 self.check_build()
+                # The Linux adapter uses this parent identity to stop if its worker dies.
+                env = dict(os.environ, MACPOLY_WORKER_PID=str(os.getpid())) if self.backend == "cudaOptix" else None
                 self.process = subprocess.Popen(
                     [self.args.cli, "distributed", "replay", str(self.scene), str(self.film)],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
                 self.state = "running"
             response = dict(state=self.state)
         elif method == "GET" and action == "status":
@@ -271,7 +274,10 @@ class Device:
             if self.state == "ready":
                 response["filmSHA256"] = self.film_hash
             if self.state == "failed":
-                response["error"] = "Replay failed"
+                if self.out_of_memory:
+                    response.update(code="NO_CAPACITY", exitCode=75, error="CUDA device memory exhausted")
+                else:
+                    response["error"] = "Replay failed"
         elif method == "GET" and film:
             offset = int(film[1])
             require(self.state == "ready" and offset < self.inventory["filmBytes"], "Film unavailable", 409)
