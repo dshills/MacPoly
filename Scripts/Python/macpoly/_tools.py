@@ -6373,13 +6373,14 @@ class Tools:
         """
         return self._run('character_studio_bake', {"clip": clip, "controls": controls, "joint": joint, "skeleton": skeleton})
 
-    def character_studio_add(self, *, recipe: Mapping[str, Any], translation: Vector | None = None) -> Any:
-        """Insert an editable Studio figure on the script's copy of the scene.
+    def character_studio_add(self, *, portrait: str | None = None, recipe: Mapping[str, Any] | None = None, translation: Vector | None = None) -> Any:
+        """Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
 
+        portrait: Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required.
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
-        translation: Floor position in meters. Omit to find open floor space.
+        translation: Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.
         """
-        return self._run('character_studio_add', {"recipe": recipe, "translation": translation})
+        return self._run('character_studio_add', {"portrait": portrait, "recipe": recipe, "translation": translation})
 
     def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
         """Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.

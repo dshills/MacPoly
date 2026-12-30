@@ -15057,16 +15057,19 @@ impl Fields for CharacterStudioBakeTool<'_> {
 }
 
 /// The settings of `Tools::character_studio_add`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct CharacterStudioAddTool<'a> {
+    /// Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required.
+    pub portrait: Option<&'a str>,
     /// Complete editable draft returned by character_studio_recipe or character_studio_open.
-    pub recipe: &'a Json,
-    /// Floor position in meters. Omit to find open floor space.
+    pub recipe: Option<&'a Json>,
+    /// Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.
     pub translation: Option<Vector>,
 }
 impl Fields for CharacterStudioAddTool<'_> {
     fn write(&self, out: &mut Writer) {
-        out.field("recipe", &self.recipe);
+        out.optional("portrait", &self.portrait);
+        out.optional("recipe", &self.recipe);
         out.optional("translation", &self.translation);
     }
 }
@@ -17329,7 +17332,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_bake", &settings)
     }
 
-    /// Insert an editable Studio figure on the script's copy of the scene.
+    /// Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
     pub fn character_studio_add(&self, settings: CharacterStudioAddTool) -> Result<ToolReply> {
         self.0.tool("character_studio_add", &settings)
     }

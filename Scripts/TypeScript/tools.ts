@@ -8749,9 +8749,11 @@ export interface CharacterStudioBakeTool {
 }
 
 export interface CharacterStudioAddTool {
+  /** Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required. */
+  readonly portrait?: string;
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
-  readonly recipe: Json;
-  /** Floor position in meters. Omit to find open floor space. */
+  readonly recipe?: Json;
+  /** Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure. */
   readonly translation?: Vector;
 }
 
@@ -10995,8 +10997,8 @@ export class Tools {
     return this.session.tool("character_studio_bake", settings);
   }
 
-  /** Insert an editable Studio figure on the script's copy of the scene. */
-  characterStudioAdd(settings: CharacterStudioAddTool): Promise<ToolReply> {
+  /** Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy. */
+  characterStudioAdd(settings: CharacterStudioAddTool = {}): Promise<ToolReply> {
     return this.session.tool("character_studio_add", settings);
   }
 

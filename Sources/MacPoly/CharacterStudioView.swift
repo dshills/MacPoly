@@ -264,7 +264,7 @@ struct CharacterStudioView: View {
         .preferredColorScheme(.dark)
         .tint(accent)
         .disabled(session.busy)
-        .sheet(item: $scenePortrait) { StudioScenePortraitView(portrait: $0) }
+        .sheet(item: $scenePortrait) { StudioScenePortraitView(portrait: $0, owner: session.owner) }
         .onChange(of: draft.face.style) { group = "Face" }
         .onChange(of: draft.layers) { session.chooseCombLayer() }
         .onChange(of: draft.strandHair != nil) { session.combMirror = false }
@@ -4234,6 +4234,8 @@ private struct StudioSculptPin: View {
 
 struct StudioScenePortraitView: View {
     @Bindable var portrait: StudioScenePortrait
+    weak var owner: StudioWindowController?
+    @State private var attachment: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingNumber: Int?
     private let gold = Color(red: 0.95, green: 0.75, blue: 0.54)
@@ -4299,7 +4301,10 @@ struct StudioScenePortraitView: View {
             }
             Divider()
             HStack {
-                if portrait.stale {
+                if portrait.attachingBody {
+                    ProgressView().controlSize(.small)
+                    Text("Fitting the neck, hair and walk…")
+                } else if portrait.stale {
                     Text("Scene changed. Close and reopen the portrait.").foregroundStyle(.orange)
                 } else if portrait.numberIndex != nil {
                     Text("Confirm the value or cancel it before applying.").foregroundStyle(gold)
@@ -4315,6 +4320,19 @@ struct StudioScenePortraitView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if portrait.offersBody {
+                    Button("Add body") {
+                        attachment = Task {
+                            if await portrait.addBody() {
+                                dismiss()
+                                owner?.window?.makeKeyAndOrderFront(nil)
+                            }
+                        }
+                    }
+                    .disabled(!portrait.canAttachBody)
+                    .accessibilityIdentifier("studio.profile.addBody")
+                    .help(portrait.changed ? "Apply your portrait edits first." : "Fit a clothed body and a walking take to this portrait in one undo step.")
+                }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Apply to Scene") {
                     if portrait.apply() { dismiss() }
@@ -4325,6 +4343,9 @@ struct StudioScenePortraitView: View {
         }
         .frame(width: portrait.supportsPhotos ? 855 : 810, height: portrait.supportsPhotos ? 712 : 608)
         .background(Color(white: 0.115)).preferredColorScheme(.dark).tint(gold)
+        .disabled(portrait.attachingBody)
+        .interactiveDismissDisabled(portrait.attachingBody)
+        .onDisappear { attachment?.cancel() }
         .task(id: request) { await portrait.preview(request) }
     }
 

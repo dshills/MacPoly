@@ -384,8 +384,9 @@ extension MCPToolRegistry {
     ])
     private static let studioAddFields = MCPSchemaBuilder.object(properties: [
         "recipe": studioRecipeField,
-        "translation": MCPSchemaBuilder.vec3("Floor position in meters. Omit to find open floor space.")
-    ], required: ["recipe"])
+        "portrait": MCPSchemaBuilder.string("Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required."),
+        "translation": MCPSchemaBuilder.vec3("Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.")
+    ])
 
 
     private static let boneParameters: [String: JSONValue] = [
@@ -520,7 +521,7 @@ extension MCPToolRegistry {
         MCPToolSchema(name: "character_studio_bake",
                       description: "Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.", inputSchema: bakeFields),
         MCPToolSchema(name: "character_studio_add",
-                      description: "Insert an editable Studio figure on the script's copy of the scene.", inputSchema: studioAddFields),
+                      description: "Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.", inputSchema: studioAddFields),
         MCPToolSchema(name: "character_studio_edit",
                       description: "Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.",
                       inputSchema: studioSchemas.first { $0.name == "character_studio_review" }!.inputSchema)
@@ -630,7 +631,7 @@ extension MCPToolRegistry {
                     "acceptReview": S.string("Only after approval, return the exact review ID for this character and delivery report.")
                 ])),
             MCPToolSchema(name: "character_studio_review_add",
-                description: "Prepare a new editable figure, rig, appearance and clips for the current scene. Review the generated state and placement with the person before character_studio_apply.",
+                description: "Prepare a Studio figure or fit a body to an existing portrait. Review the state and placement with the person before character_studio_apply.",
                 inputSchema: studioAddFields),
             MCPToolSchema(name: "character_studio_inspect",
                 description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.",
@@ -1125,17 +1126,46 @@ extension MCPToolRegistry {
     private func prepareAddition(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> Proposal {
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !scene.collectionChainLocked(scene.rootCollectionID) else { throw Self.refused("Unlock the destination collection.") }
-        var draft = try Self.readRecipe(args["recipe"])
-        draft.name = draft.sceneName(in: scene)
-        let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: scene, height: draft.height, turn: 0)
-        let made = try draft.make(in: scene, at: place)
+        let portrait: SceneObject?
+        if let source = args["portrait"]?.stringValue {
+            let (head, _, _) = try resolveMeshObject(source, in: scene)
+            guard !scene.effectiveLocked(objectID: head.id) else { throw PolyCoreError.objectLocked(head.id) }
+            portrait = head
+        } else {
+            portrait = nil
+        }
+        var draft: StudioCharacter
+        if let recipe = args["recipe"] {
+            draft = try Self.readRecipe(recipe)
+        } else if portrait != nil {
+            draft = .portraitBody
+        } else {
+            throw Self.refused("Give a complete Studio recipe or a portrait mesh.")
+        }
+        let place: SIMD3<Double>
+        let made: StudioCharacter.Result
+        if let portrait {
+            place = args["translation"]?.vec3Value ?? .zero
+            made = try draft.makeWithPortrait(portrait.id, in: scene, at: place)
+        } else {
+            draft.name = draft.sceneName(in: scene)
+            place = args["translation"]?.vec3Value ?? Self.figurePlace(in: scene, height: draft.height, turn: 0)
+            made = try draft.make(in: scene, at: place)
+        }
         guard let body = made.scene.objects[made.bodyID], let figure = StudioFigure(body, in: made.scene),
               !made.scene.effectiveLocked(objectID: body.id) else { throw Self.refused("Cannot insert an editable figure here.") }
-        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: body.id, command: made.command)
-        return Proposal(review: review, details: [
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: body.id,
+                                  command: made.command, lockChecks: portrait == nil ? [] : scene.objectOrder)
+        var details: [String: JSONValue] = [
             "character": .string(body.name), "skeletonID": .string(made.skeletonID.uuidString),
             "translation": .from(place), "before": .null, "after": try figure.state(in: made.scene)
-        ])
+        ]
+        if let portrait {
+            details["portraitID"] = .string(portrait.id.uuidString)
+            details["clipID"] = made.clipID.map { .string($0.uuidString) } ?? .null
+            details["before"] = .object(["portrait": .string(portrait.name)])
+        }
+        return Proposal(review: review, details: details)
     }
 
 

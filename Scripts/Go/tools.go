@@ -12399,13 +12399,15 @@ func (t Tools) CharacterStudioBake(settings CharacterStudioBakeTool) (*ToolReply
 
 // CharacterStudioAddTool holds the settings of Tools.CharacterStudioAdd.
 type CharacterStudioAddTool struct {
+	// Unbound portrait mesh name or UUID, such as Head II. Omit the recipe for a fitted walking body. Without a portrait, a recipe is required.
+	Portrait *string `json:"portrait,omitempty"`
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.
-	Recipe map[string]any `json:"recipe"`
-	// Floor position in meters. Omit to find open floor space.
+	Recipe map[string]any `json:"recipe,omitempty"`
+	// Floor position in meters. Defaults to the origin for a portrait and open floor space for a new figure.
 	Translation *Vector `json:"translation,omitempty"`
 }
 
-// CharacterStudioAdd: Insert an editable Studio figure on the script's copy of the scene.
+// CharacterStudioAdd: Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
 func (t Tools) CharacterStudioAdd(settings CharacterStudioAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_add", settings)
 }

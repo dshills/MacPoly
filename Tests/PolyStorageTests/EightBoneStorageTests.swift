@@ -101,3 +101,97 @@ extension EightBoneStorageTests {
         }
     }
 }
+
+extension EightBoneStorageTests {
+    func testIndexedShapeDeltasPreserveBitsAndRejectDamagedRecords() throws {
+        // Four distinct bit patterns, including both signs of zero and two adjacent doubles.
+        let v = SIMD3<Double>(0.0, -0.0, Double.pi)
+        var values = Dictionary(uniqueKeysWithValues: (1...16_383).map { (UInt64($0), v) })
+        XCTAssertNil(IndexedShapeDeltas.pack(values))
+        let last = SIMD3<Double>(Double.pi.nextUp, -0.0, 0.0)
+        values[UInt64.max] = last
+        let text = try XCTUnwrap(IndexedShapeDeltas.pack(values))
+        let decoded = try IndexedShapeDeltas.unpack(text, member: "scene.json")
+        XCTAssertEqual(decoded, values)
+        XCTAssertEqual(decoded[1]?.y.bitPattern, (-0.0 as Double).bitPattern)
+        XCTAssertEqual(decoded[UInt64.max]?.x.bitPattern, last.x.bitPattern)
+        values[1] = [.nan, 0, 0]
+        XCTAssertNil(IndexedShapeDeltas.pack(values))
+        let bytes = try XCTUnwrap(Data(base64Encoded: text))
+        let first = 4 + 4 * 8
+        XCTAssertEqual(bytes.count, first + 14 * values.count)
+        XCTAssertEqual(Array(bytes.prefix(4)), [4, 0, 0, 0])
+        XCTAssertEqual(Array(bytes[first..<(first + 14)]), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0])
+        var duplicate = bytes, invalid = bytes, infinite = bytes
+        duplicate[first + 14] = 1 // second vertex now repeats the first
+        invalid[bytes.count - 2] = 4 // final component is past the palette
+        var repeatedScalar = bytes, shuffled = bytes
+        repeatedScalar[19] = 0 // second palette entry becomes positive zero too
+        shuffled[first + 8] = 1 // index zero must appear first
+        infinite[10] = 0xf0
+        infinite[11] = 0x7f
+        XCTAssertThrowsError(try IndexedShapeDeltas.unpack("%%%", member: "scene.json"))
+        for bad in [Data(bytes.dropLast()), duplicate, invalid, repeatedScalar, shuffled, infinite] {
+            XCTAssertThrowsError(try IndexedShapeDeltas.unpack(bad.base64EncodedString(), member: "scene.json"))
+        }
+    }
+
+    func testIndexedShapeDeltasLimitPaletteSizeAndFallBackForSparseReuse() throws {
+        for count in [8_192, 65_536] {
+            var values = [UInt64: SIMD3<Double>]()
+            for i in 0..<(count * 2) {
+                values[UInt64(i + 1)] = [Double(i % count), 0, 0]
+            }
+            let text = try XCTUnwrap(IndexedShapeDeltas.pack(values))
+            let back = try IndexedShapeDeltas.unpack(text, member: "scene.json")
+            XCTAssertEqual(back[UInt64(count)]?.x, Double(count - 1))
+            // The large case still has enough repetition, but needs a 17th index bit.
+            if count == 65_536 {
+                values[131_073] = .zero
+                values[131_074] = .zero
+            }
+            values[1] = [Double(count), 0, 0]
+            XCTAssertNil(IndexedShapeDeltas.pack(values))
+        }
+    }
+
+    func testIndexedShapesNeedSkinnedMeshAndDeclaredFeature() async throws {
+        let single = VertexSkinInfluence(jointIndices: [4, 0, 0, 0])
+        var doc = scene(single)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var body = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.plane(id: body.meshID, width: 2, depth: 2, segX: 127, segZ: 127)
+        let ids = mesh.vertices.map(\.id)
+        let deltas = Dictionary(uniqueKeysWithValues: ids.map { ($0, SIMD3<Double>(0.001.nextUp, 0, -0.002)) })
+        body.skinBinding?.vertexWeights = Dictionary(uniqueKeysWithValues: ids.map { ($0, single) })
+        body.shapeKeys = [ShapeKey(name: "Smile", weight: 0.5, vertexDeltas: deltas),
+                          ShapeKey(name: "Corner", vertexDeltas: [ids[0]: [0, 0.01, 0]])]
+        doc.meshes[mesh.meshID] = mesh
+        let feature = "indexed-shape-deltas.v1"
+        for skinned in [true, false] {
+            if !skinned { body.skinBinding = nil }
+            doc.objects[id]?.kind = .mesh(body)
+            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
+            XCTAssertEqual(manifest.requiredFeatures.contains(feature), skinned)
+            let back = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(back.objects[id]?.kind.meshData?.shapeKeys, body.shapeKeys)
+            XCTAssertEqual(back.semanticHash(), doc.semanticHash())
+            if skinned {
+                let directory = url.deletingPathExtension().appendingPathExtension("recovery")
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let manager = RecoveryManager(baseDirectory: directory)
+                _ = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+                let candidates = try await manager.discoverRecoverableDocuments()
+                let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(candidates.first))
+                XCTAssertFalse(recovered.requiresRepair)
+                XCTAssertEqual(recovered.snapshot.objects[id]?.kind.meshData?.shapeKeys, body.shapeKeys)
+            }
+            let dict = try CanonicalJSONParser.parseObject(data: Data(contentsOf: url.appending(path: "scene.json")))
+            var unknown: [String: Data] = [:]
+            XCTAssertThrowsError(try PackageCodec.decodeScene(from: dict, unknownOptionalJSON: &unknown,
+                indexedShapesDeclared: !skinned))
+        }
+    }
+}
