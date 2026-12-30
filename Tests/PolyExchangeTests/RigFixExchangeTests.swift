@@ -52,10 +52,17 @@ enum OldRigProject {
 
     static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
-    /// The file as it was before clips noted their frame rate, so that the baseline still covers everything else.
-    static func withoutRate(_ glb: Data) throws -> Data {
+    /// Check today's metadata before reconstructing just the two JSON fields
+    /// that differ from the 9.6.0 fixture. Keep the original bytes everywhere else.
+    static func withBaselineMetadata(_ glb: Data) throws -> Data {
         let bytes = Data(glb), old = bytes.dropFirst(12).prefix(4).enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }
         var json = Data(bytes[20..<20 + old])
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        let asset = try XCTUnwrap(root["asset"] as? [String: Any])
+        let generator = "MacPoly PolyExchange \(PolyCoreModule.version)"
+        XCTAssertEqual(asset["generator"] as? String, generator)
+        let field = try XCTUnwrap(json.range(of: Data("\"generator\":\"\(generator)\"".utf8)))
+        json.replaceSubrange(field, with: Data(#""generator":"MacPoly PolyExchange 9.6.0""#.utf8))
         let note = try XCTUnwrap(json.range(of: Data(#""extras":{"macpolyFramesPerSecond":24},"#.utf8)), "The clip notes its rate.")
         json.removeSubrange(note)
         while json.last == 0x20 { json.removeLast() }
@@ -84,7 +91,8 @@ enum OldRigProject {
     static func digests(_ doc: DocumentSnapshot) throws -> [(name: String, hash: String)] {
         var result = [(name: String, hash: String)]()
         let report = GLBExporter.preflightGLBExport(snapshot: doc)
-        result.append(("glb", hash(try withoutRate(withFormerTangents(GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data)))))
+        let glb = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data
+        result.append(("glb", hash(try withBaselineMetadata(withFormerTangents(glb)))))
         result.append(("fbx", hash(try FBXExporter(doc, options: .init()).scene.encoded())))
         let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
         defer { try? FileManager.default.removeItem(at: place) }
