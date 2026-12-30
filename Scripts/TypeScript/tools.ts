@@ -1637,7 +1637,7 @@ export interface CharacterStudioExportTool {
 }
 
 export interface CharacterStudioInspectTool {
-  /** Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect. */
+  /** Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
   readonly character?: string;
 }
 
@@ -8758,7 +8758,7 @@ export interface CharacterStudioAddTool {
 }
 
 export interface CharacterStudioEditTool {
-  /** Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect. */
+  /** Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
   readonly character: string;
   /** Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve. */
   readonly age?: number;
@@ -8795,6 +8795,8 @@ export interface CharacterStudioEditTool {
   readonly portrait?: { readonly age?: number; readonly chest?: number; readonly hips?: number; readonly shoulders?: number; readonly skinTone?: number; readonly waist?: number; };
   /** Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh. */
   readonly profilePhoto?: string;
+  /** Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first. */
+  readonly relightSkin?: boolean;
   /** Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
   readonly skinTone?: number;
   /** Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
@@ -9248,7 +9250,7 @@ export class Tools {
     return this.session.tool("character_studio_export", settings);
   }
 
-  /** List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing. */
+  /** List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing. */
   characterStudioInspect(settings: CharacterStudioInspectTool = {}): Promise<ToolReply> {
     return this.session.tool("character_studio_inspect", settings);
   }
@@ -11008,7 +11010,7 @@ export class Tools {
     return this.session.tool("character_studio_add", settings);
   }
 
-  /** Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values. */
+  /** Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values. */
   characterStudioEdit(settings: CharacterStudioEditTool): Promise<ToolReply> {
     return this.session.tool("character_studio_edit", settings);
   }

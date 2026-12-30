@@ -195,7 +195,7 @@ public:
     mp_tool_reply character_studio_preview(mp_tool_character_studio_preview_settings settings) const { auto reply = mp_tool_character_studio_preview(raw, settings); check(raw); return reply; }
     /// Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.
     mp_tool_reply character_studio_export(mp_tool_character_studio_export_settings settings = {}) const { auto reply = mp_tool_character_studio_export(raw, settings); check(raw); return reply; }
-    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing.
+    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
     mp_tool_reply character_studio_inspect(mp_tool_character_studio_inspect_settings settings = {}) const { auto reply = mp_tool_character_studio_inspect(raw, settings); check(raw); return reply; }
     /// Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
     mp_tool_reply animal_add(mp_tool_animal_add_settings settings) const { auto reply = mp_tool_animal_add(raw, settings); check(raw); return reply; }
@@ -899,7 +899,7 @@ public:
     mp_tool_reply character_studio_bake(mp_tool_character_studio_bake_settings settings) const { auto reply = mp_tool_character_studio_bake(raw, settings); check(raw); return reply; }
     /// Insert a Studio recipe or fit a body to an editable portrait on the script's scene copy.
     mp_tool_reply character_studio_add(mp_tool_character_studio_add_settings settings = {}) const { auto reply = mp_tool_character_studio_add(raw, settings); check(raw); return reply; }
-    /// Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
+    /// Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
     mp_tool_reply character_studio_edit(mp_tool_character_studio_edit_settings settings) const { auto reply = mp_tool_character_studio_edit(raw, settings); check(raw); return reply; }
 };
 

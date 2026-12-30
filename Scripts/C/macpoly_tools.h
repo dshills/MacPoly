@@ -2094,9 +2094,9 @@ static inline mp_tool_reply mp_tool_character_studio_export(mp_scene *scene, mp_
 }
 
 typedef struct {
-    const char *character; /* Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect. */
+    const char *character; /* Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
 } mp_tool_character_studio_inspect_settings;
-/* List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing. */
+/* List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing. */
 static inline mp_tool_reply mp_tool_character_studio_inspect(mp_scene *scene, mp_tool_character_studio_inspect_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -10984,7 +10984,7 @@ static inline mp_tool_reply mp_tool_character_studio_add(mp_scene *scene, mp_too
 }
 
 typedef struct {
-    const char *character; /* Required. Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect. */
+    const char *character; /* Required. Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect. */
     mp_number age; /* Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve. */
     mp_number cranial_depth_mm; /* Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits. */
     const char *face; /* JSON. */
@@ -11003,10 +11003,11 @@ typedef struct {
     const char *performance; /* JSON. Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues. */
     const char *portrait; /* JSON. Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve. */
     const char *profile_photo; /* Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh. */
+    mp_flag relight_skin; /* Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first. */
     mp_number skin_tone; /* Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve. */
     const char *weights; /* JSON. Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}. */
 } mp_tool_character_studio_edit_settings;
-/* Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values. */
+/* Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values. */
 static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "character", settings.character);
@@ -11028,6 +11029,7 @@ static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_to
     mp_set_json(&w, "performance", settings.performance);
     mp_set_json(&w, "portrait", settings.portrait);
     mp_set_text(&w, "profilePhoto", settings.profile_photo);
+    mp_set_flag(&w, "relightSkin", settings.relight_skin);
     mp_set_number(&w, "skinTone", settings.skin_tone);
     mp_set_json(&w, "weights", settings.weights);
     return mp_tool(scene, "character_studio_edit", mp_end(&w));

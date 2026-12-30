@@ -2420,11 +2420,11 @@ func (t Tools) CharacterStudioExport(settings CharacterStudioExportTool) (*ToolR
 
 // CharacterStudioInspectTool holds the settings of Tools.CharacterStudioInspect.
 type CharacterStudioInspectTool struct {
-	// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+	// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
 	Character *string `json:"character,omitempty"`
 }
 
-// CharacterStudioInspect: List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing.
+// CharacterStudioInspect: List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
 func (t Tools) CharacterStudioInspect(settings CharacterStudioInspectTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_inspect", settings)
 }
@@ -12528,7 +12528,7 @@ type CharacterStudioEditPortrait struct {
 
 // CharacterStudioEditTool holds the settings of Tools.CharacterStudioEdit.
 type CharacterStudioEditTool struct {
-	// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+	// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
 	Character string `json:"character"`
 	// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
 	Age *float64 `json:"age,omitempty"`
@@ -12565,13 +12565,15 @@ type CharacterStudioEditTool struct {
 	Portrait *CharacterStudioEditPortrait `json:"portrait,omitempty"`
 	// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
 	ProfilePhoto *string `json:"profilePhoto,omitempty"`
+	// Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first.
+	RelightSkin *bool `json:"relightSkin,omitempty"`
 	// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
 	SkinTone *float64 `json:"skinTone,omitempty"`
 	// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
 	Weights map[string]any `json:"weights,omitempty"`
 }
 
-// CharacterStudioEdit: Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
+// CharacterStudioEdit: Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
 func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
 	return t.scene.Tool("character_studio_edit", settings)
 }

@@ -157,3 +157,19 @@ scene.tools.shape_key_set_weight(object="Head II", shape_key="Helix span", weigh
 ```
 
 Use `scene_inspect` for the head ID when more than one head is present. These two 0–1 controls include earlier sculpt work. The original packages remain the exact previous version. The separate **Refit photos** operation does not re-run this offline contour measurement.
+
+## Relight skin
+
+For one of the fitted Head II portraits, select the head in its portrait or walking project. Open **File → Character Studio → Scene portrait → Skin → Relight skin**. Compare the cheek in both views, then choose **Apply to Scene**. The switch defaults to the current texture. Reset returns to the state when the panel opened. Turning the switch off restores the original color map. Undo also removes the new image on the first application.
+
+This is a lighting estimate for the specific 2304 × 2048 Head II chart. It reduces broad shadows and local color casts. The correction uses the same regions on all four characters and protects the center of the lips. It cannot recover missing detail or reliably distinguish every patch of pigmentation from a shadow. Inspect marks and freckles under several lights. The operation leaves the material finish, lights, geometry, normal map, hair and animation alone.
+
+The two embedded maps stay paired after reopening. Renaming or painting the generated alternate, replacing the source, or sharing a map with another material can make the switch unavailable. Keep a copy of the original project before editing either map.
+
+MCP callers can read `state.relightSkin` using `character_studio_inspect` with the portrait or attached character ID. An absent field means the control is unavailable. Request the opposite boolean in a separate `character_studio_review`, then pass the reviewed checkpoint and `accept: true` to `character_studio_apply`. For Python, use `scene.tools.character_studio_edit(character=head, relight_skin=True)` with the script's `tools.run` permission. See [light.py](light.py) for a complete toggle.
+
+Run the following from the repository root with a testable Debug build and an original, uncorrected project containing one portrait. The test uses a private output folder and checks preview, reset, comparison, Apply, history, package readback, MCP review, Python rollback and matching document hashes.
+
+```sh
+bash Scripts/Iona/HeadStudy/check-light.sh "$debugProducts" "$portrait"
+```

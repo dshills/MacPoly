@@ -202,3 +202,210 @@ public enum StudioPortraitFilm {
         return copy
     }
 }
+
+/// A reversible lighting compensation for the fitted Head II face chart.
+/// Keep the original colour and artist edits intact. Only swap the diffuse binding.
+/// The paired image stays available after turning the effect off. It is never
+/// overwritten. Painted, renamed or shared alternates disable the control.
+public struct PortraitSkinLight: Equatable, Sendable {
+    public let enabled: Bool
+    private let source: ImageID
+    private let digest: String
+    private let material: MaterialID
+    private let owner: ObjectID
+    private static let width = 2304, height = 2048
+    private static let prefix = "Studio skin light • "
+
+    private static func pair(_ image: ImageID) -> ImageID {
+        var bytes = image.rawValue.uuid
+        bytes.0 ^= 0x4d
+        bytes.1 ^= 0xe3
+        bytes.2 ^= 0x1a
+        return ImageID(rawValue: UUID(uuid: bytes))
+    }
+
+    private static func title(_ input: String, _ output: String) -> String {
+        prefix + input.prefix(24) + " • " + output.prefix(24)
+    }
+
+    public init?(in scene: DocumentSnapshot, portrait: ObjectID) {
+        guard let mesh = scene.objects[portrait]?.kind.meshData,
+              !StudioPortraitFoundation.studyControls(in: mesh.shapeKeys).isEmpty,
+              let geometry = scene.meshes[mesh.meshID], geometry.vertexCount == 199795,
+              let slot = mesh.materialSlots.first, let id = slot,
+              let skin = scene.materials[id], skin.skinProfile != nil,
+              skin.shaderGraph == nil, skin.colorLink == nil, skin.normalTexture != nil,
+              skin.metallicRoughnessTexture != nil, scene.objectsUsingMaterial(id) == [portrait],
+              let binding = skin.baseColorTexture, binding.uvLayerID == 1,
+              binding.udimTiles == nil, let current = scene.images[binding.imageID],
+              !current.isMissingOrCorrupt else { return nil }
+        let isOn = current.name.hasPrefix(Self.prefix)
+        let original = isOn ? Self.pair(current.id) : current.id
+        guard let image = scene.images[original], !image.isMissingOrCorrupt,
+              image.width == Self.width, image.height == Self.height,
+              !image.name.hasPrefix(Self.prefix) else { return nil }
+        let alternate = Self.pair(original)
+        if let other = scene.images[alternate] {
+            guard other.width == image.width, other.height == image.height,
+                  !other.isMissingOrCorrupt, other.name == Self.title(image.sha256, other.sha256) else { return nil }
+        }
+        for map in [original, alternate] {
+            guard Set(scene.materialsUsingImage(map)).isSubset(of: [id]),
+                  skin.allTextureBindings.filter({ $0.imageID == map }).count == (current.id == map ? 1 : 0),
+                  !skin.allTextureBindings.contains(where: { $0.udimTiles?.values.contains(map) == true }),
+                  !scene.referencePictures.contains(where: { $0.imageID == map }),
+                  scene.environment.hdriImageID != map else { return nil }
+        }
+        enabled = isOn
+        source = original
+        digest = image.sha256
+        material = id
+        owner = portrait
+    }
+
+    public func command(in scene: DocumentSnapshot, portrait: ObjectID, enabled: Bool) throws -> DocumentCommand {
+        guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        guard !scene.effectiveLocked(objectID: portrait) else { throw PolyCoreError.objectLocked(portrait) }
+        guard self == Self(in: scene, portrait: portrait), var skin = scene.materials[material],
+              let input = scene.images[source] else {
+            throw PolyCoreError.invalidOperation("Restore the independent Head II skin maps before changing the lighting.")
+        }
+        guard enabled != self.enabled else {
+            throw PolyCoreError.invalidOperation("The selected skin lighting is already active.")
+        }
+        let target = enabled ? Self.pair(source) : source
+        var commands: [DocumentCommand] = []
+        if scene.images[target] == nil {
+            guard let map = ColorService.decodeRGBA8(data: input.encodedBytes, isSRGB: true),
+                  map.width == Self.width, map.height == Self.height else {
+                throw PolyCoreError.invalidOperation("Could not decode the fitted skin atlas.")
+            }
+            let bytes = try Self.correct(map.bytes)
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(bytes), width: map.width,
+                                                      height: map.height, isSRGB: true).get()
+            let sha = ImageResource.computeSHA256Hex(png)
+            let image = ImageResource(id: target, name: Self.title(digest, sha), sha256: sha, format: .png,
+                                      width: map.width, height: map.height, encodedBytes: png)
+            commands.append(.addImage(image: image))
+        }
+        skin.baseColorTexture?.imageID = target
+        commands.append(.updateMaterial(material: skin))
+        return .batch(commands: commands, label: enabled ? "Relight skin" : "Restore source skin")
+    }
+
+    // Work on the low frequencies of the chart, never on a camera projection.
+    // A coarse gain field retains individual freckles, pores and brow strands.
+    static func correct(_ rgba: [UInt8]) throws -> [UInt8] {
+        precondition(rgba.count == width * height * 4)
+        let step = 8, cols = width / step, rows = height / step
+        var pigment = [SIMD3<Double>](repeating: .zero, count: cols * rows)
+        for y in 0..<height {
+            if y % 64 == 0 { try Task.checkCancellation() }
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                let rgb = SIMD3(Double(rgba[i]), Double(rgba[i+1]), Double(rgba[i+2]))
+                pigment[(y / step) * cols + x / step] += rgb / Double(step * step)
+            }
+        }
+        func ease(_ x: Double) -> Double {
+            let t = min(1, max(0, x))
+            return t * t * (3 - 2 * t)
+        }
+        func blur(_ src: [Double], _ radius: Int) -> [Double] {
+            var tmp = src, result = src
+            let k = 1.0 / Double(2 * radius + 1)
+            for y in 0..<rows {
+                let i = y * cols
+                var sum = 0.0
+                for x in -radius...radius { sum += src[i + max(x, 0)] }
+                for x in 0..<cols {
+                    tmp[i+x] = sum * k
+                    sum += src[i+min(cols-1,x+radius+1)] - src[i+max(0,x-radius)]
+                }
+            }
+            for x in 0..<cols {
+                var sum = 0.0
+                for y in -radius...radius { sum += tmp[max(y, 0)*cols+x] }
+                for y in 0..<rows {
+                    result[y*cols+x] = sum * k
+                    sum += tmp[min(rows-1,y+radius+1)*cols+x] - tmp[max(0,y-radius)*cols+x]
+                }
+            }
+            return result
+        }
+        var gains = [SIMD3<Double>](repeating: SIMD3(repeating: 1), count: pigment.count)
+        func field(channel: Int?) -> [Double] {
+            let level = pigment.map { rgb in
+                if let channel { return rgb[channel] }
+                return rgb.x * 0.26 + rgb.y * 0.64 + rgb.z * 0.10
+            }
+            // Paired jaw patches provide a pigment anchor for the individual.
+            var anchor = [Double]()
+            for y in 150..<178 {
+                for x in 48..<76 {
+                    anchor.append(level[y*cols+x])
+                    anchor.append(level[y*cols+cols-x-1])
+                }
+            }
+            let base = max(16, anchor.sorted()[anchor.count/2])
+            let smooth = blur(level, 1)
+            let broad = blur(blur(level, 4), 4)
+            var correction = [Double](repeating: 0, count: level.count)
+            for y in 0..<rows {
+                let v = (Double(y)+0.5)/Double(rows)
+                for x in 0..<cols {
+                    let u = abs((Double(x)+0.5)/Double(cols) - 0.5)
+                    let i = y*cols+x
+                    let face = ease((v-0.15)/0.08) * ease((0.715-v)/0.1) * ease((0.325-u)/0.07)
+                    guard face > 0 else { continue }
+                    func ellipse(_ cx:Double, _ cy:Double, _ w:Double, _ h:Double) -> Double {
+                        let dx = (u-cx)/w, dy = (v-cy)/h
+                        return ease((1-dx*dx-dy*dy)/0.62)
+                    }
+                    let lip = ellipse(0,0.522,0.158,0.057)
+                    let brow = ellipse(0.142,0.213,0.145,0.041)
+                    let nostril = ellipse(0.046,0.422,0.040,0.023)
+                    let eye = ellipse(0.136,0.282,0.104,0.038)
+                    let mask = face * (1-lip) * (1-brow) * (1-0.78*nostril) * (1-0.65*eye)
+                    let low = log(base/max(8,broad[i]))
+                    let mid = log(max(8,broad[i])/max(8,smooth[i]))
+                    // Hair, eyelids, nostrils and lips carry intentional dark
+                    // pigment. The broad cheek planes tolerate stronger local
+                    // colour-cast removal than the central folds of the face.
+                    let cheek = ease((u-0.105)/0.08) * ease((v-0.29)/0.13) * ease((0.6-v)/0.06)
+                    let delta = (0.59 + 0.37 * cheek) * low + (0.28 + 0.66 * cheek) * mid
+                    let cast = 0.23 + 0.72 * cheek
+                    let weight = channel == nil ? 1-cast : cast
+                    correction[i] = mask * weight * min(0.30,max(-0.20,delta))
+                }
+            }
+            return correction
+        }
+        // Mix the common exposure field with smaller channel-specific
+        // corrections. Interpolate a single gain per channel at full size.
+        let common = field(channel: nil)
+        for c in 0..<3 {
+            let extra = field(channel: c)
+            for i in gains.indices { gains[i][c] = exp(common[i] + extra[i]) }
+        }
+        var result = rgba
+        for y in step..<(height-step) {
+            if y % 32 == 0 { try Task.checkCancellation() }
+            let py = (Double(y)+0.5)/Double(step)-0.5, iy = Int(py)
+            let fy = py-Double(iy)
+            for x in step..<(width-step) {
+                let px = (Double(x)+0.5)/Double(step)-0.5, ix = Int(px)
+                let fx = px - Double(ix), j = iy*cols+ix
+                let top = gains[j] + (gains[j+1]-gains[j])*fx
+                let bottom = gains[j+cols] + (gains[j+cols+1]-gains[j+cols])*fx
+                let gain = top + (bottom-top)*fy
+                if gain == SIMD3(repeating: 1) { continue }
+                let i = (y*width+x)*4
+                for channel in i...i+2 {
+                    result[channel] = UInt8(clamping: Int((Double(rgba[channel]) * gain[channel-i]).rounded()))
+                }
+            }
+        }
+        return result
+    }
+}

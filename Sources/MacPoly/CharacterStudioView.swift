@@ -4987,8 +4987,19 @@ struct StudioScenePortraitView: View {
                     Text(material?.name ?? "Complexion").font(.headline)
                     Spacer()
                     Button("Reset skin") { portrait.resetSkin() }
-                        .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion)
+                        .disabled(material == portrait.initialSkin && portrait.view.complexion == portrait.initialComplexion
+                                  && portrait.view.relightSkin == portrait.initialRelightSkin)
                         .accessibilityIdentifier("studio.profile.skin.reset")
+                }
+                if let enabled = portrait.view.relightSkin {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Toggle("Relight skin", isOn: Binding(
+                            get: { portrait.view.relightSkin ?? enabled },
+                            set: { portrait.setRelightSkin($0) }))
+                            .accessibilityIdentifier("studio.profile.skin.relight")
+                        Text("Reduce shadows baked into the face color. Switch off to use the original texture.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if let complexion = portrait.view.complexion {
                     signedSlider("Age", "skin.age", complexion.age) { portrait.setComplexion(\.age, $0) }

@@ -1228,9 +1228,9 @@ class Tools:
         return self._run('character_studio_export', {"acceptReview": accept_review, "character": character, "outputPath": output_path, "recipe": recipe})
 
     def character_studio_inspect(self, *, character: str | None = None) -> Any:
-        """List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing.
+        """List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
 
-        character: Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+        character: Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
         """
         return self._run('character_studio_inspect', {"character": character})
 
@@ -6382,10 +6382,10 @@ class Tools:
         """
         return self._run('character_studio_add', {"portrait": portrait, "recipe": recipe, "translation": translation})
 
-    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, groom: Mapping[str, Any] | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, performance: Mapping[str, Any] | None = None, portrait: Mapping[str, Any] | None = None, profile_photo: str | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
-        """Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
+    def character_studio_edit(self, *, character: str, age: float | None = None, cranial_depth_mm: float | None = None, face: Mapping[str, Any] | None = None, front_photo: str | None = None, groom: Mapping[str, Any] | None = None, hair_children: int | None = None, hair_clump: float | None = None, hair_flyaways: float | None = None, hair_luster: float | None = None, hair_roots: str | None = None, hair_tips: str | None = None, height_meters: float | None = None, iris_color: Vector | None = None, lip_gloss: float | None = None, lip_tint: float | None = None, performance: Mapping[str, Any] | None = None, portrait: Mapping[str, Any] | None = None, profile_photo: str | None = None, relight_skin: bool | None = None, skin_tone: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+        """Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
 
-        character: Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+        character: Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
         age: Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
         cranial_depth_mm: Iona scene portrait only. Bare head depth at the brow, 184–210 mm. Moves fitted hair with the skull. Review separately from procedural face edits.
         front_photo: Front scene_reference_picture name or UUID. Pair with profilePhoto to fit four editable shapes on a standalone or attached Head II portrait, or on Iona. Review fitting alone.
@@ -6403,7 +6403,8 @@ class Tools:
         performance: Create and select an editable copy of the fitted portrait’s active performance. Request separately from other edits. Give a nonzero control or speech cues.
         portrait: Fitted Head II character. Change any available state.portrait sliders from -1 to 1. Zero restores that slider's starting appearance. Omit to preserve.
         profile_photo: Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
+        relight_skin: Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first.
         skin_tone: Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
         weights: Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
         """
-        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "groom": groom, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "performance": performance, "portrait": portrait, "profilePhoto": profile_photo, "skinTone": skin_tone, "weights": weights})
+        return self._run('character_studio_edit', {"character": character, "age": age, "cranialDepthMM": cranial_depth_mm, "face": face, "frontPhoto": front_photo, "groom": groom, "hairChildren": hair_children, "hairClump": hair_clump, "hairFlyaways": hair_flyaways, "hairLuster": hair_luster, "hairRoots": hair_roots, "hairTips": hair_tips, "heightMeters": height_meters, "irisColor": iris_color, "lipGloss": lip_gloss, "lipTint": lip_tint, "performance": performance, "portrait": portrait, "profilePhoto": profile_photo, "relightSkin": relight_skin, "skinTone": skin_tone, "weights": weights})

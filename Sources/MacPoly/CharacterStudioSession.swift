@@ -5559,6 +5559,7 @@ struct StudioPhotoAlignment: Sendable {
         var weights: [Double]
         var appearance: StudioPortraitAppearance
         var skin: MaterialResource?
+        var relightSkin: Bool?
         var eyes: EyeFinish?
         var proportions: PortraitProportions?
         var complexion: PortraitComplexion?
@@ -5583,7 +5584,8 @@ struct StudioPhotoAlignment: Sendable {
             weights == other.weights && fitRevision == other.fitRevision &&
             proportions == other.proportions && complexion == other.complexion && acting == other.acting &&
             fittedHair == other.fittedHair && breeze == other.breeze &&
-            appearance == other.appearance && skin == other.skin && eyes == other.eyes && poses == other.poses
+            appearance == other.appearance && skin == other.skin && relightSkin == other.relightSkin &&
+            eyes == other.eyes && poses == other.poses
         }
 
         func focusing(_ id: ObjectID) -> View {
@@ -6023,6 +6025,15 @@ struct StudioPhotoAlignment: Sendable {
         problem = nil
     }
 
+    let initialRelightSkin: Bool?
+    private(set) var relightSkin: Bool?
+
+    func setRelightSkin(_ enabled: Bool) {
+        guard !stale, !comparing, !loading, initialRelightSkin != nil else { return }
+        relightSkin = enabled
+        problem = nil
+    }
+
     let initialSkin: MaterialResource?
     private(set) var skin: MaterialResource?
 
@@ -6059,6 +6070,7 @@ struct StudioPhotoAlignment: Sendable {
     func resetSkin() {
         guard !stale, !comparing, !loading else { return }
         skin = initialSkin
+        relightSkin = initialRelightSkin
         complexion = initialComplexion
         problem = nil
     }
@@ -6285,6 +6297,9 @@ struct StudioPhotoAlignment: Sendable {
             initialSkin = nil
         }
         skin = initialSkin
+        let relight = initialSkin == nil ? nil : PortraitSkinLight(in: scene, portrait: id)?.enabled
+        initialRelightSkin = relight
+        relightSkin = relight
         initialHair = study ? PortraitHair(in: scene, portrait: id) : nil
         fittedHair = initialHair
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
@@ -6315,6 +6330,7 @@ struct StudioPhotoAlignment: Sendable {
     var view: View {
         View(camera: camera, frame: frame, weights: comparing ? keys.map(\.weight) : values,
              appearance: comparing ? initialAppearance : appearance, skin: comparing ? initialSkin : skin,
+             relightSkin: comparing ? initialRelightSkin : relightSkin,
              eyes: comparing ? initialEyes : eyes,
              proportions: comparing ? initialProportions : proportions,
              complexion: comparing ? initialComplexion : complexion,
@@ -6327,7 +6343,7 @@ struct StudioPhotoAlignment: Sendable {
     var changed: Bool {
         fittedHair != initialHair || breeze != 0 || acting != PortraitActing() ||
         proportions != initialProportions || complexion != initialComplexion || eyes != initialEyes ||
-        skin != initialSkin || !stagedPoses.isEmpty || appearance != initialAppearance ||
+        skin != initialSkin || relightSkin != initialRelightSkin || !stagedPoses.isEmpty || appearance != initialAppearance ||
         staged != nil || values != keys.map(\.weight)
     }
     var stale: Bool { editor?.history.request != request || editor?.hasActivePreview != false }
@@ -6449,6 +6465,9 @@ struct StudioPhotoAlignment: Sendable {
                 proportions: sample.proportions == initialProportions ? nil : sample.proportions,
                 complexion: sample.complexion == initialComplexion ? nil : sample.complexion)
         }
+        if let enabled = sample.relightSkin, enabled != initialRelightSkin {
+            edit = try await painter.relight(original, person: person, command: edit, enabled: enabled)
+        }
         if sample.fittedHair != initialHair || sample.breeze != 0 {
             guard sample.breeze == 0 || sample.acting == PortraitActing() else {
                 throw PolyCoreError.invalidOperation("Apply the acting take first, then add a breeze to that take.")
@@ -6475,7 +6494,7 @@ struct StudioPhotoAlignment: Sendable {
         for (i, entry) in reviews.enumerated() {
             let state = entry.sample
             count += entry.frames.count
-            if state.fittedHair != initialHair || state.breeze != 0 ||
+            if state.fittedHair != initialHair || state.breeze != 0 || state.relightSkin != initialRelightSkin ||
                 state.acting != PortraitActing() || state.proportions != initialProportions || state.complexion != initialComplexion ||
                 state.fitRevision != 0 || state.appearance != initialAppearance ||
                 (depth != nil && state.weights[baseCount - 1] != keys[baseCount - 1].weight) {
@@ -6567,6 +6586,20 @@ private actor StudioPortraitPainter {
         try Task.checkCancellation()
         let take = try acting.command(in: scene, portrait: person)
         return .batch(commands: [command, take.command], label: "Create portrait performance")
+    }
+
+    func relight(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,
+                 enabled: Bool) throws -> DocumentCommand {
+        // Apply the binding to the reviewed material so concurrent skin tone,
+        // age and finish adjustments all survive the texture change.
+        let scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
+                                              nextRevision: base.revision).get().snapshot
+        try Task.checkCancellation()
+        guard let light = PortraitSkinLight(in: scene, portrait: person) else {
+            throw PolyCoreError.invalidOperation("Restore the original Head II skin maps before relighting.")
+        }
+        let edit = try light.command(in: scene, portrait: person, enabled: enabled)
+        return .batch(commands: [command, edit], label: "Customize portrait lighting")
     }
 
     func customize(_ base: DocumentSnapshot, person: ObjectID, command: DocumentCommand,

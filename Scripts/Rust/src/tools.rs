@@ -2852,7 +2852,7 @@ impl Fields for CharacterStudioExportTool<'_> {
 /// The settings of `Tools::character_studio_inspect`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioInspectTool<'a> {
-    /// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: Option<&'a str>,
 }
 impl Fields for CharacterStudioInspectTool<'_> {
@@ -15077,7 +15077,7 @@ impl Fields for CharacterStudioAddTool<'_> {
 /// The settings of `Tools::character_studio_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterStudioEditTool<'a> {
-    /// Body or armature name or UUID. Inspection and paired photo fitting also accept a Head II mesh name or portraitID from character_studio_inspect.
+    /// Body or armature name or UUID. Inspection, paired photo fitting and skin relighting also accept a Head II mesh name or portraitID from character_studio_inspect.
     pub character: &'a str,
     /// Iona scene portrait only. Relative aging from -1 (younger) to 1 (older). Zero restores the fitted look. Omit to preserve.
     pub age: Option<f64>,
@@ -15114,6 +15114,8 @@ pub struct CharacterStudioEditTool<'a> {
     pub portrait: Option<&'a Json>,
     /// Side reference picture name or UUID for frontPhoto. Use a full left or right profile. Fitting replaces four photo shapes. Adjust each with shape_key_set_weight on the portrait mesh.
     pub profile_photo: Option<&'a str>,
+    /// Review separately with character only. True reduces baked shadows on supported Head II skin. False restores the original texture. Inspect state.relightSkin first.
+    pub relight_skin: Option<bool>,
     /// Iona scene portrait only. Relative pigmentation from -1 (deeper) to 1 (lighter). Zero restores the fitted color. Omit to preserve.
     pub skin_tone: Option<f64>,
     /// Shape key weights by exact name or UUID. For Iona, inspect state.face.sculpt for available regional names and ranges. Example {"jawOpen":0.25}.
@@ -15140,6 +15142,7 @@ impl Fields for CharacterStudioEditTool<'_> {
         out.optional("performance", &self.performance);
         out.optional("portrait", &self.portrait);
         out.optional("profilePhoto", &self.profile_photo);
+        out.optional("relightSkin", &self.relight_skin);
         out.optional("skinTone", &self.skin_tone);
         out.optional("weights", &self.weights);
     }
@@ -15586,7 +15589,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_export", &settings)
     }
 
-    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for the head's shape keys and photo fit. Changes nothing.
+    /// List human characters and Head II portraits. Give a characterID for body and joint measurements in meters, rig, face, clothing and clips. Give a portraitID for shape keys and photo fit. Supported portraits and their bodies report state.relightSkin. Changes nothing.
     pub fn character_studio_inspect(&self, settings: CharacterStudioInspectTool) -> Result<ToolReply> {
         self.0.tool("character_studio_inspect", &settings)
     }
@@ -17346,7 +17349,7 @@ impl Tools<'_> {
         self.0.tool("character_studio_add", &settings)
     }
 
-    /// Edit a scene character or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
+    /// Edit a scene character, relight Head II skin or fit a pair of reference pictures to a Head II portrait or Iona on the script's copy. Returns before and after values.
     pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
         self.0.tool("character_studio_edit", &settings)
     }

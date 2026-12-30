@@ -1,8 +1,38 @@
 import XCTest
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 
 final class PortraitComplexionTests: XCTestCase {
+    func testSkinLightLiftsCheekShadowWithoutFlatteningFineDetailOrRecoloringLips() throws {
+        let width = 2304
+        func offset(_ x: Int, _ y: Int) -> Int { (y * width + x) * 4 }
+        var atlas = [UInt8](repeating: 144, count: width * 2048 * 4)
+        // An artificial patch of shade, a freckle, lip pigment and an atlas margin.
+        for y in 800..<980 {
+            for x in 1550..<1740 {
+                let i = offset(x, y)
+                for c in 0..<3 { atlas[i+c] = 112 }
+            }
+        }
+        let cheek = offset(1640, 900), freckle = cheek + 4
+        let lip = offset(1152, 1069), margin = offset(70, 70)
+        for c in 0..<3 {
+            atlas[freckle+c] = 73
+            atlas[lip+c] = [172, 80, 98][c]
+            atlas[margin+c] = 44
+        }
+        let result = try PortraitSkinLight.correct(atlas)
+        for c in 0..<3 {
+            XCTAssertGreaterThan(result[cheek+c], 134)
+            XCTAssertLessThan(result[cheek+c], 150)
+            XCTAssertEqual(Double(result[freckle+c]) / Double(result[cheek+c]), 73.0 / 112, accuracy: 0.01)
+        }
+        for i in [lip, margin] {
+            XCTAssertEqual(result[i...i+3], atlas[i...i+3])
+        }
+        XCTAssertEqual(result[cheek+3], atlas[cheek+3])
+    }
+
     func testFilmChangesOnlyPreviewToneMappingAndEdgeSmoothing() throws {
         var (scene, head, body, _) = try portraitFitFixture()
         scene.environment.postProcess.vignetteIntensity = 0.2
