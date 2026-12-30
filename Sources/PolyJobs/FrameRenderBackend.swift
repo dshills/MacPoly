@@ -189,13 +189,13 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public var tracing: PathTracerSettings { pathTracerSettings }
     private let tracerLock: OSAllocatedUnfairLock<MetalPathTracer>
     private let films = SceneFilmSource()
-    private let onOutput: (@Sendable (PathTraceOutput) -> Void)?
+    private let onOutput: (@Sendable (PathTraceOutput) throws -> Void)?
 
     public init(
         pathTracer: MetalPathTracer? = nil,
         settings: PathTracerSettings = PathTracerSettings(),
         rendererBuild: String = PathTracedFrameRenderBackend.defaultRendererBuild,
-        onOutput: (@Sendable (PathTraceOutput) -> Void)? = nil
+        onOutput: (@Sendable (PathTraceOutput) throws -> Void)? = nil
     ) throws {
         self.rendererBuild = try Self.sequenceBuild(rendererBuild, settings: settings)
         self.pathTracerSettings = settings
@@ -299,7 +299,7 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
             }
         }
         guard !cancellationToken.isCancelled && !Task.isCancelled else { throw RenderJobError.cancelled }
-        onOutput?(output)
+        try onOutput?(output)
         return output.pngData
     }
 
@@ -312,7 +312,21 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         }
     }
 
-    /// Atomically writes an AOV + 32-bit linear HDR TIFF bundle into `directoryURL`.
+    /// A requested layer export must finish before the job can publish the still.
+    public static func layerWriter(to directory: URL) -> @Sendable (PathTraceOutput) throws -> Void {
+        { output in
+            guard let layers = output.aovs else {
+                throw RenderJobError.ioError("Missing requested render layers for '\(directory.path)'.")
+            }
+            do {
+                try writeAOVBundle(layers, to: directory)
+            } catch {
+                throw RenderJobError.ioError("Could not save render layers in '\(directory.path)'. \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Writes the layer bundle, replacing each file atomically.
     @discardableResult
     public static func writeAOVBundle(
         _ aovs: PathTraceAOVBundle,

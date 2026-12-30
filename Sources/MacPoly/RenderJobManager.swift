@@ -185,16 +185,7 @@ public final class RenderJobManager {
                 var effectivePT = pathTracerSettings
                 effectivePT.enableAOVExport = shouldWriteAOVs
                 let targetAOVDir = shouldWriteAOVs ? aovDirectory : nil
-                let aovCallback: (@Sendable (PathTraceOutput) -> Void)?
-                if let dirURL = targetAOVDir {
-                    aovCallback = { output in
-                        if let aovs = output.aovs {
-                            _ = try? PathTracedFrameRenderBackend.writeAOVBundle(aovs, to: dirURL)
-                        }
-                    }
-                } else {
-                    aovCallback = nil
-                }
+                let aovCallback = targetAOVDir.map { PathTracedFrameRenderBackend.layerWriter(to: $0) }
                 let ptBackend = try await Task.detached(priority: .userInitiated) {
                     try PathTracedFrameRenderBackend(
                         settings: effectivePT,
