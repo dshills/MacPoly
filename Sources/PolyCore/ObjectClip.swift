@@ -401,7 +401,9 @@ public extension DocumentSnapshot {
             for t in moved.tracks.indices {
                 let target = moved.tracks[t].target
                 guard target.isTransformChannel, let rebase = rebases[target.objectID] else { continue }
-                try rebase.apply(to: &moved.tracks[t])
+                let trackID = moved.tracks[t].id
+                let modifiers = moved.action?.channels.first { $0.trackID == trackID }?.modifiers ?? []
+                try rebase.apply(to: &moved.tracks[t], modifiers: modifiers)
             }
             if next.clips[moved.id] != nil {
                 next.clips[moved.id]!.tracks += moved.tracks
@@ -563,10 +565,32 @@ private struct PastedMotion {
         (0..<3).allSatisfy { simd_distance(basis[$0], matrix_identity_double3x3[$0]) < 1e-12 }
     }
 
-    func apply(to track: inout AnimationTrack) throws {
+    private var unsupportedModifier: PolyCoreError {
+        .invalidOperation("The position modifiers cannot preserve this move on all axes. Paste in place or bake the motion first.")
+    }
+
+    func apply(to track: inout AnimationTrack, modifiers: [ActionModifier]) throws {
         guard case .objectTranslation = track.target else {
             guard translatedOnly else { throw unsupported }
             return
+        }
+        // A vector track has one modifier shared by all three axes. Move the shift
+        // upstream through the modifiers, leaving the shared settings untouched.
+        var shift = after - basis * before
+        for modifier in modifiers.reversed() {
+            switch modifier {
+            case .affine(let scale, let offset):
+                let bias = SIMD3<Double>(repeating: offset)
+                shift += basis * bias - bias
+                if scale == 0 {
+                    guard shift == .zero else { throw unsupportedModifier }
+                } else { shift /= scale }
+            case .wave, .noise:
+                guard translatedOnly else { throw unsupportedModifier }
+            case .limit:
+                guard translatedOnly && shift == .zero else { throw unsupportedModifier }
+            case .stepped: break
+            }
         }
         func slope(_ values: [Double]?) -> [Double]? {
             guard let v = values, v.count == 3 else { return values }
@@ -575,7 +599,7 @@ private struct PastedMotion {
         }
         for i in track.keyframes.indices {
             guard case .vec3(let position) = track.keyframes[i].value else { throw unsupported }
-            let value = after + basis * (position - before)
+            let value = basis * position + shift
             guard value.isFinite else { throw unsupported }
             track.keyframes[i].value = .vec3(value)
             track.keyframes[i].inTangent = slope(track.keyframes[i].inTangent)
@@ -592,9 +616,29 @@ private struct PastedMotion {
                 guard abs(basis[axis][i]) < 1e-12, abs(basis[i][axis]) < 1e-12 else { throw unsupported }
             }
             let factor = basis[axis][axis]
+            let shift = after[axis] - factor * before[axis]
+            // Conjugate each scalar modifier by the change of coordinates, so
+            // the final sample, including a clamped or constant one, moves once.
+            if var channel = curve.channel {
+                channel.modifiers = channel.modifiers.map { modifier in
+                    switch modifier {
+                    case .affine(let scale, let offset):
+                        return .affine(scale: scale, offset: factor * offset + (1 - scale) * shift)
+                    case .limit(let low, let high):
+                        let a = factor * low + shift, b = factor * high + shift
+                        return .limit(minimum: min(a, b), maximum: max(a, b))
+                    case .wave(let amplitude, let hertz):
+                        return .wave(amplitude: factor * amplitude, hertz: hertz)
+                    case .noise(let amplitude, let hertz, let seed):
+                        return .noise(amplitude: factor * amplitude, hertz: hertz, seed: seed)
+                    case .stepped: return modifier
+                    }
+                }
+                curve.channel = channel
+            }
             for i in curve.keys.indices {
                 guard case .scalar(let position) = curve.keys[i].value else { throw unsupported }
-                let value = after[axis] + factor * (position - before[axis])
+                let value = factor * position + shift
                 guard value.isFinite else { throw unsupported }
                 curve.keys[i].value = .scalar(value)
                 curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 * factor }

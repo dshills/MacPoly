@@ -100,6 +100,37 @@ final class AnimationCurveEvaluationTests: XCTestCase {
         }
     }
 
+    func testPasteMovesTheFinalModifiedLocationOnlyOnce() throws {
+        for scalar in [true, false] {
+            var scene = try self.scene({ .objectTranslation($0) }, keys([x(1), x(3)]))
+            let modifiers: [ActionModifier] = [.affine(scale: 2, offset: 1), .affine(scale: 3, offset: 2)]
+            if scalar {
+                scene.clip.tracks = []
+                var curve = PropertyCurve(clipID: scene.clip.id, target: .init(scene.box.rawValue, .locationX), keys: keys([.scalar(1), .scalar(3)]))
+                curve.channel = .init(trackID: curve.id, modifiers: modifiers + [.limit(minimum: 0, maximum: 17)])
+                scene.doc.propertyAnimation = PropertyAnimation(curves: [curve])
+            } else {
+                scene.clip.action = ActionSettings(channels: [.init(trackID: scene.clip.tracks[0].id, modifiers: modifiers)])
+            }
+            scene.doc.clips[scene.clip.id] = scene.clip
+            scene.doc.renderSettings.activeClipID = scene.clip.id
+            let paste = try scene.doc.paste(scene.doc.copyObjects([scene.box]), offset: [0.5, 0, 0])
+            let after = try DocumentReducer.apply(command: paste.command, to: scene.doc, selection: .init()).get().snapshot
+            let copy = try XCTUnwrap(paste.objects.first)
+            for tick in [0, second / 2, second] {
+                let pose = AnimationEvaluator.evaluate(snapshot: after, clipID: scene.clip.id, tick: tick)
+                let original = try XCTUnwrap(pose.objectTransforms[scene.box]).translation
+                let moved = try XCTUnwrap(pose.objectTransforms[copy]).translation
+                XCTAssertEqual(moved.x, original.x + 0.5, accuracy: 1e-9)
+                XCTAssertEqual(moved.y, original.y, accuracy: 1e-9)
+            }
+            if !scalar {
+                scene.doc.clips[scene.clip.id]?.action?.channels[0].modifiers = [.affine(scale: 0, offset: 1)]
+                XCTAssertThrowsError(try scene.doc.paste(scene.doc.copyObjects([scene.box]), offset: [0.5, 0, 0]))
+            }
+        }
+    }
+
     // MARK: ANIM-07
 
     func testEasesShapeOneSegmentAndKeepItsEnds() throws {
