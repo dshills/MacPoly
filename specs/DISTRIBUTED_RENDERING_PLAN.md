@@ -1,6 +1,6 @@
 # Distributed rendering implementation plan
 
-[Feature specification](DISTRIBUTED_RENDERING_SPEC.md) · [M1 pilot results and remaining gates](../docs/DISTRIBUTED_PROOF.md)
+[Feature specification](DISTRIBUTED_RENDERING_SPEC.md) · [M1 and RTX results and remaining gates](../docs/DISTRIBUTED_PROOF.md)
 
 The first demonstration is a short animation delivered from two M1 Macs while the M4 Pro remains available for editing. Unplug one worker mid-frame, resume it and show exactly which frames survived. The same captured task must be readable by a standalone C++ program before any networking work is accepted. The first RTX demonstration replays that task unchanged.
 
@@ -57,6 +57,8 @@ The first demonstration is a short animation delivered from two M1 Macs while th
 **Exit** — All three surfaces pass the same operation and refusal matrix. Record any missing row as partial. The supported Metal release scope is limited to verified profiles. Do not advertise CUDA availability yet.
 
 ### Phase 5 · Add a Linux RTX worker · DR-03, DR-05, DR-07
+
+The [implemented pilot](../docs/DISTRIBUTED_RENDERING.md) shares a Python TLS transport between the Metal and C++ workers. [Hardware evidence](../docs/DISTRIBUTED_PROOF.md) scopes support to the measured cases. Low-sample UHD dispatch remains blocked on RTX.
 
 1. Extend the C++ executable with the same authenticated protocol, limits and replay mode. Pin the compiler, CUDA toolkit, OptiX headers, driver and GPU model used for qualification. Build a capability probe and small startup render. An unsupported runtime must disable the adapter with a useful reason.
 2. Implement mesh upload and instancing, OptiX traversal, camera generation, hit and miss programs, texture and light evaluation, shading, sampling and linear accumulation. First return diagnostic hit IDs, barycentrics and normals. Compare them with phase 0 before enabling beauty output. Track peak VRAM and release resources after cancellation.

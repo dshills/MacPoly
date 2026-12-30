@@ -94,3 +94,21 @@ world-space shading normals with a hit flag. Diagnostic modes use pixel centers.
 Beauty uses the absolute sampler and returns premultiplied linear Float32 RGBA.
 No scene can supply executable code. The adapter supports up to sixteen standard
 point lights and requires equal dimensions for all texture images.
+
+Run `python3 Workers/Portable/test_gpu.py "$bin"` on a free GPU for the
+camera-translation, missing-device, parent lifetime and memory checks. The
+translation test moves the complete scene by 100 million units along each axis
+and requires byte-identical output. An unavailable GPU or failed startup
+comparison prevents the [network worker](../Metal/README.md) from listening.
+
+The renderer subtracts the camera in double precision before uploading positions.
+It reserves 128 MiB from driver-reported free memory after pipeline creation.
+Set `MACPOLY_CUDA_BUDGET_MIB` on the worker to further restrict explicit device
+allocations. The value is a positive integer. Driver, context and pipeline
+overhead are outside this limit. Each replay reports peak explicit buffer
+bytes on stderr and exits 75 on a capacity refusal. The worker propagates the
+refusal to the coordinator. Restore capacity and explicitly resume the job.
+
+The startup comparison is a minimal per-launch check. Use the
+[qualification report](../../docs/DISTRIBUTED_PROOF.md) to distinguish the
+tested hardware and settings from experimental standalone replays.
