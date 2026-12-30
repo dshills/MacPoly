@@ -7,6 +7,8 @@ One edit engine serves the dope sheet, the graph editor and automation. It works
 - **Move** shifts keys in time and value. Moved keys replace unselected keys at the same time. Two selected keys never merge: the edit is refused.
 - **Scale timing** stretches selected keys around a pivot frame. Select both ends of a weighted curve and drag the edge of the selection to keep its shape. For example, doubling the time between two keys halves their handle slopes and keeps the weights. A selected key on the pivot stays in place but its slopes change too. Unselected keys keep their handles, so check the transitions at the edges of your selection.
 - Values stop at the limit of their property, such as 0 to 1 for a shape weight. A scale curve may not pass through zero.
+- When pasting an animated object without its parent, MacPoly preserves its position keys in the destination space. If the parent moves, or a change of axes or modifiers prevents a faithful paste, copy the parent with the object or bake the motion first.
+
 - Rotation values are degrees about X, Y and Z.
 - Locked objects and read-only documents refuse edits. A refused edit changes nothing.
 

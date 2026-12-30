@@ -592,6 +592,10 @@ MacPoly writes independent local recovery checkpoints within 30 seconds of your 
 - Preview the recovered state and click **Open Recovered Copy**. Recovery never silently overwrites a newer saved file on disk.
 - If a persistent warning banner reports that checkpoint storage is unavailable (low disk space or permissions), save a copy immediately.
 
+If the recovery folder is temporarily unreadable, restore access and choose **Retry**. When a verified older checkpoint is available, **Show Verified Copies** lets you open it while keeping the unreadable newer one. A lower revision can be the most recent checkpoint after Undo.
+
+Each open document has its own recovery history, even when two packages share a document ID. **Save As** and **Save Copy** keep relative libraries and sequence media pointed at the original files when you choose another folder. Keep those external files available. An untitled recovery copy uses their absolute paths.
+
 ### Save Conflicts
 
 If another process modifies a `.macpoly` package while you have it open, MacPoly detects the changed `generation` before replacing the file and offers:
@@ -631,6 +635,8 @@ macpoly mcp --live
 - Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.
 - The file name decides the format: `.png`, `.mp4` (H.264) or `.mov` (ProRes 422), and a folder gets one PNG per frame. `--format` picks another one, such as `hevc` or `prores4444`, and has to fit the ending.
 - To finish an interrupted sequence, keep the original frames and `manifest.render.json` together. Use `--resume` with the same settings and renderer build. If you switch between raster and path tracing or the renderer build changes, start in a new output folder. This keeps the previous frames available for comparison.
+- After a material, lighting or camera change, choose a fresh output directory if Resume refuses the old manifest. Older manifests and tile checkpoints from before the appearance and clipping fixes need a fresh render.
+
 - Use `--overwrite` only to replace existing outputs. You cannot combine it with `--resume`.
 - Exit codes: `0` success, `2` usage, `3` invalid input, `4` unsupported / unapproved loss, `5` I/O or collision, `6` Metal/render failure, `130` interrupted.
 
