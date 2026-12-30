@@ -62,6 +62,36 @@ final class ToolGuideTests: XCTestCase {
         }
     }
 
+    func testDistributedRenderToolsReportScopeAndProtectQueueChanges() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let before = await host.readSnapshot()
+        let list = try await call(server, "tools_run", ["tool": .string("render_workers"), "settings": .object(["action": .string("list")])])
+        XCTAssertFalse(list.isError)
+        XCTAssertNotNil(list.reply["workers"]?.arrayValue)
+        let jobs = try await call(server, "render_jobs", ["action": .string("list")])
+        XCTAssertFalse(jobs.isError)
+        XCTAssertNotNil(jobs.reply["jobs"]?.arrayValue)
+        let forged = try await call(server, "render_workers", ["action": .string("list"), "client": .string("script")])
+        XCTAssertEqual(forged.reply["code"], .string("UNKNOWN_SETTING"))
+        let trust = try await call(server, "render_workers", ["action": .string("pair")])
+        XCTAssertEqual(trust.reply["code"], .string("INVALID_ACTION"))
+        let missing = try await call(server, "render_dispatch", ["action": .string("submit")])
+        XCTAssertEqual(missing.reply["code"], .string("MISSING_PARAM"))
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+        XCTAssertEqual(MCPToolGuide.annotations(for: "render_workers")["readOnlyHint"], .bool(true))
+        for tool in ["render_dispatch", "render_jobs"] {
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["readOnlyHint"], .bool(false))
+            XCTAssertEqual(MCPToolGuide.annotations(for: tool)["openWorldHint"], .bool(true))
+        }
+        for action in ["pause", "resume", "cancel"] {
+            XCTAssertTrue(MCPToolGuide.requiresControl("render_jobs", ["action": .string(action)]))
+        }
+        XCTAssertTrue(MCPToolGuide.requiresControl("render_dispatch", ["action": .string("submit")]))
+        XCTAssertFalse(MCPToolGuide.requiresControl("render_jobs", ["action": .string("status")]))
+    }
+
     func testRealismUsesTheSceneToolAndCanBePreviewed() {
         for words in ["make it look realistic", "photorealism", "can you make this look real", "lifelike"] {
             XCTAssertEqual(MCPToolGuide.search(words).first?.name, "make_realistic", words)
@@ -94,6 +124,9 @@ final class ToolGuideTests: XCTestCase {
     /// Every new feature adds a sentence here, and the words a person would use to `sayings` in MCPToolGuide.
     func testWhatPeopleSayFindsTheTool() {
         for (sentence, tool) in [
+            ("list paired render devices", "render_workers"),
+            ("offload a render to my farm", "render_dispatch"),
+            ("pause the render queue", "render_jobs"),
             ("draw a wooden fence", "draw_piece"),
             ("draw a vine on the wall", "draw_piece"),
             ("lay a rope along the surface", "draw_piece"),

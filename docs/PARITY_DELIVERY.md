@@ -2,6 +2,8 @@
 
 In **Render → Shot delivery**, add a shot for each active scene, layer, camera and clip. Set a cut frame, switch cameras and use **Cut to Active Camera** to update the last shot. **Save Job and Source** writes a new directory with a frozen package and a portable JSON plan. Use **Queue Job** to select that plan, or **Resume** after an interruption. The queue stays with the global render manager when a document window closes. The two review slots compare PNG frames and inspect individual EXR channels, with the displayed scalar range under each channel.
 
+For paired Metal workers, see [Render Network](DISTRIBUTED_RENDERING.md) for native, MCP and scripting instructions.
+
 A headless worker on a Mac with Metal accepts the same file. All input paths are relative to its containing directory. Copy the whole directory to another worker.
 
 ```sh

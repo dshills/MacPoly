@@ -1,7 +1,9 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (461 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (464 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
+
+The [Render Network guide](DISTRIBUTED_RENDERING.md) covers `render_workers`, `render_dispatch` and `render_jobs`, including owner approval and queue recovery.
 
 Use [Character Studio](CHARACTER_STUDIO_MCP.md) to build a draft, [compare portrait previews](CHARACTER_STUDIO_MCP.md#preview-and-measure-before-insertion) and [review a rigged GLB](CHARACTER_STUDIO_MCP.md#review-a-rigged-glb) before saving. You can also measure, edit and photograph a character already in the scene.
 

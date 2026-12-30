@@ -677,7 +677,7 @@ internal struct MCPToolRegistry: Sendable {
         // 39-43: Visual Feedback, Rendering & Exchange
         MCPToolSchema(
             name: "render_frame",
-            description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
+            description: "Render locally. Use render_dispatch for remote shots.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "portraitFinish": MCPSchemaBuilder.string("Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.", enumValues: PortraitFinish.allCases.map(\.rawValue)),
                 "portraitCharacter": MCPSchemaBuilder.string("Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only."),
@@ -689,33 +689,33 @@ internal struct MCPToolRegistry: Sendable {
                 "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),
                 "height": MCPSchemaBuilder.integer("Pixels, like width."),
                 "size": MCPSchemaBuilder.string("Instead of width and height.", enumValues: PictureSize.allCases.map(\.rawValue)),
-                "estimateOnly": MCPSchemaBuilder.boolean("Only tell the time and memory for a picture above 4096 pixels. Ask before a large one."),
+                "estimateOnly": MCPSchemaBuilder.boolean("Estimate time and memory above 4096 px. Ask first."),
                 "samples": MCPSchemaBuilder.integer("For raster: 1 or 4 (default 1)."),
                 "frame": MCPSchemaBuilder.integer("Default 0."),
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
                 "camera": MCPSchemaBuilder.string("Camera name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
-                "engine": MCPSchemaBuilder.string("raster (default, fast) or pathtracer (realistic).", enumValues: ["raster", "pathtracer"]),
-                "quality": MCPSchemaBuilder.string("Path tracer quality. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
-                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel, 1-4096. Default from the project, or 32."),
+                "engine": MCPSchemaBuilder.string("Default raster.", enumValues: ["raster", "pathtracer"]),
+                "quality": MCPSchemaBuilder.string("Tracing preset. Explicit settings win.", enumValues: ["draft", "good", "final"]),
+                "spp": MCPSchemaBuilder.integer("Tracing samples/pixel, 1–4096. Project default or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer: 1-16, default 6."),
-                "denoise": MCPSchemaBuilder.boolean("Path tracer: remove noise (default true)."),
+                "denoise": MCPSchemaBuilder.boolean("Denoise traces (default true)."),
                 "tameDots": tameDotsProperty,
-                "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: the scene's glow. Default from the project, or true."),
+                "sceneGlow": MCPSchemaBuilder.boolean("Traced glow. Project default or true."),
                 "apertureFStop": MCPSchemaBuilder.number("Depth of field (0 = all sharp). Default from the camera, then the project."),
                 "focusDistance": MCPSchemaBuilder.number("Meters. Default as for apertureFStop."),
                 "shutter": shutterProperty,
                 "region": regionProperty,
                 "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background."),
-                "viewLight": MCPSchemaBuilder.string("A look of the app that lights a scene without lights or sky of its own.", enumValues: ViewLight.names),
-                "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
-                "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
+                "viewLight": MCPSchemaBuilder.string("Preview light for scenes without lights or sky.", enumValues: ViewLight.names),
+                "outputPath": MCPSchemaBuilder.string("PNG path."),
+                "includeBase64Image": MCPSchemaBuilder.boolean("Include image (default true).")
             ])
         ),
         MCPToolSchema(
             name: "render_multiview_contact_sheet",
-            description: "Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.",
+            description: "Render labeled front (+Z), right (+X), top (+Y) and perspective views.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "width": MCPSchemaBuilder.integer("Pixels (default 1024)."),
                 "height": MCPSchemaBuilder.integer("Pixels (default 1024)."),
@@ -723,8 +723,8 @@ internal struct MCPToolRegistry: Sendable {
                 "clip": MCPSchemaBuilder.string("Clip name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                 "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
-                "outputPath": MCPSchemaBuilder.string("File path for the PNG."),
-                "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
+                "outputPath": MCPSchemaBuilder.string("PNG path."),
+                "includeBase64Image": MCPSchemaBuilder.boolean("Include image (default true).")
             ])
         ),
         MCPToolSchema(
@@ -4690,6 +4690,7 @@ internal struct MCPToolRegistry: Sendable {
             case "object_paint": return try await handlePaint(arguments)
             case "composite_graph": return try await handleComposite(arguments)
             case "deliver_shots": return try await handleDelivery(arguments)
+            case "render_workers", "render_dispatch", "render_jobs": return try await handleDistributed(name, arguments)
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }
             case "mesh_sculpt_trim": return try await handleSculptTrim(arguments) { try commandWorlds($1)[$0.id]! }

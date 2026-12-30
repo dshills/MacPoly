@@ -99,6 +99,8 @@ public actor DistributedBatch {
     }
 
     public func run(approved: String, resume: Bool, cancellation: RenderCancellationToken,
+                    paused: @escaping @Sendable () -> Bool = { false },
+                    restored: @escaping @Sendable (Int) -> Void = { _ in },
                     progress: @escaping @Sendable (DistributedQueue.Receipt) -> Void,
                     transfer: @escaping Transfer) async throws -> DeliveryResult {
         guard approved == review.reviewID else { throw DistributedError("REVIEW_CHANGED: check the source and worker selection again.") }
@@ -116,8 +118,9 @@ public actor DistributedBatch {
         let queue = try DistributedQueue(directory: journal, submissionID: approved, sourceDigest: approved,
                                          frames: frames, allowedWorkers: Set(workers.map(\.id)))
         if resume { try await queue.resume() }
+        restored(await queue.status().committed)
         try await DistributedDispatch.run(queue: queue, workers: workers, cancelled: { cancellation.isCancelled },
-                                          progress: progress) { lease, heartbeat in
+                                          paused: paused, progress: progress) { lease, heartbeat in
             let package = try await self.package(lease.frame)
             let result = try await transfer(lease, package, heartbeat)
             do { try package.validateFilm(result.data) } catch {
@@ -125,6 +128,7 @@ public actor DistributedBatch {
             }
             return result
         }
+        if paused() { throw DistributedDispatch.DispatchError.paused }
         var outputs = [String: (URL, String)]()
         for frame in frames {
             guard let receipt = await queue.receipt(for: frame) else { throw DistributedError("Missing accepted frame.") }

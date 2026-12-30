@@ -54,6 +54,8 @@ public struct ScriptOutcome: Sendable {
 /// output, so any transport can drive it.
 public struct ScriptSession {
     public static let maxCommands = 100_000
+    /// These calls use saved jobs and a queue outside the undoable script transaction.
+    public static let distributedRenderTools: Set<String> = ["render_workers", "render_dispatch", "render_jobs"]
     static let maxDepth = 12
 
     /// Asks the owner of the project. Returns false to refuse.
@@ -273,6 +275,9 @@ public struct ScriptSession {
         guard let tools else { throw ScriptError(.unknownCommand, "MacPoly's tools are not available here.") }
         guard commandCount < Self.maxCommands else {
             throw ScriptError(.limitExceeded, "A script can run at most \(Self.maxCommands) commands.")
+        }
+        if hasEdits && Self.distributedRenderTools.contains(name) {
+            throw ScriptError(.notPermitted, "Finish the edits and start a clean script session before using distributed rendering.")
         }
         let ready = try tools.prepare(name, settings: JSONSerialization.data(withJSONObject: settings))
         for folder in ready.folders where !folders.contains(where: { Self.holds($0, folder) }) {

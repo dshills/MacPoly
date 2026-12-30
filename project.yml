@@ -218,6 +218,14 @@ targets:
     platform: macOS
     sources:
       - path: Sources/MacPolyCLI
+    postBuildScripts:
+      - name: Copy Distributed Transport
+        inputFiles:
+          - $(SRCROOT)/Scripts/Distributed/transfer.py
+        outputFiles:
+          - $(BUILT_PRODUCTS_DIR)/transfer.py
+        script: |
+          cp -f "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
     dependencies:
       - target: PolyMCP
       - target: PolyJobs
@@ -404,6 +412,7 @@ targets:
           scripting="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting"
           rm -rf "$scripting"
           mkdir -p "$scripting/Python/macpoly"
+          cp -f "${SRCROOT}/Scripts/Distributed/transfer.py" "$scripting/transfer.py"
           cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
           cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "${SRCROOT}/Scripts/TypeScript" "$scripting/"
           mkdir -p "$scripting/Rust"

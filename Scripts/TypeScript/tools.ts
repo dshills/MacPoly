@@ -3525,6 +3525,39 @@ export interface DeliverShotsTool {
   readonly width?: number;
 }
 
+export interface RenderWorkersTool {
+  /** List paired workers. */
+  readonly action: "list";
+}
+
+export interface RenderDispatchTool {
+  /** Check the job or submit a reviewed job. */
+  readonly action: "check" | "submit";
+  /** Only Metal is currently qualified for dispatch. */
+  readonly backend: "metal" | "cudaOptix";
+  /** Single requires one worker. Pool assigns whole shots in worker order. */
+  readonly mode: "single" | "pool";
+  /** Path to the authorized job.json from deliver_shots. */
+  readonly path: string;
+  /** Workers selected from render_workers. */
+  readonly workerIDs: readonly string[];
+  /** Local tracing is unavailable. Omit or use false. */
+  readonly includeLocal?: boolean;
+  /** Required for submit. Use the review ID returned by check. */
+  readonly reviewID?: string;
+  /** Optional submission ID. Reuse it when retrying the same submission. */
+  readonly submissionID?: string;
+}
+
+export interface RenderJobsTool {
+  /** Operation on the render queue. */
+  readonly action: "list" | "status" | "pause" | "resume" | "cancel";
+  /** Required for all actions except list. */
+  readonly jobID?: string;
+  /** Path to the authorized job.json. Required for scripts except when listing jobs. */
+  readonly path?: string;
+}
+
 export interface MeshBudgetTool {
   /** Mesh object name or UUID. */
   readonly object: string;
@@ -4353,11 +4386,11 @@ export interface RenderFrameTool {
   readonly camera?: string;
   /** Clip name or UUID. */
   readonly clip?: string;
-  /** Path tracer: remove noise (default true). */
+  /** Denoise traces (default true). */
   readonly denoise?: boolean;
-  /** raster (default, fast) or pathtracer (realistic). */
+  /** Default raster. */
   readonly engine?: "raster" | "pathtracer";
-  /** Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
+  /** Estimate time and memory above 4096 px. Ask first. */
   readonly estimateOnly?: boolean;
   /** Meters. Default as for apertureFStop. */
   readonly focusDistance?: number;
@@ -4365,9 +4398,9 @@ export interface RenderFrameTool {
   readonly frame?: number;
   /** Pixels, like width. */
   readonly height?: number;
-  /** Return the picture itself (default true). */
+  /** Include image (default true). */
   readonly includeBase64Image?: boolean;
-  /** File path for the PNG. */
+  /** PNG path. */
   readonly outputPath?: string;
   /** Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only. */
   readonly portraitCharacter?: string;
@@ -4383,13 +4416,13 @@ export interface RenderFrameTool {
   readonly portraitYaw?: number;
   /** Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1. */
   readonly portraitZoom?: number;
-  /** Path tracer quality. spp, bounces and denoise still win. */
+  /** Tracing preset. Explicit settings win. */
   readonly quality?: "draft" | "good" | "final";
   /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
   readonly region?: readonly number[];
   /** For raster: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Path tracer: the scene's glow. Default from the project, or true. */
+  /** Traced glow. Project default or true. */
   readonly sceneGlow?: boolean;
   /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
@@ -4397,13 +4430,13 @@ export interface RenderFrameTool {
   readonly shutter?: number;
   /** Instead of width and height. */
   readonly size?: "HD" | "4K" | "8K" | "16K";
-  /** Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
+  /** Tracing samples/pixel, 1–4096. Project default or 32. */
   readonly spp?: number;
   /** Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
   readonly tameDots?: number;
   /** Transparent background. */
   readonly transparent?: boolean;
-  /** A look of the app that lights a scene without lights or sky of its own. */
+  /** Preview light for scenes without lights or sky. */
   readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
   /** Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
@@ -4416,9 +4449,9 @@ export interface RenderMultiviewContactSheetTool {
   readonly frame?: number;
   /** Pixels (default 1024). */
   readonly height?: number;
-  /** Return the picture itself (default true). */
+  /** Include image (default true). */
   readonly includeBase64Image?: boolean;
-  /** File path for the PNG. */
+  /** PNG path. */
   readonly outputPath?: string;
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
@@ -9582,6 +9615,21 @@ export class Tools {
     return this.session.tool("deliver_shots", settings);
   }
 
+  /** List paired render workers available to this client. Pairing and trust changes require MacPoly. */
+  renderWorkers(settings: RenderWorkersTool): Promise<ToolReply> {
+    return this.session.tool("render_workers", settings);
+  }
+
+  /** Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access. */
+  renderDispatch(settings: RenderDispatchTool): Promise<ToolReply> {
+    return this.session.tool("render_dispatch", settings);
+  }
+
+  /** List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs. */
+  renderJobs(settings: RenderJobsTool): Promise<ToolReply> {
+    return this.session.tool("render_jobs", settings);
+  }
+
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
   meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
     return this.session.tool("mesh_budget", settings);
@@ -9772,12 +9820,12 @@ export class Tools {
     return this.session.tool("pose_evaluate", settings);
   }
 
-  /** Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
+  /** Render locally. Use render_dispatch for remote shots. */
   renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
     return this.session.tool("render_frame", settings);
   }
 
-  /** Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective. */
+  /** Render labeled front (+Z), right (+X), top (+Y) and perspective views. */
   renderMultiviewContactSheet(settings: RenderMultiviewContactSheetTool = {}): Promise<ToolReply> {
     return this.session.tool("render_multiview_contact_sheet", settings);
   }

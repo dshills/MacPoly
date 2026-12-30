@@ -22,6 +22,8 @@ NOTE = "Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json.
 
 def words(name):
     """meshID -> mesh, id   iridescenceThicknessNM -> iridescence, thickness, nm"""
+    if name == "workerIDs":
+        return ["worker", "ids"]
     return [w.lower() for w in re.findall(r"UVs|[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+", name)]
 
 

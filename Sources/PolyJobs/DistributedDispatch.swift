@@ -58,6 +58,7 @@ public enum DistributedDispatch {
         queue: DistributedQueue,
         workers: [DistributedQueue.Worker],
         cancelled: @escaping @Sendable () -> Bool,
+        paused: @escaping @Sendable () -> Bool = { false },
         progress: @escaping @Sendable (DistributedQueue.Receipt) -> Void,
         transfer: @escaping Transfer
     ) async throws {
@@ -69,6 +70,11 @@ public enum DistributedDispatch {
             while true {
                 try await checkCancellation(queue, cancelled)
                 for worker in order where !running.contains(worker.id) {
+                    // A pause inhibits new leases while existing leases remain valid.
+                    if paused() {
+                        try await queue.pause()
+                        break
+                    }
                     guard let lease = try await queue.lease(for: worker) else { continue }
                     running.insert(worker.id)
                     group.addTask {

@@ -1,6 +1,6 @@
 # Distributed rendering implementation plan
 
-[Feature specification](DISTRIBUTED_RENDERING_SPEC.md) · **Proposed. All milestones and measurements are open.**
+[Feature specification](DISTRIBUTED_RENDERING_SPEC.md) · [M1 pilot results and remaining gates](../docs/DISTRIBUTED_PROOF.md)
 
 The first demonstration is a short animation delivered from two M1 Macs while the M4 Pro remains available for editing. Unplug one worker mid-frame, resume it and show exactly which frames survived. The same captured task must be readable by a standalone C++ program before any networking work is accepted. The first RTX demonstration replays that task unchanged.
 
@@ -91,7 +91,7 @@ Use the same reviewed Release source and shader revision on all three Macs. Reco
 
 ## Acceptance and evidence
 
-The following thresholds are proposed for the controlled fixtures. No hardware runs have been recorded. Freeze masks, thresholds and seeds before running hardware comparisons. A failed gate blocks the affected capability. Keep failing examples for investigation.
+The following thresholds are proposed for the controlled fixtures. See the hardware report for runs recorded so far. Freeze masks, thresholds and seeds before running hardware comparisons. A failed gate blocks the affected capability. Keep failing examples for investigation.
 
 | Check | Pass condition |
 | --- | --- |

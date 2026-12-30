@@ -2,6 +2,8 @@
 
 A script can build and change a scene in any language. Python, TypeScript, Go, Rust, C++ and C come with a library. Every script is one undo step.
 
+[Render Network](DISTRIBUTED_RENDERING.md) uses frozen shot lists. Submitting a job is an external operation and remains active after the script exits. Use the queue to cancel it.
+
 ## In the app
 
 Choose **Edit → Scripts…**. The window stays beside your scene.

@@ -327,6 +327,12 @@ public:
     mp_tool_reply composite_graph(mp_tool_composite_graph_settings settings) const { auto reply = mp_tool_composite_graph(raw, settings); check(raw); return reply; }
     /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
     mp_tool_reply deliver_shots(mp_tool_deliver_shots_settings settings) const { auto reply = mp_tool_deliver_shots(raw, settings); check(raw); return reply; }
+    /// List paired render workers available to this client. Pairing and trust changes require MacPoly.
+    mp_tool_reply render_workers(mp_tool_render_workers_settings settings) const { auto reply = mp_tool_render_workers(raw, settings); check(raw); return reply; }
+    /// Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.
+    mp_tool_reply render_dispatch(mp_tool_render_dispatch_settings settings) const { auto reply = mp_tool_render_dispatch(raw, settings); check(raw); return reply; }
+    /// List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs.
+    mp_tool_reply render_jobs(mp_tool_render_jobs_settings settings) const { auto reply = mp_tool_render_jobs(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
     /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
@@ -403,9 +409,9 @@ public:
     mp_tool_reply keyframe_insert(mp_tool_keyframe_insert_settings settings) const { auto reply = mp_tool_keyframe_insert(raw, settings); check(raw); return reply; }
     /// Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin.
     mp_tool_reply pose_evaluate(mp_tool_pose_evaluate_settings settings = {}) const { auto reply = mp_tool_pose_evaluate(raw, settings); check(raw); return reply; }
-    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
+    /// Render locally. Use render_dispatch for remote shots.
     mp_tool_reply render_frame(mp_tool_render_frame_settings settings = {}) const { auto reply = mp_tool_render_frame(raw, settings); check(raw); return reply; }
-    /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
+    /// Render labeled front (+Z), right (+X), top (+Y) and perspective views.
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }

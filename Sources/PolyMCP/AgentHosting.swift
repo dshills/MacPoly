@@ -97,7 +97,7 @@ extension MCPToolRegistry {
         guard call.tool != "tools_find", !["session_", "script_"].contains(where: call.tool.hasPrefix) else {
             return await callTool(name: call.tool, arguments: call.settings)
         }
-        let changes = !MCPToolGuide.onlyLooks(call.tool, call.settings)
+        let changes = MCPToolGuide.requiresControl(call.tool, call.settings)
         guard let host = host as? any AgentAwareHost else {
             guard changes else { return await callTool(name: call.tool, arguments: call.settings) }
             return await once(call.tool, call.settings, from: "") { $0 }

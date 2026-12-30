@@ -1,0 +1,86 @@
+# Render Network on Mac
+
+Use a trusted LAN to move whole source shots to Metal workers. The editing Mac evaluates a frozen copy, checks every frame and finishes the returned linear images. It writes the only output generation. You can close the document while its helper runs.
+
+**Pilot scope.** Use a perspective camera with pinhole focus, opaque default materials with base color or an ordinary base-color map, triangle geometry, standard shadow-casting point lights and a constant studio or transparent background with zero sky intensity. Select the Realistic path tracer. Turn off denoising, glow, shutter, depth of field, bounce clamping, extra passes, drawing and project compositing. Unsupported scenes fail review. [Shading details](DISTRIBUTED_SHADING.md) explain the supported equations.
+
+## Set up a trusted worker
+
+1. Build the MacPoly and MacPolyCLI targets. The coordinator looks for Python 3 with TLS 1.3 at `/opt/homebrew/bin/python3` or `/usr/local/bin/python3`. Keep `transfer.py` beside a standalone CLI. The app bundles its own copy.
+2. On each worker follow the [Metal worker instructions](../Workers/Metal/README.md). Use the CLI SHA-256 as the build identifier. Exchange public certificates only. Keep both private keys on their original machines. Check both fingerprints with the owners.
+3. On the coordinator create a private `pair.json` for each worker. Enter the ID, build and port shown by that worker. The three file paths are absolute paths **on the coordinator**. The peer path names the worker's public certificate.
+
+```json
+{
+  "id": "mini", "build": "replace-with-worker-build", "host": "mini.local", "port": 49500,
+  "cert": "/Users/me/Render/local.pem", "key": "/Users/me/Render/local.key",
+  "peer": "/Users/me/Render/mini.pem"
+}
+```
+
+4. Open **Render → Render Several Shots → Render Network → Pair Worker…**. Choose that file, compare its fingerprint and confirm. This makes a live authenticated identity check. Keep the credential files in place. Use **Revoke** before changing a pairing. Revocation cancels outstanding work on that pairing. Previously transferred bytes may remain on a disconnected worker.
+
+Workers are opt-in foreground processes. Stop a worker with Control-C when finished. Cache size and the bind address are startup options. There is no auto-discovery, background installation or automatic switch to a different backend.
+
+## Submit a shot list
+
+Save a [shot list and source](PARITY_DELIVERY.md) in a fresh folder. Use **Make a Shot List → Save Shot List…**, MCP `deliver_shots` with action `create`, or the corresponding script method. Keep the saved copy unchanged.
+
+| In Render Network | MCP tool | Python method on `scene.tools` |
+| --- | --- | --- |
+| Refresh | `render_workers` with action `list` | `render_workers(action="list")` |
+| Select devices and Check Job… | `render_dispatch` with action `check` | `render_dispatch(action="check", **job)` |
+| Queue Job | `render_dispatch` with action `submit` | `render_dispatch(action="submit", review_id=review, **job)` |
+| Network Queue | `render_jobs` with action `list` or `status` | `render_jobs(action="status", job_id=key, path=path)` |
+| Pause, Resume or Cancel | `render_jobs` with action `pause`, `resume` or `cancel` | `render_jobs(action=operation, job_id=key, path=path)` |
+
+For independent shots the panel assigns workers in sorted ID order, wrapping around. Each shot stays on one worker. The review lists assignments, assets, cold upload cost, raw return size and a review ID bound to the source, job folder and worker selection. Checking contacts the selected workers for metadata. No scene is sent at this step.
+
+**Automation permission.** In the panel check the exact same file and devices, then choose **Allow Once → MCP** or **Script**. A grant lasts ten minutes and permits one submission by that client type. A review ID alone grants no access. Automation cannot confirm trust or grant itself permission. A clean script session requires `tools.run` and folder access. Preview, confined or staged-edit sessions are refused. A submitted job is an external operation. Document undo and later script errors do not cancel it.
+
+For MCP use `tools_find` and `tools_run` or call `render_dispatch` directly. Send these arguments for a check.
+
+```json
+{"action":"check","path":"/Users/me/ShotList/job.json","workerIDs":["mini","pro"],"mode":"pool","backend":"metal"}
+```
+
+Repeat with `"action":"submit"`, adding the returned `reviewID` and optionally a unique `submissionID`. Reuse the same submission ID only for an exact retry. To inspect the queue call `render_jobs` with `{"action":"status","jobID":"…"}`. Use `single` with one ID for a single worker. Local tracing and `cudaOptix` are refused.
+
+For Python use a saved job already approved for scripting. The same three methods are available through generated TypeScript, Go, Rust, C and C++ bindings.
+
+```python
+import macpoly
+
+path = "/Users/me/ShotList/job.json"
+with macpoly.script("Render the reviewed list", needs=["tools.run"]) as scene:
+    job = dict(path=path, worker_ids=["mini", "pro"], mode="pool", backend="metal")
+    review = scene.tools.render_dispatch(action="check", **job)["reviewID"]
+    result = scene.tools.render_dispatch(action="submit", review_id=review, **job)
+    print(scene.tools.render_jobs(action="status", job_id=result["jobID"], path=path).result)
+```
+
+## Recovery and limits
+
+Pause drains current frames. Cancel stops new work and retains accepted films. Resume verifies the frozen input and receipts. A missing worker leaves its shot waiting. Restore the same worker, then resume. If a helper stops unexpectedly, reopen the queue and resume. A reused process ID can delay detection. A completed generation contains the images, optional movies, matching receipt files and `delivery.json`. The sibling hidden `.<generation>.distributed` journal holds raw films and attempts. Budget 16 bytes per pixel per frame for those films in addition to final files. Keep both folders during recovery.
+
+The coordinator uses a private per-user spool in Application Support under MacPoly/Render Network. Jobs are scoped to native, MCP or script access. Automation clients of the same type share that scope. Trust administration stays with the native operator and worker configuration stays on the worker. Remote worker administration, per-connection grants, an integrated worker installer and per-frame timing views are open. To render locally, make a fresh generation and use **Render a List…**. Never continue a distributed generation with the local runner.
+
+## Reproduce the checks
+
+From the repository root with Xcode and a TLS 1.3 Python, build the Debug CLI and run the isolated SwiftUI, MCP and generated Python comparison. The script creates its own small two-shot job and loopback certificates, launches a temporary worker and checks each PNG byte for byte. Its SwiftUI test replaces the system file chooser with a fixed fixture selection. It exercises real controls inside a private window.
+
+```sh
+xcodebuild -project MacPoly.xcodeproj -scheme MacPolyCLI -configuration Debug \
+  -derivedDataPath .build/DistributedDD -destination 'platform=macOS,arch=arm64' build
+Scripts/Distributed/check-studio.sh .build/DistributedDD/Build/Products/Debug
+Scripts/Distributed/check-contract.sh
+```
+
+For a hardware run use [ProofScene.swift](../Scripts/Distributed/ProofScene.swift) with its default 24 frames per shot. The explicit operator CLI accepts the following command sequence. Inspect the review before copying its ID. For interrupted runs use `resume` with the same arguments.
+
+```sh
+macpoly distributed check "$JOB" "$(command -v python3)" "$PWD/Scripts/Distributed/transfer.py" mini.json pro.json
+macpoly distributed run "$JOB" "$(command -v python3)" "$PWD/Scripts/Distributed/transfer.py" "$REVIEW" mini.json pro.json
+```
+
+See the [hardware report](DISTRIBUTED_PROOF.md) for measured results and open qualification gates.

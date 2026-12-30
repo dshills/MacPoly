@@ -24,6 +24,8 @@ public final class MCPScriptTools: ScriptTools {
     /// Settings that become part of a file name.
     static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename", "version", "filename"]
 
+    static func isScriptHost(_ host: any MCPDocumentHost) -> Bool { host is ScriptToolHost }
+
     private let host = ScriptToolHost()
     private let registry: MCPToolRegistry
     private let folder: URL?
@@ -39,6 +41,18 @@ public final class MCPScriptTools: ScriptTools {
         registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
     }
 
+    private func checkRenderAccess(_ tool: String, _ settings: [String: JSONValue]) throws {
+        guard ScriptSession.distributedRenderTools.contains(tool) else { return }
+        guard !preview, !isConfined else {
+            throw ScriptError(.notPermitted, "Distributed rendering requires a regular script run outside the sandbox.")
+        }
+        if tool == "render_dispatch" || (tool == "render_jobs" && settings["action"]?.stringValue != "list") {
+            guard let path = settings["path"]?.stringValue, !path.isEmpty else {
+                throw ScriptError(.notPermitted, "Provide the path to job.json so MacPoly can check folder access.")
+            }
+        }
+    }
+
     public func prepare(_ tool: String, settings: Data) throws -> (settings: Data, folders: [URL]) {
         guard let schema = Self.byName[tool] else {
             throw ScriptError(.unknownCommand, Self.leftOut.contains(tool) ? "Scripts cannot use \(tool)." : Self.words(MCPToolGuide.unknownTool(tool)))
@@ -51,6 +65,7 @@ public final class MCPScriptTools: ScriptTools {
         }
         given = MCPToolRegistry.inOwnWords(tool, given)
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
+        try checkRenderAccess(tool, given)
         if preview, tool == "convert_blend" || (tool.hasPrefix("export_") && given["outputPath"] != nil) {
             throw ScriptError(.notPermitted, "A preview cannot export files. Run with --output to write a copy.")
         }
@@ -156,6 +171,7 @@ public final class MCPScriptTools: ScriptTools {
     public func run(_ tool: String, settings: Data, scene: DocumentSnapshot, selection: SelectionState,
                     cancelled: () -> Bool) throws -> ScriptToolResult {
         let given = try JSONDecoder().decode(JSONValue.self, from: settings).objectValue ?? [:]
+        try checkRenderAccess(tool, given)
         let ended = DispatchSemaphore(value: 0)
         let box = OSAllocatedUnfairLock<(MCPToolCallResult, DocumentSnapshot, SelectionState)?>(initialState: nil)
         let work = Task.detached { [host, registry] in

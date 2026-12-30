@@ -61,7 +61,7 @@ enum MCPToolGuide {
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
         "cad_link_status", "cad_link_return", "deliver_shots", "light_layers"
     ]
-    private static let writesFiles: Set<String> = ["convert_blend", "character_studio_export", "character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
+    private static let writesFiles: Set<String> = ["convert_blend", "character_studio_export", "character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots", "render_dispatch", "render_jobs"]
 
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
@@ -78,13 +78,22 @@ enum MCPToolGuide {
         return looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
     }
 
+    /// Queue actions can send work to other machines even though the project stays unchanged.
+    static func requiresControl(_ tool: String, _ settings: [String: JSONValue]) -> Bool {
+        switch tool {
+        case "render_dispatch": return settings["action"]?.stringValue != "check"
+        case "render_jobs": return !["list", "status"].contains(settings["action"]?.stringValue ?? "")
+        default: return !onlyLooks(tool, settings)
+        }
+    }
+
     static func annotations(for tool: String, includeTitle: Bool = true) -> JSONValue {
         let still = onlyLooks(tool)
         let writes = writesFiles.contains(tool) || ["export_", "scene_export_"].contains { tool.hasPrefix($0) }
         var hints: [String: JSONValue] = [
             "readOnlyHint": .bool(still && !writes),
             "destructiveHint": .bool(["_delete", "_remove", "_clear", "_purge_unused_materials"].contains { tool.hasSuffix($0) }),
-            "openWorldHint": .bool(tool == "asset_library")
+            "openWorldHint": .bool(["asset_library", "render_dispatch", "render_jobs"].contains(tool))
         ]
         // The short list already carries the name from which this label is derived.
         if includeTitle { hints["title"] = .string(words(tool)) }
@@ -178,6 +187,9 @@ enum MCPToolGuide {
         "object_add_3d_text": ["write", "words", "letters", "sign"],
         "scene_new": Set(["start", "scratch", "fresh", "blank"]).union(StudioStarter.featured.map(\.rawValue)),
         "scene_open": ["open", "load"],
+        "render_workers": ["paired", "devices", "computers"],
+        "render_dispatch": ["distributed", "farm", "offload", "remote", "pool"],
+        "render_jobs": ["queue", "pause", "resume", "cancel", "progress"],
         "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see"],
         "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],
         "camera_edit": ["blur", "blurry", "background", "lens", "focus"],
@@ -503,6 +515,15 @@ enum MCPToolGuide {
         let kind = settings["kind"]?.stringValue
         func with(_ verb: String, _ fallback: String) -> String { "\(verb) \(object ?? name ?? fallback)" }
         switch tool {
+        case "render_workers": return "Listing paired render workers"
+        case "render_dispatch": return settings["action"]?.stringValue == "submit" ? "Submitting a distributed render" : "Checking a distributed render"
+        case "render_jobs":
+            switch settings["action"]?.stringValue {
+            case "pause": return "Pausing a render job"
+            case "resume": return "Resuming a render job"
+            case "cancel": return "Cancelling a render job"
+            default: return "Checking the render queue"
+            }
         case "make_realistic": return settings["preview"]?.boolValue == true ? "Previewing realism changes" : "Making the scene look realistic"
         case "object_add_primitive": return "Adding \(name ?? kind.map { "a \($0)" } ?? "a shape")"
         case "object_add_light", "add_area_light": return "Adding \(name ?? "a light")"

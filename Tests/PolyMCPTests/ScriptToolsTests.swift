@@ -258,6 +258,48 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(try refusal(&plain, "object_add_primitive", #"{"kind":"cube"}"#).code, "not_permitted")
     }
 
+    func testDistributedRenderingRequiresCleanAuthorizedSession() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let scene = DocumentSnapshot.makeEmpty()
+        let list = #"{"action":"list"}"#
+        let check = #"{"action":"check","path":"job.json","workerIDs":["test"],"mode":"single","backend":"metal"}"#
+        for restricted in [MCPScriptTools(folder: folder, isConfined: true), MCPScriptTools(folder: folder, preview: true)] {
+            for name in ["render_workers", "render_jobs", "render_dispatch"] {
+                XCTAssertThrowsError(try restricted.prepare(name, settings: Data((name == "render_dispatch" ? check : list).utf8))) {
+                    XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted)
+                }
+            }
+        }
+        var denied = try session(scene, folder: folder, permissions: "[]")
+        XCTAssertEqual(try refusal(&denied, "render_workers", list).code, "not_permitted")
+        var granted = try session(scene, folder: folder, permissions: #"["tools.run"]"#)
+        let workers = try tool(&granted, "render_workers", list)["result"] as? [String: Any]
+        XCTAssertNotNil(workers?["workers"] as? [Any])
+        let jobs = try tool(&granted, "render_jobs", list)["result"] as? [String: Any]
+        XCTAssertNotNil(jobs?["jobs"] as? [Any])
+        XCTAssertEqual(try refusal(&granted, "render_workers", #"{"action":"list","client":"mcp"}"#).code, "invalid_command")
+
+        allowsFolders = false
+        asked.removeAll()
+        for action in ["status", "pause", "resume", "cancel"] {
+            XCTAssertEqual(try refusal(&granted, "render_jobs", #"{"action":"\#(action)","jobID":"test"}"#).code, "not_permitted")
+        }
+        XCTAssertTrue(asked.isEmpty)
+        XCTAssertEqual(try refusal(&granted, "render_dispatch", check).code, "not_permitted")
+        XCTAssertEqual(try refusal(&granted, "render_jobs", #"{"action":"resume","jobID":"test","file":"job.json"}"#).code, "not_permitted")
+        XCTAssertEqual(asked, [.folder(folder.standardizedFileURL), .folder(folder.standardizedFileURL)])
+        _ = try send(&granted, "session.finish", "{}")
+        XCTAssertEqual(granted.outcome()?.changesProject, false)
+
+        var dirty = try session(scene, folder: folder)
+        try tool(&dirty, "object_add_primitive", #"{"kind":"cube"}"#)
+        asked.removeAll()
+        XCTAssertEqual(try refusal(&dirty, "render_dispatch", check).code, "not_permitted")
+        XCTAssertEqual(try refusal(&dirty, "render_jobs", list).code, "not_permitted")
+        XCTAssertTrue(asked.isEmpty, "Staged edits must stop dispatch before asking for files.")
+        XCTAssertNil(dirty.outcome(), "Discarding the unfinished script must discard the staged cube.")
+    }
+
     func testBlendInspectionRequiresToolsAndTheSourceFolder() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let settings = #"{"path":"Source.blend"}"#

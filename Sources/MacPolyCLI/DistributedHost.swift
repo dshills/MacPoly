@@ -11,6 +11,16 @@ enum DistributedHost {
     """
 
     static func run(_ args: [String]) async -> CLIExitCode {
+        if args.first == "serve" {
+            guard args.count == 2 else { return .usage }
+            do {
+                try await DistributedStudio.serve(jobID: args[1])
+                return .ok
+            } catch {
+                CLIIO.writeStderr("Distributed helper: \(error.localizedDescription)\n")
+                return .invalidInput
+            }
+        }
         let check = args.first == "check"
         guard args.count >= (check ? 5 : 6) else {
             CLIIO.writeStderr(help + "\n")

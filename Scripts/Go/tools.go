@@ -5144,6 +5144,57 @@ func (t Tools) DeliverShots(settings DeliverShotsTool) (*ToolReply, error) {
 	return t.scene.Tool("deliver_shots", settings)
 }
 
+// RenderWorkersTool holds the settings of Tools.RenderWorkers.
+type RenderWorkersTool struct {
+	// List paired workers. One of: list.
+	Action string `json:"action"`
+}
+
+// RenderWorkers: List paired render workers available to this client. Pairing and trust changes require MacPoly.
+func (t Tools) RenderWorkers(settings RenderWorkersTool) (*ToolReply, error) {
+	return t.scene.Tool("render_workers", settings)
+}
+
+// RenderDispatchTool holds the settings of Tools.RenderDispatch.
+type RenderDispatchTool struct {
+	// Check the job or submit a reviewed job. One of: check, submit.
+	Action string `json:"action"`
+	// Only Metal is currently qualified for dispatch. One of: metal, cudaOptix.
+	Backend string `json:"backend"`
+	// Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool.
+	Mode string `json:"mode"`
+	// Path to the authorized job.json from deliver_shots.
+	Path string `json:"path"`
+	// Workers selected from render_workers.
+	WorkerIDs []string `json:"workerIDs"`
+	// Local tracing is unavailable. Omit or use false.
+	IncludeLocal *bool `json:"includeLocal,omitempty"`
+	// Required for submit. Use the review ID returned by check.
+	ReviewID *string `json:"reviewID,omitempty"`
+	// Optional submission ID. Reuse it when retrying the same submission.
+	SubmissionID *string `json:"submissionID,omitempty"`
+}
+
+// RenderDispatch: Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.
+func (t Tools) RenderDispatch(settings RenderDispatchTool) (*ToolReply, error) {
+	return t.scene.Tool("render_dispatch", settings)
+}
+
+// RenderJobsTool holds the settings of Tools.RenderJobs.
+type RenderJobsTool struct {
+	// Operation on the render queue. One of: list, status, pause, resume, cancel.
+	Action string `json:"action"`
+	// Required for all actions except list.
+	JobID *string `json:"jobID,omitempty"`
+	// Path to the authorized job.json. Required for scripts except when listing jobs.
+	Path *string `json:"path,omitempty"`
+}
+
+// RenderJobs: List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs.
+func (t Tools) RenderJobs(settings RenderJobsTool) (*ToolReply, error) {
+	return t.scene.Tool("render_jobs", settings)
+}
+
 // MeshBudgetTool holds the settings of Tools.MeshBudget.
 type MeshBudgetTool struct {
 	// Mesh object name or UUID.
@@ -6424,11 +6475,11 @@ type RenderFrameTool struct {
 	Camera *string `json:"camera,omitempty"`
 	// Clip name or UUID.
 	Clip *string `json:"clip,omitempty"`
-	// Path tracer: remove noise (default true).
+	// Denoise traces (default true).
 	Denoise *bool `json:"denoise,omitempty"`
-	// raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer.
+	// Default raster. One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
-	// Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
+	// Estimate time and memory above 4096 px. Ask first.
 	EstimateOnly *bool `json:"estimateOnly,omitempty"`
 	// Meters. Default as for apertureFStop.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
@@ -6436,9 +6487,9 @@ type RenderFrameTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Pixels, like width.
 	Height *int `json:"height,omitempty"`
-	// Return the picture itself (default true).
+	// Include image (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
-	// File path for the PNG.
+	// PNG path.
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
 	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
@@ -6454,13 +6505,13 @@ type RenderFrameTool struct {
 	PortraitYaw *float64 `json:"portraitYaw,omitempty"`
 	// Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
 	PortraitZoom *float64 `json:"portraitZoom,omitempty"`
-	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	// Tracing preset. Explicit settings win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
 	Region []float64 `json:"region,omitempty"`
 	// For raster: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
-	// Path tracer: the scene's glow. Default from the project, or true.
+	// Traced glow. Project default or true.
 	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
@@ -6468,19 +6519,19 @@ type RenderFrameTool struct {
 	Shutter *float64 `json:"shutter,omitempty"`
 	// Instead of width and height. One of: HD, 4K, 8K, 16K.
 	Size *string `json:"size,omitempty"`
-	// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
+	// Tracing samples/pixel, 1–4096. Project default or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
 	TameDots *float64 `json:"tameDots,omitempty"`
 	// Transparent background.
 	Transparent *bool `json:"transparent,omitempty"`
-	// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	// Preview light for scenes without lights or sky. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
 	ViewLight *string `json:"viewLight,omitempty"`
 	// Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderFrame: Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
+// RenderFrame: Render locally. Use render_dispatch for remote shots.
 func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 	return t.scene.Tool("render_frame", settings)
 }
@@ -6493,9 +6544,9 @@ type RenderMultiviewContactSheetTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// Pixels (default 1024).
 	Height *int `json:"height,omitempty"`
-	// Return the picture itself (default true).
+	// Include image (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
-	// File path for the PNG.
+	// PNG path.
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
@@ -6505,7 +6556,7 @@ type RenderMultiviewContactSheetTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderMultiviewContactSheet: Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
+// RenderMultiviewContactSheet: Render labeled front (+Z), right (+X), top (+Y) and perspective views.
 func (t Tools) RenderMultiviewContactSheet(settings RenderMultiviewContactSheetTool) (*ToolReply, error) {
 	return t.scene.Tool("render_multiview_contact_sheet", settings)
 }

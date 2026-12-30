@@ -147,6 +147,10 @@ struct DeliveryPanel: View {
                     }
                 }
                 if let message { Text(message).font(.caption).textSelection(.enabled) }
+                DisclosureGroup("Render Network") {
+                    DistributedPanel()
+                }
+                .accessibilityIdentifier("macpoly.render.network")
                 DisclosureGroup("Compare Two Results") {
                     HStack(alignment: .top) {
                         DeliverySlot(title: "A")

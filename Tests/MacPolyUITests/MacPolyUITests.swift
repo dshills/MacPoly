@@ -769,6 +769,74 @@ final class MacPolyUITests: XCTestCase {
     }
 
     @MainActor
+    func testRenderNetworkRequiresSelectedWorker() {
+        let app = isolatedMacPolyApp()
+        // check-studio.py can supply a disposable, pre-paired loopback worker.
+        let fixture = ProcessInfo.processInfo.environment["MACPOLY_RENDER_FIXTURE"].map { URL(fileURLWithPath: $0) }
+        app.launchEnvironment["MACPOLY_DISTRIBUTED_TEST_ROOT"] = fixture?.appendingPathComponent("host").path ?? temporaryLocation().path
+        app.launch()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let render = window.buttons["macpoly.workspace.render"]
+        XCTAssertTrue(render.waitForExistence(timeout: 5))
+        render.click()
+        let panel = window.descendants(matching: .any)["macpoly.render.panel"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let area = panel.scrollViews.firstMatch
+        let scroll = area.exists ? area : panel
+        // The fixed Render Image footer can obscure controls that XCTest reports as hittable.
+        let visible = area.exists ? area.frame.insetBy(dx: 0, dy: 3) : panel.frame.insetBy(dx: 0, dy: 126)
+        @MainActor
+        func show(_ item: XCUIElement) {
+            for _ in 0..<12 {
+                if item.exists, !item.frame.isEmpty, visible.contains(
+                    CGPoint(x: item.frame.midX, y: item.frame.midY)) { return }
+                scroll.scroll(byDeltaX: 0, deltaY: -160)
+            }
+            XCTFail("Could not reveal \(item) in the render controls.")
+        }
+
+        let shots = window.buttons["macpoly.section.Render Several Shots"].firstMatch
+        show(shots)
+        shots.click()
+        let network = panel.descendants(matching: .any)["macpoly.render.network"].firstMatch
+        show(network)
+        let triangle = panel.disclosureTriangles.matching(NSPredicate(
+            format: "identifier == 'macpoly.render.network' OR label CONTAINS 'Render Network'")).firstMatch
+        if triangle.exists { triangle.click() }
+        else { network.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).click() }
+
+        let queue = panel.staticTexts["Network Queue"].firstMatch
+        show(queue)
+        let pair = panel.buttons["Pair Worker…"].firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 5) && pair.isEnabled)
+        XCTAssertTrue(panel.buttons["Refresh"].firstMatch.exists)
+        let check = panel.buttons["Check Job…"].firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        XCTAssertFalse(check.isEnabled, "Checking a job requires at least one selected worker.")
+        XCTAssertFalse(panel.buttons["Queue Job"].firstMatch.exists, "Submitting requires a reviewed job.")
+
+        guard let fixture else { return }
+        let worker = panel.checkBoxes["loopback"].firstMatch
+        XCTAssertTrue(worker.waitForExistence(timeout: 5))
+        show(worker)
+        worker.click()
+        show(check)
+        XCTAssertTrue(check.isEnabled)
+        check.click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        goTo(fixture.appendingPathComponent("ui/job.json"), in: app)
+        app.typeKey(.return, modifierFlags: [])
+        let submit = panel.buttons["Queue Job"].firstMatch
+        XCTAssertTrue(submit.waitForExistence(timeout: 20))
+        show(submit)
+        submit.click()
+        let done = panel.staticTexts["Published Proof."].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 90), "The native helper must publish the reviewed fixture.")
+        show(done)
+    }
+
+    @MainActor
     func testSwitchAllFiveWorkspaces() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }

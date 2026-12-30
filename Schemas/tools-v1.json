@@ -13921,6 +13921,123 @@
       "summary" : "Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders."
     },
     {
+      "changes" : false,
+      "name" : "render_workers",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "List paired workers.",
+            "enum" : [
+              "list"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List paired render workers available to this client. Pairing and trust changes require MacPoly."
+    },
+    {
+      "changes" : false,
+      "name" : "render_dispatch",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Check the job or submit a reviewed job.",
+            "enum" : [
+              "check",
+              "submit"
+            ],
+            "type" : "string"
+          },
+          "backend" : {
+            "description" : "Only Metal is currently qualified for dispatch.",
+            "enum" : [
+              "metal",
+              "cudaOptix"
+            ],
+            "type" : "string"
+          },
+          "includeLocal" : {
+            "description" : "Local tracing is unavailable. Omit or use false.",
+            "type" : "boolean"
+          },
+          "mode" : {
+            "description" : "Single requires one worker. Pool assigns whole shots in worker order.",
+            "enum" : [
+              "single",
+              "pool"
+            ],
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Path to the authorized job.json from deliver_shots.",
+            "type" : "string"
+          },
+          "reviewID" : {
+            "description" : "Required for submit. Use the review ID returned by check.",
+            "type" : "string"
+          },
+          "submissionID" : {
+            "description" : "Optional submission ID. Reuse it when retrying the same submission.",
+            "type" : "string"
+          },
+          "workerIDs" : {
+            "description" : "Workers selected from render_workers.",
+            "items" : {
+              "description" : "Paired worker ID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action",
+          "path",
+          "workerIDs",
+          "mode",
+          "backend"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access."
+    },
+    {
+      "changes" : false,
+      "name" : "render_jobs",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation on the render queue.",
+            "enum" : [
+              "list",
+              "status",
+              "pause",
+              "resume",
+              "cancel"
+            ],
+            "type" : "string"
+          },
+          "jobID" : {
+            "description" : "Required for all actions except list.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Path to the authorized job.json. Required for scripts except when listing jobs.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs."
+    },
+    {
       "changes" : true,
       "name" : "mesh_budget",
       "settings" : {
@@ -16925,11 +17042,11 @@
             "type" : "string"
           },
           "denoise" : {
-            "description" : "Path tracer: remove noise (default true).",
+            "description" : "Denoise traces (default true).",
             "type" : "boolean"
           },
           "engine" : {
-            "description" : "raster (default, fast) or pathtracer (realistic).",
+            "description" : "Default raster.",
             "enum" : [
               "raster",
               "pathtracer"
@@ -16937,7 +17054,7 @@
             "type" : "string"
           },
           "estimateOnly" : {
-            "description" : "Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.",
+            "description" : "Estimate time and memory above 4096 px. Ask first.",
             "type" : "boolean"
           },
           "focusDistance" : {
@@ -16953,11 +17070,11 @@
             "type" : "integer"
           },
           "includeBase64Image" : {
-            "description" : "Return the picture itself (default true).",
+            "description" : "Include image (default true).",
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "File path for the PNG.",
+            "description" : "PNG path.",
             "type" : "string"
           },
           "portraitCharacter" : {
@@ -17006,7 +17123,7 @@
             "type" : "number"
           },
           "quality" : {
-            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "description" : "Tracing preset. Explicit settings win.",
             "enum" : [
               "draft",
               "good",
@@ -17027,7 +17144,7 @@
             "type" : "integer"
           },
           "sceneGlow" : {
-            "description" : "Path tracer: the scene's glow. Default from the project, or true.",
+            "description" : "Traced glow. Project default or true.",
             "type" : "boolean"
           },
           "shadingMode" : {
@@ -17056,7 +17173,7 @@
             "type" : "string"
           },
           "spp" : {
-            "description" : "Path tracer samples per pixel, 1-4096. Default from the project, or 32.",
+            "description" : "Tracing samples/pixel, 1–4096. Project default or 32.",
             "type" : "integer"
           },
           "tameDots" : {
@@ -17068,7 +17185,7 @@
             "type" : "boolean"
           },
           "viewLight" : {
-            "description" : "A look of the app that lights a scene without lights or sky of its own.",
+            "description" : "Preview light for scenes without lights or sky.",
             "enum" : [
               "gallery",
               "galleryNight",
@@ -17086,7 +17203,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at."
+      "summary" : "Render locally. Use render_dispatch for remote shots."
     },
     {
       "changes" : false,
@@ -17106,11 +17223,11 @@
             "type" : "integer"
           },
           "includeBase64Image" : {
-            "description" : "Return the picture itself (default true).",
+            "description" : "Include image (default true).",
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "File path for the PNG.",
+            "description" : "PNG path.",
             "type" : "string"
           },
           "samples" : {
@@ -17134,7 +17251,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective."
+      "summary" : "Render labeled front (+Z), right (+X), top (+Y) and perspective views."
     },
     {
       "changes" : false,

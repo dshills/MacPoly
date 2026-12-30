@@ -5982,6 +5982,69 @@ impl Fields for DeliverShotsTool<'_> {
     }
 }
 
+/// The settings of `Tools::render_workers`.
+#[derive(Clone, Copy, Default)]
+pub struct RenderWorkersTool<'a> {
+    /// List paired workers. One of: list.
+    pub action: &'a str,
+}
+impl Fields for RenderWorkersTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+    }
+}
+
+/// The settings of `Tools::render_dispatch`.
+#[derive(Clone, Copy, Default)]
+pub struct RenderDispatchTool<'a> {
+    /// Check the job or submit a reviewed job. One of: check, submit.
+    pub action: &'a str,
+    /// Only Metal is currently qualified for dispatch. One of: metal, cudaOptix.
+    pub backend: &'a str,
+    /// Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool.
+    pub mode: &'a str,
+    /// Path to the authorized job.json from deliver_shots.
+    pub path: &'a str,
+    /// Workers selected from render_workers.
+    pub worker_ids: &'a [&'a str],
+    /// Local tracing is unavailable. Omit or use false.
+    pub include_local: Option<bool>,
+    /// Required for submit. Use the review ID returned by check.
+    pub review_id: Option<&'a str>,
+    /// Optional submission ID. Reuse it when retrying the same submission.
+    pub submission_id: Option<&'a str>,
+}
+impl Fields for RenderDispatchTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("backend", &self.backend);
+        out.field("mode", &self.mode);
+        out.field("path", &self.path);
+        out.field("workerIDs", &self.worker_ids);
+        out.optional("includeLocal", &self.include_local);
+        out.optional("reviewID", &self.review_id);
+        out.optional("submissionID", &self.submission_id);
+    }
+}
+
+/// The settings of `Tools::render_jobs`.
+#[derive(Clone, Copy, Default)]
+pub struct RenderJobsTool<'a> {
+    /// Operation on the render queue. One of: list, status, pause, resume, cancel.
+    pub action: &'a str,
+    /// Required for all actions except list.
+    pub job_id: Option<&'a str>,
+    /// Path to the authorized job.json. Required for scripts except when listing jobs.
+    pub path: Option<&'a str>,
+}
+impl Fields for RenderJobsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("jobID", &self.job_id);
+        out.optional("path", &self.path);
+    }
+}
+
 /// The settings of `Tools::mesh_budget`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshBudgetTool<'a> {
@@ -7388,11 +7451,11 @@ pub struct RenderFrameTool<'a> {
     pub camera: Option<&'a str>,
     /// Clip name or UUID.
     pub clip: Option<&'a str>,
-    /// Path tracer: remove noise (default true).
+    /// Denoise traces (default true).
     pub denoise: Option<bool>,
-    /// raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer.
+    /// Default raster. One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
+    /// Estimate time and memory above 4096 px. Ask first.
     pub estimate_only: Option<bool>,
     /// Meters. Default as for apertureFStop.
     pub focus_distance: Option<f64>,
@@ -7400,9 +7463,9 @@ pub struct RenderFrameTool<'a> {
     pub frame: Option<i64>,
     /// Pixels, like width.
     pub height: Option<i64>,
-    /// Return the picture itself (default true).
+    /// Include image (default true).
     pub include_base64_image: Option<bool>,
-    /// File path for the PNG.
+    /// PNG path.
     pub output_path: Option<&'a str>,
     /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
     pub portrait_character: Option<&'a str>,
@@ -7418,13 +7481,13 @@ pub struct RenderFrameTool<'a> {
     pub portrait_yaw: Option<f64>,
     /// Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
     pub portrait_zoom: Option<f64>,
-    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    /// Tracing preset. Explicit settings win. One of: draft, good, final.
     pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
     pub region: Option<&'a [f64]>,
     /// For raster: 1 or 4 (default 1).
     pub samples: Option<i64>,
-    /// Path tracer: the scene's glow. Default from the project, or true.
+    /// Traced glow. Project default or true.
     pub scene_glow: Option<bool>,
     /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
@@ -7432,13 +7495,13 @@ pub struct RenderFrameTool<'a> {
     pub shutter: Option<f64>,
     /// Instead of width and height. One of: HD, 4K, 8K, 16K.
     pub size: Option<&'a str>,
-    /// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
+    /// Tracing samples/pixel, 1–4096. Project default or 32.
     pub spp: Option<i64>,
     /// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
     pub tame_dots: Option<f64>,
     /// Transparent background.
     pub transparent: Option<bool>,
-    /// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    /// Preview light for scenes without lights or sky. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
     /// Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
@@ -7489,9 +7552,9 @@ pub struct RenderMultiviewContactSheetTool<'a> {
     pub frame: Option<i64>,
     /// Pixels (default 1024).
     pub height: Option<i64>,
-    /// Return the picture itself (default true).
+    /// Include image (default true).
     pub include_base64_image: Option<bool>,
-    /// File path for the PNG.
+    /// PNG path.
     pub output_path: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
@@ -15922,6 +15985,21 @@ impl Tools<'_> {
         self.0.tool("deliver_shots", &settings)
     }
 
+    /// List paired render workers available to this client. Pairing and trust changes require MacPoly.
+    pub fn render_workers(&self, settings: RenderWorkersTool) -> Result<ToolReply> {
+        self.0.tool("render_workers", &settings)
+    }
+
+    /// Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.
+    pub fn render_dispatch(&self, settings: RenderDispatchTool) -> Result<ToolReply> {
+        self.0.tool("render_dispatch", &settings)
+    }
+
+    /// List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs.
+    pub fn render_jobs(&self, settings: RenderJobsTool) -> Result<ToolReply> {
+        self.0.tool("render_jobs", &settings)
+    }
+
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
@@ -16112,12 +16190,12 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
+    /// Render locally. Use render_dispatch for remote shots.
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }
 
-    /// Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
+    /// Render labeled front (+Z), right (+X), top (+Y) and perspective views.
     pub fn render_multiview_contact_sheet(&self, settings: RenderMultiviewContactSheetTool) -> Result<ToolReply> {
         self.0.tool("render_multiview_contact_sheet", &settings)
     }

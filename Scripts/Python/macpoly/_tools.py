@@ -2466,6 +2466,36 @@ class Tools:
         """
         return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "sceneGlow": scene_glow, "shots": shots, "shutter": shutter, "spp": spp, "tameDots": tame_dots, "transparent": transparent, "version": version, "width": width})
 
+    def render_workers(self, *, action: Literal["list"]) -> Any:
+        """List paired render workers available to this client. Pairing and trust changes require MacPoly.
+
+        action: List paired workers.
+        """
+        return self._run('render_workers', {"action": action})
+
+    def render_dispatch(self, *, action: Literal["check", "submit"], backend: Literal["metal", "cudaOptix"], mode: Literal["single", "pool"], path: str, worker_ids: Sequence[str], include_local: bool | None = None, review_id: str | None = None, submission_id: str | None = None) -> Any:
+        """Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.
+
+        action: Check the job or submit a reviewed job.
+        backend: Only Metal is currently qualified for dispatch.
+        mode: Single requires one worker. Pool assigns whole shots in worker order.
+        path: Path to the authorized job.json from deliver_shots.
+        worker_ids: Workers selected from render_workers.
+        include_local: Local tracing is unavailable. Omit or use false.
+        review_id: Required for submit. Use the review ID returned by check.
+        submission_id: Optional submission ID. Reuse it when retrying the same submission.
+        """
+        return self._run('render_dispatch', {"action": action, "backend": backend, "mode": mode, "path": path, "workerIDs": worker_ids, "includeLocal": include_local, "reviewID": review_id, "submissionID": submission_id})
+
+    def render_jobs(self, *, action: Literal["list", "status", "pause", "resume", "cancel"], job_id: str | None = None, path: str | None = None) -> Any:
+        """List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs.
+
+        action: Operation on the render queue.
+        job_id: Required for all actions except list.
+        path: Path to the authorized job.json. Required for scripts except when listing jobs.
+        """
+        return self._run('render_jobs', {"action": action, "jobID": job_id, "path": path})
+
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
 
@@ -3047,21 +3077,21 @@ class Tools:
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
     def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, portrait_character: str | None = None, portrait_finish: Literal["oidn", "agx", "oidnAgx"] | None = None, portrait_lighting: Literal["studio", "sun", "side"] | None = None, portrait_mode: Literal["bare", "clay", "bareClay", "film", "traced"] | None = None, portrait_pitch: float | None = None, portrait_yaw: float | None = None, portrait_zoom: float | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, tame_dots: float | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
-        """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
+        """Render locally. Use render_dispatch for remote shots.
 
         aov_dir: Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff.
         aperture_f_stop: Depth of field (0 = all sharp). Default from the camera, then the project.
         bounces: Path tracer: 1-16, default 6.
         camera: Camera name or UUID.
         clip: Clip name or UUID.
-        denoise: Path tracer: remove noise (default true).
-        engine: raster (default, fast) or pathtracer (realistic).
-        estimate_only: Only tell the time and memory for a picture above 4096 pixels. Ask before a large one.
+        denoise: Denoise traces (default true).
+        engine: Default raster.
+        estimate_only: Estimate time and memory above 4096 px. Ask first.
         focus_distance: Meters. Default as for apertureFStop.
         frame: Default 0.
         height: Pixels, like width.
-        include_base64_image: Return the picture itself (default true).
-        output_path: File path for the PNG.
+        include_base64_image: Include image (default true).
+        output_path: PNG path.
         portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
         portrait_finish: Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.
         portrait_lighting: With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.
@@ -3069,29 +3099,29 @@ class Tools:
         portrait_pitch: Orbit elevation in degrees from –50 to 50. Positive looks down from above.
         portrait_yaw: Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
         portrait_zoom: Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
-        quality: Path tracer quality. spp, bounces and denoise still win.
+        quality: Tracing preset. Explicit settings win.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For raster: 1 or 4 (default 1).
-        scene_glow: Path tracer: the scene's glow. Default from the project, or true.
+        scene_glow: Traced glow. Project default or true.
         shading_mode: Default sceneLit.
         shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         size: Instead of width and height.
-        spp: Path tracer samples per pixel, 1-4096. Default from the project, or 32.
+        spp: Tracing samples/pixel, 1–4096. Project default or 32.
         tame_dots: Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
         transparent: Transparent background.
-        view_light: A look of the app that lights a scene without lights or sky of its own.
+        view_light: Preview light for scenes without lights or sky.
         width: Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
         """
         return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "portraitCharacter": portrait_character, "portraitFinish": portrait_finish, "portraitLighting": portrait_lighting, "portraitMode": portrait_mode, "portraitPitch": portrait_pitch, "portraitYaw": portrait_yaw, "portraitZoom": portrait_zoom, "quality": quality, "region": region, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "tameDots": tame_dots, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
-        """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
+        """Render labeled front (+Z), right (+X), top (+Y) and perspective views.
 
         clip: Clip name or UUID.
         frame: Default 0.
         height: Pixels (default 1024).
-        include_base64_image: Return the picture itself (default true).
-        output_path: File path for the PNG.
+        include_base64_image: Include image (default true).
+        output_path: PNG path.
         samples: Samples per pixel: 1 or 4 (default 1).
         shading_mode: Default sceneLit.
         width: Pixels (default 1024).

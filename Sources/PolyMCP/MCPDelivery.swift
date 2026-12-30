@@ -37,9 +37,56 @@ extension MCPToolRegistry {
                     "compositing": S.boolean("false leaves the compositing graph out. true also applies it to EXR files."),
                     "engine": S.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"]),
                     "samples": S.integer("Raster samples: 1 or 4.")
-                ].merging(tracingProperties) { a, _ in a }, required: ["action"]))
+                ].merging(tracingProperties) { a, _ in a }, required: ["action"])),
+            MCPToolSchema(name: "render_workers", description: "List paired render workers available to this client. Pairing and trust changes require MacPoly.",
+                inputSchema: S.object(properties: [
+                    "action": S.string("List paired workers.", enumValues: ["list"])
+                ], required: ["action"])),
+            MCPToolSchema(name: "render_dispatch", description: "Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.",
+                inputSchema: S.object(properties: [
+                    "action": S.string("Check the job or submit a reviewed job.", enumValues: ["check", "submit"]),
+                    "path": S.string("Path to the authorized job.json from deliver_shots."),
+                    "mode": S.string("Single requires one worker. Pool assigns whole shots in worker order.", enumValues: ["single", "pool"]),
+                    "backend": S.string("Only Metal is currently qualified for dispatch.", enumValues: ["metal", "cudaOptix"]),
+                    "includeLocal": S.boolean("Local tracing is unavailable. Omit or use false."),
+                    "workerIDs": S.array(items: S.string("Paired worker ID."), description: "Workers selected from render_workers."),
+                    "reviewID": S.string("Required for submit. Use the review ID returned by check."),
+                    "submissionID": S.string("Optional submission ID. Reuse it when retrying the same submission.")
+                ], required: ["action", "path", "workerIDs", "mode", "backend"])),
+            MCPToolSchema(name: "render_jobs", description: "List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs.",
+                inputSchema: S.object(properties: [
+                    "action": S.string("Operation on the render queue.", enumValues: ["list", "status", "pause", "resume", "cancel"]),
+                    "jobID": S.string("Required for all actions except list."),
+                    "path": S.string("Path to the authorized job.json. Required for scripts except when listing jobs.")
+                ], required: ["action"]))
         ]
     }()
+
+    func handleDistributed(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        // Client grants come from the host. Settings cannot select a different client.
+        let script = MCPScriptTools.isScriptHost(host)
+        var given = args.filter { !$0.value.isNull }
+        let action = try requireString("action", in: given)
+        let actions = MCPToolGuide.byName[name]?.inputSchema["properties"]?["action"]?["enum"]?.arrayValue
+        guard actions?.contains(.string(action)) == true else {
+            throw MCPToolError(code: "INVALID_ACTION", message: "Choose a supported action for \(name).")
+        }
+        if given["path"] != nil || name == "render_dispatch" || (script && name == "render_jobs" && action != "list") {
+            let path = try requireString("path", in: given)
+            given["path"] = .string(resolvePathURL(path).standardizedFileURL.path)
+        }
+        do {
+            try Task.checkCancellation()
+            let reply = try await DistributedStudio.call(tool: name, arguments: JSONEncoder().encode(given),
+                                                         client: script ? .script : .mcp)
+            return .json(.object(try JSONDecoder().decode([String: JSONValue].self, from: reply)))
+        } catch let error as DistributedError {
+            let message = error.localizedDescription
+            let prefix = message.prefix { $0 != ":" }
+            let coded = prefix.count < message.count && prefix.wholeMatch(of: /[A-Z][A-Z0-9_]*/) != nil
+            throw MCPToolError(code: coded ? String(prefix) : "DISTRIBUTED_RENDER_ERROR", message: message)
+        }
+    }
 
     private func deliveryError(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_DELIVERY", message: message) }
 

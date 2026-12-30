@@ -4318,6 +4318,54 @@ static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliv
 }
 
 typedef struct {
+    const char *action; /* Required. List paired workers. One of: list. */
+} mp_tool_render_workers_settings;
+/* List paired render workers available to this client. Pairing and trust changes require MacPoly. */
+static inline mp_tool_reply mp_tool_render_workers(mp_scene *scene, mp_tool_render_workers_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    return mp_tool(scene, "render_workers", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Check the job or submit a reviewed job. One of: check, submit. */
+    const char *backend; /* Required. Only Metal is currently qualified for dispatch. One of: metal, cudaOptix. */
+    const char *mode; /* Required. Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool. */
+    const char *path; /* Required. Path to the authorized job.json from deliver_shots. */
+    mp_texts worker_ids; /* Required. Workers selected from render_workers. */
+    mp_flag include_local; /* Local tracing is unavailable. Omit or use false. */
+    const char *review_id; /* Required for submit. Use the review ID returned by check. */
+    const char *submission_id; /* Optional submission ID. Reuse it when retrying the same submission. */
+} mp_tool_render_dispatch_settings;
+/* Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access. */
+static inline mp_tool_reply mp_tool_render_dispatch(mp_scene *scene, mp_tool_render_dispatch_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "backend", settings.backend);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_texts(&w, "workerIDs", settings.worker_ids);
+    mp_set_flag(&w, "includeLocal", settings.include_local);
+    mp_set_text(&w, "reviewID", settings.review_id);
+    mp_set_text(&w, "submissionID", settings.submission_id);
+    return mp_tool(scene, "render_dispatch", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation on the render queue. One of: list, status, pause, resume, cancel. */
+    const char *job_id; /* Required for all actions except list. */
+    const char *path; /* Path to the authorized job.json. Required for scripts except when listing jobs. */
+} mp_tool_render_jobs_settings;
+/* List authorized distributed render jobs or inspect, pause, resume or cancel one. Scripts require a clean session and folder access for individual jobs. */
+static inline mp_tool_reply mp_tool_render_jobs(mp_scene *scene, mp_tool_render_jobs_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "jobID", settings.job_id);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "render_jobs", mp_end(&w));
+}
+
+typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     mp_integer triangles; /* Required. Triangles to end with. The result has this many or up to a few fewer. */
     mp_flag only_tell; /* Answer with the counts and change nothing (default false). */
@@ -5332,14 +5380,14 @@ typedef struct {
     mp_integer bounces; /* Path tracer: 1-16, default 6. */
     const char *camera; /* Camera name or UUID. */
     const char *clip; /* Clip name or UUID. */
-    mp_flag denoise; /* Path tracer: remove noise (default true). */
-    const char *engine; /* raster (default, fast) or pathtracer (realistic). One of: raster, pathtracer. */
-    mp_flag estimate_only; /* Only tell the time and memory for a picture above 4096 pixels. Ask before a large one. */
+    mp_flag denoise; /* Denoise traces (default true). */
+    const char *engine; /* Default raster. One of: raster, pathtracer. */
+    mp_flag estimate_only; /* Estimate time and memory above 4096 px. Ask first. */
     mp_number focus_distance; /* Meters. Default as for apertureFStop. */
     mp_integer frame; /* Default 0. */
     mp_integer height; /* Pixels, like width. */
-    mp_flag include_base64_image; /* Return the picture itself (default true). */
-    const char *output_path; /* File path for the PNG. */
+    mp_flag include_base64_image; /* Include image (default true). */
+    const char *output_path; /* PNG path. */
     const char *portrait_character; /* Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only. */
     const char *portrait_finish; /* Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx. */
     const char *portrait_lighting; /* With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side. */
@@ -5347,20 +5395,20 @@ typedef struct {
     mp_number portrait_pitch; /* Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
     mp_number portrait_yaw; /* Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
     mp_number portrait_zoom; /* Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1. */
-    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
+    const char *quality; /* Tracing preset. Explicit settings win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
-    mp_flag scene_glow; /* Path tracer: the scene's glow. Default from the project, or true. */
+    mp_flag scene_glow; /* Traced glow. Project default or true. */
     const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
-    mp_integer spp; /* Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
+    mp_integer spp; /* Tracing samples/pixel, 1–4096. Project default or 32. */
     mp_number tame_dots; /* Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
     mp_flag transparent; /* Transparent background. */
-    const char *view_light; /* A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
+    const char *view_light; /* Preview light for scenes without lights or sky. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
     mp_integer width; /* Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
 } mp_tool_render_frame_settings;
-/* Render a picture of the scene, quickly or realistically, and return it with its details for you to look at. */
+/* Render locally. Use render_dispatch for remote shots. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "aovDir", settings.aov_dir);
@@ -5402,13 +5450,13 @@ typedef struct {
     const char *clip; /* Clip name or UUID. */
     mp_integer frame; /* Default 0. */
     mp_integer height; /* Pixels (default 1024). */
-    mp_flag include_base64_image; /* Return the picture itself (default true). */
-    const char *output_path; /* File path for the PNG. */
+    mp_flag include_base64_image; /* Include image (default true). */
+    const char *output_path; /* PNG path. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit. */
     mp_integer width; /* Pixels (default 1024). */
 } mp_tool_render_multiview_contact_sheet_settings;
-/* Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective. */
+/* Render labeled front (+Z), right (+X), top (+Y) and perspective views. */
 static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *scene, mp_tool_render_multiview_contact_sheet_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "clip", settings.clip);

@@ -440,6 +440,7 @@
 		2ADB4F952466F2BA812436AC /* ColorPaintToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C81299D515A62AAE4E60B7 /* ColorPaintToolTests.swift */; };
 		2AE5D6728CAB80589F63046E /* pg_bake_internal.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = F5199CB243733991A0AD6FB4 /* pg_bake_internal.hpp */; };
 		2AFAB1ECF8DC160DEC09401A /* SimulationCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A593F581E16366D5BD810D7B /* SimulationCache.swift */; };
+		2B10B6FEF97FAE805BCEE087 /* DistributedStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCAE8B2C8D1C4B2ABA6C42A5 /* DistributedStudio.swift */; };
 		2B499234006A7013F12CAA22 /* ScriptsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BF08CFFE1D57A86DE25C6CD /* ScriptsUITests.swift */; };
 		2B567CAD322018D2D45102F1 /* HelpManual.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74157C46B95B194CDDB9B1C8 /* HelpManual.swift */; };
 		2B62306B3BCE9D3D29E11018 /* ExchangeSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E7B3FB9DF4CB9A156962701 /* ExchangeSheets.swift */; };
@@ -855,6 +856,7 @@
 		55976A02A8453B8C40F1A809 /* MCPSharedEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210AF94021A66633EAEC4FC7 /* MCPSharedEdits.swift */; };
 		55BD77BC4D19D7064D465DE5 /* KeyframeBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4165924CC5B5865EEB36155A /* KeyframeBrowser.swift */; };
 		55E57FF29C6D7E6D95388A8A /* PolyHavenProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691877B7F0A3B1C473DDDB6B /* PolyHavenProvider.swift */; };
+		55F2258E2B6B667B68993FF4 /* DistributedSpoolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826E7BD17E9785B2DE6F2AA0 /* DistributedSpoolTests.swift */; };
 		55FD711825CC3ECD18F056EA /* GasDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0CE37251F47B4CA68FEB530 /* GasDetail.swift */; };
 		5619296A7F7121E2F2A33F59 /* AutomationAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC596AF1FF8B183315D486C /* AutomationAnimation.swift */; };
 		562BD11361BB97B38A21BB5B /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA22EA921FC4D4EFF5C6A7F9 /* MetalKit.framework */; };
@@ -2172,6 +2174,7 @@
 		D666AE4370836EF3170F01FC /* FinalGlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1605F888AA011C0CFEF29D9F /* FinalGlowTests.swift */; };
 		D677254F155AF32FDB7D9E40 /* MCPBuilding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 699FAFD685034B7294B47178 /* MCPBuilding.swift */; };
 		D683483140410B5ACD022256 /* MCPTextureSets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1DDF29AFB0ED5495B53AAA4 /* MCPTextureSets.swift */; };
+		D6A5A36C492E6D3BF63B247C /* DistributedPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE15F5A0F8E3487FC84D0C67 /* DistributedPanel.swift */; };
 		D6C4EA3D0513734E72687E2F /* GeometryEachPartControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C013E654AF498D12E7FEE2A4 /* GeometryEachPartControls.swift */; };
 		D706309AC5EC2C4668701593 /* ExchangeRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FF886F1099C58579097C712 /* ExchangeRegistry.swift */; };
 		D71CFB4130204C516AD77E35 /* libPolyAutomation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 19B9A170B341452E23BA8CA7 /* libPolyAutomation.a */; };
@@ -2196,6 +2199,7 @@
 		D919F4F0ABDC99560217651F /* AssetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3000BAB133839EEBFD2AA99 /* AssetTests.swift */; };
 		D92756F1B01A97452937F21B /* DrawingRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BBC66947B2BBD59DAFEE696 /* DrawingRendererTests.swift */; };
 		D92B8BD08432EFC8490DADB2 /* MotionKeySources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CFB545C2425B893CA49736F /* MotionKeySources.swift */; };
+		D94FD92110A2C668E4E18C9C /* DistributedSpool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BDE243AFCF4FC4203EEF550 /* DistributedSpool.swift */; };
 		D9817ED3BED83F9E78A020AC /* BlendPoseReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90AAF210F08D7E2D0312ED1 /* BlendPoseReader.swift */; };
 		D985FB55CD65F51F45BA2C04 /* HollowCollisionToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 015A0182C08C06DC152AC248 /* HollowCollisionToolTests.swift */; };
 		D99E0B19370DD7A4C57A1DE7 /* PointTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E93B0E6CADB258E3E5549B /* PointTool.swift */; };
@@ -4241,6 +4245,7 @@
 		5BB54105CD9C002865C8F564 /* GeneratorGoldenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratorGoldenTests.swift; sourceTree = "<group>"; };
 		5BCA15570EAB43E547530C17 /* SmallSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmallSurfaceTests.swift; sourceTree = "<group>"; };
 		5BCB7227D5F6F87A07C5E421 /* RigSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigSnapshots.swift; sourceTree = "<group>"; };
+		5BDE243AFCF4FC4203EEF550 /* DistributedSpool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistributedSpool.swift; sourceTree = "<group>"; };
 		5BFD6420F46B65C9306625ED /* LightProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightProfile.swift; sourceTree = "<group>"; };
 		5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyCoreBootstrap.swift; sourceTree = "<group>"; };
 		5C074CA9FA9A3EA90FE182D1 /* KnifeOverlayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnifeOverlayTests.swift; sourceTree = "<group>"; };
@@ -4641,6 +4646,7 @@
 		826291AAF8E21BECD3D147A9 /* PartWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartWords.swift; sourceTree = "<group>"; };
 		8267BE2537CCB470F801A697 /* GameAssetFBXTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAssetFBXTests.swift; sourceTree = "<group>"; };
 		826A31079D46EA4DBD564027 /* CarriedRigStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarriedRigStorageTests.swift; sourceTree = "<group>"; };
+		826E7BD17E9785B2DE6F2AA0 /* DistributedSpoolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistributedSpoolTests.swift; sourceTree = "<group>"; };
 		827CBC14498336499055E9DD /* CurveEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveEditing.swift; sourceTree = "<group>"; };
 		82809A8CA5D6155AC7DD32BE /* SpeechCueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechCueTests.swift; sourceTree = "<group>"; };
 		828331E82E31458A34DBA2CE /* FireWithoutLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FireWithoutLightTests.swift; sourceTree = "<group>"; };
@@ -5203,6 +5209,7 @@
 		BC2A0A16E9FA1A2ADE60198C /* CompositeEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeEditorTests.swift; sourceTree = "<group>"; };
 		BC640D6E3F69AA65D6FF4644 /* ShapeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapeSettings.swift; sourceTree = "<group>"; };
 		BC903EE2276F204BBC1FA0E6 /* ViewportCacheBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportCacheBenchmarkTests.swift; sourceTree = "<group>"; };
+		BCAE8B2C8D1C4B2ABA6C42A5 /* DistributedStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistributedStudio.swift; sourceTree = "<group>"; };
 		BCB42AAADDB932EDDDBF8814 /* AcousticInstrumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcousticInstrumentGenerators.swift; sourceTree = "<group>"; };
 		BCBA61171B474E14F12DC339 /* SelectedEdgesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedEdgesSection.swift; sourceTree = "<group>"; };
 		BCD4F8AF80EFF14321E1F6EB /* RiggingSkinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingSkinningTests.swift; sourceTree = "<group>"; };
@@ -5548,6 +5555,7 @@
 		DDCB5D762E3D64941321E7A8 /* pg_selection.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_selection.cpp; sourceTree = "<group>"; };
 		DDE5AF7FFD477E88CAC66FF4 /* StrapEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrapEdit.swift; sourceTree = "<group>"; };
 		DDF3D37E96638848F55A1151 /* SubdivideFoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubdivideFoldTests.swift; sourceTree = "<group>"; };
+		DE15F5A0F8E3487FC84D0C67 /* DistributedPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistributedPanel.swift; sourceTree = "<group>"; };
 		DE2D4E07D1F29CA1FA1CE110 /* BoneDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneDisplay.swift; sourceTree = "<group>"; };
 		DE345C3AC442C9485A99FB71 /* MetalViewportRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalViewportRenderer.swift; sourceTree = "<group>"; };
 		DE417533A65D48E6581BB157 /* RenderJobRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderJobRunner.swift; sourceTree = "<group>"; };
@@ -6320,6 +6328,7 @@
 				13D5D618D8AEC53C26BC03CB /* CurveTool.swift */,
 				8D1D41E4644C17A2C9B9A59F /* DeletionSnapshots.swift */,
 				9A18F192717DB3EF5375C96D /* DeliveryPanel.swift */,
+				DE15F5A0F8E3487FC84D0C67 /* DistributedPanel.swift */,
 				47BBE27CFBB4B492A8D9D23E /* DocumentEditorState.swift */,
 				A2A1F4D35D71AC0994DE52AA /* DopeSheetPainter.swift */,
 				A898558EB5C5A16E5E486DF6 /* DrawingInput.swift */,
@@ -8635,6 +8644,7 @@
 				28E9EDFDB3C2D5587CDA26E3 /* DistributedDispatchTests.swift */,
 				C226524376E4F617529C6774 /* DistributedMetalTests.swift */,
 				CD3B1568DA918A656AD8D219 /* DistributedQueueTests.swift */,
+				826E7BD17E9785B2DE6F2AA0 /* DistributedSpoolTests.swift */,
 				BF7734C952EAC35CAE1A4F54 /* DrawingDeliveryTests.swift */,
 				1605F888AA011C0CFEF29D9F /* FinalGlowTests.swift */,
 				957E12435C55F502D67B1287 /* GameAssetProviderTests.swift */,
@@ -8866,6 +8876,8 @@
 				37BE78565B78E5A28618782F /* DistributedMetal.swift */,
 				7948955652F1DB4C5A67CE36 /* DistributedQueue.swift */,
 				585BEC063C92B3880B0ABFEA /* DistributedScene.swift */,
+				5BDE243AFCF4FC4203EEF550 /* DistributedSpool.swift */,
+				BCAE8B2C8D1C4B2ABA6C42A5 /* DistributedStudio.swift */,
 				00B534997382B27D86CF8A7C /* FrameRenderBackend.swift */,
 				406482F866B7990A02E38D16 /* GameAssetProviders.swift */,
 				179D50CCCF267593CF06A5C3 /* GamePackCatalog.swift */,
@@ -9316,6 +9328,7 @@
 			buildPhases = (
 				1B7219001D5DC2BC0ACEF581 /* Sources */,
 				B268CF648EA43D9EB4A4B07F /* Frameworks */,
+				E4F6020D19CB80036FD7D6DB /* Copy Distributed Transport */,
 			);
 			buildRules = (
 			);
@@ -9690,7 +9703,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nmkdir -p \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nworker=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-extension-worker\"\ncp -f \"${BUILT_PRODUCTS_DIR}/macpoly-extension-worker\" \"$worker\"\n# build-for-testing injects exceptions including read access to /.\n# The worker never hosts XCTest. Keep its exact shipping permissions\n# even inside a test host, before Xcode signs the outer app.\nif [ \"${CONFIGURATION}\" = Debug ] || [ \"${ENABLE_TESTABILITY:-NO}\" = YES ]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.ExtensionWorker --options runtime \\\n    --entitlements \"${SRCROOT}/Config/ExtensionWorker.entitlements\" \"$worker\"\nfi\ncd \"${SRCROOT}\"\npython3 -c 'from Scripts.build_identity import check_worker; from pathlib import Path; import sys; check_worker(Path(sys.argv[1]))' \"$worker\"\nif [ -f \"${BUILT_PRODUCTS_DIR}/macpoly\" ]; then\n  cp -f \"${BUILT_PRODUCTS_DIR}/macpoly\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\n  chmod +x \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\nfi\n# Local Debug builds pick up a prepared Veyra helper. Distribution\n# requires an explicit path, even when a local helper is available.\nveyra=\"${MACPOLY_VEYRA_HELPER:-}\"\nprepared=\"${SRCROOT}/.build/ReferenceFigure/Generate\"\nembedded=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-veyra\"\nif [ -z \"$veyra\" ] && [ \"${CONFIGURATION}\" = Debug ] && [ -f \"$prepared\" ] && [ -x \"$prepared\" ]; then\n  veyra=\"$prepared\"\nfi\nif [ -n \"$veyra\" ]; then\n  if [ ! -f \"$veyra\" ] || [ ! -x \"$veyra\" ]; then\n    echo \"error: MACPOLY_VEYRA_HELPER must point to an executable file: $veyra\" >&2\n    exit 1\n  fi\n  /usr/bin/install -m 755 \"$veyra\" \"$embedded\"\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.VeyraHelper --options runtime \"$embedded\"\nelse\n  rm -f \"$embedded\"\nfi\nif [ -d \"${SRCROOT}/Examples\" ]; then\n  \"${SRCROOT}/Scripts/app_examples.sh\" \"${SRCROOT}/Examples\" \\\n    \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples\" \"${DERIVED_FILE_DIR}/examples.sha256\"\nfi\n# Private portrait resources are separate from the public source tree.\nportraits=\"${SRCROOT}/LocalAssets/CharacterStudio\"\nif [ -d \"${SRCROOT}/LocalAssets/CharacterStudioDetail\" ]; then\n  portraits=\"${SRCROOT}/LocalAssets/CharacterStudioDetail\"\nfi\ngallery=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/CharacterStudio/Starters\"\nif [ -d \"$portraits\" ]; then\n  mkdir -p \"$gallery\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"$portraits/\" \"$gallery/\"\nelif [ -d \"$gallery\" ]; then\n  rm -rf \"$gallery\"\nfi\n# Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.\n# Ones that were taken out must not stay behind.\nlibraries=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries\"\nsources=()\nfor folder in \"${SRCROOT}/Libraries\" \"${SRCROOT}/.build/Libraries\"; do\n  if [ -d \"$folder\" ]; then sources+=(\"$folder/\"); fi\ndone\nif [ ${#sources[@]} -gt 0 ]; then\n  mkdir -p \"$libraries\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"${sources[@]}\" \"$libraries/\"\nelif [ -d \"$libraries\" ]; then\n  rm -rf \"$libraries\"\nfi\nscripting=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting\"\nrm -rf \"$scripting\"\nmkdir -p \"$scripting/Python/macpoly\"\ncp -f \"${SRCROOT}\"/Scripts/Python/macpoly/*.py \"$scripting/Python/macpoly/\"\ncp -Rf \"${SRCROOT}/Scripts/Go\" \"${SRCROOT}/Scripts/C\" \"${SRCROOT}/Scripts/Cpp\" \"${SRCROOT}/Scripts/TypeScript\" \"$scripting/\"\nmkdir -p \"$scripting/Rust\"\ncp -Rf \"${SRCROOT}/Scripts/Rust/Cargo.toml\" \"${SRCROOT}/Scripts/Rust/src\" \"$scripting/Rust/\"\ncp -f \"${SRCROOT}/Scripts/compile.sh\" \"$scripting/\"\nmkdir -p \"$scripting/Parity\"\ncp -f \"${SRCROOT}/Scripts/geometry_bridge.py\" \"$scripting/\"\ncp -f \"${SRCROOT}/Scripts/Parity/geometry_bridge_blender.py\" \"$scripting/Parity/\"\nif [ -d \"${SRCROOT}/docs\" ]; then\n  # The milestones are records of how the app was made, for the repository only.\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs\"\n  /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones \"${SRCROOT}/docs/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/\"\nfi\n# Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.\nstamp=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256\"\ncopied=$(for folder in Examples docs LocalAssets/CharacterStudio LocalAssets/CharacterStudioDetail Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Scripts/geometry_bridge.py Scripts/Parity/geometry_bridge_blender.py Libraries .build/Libraries; do\n  if [ -e \"$folder\" ]; then find \"$folder\" -type f -exec stat -f '%N %z %m' {} +; fi\ndone | sort | shasum -a 256)\nif [ \"$copied\" != \"$(cat \"$stamp\" 2>/dev/null || true)\" ]; then echo \"$copied\" > \"$stamp\"; fi\n";
+			shellScript = "set -euo pipefail\nmkdir -p \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nworker=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-extension-worker\"\ncp -f \"${BUILT_PRODUCTS_DIR}/macpoly-extension-worker\" \"$worker\"\n# build-for-testing injects exceptions including read access to /.\n# The worker never hosts XCTest. Keep its exact shipping permissions\n# even inside a test host, before Xcode signs the outer app.\nif [ \"${CONFIGURATION}\" = Debug ] || [ \"${ENABLE_TESTABILITY:-NO}\" = YES ]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.ExtensionWorker --options runtime \\\n    --entitlements \"${SRCROOT}/Config/ExtensionWorker.entitlements\" \"$worker\"\nfi\ncd \"${SRCROOT}\"\npython3 -c 'from Scripts.build_identity import check_worker; from pathlib import Path; import sys; check_worker(Path(sys.argv[1]))' \"$worker\"\nif [ -f \"${BUILT_PRODUCTS_DIR}/macpoly\" ]; then\n  cp -f \"${BUILT_PRODUCTS_DIR}/macpoly\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\n  chmod +x \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\nfi\n# Local Debug builds pick up a prepared Veyra helper. Distribution\n# requires an explicit path, even when a local helper is available.\nveyra=\"${MACPOLY_VEYRA_HELPER:-}\"\nprepared=\"${SRCROOT}/.build/ReferenceFigure/Generate\"\nembedded=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-veyra\"\nif [ -z \"$veyra\" ] && [ \"${CONFIGURATION}\" = Debug ] && [ -f \"$prepared\" ] && [ -x \"$prepared\" ]; then\n  veyra=\"$prepared\"\nfi\nif [ -n \"$veyra\" ]; then\n  if [ ! -f \"$veyra\" ] || [ ! -x \"$veyra\" ]; then\n    echo \"error: MACPOLY_VEYRA_HELPER must point to an executable file: $veyra\" >&2\n    exit 1\n  fi\n  /usr/bin/install -m 755 \"$veyra\" \"$embedded\"\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.VeyraHelper --options runtime \"$embedded\"\nelse\n  rm -f \"$embedded\"\nfi\nif [ -d \"${SRCROOT}/Examples\" ]; then\n  \"${SRCROOT}/Scripts/app_examples.sh\" \"${SRCROOT}/Examples\" \\\n    \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples\" \"${DERIVED_FILE_DIR}/examples.sha256\"\nfi\n# Private portrait resources are separate from the public source tree.\nportraits=\"${SRCROOT}/LocalAssets/CharacterStudio\"\nif [ -d \"${SRCROOT}/LocalAssets/CharacterStudioDetail\" ]; then\n  portraits=\"${SRCROOT}/LocalAssets/CharacterStudioDetail\"\nfi\ngallery=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/CharacterStudio/Starters\"\nif [ -d \"$portraits\" ]; then\n  mkdir -p \"$gallery\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"$portraits/\" \"$gallery/\"\nelif [ -d \"$gallery\" ]; then\n  rm -rf \"$gallery\"\nfi\n# Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.\n# Ones that were taken out must not stay behind.\nlibraries=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries\"\nsources=()\nfor folder in \"${SRCROOT}/Libraries\" \"${SRCROOT}/.build/Libraries\"; do\n  if [ -d \"$folder\" ]; then sources+=(\"$folder/\"); fi\ndone\nif [ ${#sources[@]} -gt 0 ]; then\n  mkdir -p \"$libraries\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"${sources[@]}\" \"$libraries/\"\nelif [ -d \"$libraries\" ]; then\n  rm -rf \"$libraries\"\nfi\nscripting=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting\"\nrm -rf \"$scripting\"\nmkdir -p \"$scripting/Python/macpoly\"\ncp -f \"${SRCROOT}/Scripts/Distributed/transfer.py\" \"$scripting/transfer.py\"\ncp -f \"${SRCROOT}\"/Scripts/Python/macpoly/*.py \"$scripting/Python/macpoly/\"\ncp -Rf \"${SRCROOT}/Scripts/Go\" \"${SRCROOT}/Scripts/C\" \"${SRCROOT}/Scripts/Cpp\" \"${SRCROOT}/Scripts/TypeScript\" \"$scripting/\"\nmkdir -p \"$scripting/Rust\"\ncp -Rf \"${SRCROOT}/Scripts/Rust/Cargo.toml\" \"${SRCROOT}/Scripts/Rust/src\" \"$scripting/Rust/\"\ncp -f \"${SRCROOT}/Scripts/compile.sh\" \"$scripting/\"\nmkdir -p \"$scripting/Parity\"\ncp -f \"${SRCROOT}/Scripts/geometry_bridge.py\" \"$scripting/\"\ncp -f \"${SRCROOT}/Scripts/Parity/geometry_bridge_blender.py\" \"$scripting/Parity/\"\nif [ -d \"${SRCROOT}/docs\" ]; then\n  # The milestones are records of how the app was made, for the repository only.\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs\"\n  /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones \"${SRCROOT}/docs/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/\"\nfi\n# Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.\nstamp=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256\"\ncopied=$(for folder in Examples docs LocalAssets/CharacterStudio LocalAssets/CharacterStudioDetail Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Scripts/geometry_bridge.py Scripts/Parity/geometry_bridge_blender.py Libraries .build/Libraries; do\n  if [ -e \"$folder\" ]; then find \"$folder\" -type f -exec stat -f '%N %z %m' {} +; fi\ndone | sort | shasum -a 256)\nif [ \"$copied\" != \"$(cat \"$stamp\" 2>/dev/null || true)\" ]; then echo \"$copied\" > \"$stamp\"; fi\n";
 		};
 		86D8276F2217FF8CD9FAD4D1 /* Copy Swift Objective-C Interface Header */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -9758,6 +9771,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+		E4F6020D19CB80036FD7D6DB /* Copy Distributed Transport */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/Distributed/transfer.py",
+			);
+			name = "Copy Distributed Transport";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/transfer.py",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cp -f \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 		EA0DEE03F4789969DDD44E9F /* Copy Swift Objective-C Interface Header */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -10639,6 +10672,7 @@
 				66D54BD7569E46B5A6D86C28 /* DistributedDispatchTests.swift in Sources */,
 				9581F7C9503FF5FD0541CC52 /* DistributedMetalTests.swift in Sources */,
 				059A213415D2F0D7F4D9CE29 /* DistributedQueueTests.swift in Sources */,
+				55F2258E2B6B667B68993FF4 /* DistributedSpoolTests.swift in Sources */,
 				DE7B6BF54E2A5FF34F423875 /* DrawingDeliveryTests.swift in Sources */,
 				D666AE4370836EF3170F01FC /* FinalGlowTests.swift in Sources */,
 				69296FF295AE89D74A7BC91F /* GameAssetProviderTests.swift in Sources */,
@@ -11287,6 +11321,8 @@
 				8033D25D3235B6E82679F3AC /* DistributedMetal.swift in Sources */,
 				1DF097E4E48993454DED31BA /* DistributedQueue.swift in Sources */,
 				98F1EE96AA8FB43BC79FB6A9 /* DistributedScene.swift in Sources */,
+				D94FD92110A2C668E4E18C9C /* DistributedSpool.swift in Sources */,
+				2B10B6FEF97FAE805BCEE087 /* DistributedStudio.swift in Sources */,
 				F6432BB904900240DA839E9A /* FrameRenderBackend.swift in Sources */,
 				B86D1F8F07A46AD791AEB29A /* GameAssetProviders.swift in Sources */,
 				F7F329B0BE4206B17B11A4A3 /* GamePackCatalog.swift in Sources */,
@@ -11686,6 +11722,7 @@
 				385FE62B5954EB847E5728D5 /* CurveTool.swift in Sources */,
 				F10003704467E185B0A35988 /* DeletionSnapshots.swift in Sources */,
 				9430E71A5F2A62C25AB1261E /* DeliveryPanel.swift in Sources */,
+				D6A5A36C492E6D3BF63B247C /* DistributedPanel.swift in Sources */,
 				3099895B6F6F4E55E5ECF6BD /* DocumentEditorState.swift in Sources */,
 				8E1EF5F871E2D41C804068F5 /* DopeSheetPainter.swift in Sources */,
 				2003D0D1B73FA9165F835D03 /* DrawingInput.swift in Sources */,

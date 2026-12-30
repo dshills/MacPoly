@@ -4,7 +4,7 @@
 
 A Mac artist can send a single expensive picture or an animation to paired computers, keep editing, see which frames are safe on disk and recover after a machine leaves. The editing Mac owns the scene and the finished files. A worker needs only a renderer and the evaluated data for its assignment.
 
-The first hardware proof uses an M4 Pro as coordinator and an M1 mini and M1 Pro as Metal workers. A Linux NVIDIA RTX worker using CUDA and OptiX is a design target from the first protocol fixture. Its renderer needs separate implementation and hardware qualification. All new entry points below are proposals.
+The first hardware proof uses an M4 Pro as coordinator and an M1 mini and M1 Pro as Metal workers. A Linux NVIDIA RTX worker using CUDA and OptiX is a design target from the first protocol fixture. Its renderer needs separate implementation and hardware qualification. The [pilot guide](../docs/DISTRIBUTED_RENDERING.md) describes implemented entry points. The remaining operations below are design targets.
 
 ## DR-01 · Artist workflow
 
