@@ -342,7 +342,7 @@ targets:
           # build-for-testing injects exceptions including read access to /.
           # The worker never hosts XCTest. Keep its exact shipping permissions
           # even inside a test host, before Xcode signs the outer app.
-          if [ "${CONFIGURATION}" = Debug ]; then
+          if [ "${CONFIGURATION}" = Debug ] || [ "${ENABLE_TESTABILITY:-NO}" = YES ]; then
             /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none \
               --identifier com.macpoly.ExtensionWorker --options runtime \
               --entitlements "${SRCROOT}/Config/ExtensionWorker.entitlements" "$worker"
