@@ -27,6 +27,13 @@ def difference(reference, actual, seen):
     peak = max(abs(reference[4*i+c] - actual[4*i+c]) for i in delta for c in range(4))
     result = dict(pixels=len(delta), maxChannel=peak, bounds=[min(x), min(y), max(x), max(y)],
                   recurringPixels=len(delta & seen))
+    # Keep sparse changes directly comparable across machines without transferring
+    # frames. Count every mismatch even when only the first 32 are shown.
+    result["examples"] = [
+        dict(x=i % SIZE[0], y=i // SIZE[0], rgbaDelta=[
+            actual[4*i+c] - reference[4*i+c] for c in range(4)
+        ]) for i in sorted(delta)[:32]
+    ]
     seen.update(delta)
     return result
 

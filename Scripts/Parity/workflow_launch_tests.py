@@ -28,11 +28,23 @@ class Launch(unittest.TestCase):
         seen = set()
         self.assertIsNone(difference(before, before, seen))
         self.assertEqual(difference(before, after, seen),
-                         dict(pixels=2, bounds=[1, 0, 1, 1], maxChannel=19, recurringPixels=0))
+                         dict(pixels=2, bounds=[1, 0, 1, 1], maxChannel=19, recurringPixels=0,
+                              examples=[dict(x=1, y=0, rgbaDelta=[19, 0, 0, 0]),
+                                        dict(x=1, y=1, rgbaDelta=[0, 0, 3, 0])]))
         after[4] = 0
         self.assertEqual(difference(before, after, seen)["recurringPixels"], 1)
         with self.assertRaises(ValueError):
             difference(before, after[:-4], seen)
+
+    def test_outlier_examples_do_not_truncate_counts_or_peak(self):
+        from workflow_mira_repeat import difference
+        original = bytes([0, 1, 2, 255]) * 33
+        changed = bytes([0, 0, 2, 255]) * 32 + bytes(4)
+        seen = set()
+        result = difference(original, changed, seen)
+        self.assertEqual((result["pixels"], result["maxChannel"], len(seen)), (33, 255, 33))
+        self.assertEqual(len(result["examples"]), 32)
+        self.assertEqual(result["examples"][-1], dict(x=31, y=0, rgbaDelta=[0, -1, 0, 0]))
 
     def test_fixed_hashing_is_opt_in(self):
         cmd = [sys.executable, "-B", "-c", "import os; print(os.getenv('SWIFT_DETERMINISTIC_HASHING', '-'))"]

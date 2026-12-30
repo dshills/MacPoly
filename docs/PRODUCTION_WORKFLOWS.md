@@ -2,6 +2,24 @@
 
 The first question is how long an artist waits between changing a shot and seeing the result. The second is whether the change survives saving, undo, export and restart. These are automated local measurements. Human task time, discovery, final-quality animation, actual display presentation and release qualification remain open.
 
+## First use of glass and Quick Render readiness
+
+The archive at `bf10067f8` adds the two glass pipelines requested by Lounge. A diagnostic run observed both reflections and lamp shadows, with no point colors, stage, soft sun, ripples, soft shadows or varied copies on glass. The other four projects did not request glass. Both the build helper and live renderer use [the same glass descriptor](../Sources/PolyMetal/SurfacePipeline.swift). Unarchived combinations still compile on demand. On the M4 Pro, the archive grew from 16,310,640 to 17,516,768 bytes. All 27 states reopened under strict lookup.
+
+The M4 Pro ran eight separate processes with fresh mesh and fragment entry point names. A test copy of the shared descriptor selected the renamed functions. The order was archive, control, control, archive, repeated twice. Starting after library load, the median for both glass pipelines together fell from **1,580 ms to 280 ms**. The measured interval includes opening the matching two-state archive and waiting for both concurrent pipeline requests. Archive generation and the subsequent strict lookup checks were untimed. This isolates cold glass preparation. It does not measure total app startup.
+
+At `ac035a7fc`, the [native Quick Render probe](../Scripts/Parity/workflow_preview.swift) checks ordinary offscreen readiness. Earlier probes checked the viewport, which also requires stage pipelines after the stage deferral change. All 60 captures from the 25-state comparison lacked a positive observation. Their draft and refinement clocks are still valid. The [analyzer](../Scripts/Parity/workflow_startup.py) separates legacy and offscreen runs and refuses mixed scopes.
+
+Two Debug pairs per project compared the 25-state and 27-state archives in both orders with warm system caches. All 20 drafts matched the first control draft for their project, and all 20 refinements matched independent replay anchors. The ordinary catalog was ready by panel open in all 20 runs. With a deliberate 1.5-second delay on Lounge, the catalog first appeared 1,353 ms after panel open and the draft arrived at 1,576 ms. Normal Lounge entry-to-draft times were 477 and 506 ms with the prior archive, 479 and 480 ms with the new one. These runs do not establish a warm speedup.
+
+## Mira draw grouping control
+
+The M4 Pro Debug CLI `5c5547d981bd` reproduced all 32 frame-40 raster images in 16 alternating pairs with normal and deterministic Swift hashing. The mini used its own retained instrumented build from `3c862665e` with deterministic hashing. Of 32 launches, both depth buffers matched every time, first-draw HDR matched 31 times, and pre-ink color and decoded PNG matched 30 times. The two PNG outliers differed at one and six pixels, each by at most one code value. This is separate evidence from different executable versions.
+
+A disposable M4 diagnostic changed only the submission of the 36,168-index skin draw in the fixed wrist shot. It used four repetitions per mode and the same evaluated packet, shader and reference. Stock, copying the index buffer, and prefixing two, four or eight degenerate triangles each matched all four times. A single degenerate prefix changed the same three pixels every time. Splitting after triangle 8,192 changed the same two pixels every time. At (264, 101), blue decreased by one, matching mini launch 17. The split also increased blue at (292, 101), which did not change on the mini. This demonstrates sensitivity to grouping. It does not identify what triggered the stock outliers.
+
+No geometry, shading, reference image or tolerance changed. [The repeat probe](../Scripts/Parity/workflow_mira_repeat.py) reports the first 32 changed pixels in row order with signed RGBA differences (actual minus reference). Bounds, peak, recurrence and pass or fail use all changed pixels. Every output image is retained.
+
 ## Surface pipeline archives
 
 Release packaging at `e4776854d` adds a read-only Metal binary archive alongside the compiled raster library. The [generator](../Scripts/compile_pipelines.swift) shares [the function constants and render descriptors](../Sources/PolyMetal/SurfacePipeline.swift) with live rendering. It reopens the serialized file and asks Metal to reject any pipeline that would require compilation. The 25 states cover ordinary and stage lighting, lamps, two ink variants and three reflection variants. No shader source or material setting changed.
