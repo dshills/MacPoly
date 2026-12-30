@@ -58,7 +58,7 @@ The first demonstration is a short animation delivered from two M1 Macs while th
 
 ### Phase 5 · Add a Linux RTX worker · DR-03, DR-05, DR-07
 
-The [implemented pilot](../docs/DISTRIBUTED_RENDERING.md) shares a Python TLS transport between the Metal and C++ workers. [Hardware evidence](../docs/DISTRIBUTED_PROOF.md) scopes support to the measured cases. Low-sample UHD dispatch remains blocked on RTX.
+The [implemented pilot](../docs/DISTRIBUTED_RENDERING.md) shares a Python TLS transport between the Metal and C++ workers. [Hardware evidence](../docs/DISTRIBUTED_PROOF.md) scopes support to the measured cases. At UHD size the coordinator requires four or more samples on revision 2 RTX workers and 64 or more on legacy RTX workers. The four- and 64-sample cases have separate hardware evidence.
 
 1. Extend the C++ executable with the same authenticated protocol, limits and replay mode. Pin the compiler, CUDA toolkit, OptiX headers, driver and GPU model used for qualification. Build a capability probe and small startup render. An unsupported runtime must disable the adapter with a useful reason.
 2. Implement mesh upload and instancing, OptiX traversal, camera generation, hit and miss programs, texture and light evaluation, shading, sampling and linear accumulation. First return diagnostic hit IDs, barycentrics and normals. Compare them with phase 0 before enabling beauty output. Track peak VRAM and release resources after cancellation.

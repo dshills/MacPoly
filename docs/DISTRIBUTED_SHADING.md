@@ -18,6 +18,30 @@ Two details matter when porting the default material. Its matte appearance inclu
 
 [GPUResourceCache.mapArray](../Sources/PolyMetal/GPUResourceCache.swift) resizes base maps to the largest width and height of their array before sampling. A non-Apple worker should consume the same resolved bytes or refuse mixed image sizes until a matching resampler is tested. Start cross-device tests with equal-size maps. The surface-1 Metal adapter rejects more than 16 point lights and nonzero dome rotation. Above 16 lights, [LightShapes](../Sources/PolyMetal/LightShapes.swift) groups them and uses object identifiers to break position ties. That case needs separate ordering and sampling evidence before cross-device qualification.
 
+## CUDA tracer revision 2
+
+An M4 Pro texture ramp measured all 256 sRGB codes on the grid
+`round(linear × 4095) / 4095`. [Trace.cu](../Workers/Portable/Trace.cu)
+uses this grid for each decoded color texel **before** bilinear filtering.
+A difference of one grid step can change the probability of choosing GGX
+and send an entire indirect path in a different direction. Linear material
+factors, alpha and film storage retain their existing precision.
+
+The CUDA camera uses reciprocal multiplication for raster and projection
+scaling and rounds the reciprocal length once. A sample on the boundary
+between opaque triangles can select different primitives across devices.
+For a primary hit, test the four corners at ±2 × Float32 epsilon on each
+normalized device coordinate axis (under 0.0005 pixel per axis at UHD).
+Give the original path half the weight. Each corner contributes one eighth,
+reusing the original for a miss or the same primitive. Shade a competing
+primitive using the same path random draws. Center coverage determines alpha
+and primary misses remain unchanged. This costs four extra visibility queries
+per primary hit, plus additional shading at ambiguous boundaries.
+
+The revision travels alongside `surface-1` in the worker advertisement and
+transfer receipt. The coordinator includes it in the delivery profile so
+a resumed job cannot silently mix revisions. The scene format is unchanged.
+
 ## Sampler vectors
 
 Run the standalone [CPU checks](../Scripts/Distributed/SamplerVectors.swift) from the repository root.

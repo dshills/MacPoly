@@ -8,7 +8,7 @@ Use a trusted LAN to move whole source shots to Metal Macs and Linux CUDA/OptiX 
 
 1. Build the MacPoly and MacPolyCLI targets. The coordinator looks for Python 3 with TLS 1.3 at `/opt/homebrew/bin/python3` or `/usr/local/bin/python3`. Keep `transfer.py` beside a standalone CLI. The app bundles its own copy.
 2. On each worker follow the [Metal or Linux RTX worker instructions](../Workers/Metal/README.md). Use the CLI SHA-256 as the build identifier. Exchange public certificates only. Keep both private keys on their original machines. Check both fingerprints with the owners.
-3. On the coordinator create a private `pair.json` for each worker. Enter the ID, build and port shown by that worker. The three file paths are absolute paths **on the coordinator**. The peer path names the worker's public certificate. Use `"backend":"cudaOptix"` for Linux. Omitting the backend selects Metal. Linux requires a [portable CUDA build](../Workers/Portable/README.md) that passes its startup render. Use at most 16 point lights and equal dimensions for mapped textures on RTX. For UHD or larger (at least 8,294,400 pixels), select 64 samples or more for RTX. The four-sample UHD comparison failed the regional gate. The coordinator refuses lower counts before sending assets. It preserves the requested sample count on Metal.
+3. On the coordinator create a private `pair.json` for each worker. Enter the ID, build and port shown by that worker. The three file paths are absolute paths **on the coordinator**. The peer path names the worker's public certificate. Use `"backend":"cudaOptix"` for Linux. Omitting the backend selects Metal. Linux requires a [portable CUDA build](../Workers/Portable/README.md) that passes its startup render. Use at most 16 point lights and equal dimensions for mapped textures on RTX. For UHD or larger (at least 8,294,400 pixels), select at least **four samples** on an RTX worker reporting `tracerRevision: 2`. Use the matching worker adapter, renderer and coordinator. Pair the new executable by its SHA-256 and review the job again. Older RTX workers without the revision still require 64 samples. The coordinator rejects lower counts before sending assets and leaves Metal sampling unchanged. See the [measured cases](DISTRIBUTED_PROOF.md) for coverage and cost.
 
 ```json
 {
@@ -76,7 +76,7 @@ Scripts/Distributed/check-studio.sh .build/DistributedDD/Build/Products/Debug
 Scripts/Distributed/check-contract.sh
 ```
 
-Append `--rtx /absolute/path/to/pair.json` to the studio check to run on a paired Linux test worker. Add `--mixed` to split separate shots with the temporary Metal worker. Both options send the generated synthetic scene to the selected worker.
+Append `--rtx /absolute/path/to/pair.json` to the studio check to run on a paired Linux test worker. Add `--mixed` to split separate shots with the temporary Metal worker. For a single revision 2 RTX worker, add `--uhd` to test four-sample 3840 × 2160 delivery and three-sample refusal. These checks send the generated synthetic scene to the selected worker. The UHD check renders four frames through each entry point and requires several GiB of scratch space.
 
 For a hardware run use [ProofScene.swift](../Scripts/Distributed/ProofScene.swift) with its default 24 frames per shot. The explicit operator CLI accepts the following command sequence. Inspect the review before copying its ID. For interrupted runs use `resume` with the same arguments.
 

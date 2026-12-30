@@ -96,7 +96,12 @@ No scene can supply executable code. The adapter supports up to sixteen standard
 point lights and requires equal dimensions for all texture images.
 
 Run `python3 Workers/Portable/test_gpu.py "$bin"` on a free GPU for the
-camera-translation, missing-device, parent lifetime and memory checks. The
+camera-translation, sRGB lookup, shared-edge, missing-device, parent lifetime
+and memory checks. The sRGB test exercises all 256 input codes and bilinear
+interpolation. The edge test checks a shared boundary and unmixed interiors.
+The revision 2 self-test reports `tracerRevision` alongside the profile. Pair
+the matching worker adapter and binary with an updated coordinator to use
+four samples at UHD. Legacy advertisements retain the 64-sample minimum. The
 translation test moves the complete scene by 100 million units along each axis
 and requires byte-identical output. An unavailable GPU or failed startup
 comparison prevents the [network worker](../Metal/README.md) from listening.

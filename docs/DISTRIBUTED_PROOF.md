@@ -44,7 +44,7 @@ Both modules resolved to that directory with `modinfo -n`. `nvidia-smi` reported
 
 This is specific to the active kernel and NVIDIA package version. Before upgrading either, provision matching Ubuntu modules or DKMS for the target kernel. When switching to distribution modules for this kernel, drain workloads first, remove only the two locally built modules from the directory above and run depmod. Verify the selected module version and path before loading it. Other kernels, display modules and boot configuration were left alone.
 
-## Linux RTX pilot after repair
+## Initial Linux RTX pilot after repair
 
 The Linux x86-64 Release build used GCC 13.3.0, CUDA Toolkit 12.8.1 (nvcc 12.8.93), OptiX 8.1.0 headers at `50021ea0af6d41609a97777ceebbdf1e1d34efe7`, CMake 3.31.6 and the repaired 580.126.09 driver. The renderer from `4d2959f1` had SHA-256 `2220602c0b98599bcdca4afd78d2df24cc7b9cf94dfb08fb459cad8ceb2661fa`. It ran on one GeForce RTX 5070 Ti. The Debug M4 Pro coordinator used a pinned TLS 1.3 connection. All timing observations are single runs.
 
@@ -55,7 +55,7 @@ The Linux x86-64 Release build used GCC 13.3.0, CUDA Toolkit 12.8.1 (nvcc 12.8.9
 | LAN delivery | Same source hash, 48 matching scene digests, 26,504 uploaded asset bytes and 176,947,200 returned film bytes. Both ProRes 422 movies decoded to 24 frames at 24 fps. The run took 38.27 s with finishing, excluding the initial check. |
 | Cross-device sequence | 96 films and 100 finished artifacts checked against receipts. No byte-identical frames across backends. Worst relative RGB RMS 0.03167% for frame 26 and 0.15935% across 2,880 blocks. Alpha exact. Peak absolute channel difference 0.05313 in red at (224, 220) on frame 26. |
 | Motion | All 47 decoded PNG transitions passed. Worst residual RMS 0.000480 at the 35 → 36 cut, below 1/255. No same-shot device alternation tested. |
-| 3840 × 2160, four samples | **Failed** against M1 Pro. Camera-relative transforms reduced frame RMS from 0.08886% to 0.07045%. Five of 2,040 regions still exceeded 1%, worst 1.3651%. Peak red error 0.3115 at (922, 316). Alpha exact. Keep the low-sample case for diagnosis. |
+| 3840 × 2160, four samples | **Failed** against M1 Pro. Camera-relative transforms reduced frame RMS from 0.08886% to 0.07045%. Five of 2,040 regions still exceeded 1%, worst 1.3651%. Peak red error 0.3115 at (922, 316). Alpha exact. See the revision 2 results below. |
 | 3840 × 2160, 64 samples | Passed against M4 Pro at 0.02096% frame RMS, 0.24422% worst region, exact alpha. The RTX transfer returned 132,710,400 bytes. Preparation took 0.19 s, render and polling 1.04 s and return 2.77 s. |
 | Interruption | Stopped the test listener during live GPU replay of frame 2. The coordinator exhausted retries with no publication. Two original receipts survived unchanged. Explicit resume completed the other eight frames. All ten films matched uninterrupted RTX output byte for byte. |
 | Capacity | A 1 MiB explicit buffer budget allowed startup and refused a 640 × 360 frame before allocation. One attempt, no publication. After restoring capacity the same paired worker completed attempt 2 in epoch 2. Driver OOM was not forced. |
@@ -74,9 +74,40 @@ We repeated the four-sample UHD still at each bounce limit on M4 Pro and the RTX
 
 With the original M1 Pro control, three of the five failed regions peaked on dark blue chart texels, one on the wall and one on the track. The largest single-pixel error at (922, 316) landed on a red chart texel. On the M4 Pro comparison, the same red-channel difference of 0.3115 appeared at bounce two and persisted through bounce four. Comparing the M1 Pro and M4 Pro at four samples and four bounces also failed two regions (worst 1.08686%). This localizes the onset without identifying a single root cause. The 64-sample RTX standalone and LAN films were byte-identical. Peak explicit device allocations were 133,282,280 bytes for that still, excluding driver and pipeline overhead.
 
+## RTX revision 2
+
+The corrected [CUDA tracer](DISTRIBUTED_SHADING.md) from `4d939e6f2` used the same RTX 5070 Ti and driver. The Linux executable SHA-256 was `7d1bb5c285b8e9671e3d59083b985f13f454bb6d7d8fa736405a764d0916567a`. Coordinator and worker changes in `2eb915048` pin tracer revision 2 for delivery. The cross-device limits remain 0.5% frame RMS and 1% regional RMS with the existing near-black and alpha checks.
+
+### Matched UHD films
+
+All rows use the same 3840 × 2160 still, four bounces, unprocessed linear Float32 RGBA and 2,040 regions, including partial edge regions. Alpha matched exactly. These results test the stated sample counts and fixture only.
+
+| Metal reference | Samples | Frame RGB RMS | Worst regional RGB RMS | Failed regions | Peak absolute channel difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M1 Pro | 4 | 0.04776% | 0.87354% | 0 | 0.26076 |
+| M4 Pro | 4 | 0.04288% | 0.64667% | 0 | 0.23670 |
+| M4 Pro | 64 | 0.01155% | 0.21617% | 0 | 0.04219 |
+
+Both LAN films matched their respective direct RTX replays byte for byte. Each returned 132,710,400 bytes.
+
+| Samples | Prepare | Render and poll | Return | Film SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 4 | 0.26 s | 0.47 s | 3.20 s | `e0d7bb1d5ecb519bc75992b79855928d91657ca9c823f4899800c1a87b6f6b91` |
+| 64 | 0.27 s | 1.27 s | 2.63 s | `4aedbb2c5c5b0332a5d1179fef878197df602955500b9a9fb0bc47c4901cfa0e` |
+
+The SwiftUI panel, native service, MCP stdio and generated Python script published identical PNGs for two shots of two frames each at four samples and UHD. The service, MCP and script rejected three samples before delivery. The run also checked permission and stale review refusals, pause, cancellation, resume, receipts, revocation and unchanged source packages. The panel used a fixed test file choice.
+
+The 12-bit linear texture grid removed three dark-blue failures against the M1 Pro. Matching camera arithmetic and accounting for competing opaque primitives inside the Float32 rounding footprint cleared the remaining regions. The two Metal controls themselves disagreed at the regional threshold. Single pixels still differ, especially near edges. The new GPU tests cover the full sRGB ramp, interpolation, a shared edge and unambiguous surfaces.
+
+### Cost and motion
+
+On the RTX host, each executable ran once to warm up, then four measured times per input in alternating order with the CUDA driver initialized. Each build repeated its own film hash. Median standalone wall time including process startup and film write increased from 0.321 to 0.345 s at four samples and from 0.844 to 1.157 s at 64 samples. The extra primary-ray queries cost more at high sample counts. These measurements exclude network transfer, coordinator resolve and movie encoding.
+
+The repeated 640 × 360 sequence matched all 48 M1 scene digests. The checker verified 96 films and 100 published files. Frame 26 had the largest frame and regional RMS (0.02005% and 0.10343% across 2,880 regions). Alpha matched exactly. All 47 transitions passed with worst residual RMS 0.0002012 at 35 → 36. Both RTX ProRes movies decoded to 24 frames at 24 fps.
+
 ### Reproduction and limits
 
-Run the [hardware tests](../Workers/Portable/README.md) and [studio checks](DISTRIBUTED_RENDERING.md). Compare sealed proof directories with `python3 Scripts/Distributed/check-sequence.py "$M1" "$RTX" --report metrics.json`. Use `python3 Scripts/Distributed/compare.py reference.rgba candidate.rgba 3840 2160 --gate cross` for a matched UHD pair. A direct replay can still diagnose the failing four-sample input. Normal dispatch requires 64 samples or more on RTX from 8,294,400 pixels upward. This conservative cutoff uses the tested higher setting. Intermediate sample counts remain unqualified.
+Run the [hardware tests](../Workers/Portable/README.md) and [studio checks](DISTRIBUTED_RENDERING.md). Compare sealed proof directories with `python3 Scripts/Distributed/check-sequence.py "$M1" "$RTX" --report metrics.json`. Use `python3 Scripts/Distributed/compare.py reference.rgba candidate.rgba 3840 2160 --gate cross` for a matched UHD pair. For beauty, invoke `macpoly-portable distributed replay SCENE OUTPUT.rgba`. The two-argument form produces an albedo diagnostic. At 8,294,400 pixels or more, dispatch requires at least four samples for revision 2 and 64 for legacy workers.
 
 The M1 Pro separately rendered the 64-sample UHD input in 63.828 s. Its reported film digest was `aabddd3f5534604c36ab9d685b46aa30be81bc3179dd6814e9ad8d7a4c76466b`. The return transfer was blocked by automatic approval review. This run has no verified numerical comparison.
 
