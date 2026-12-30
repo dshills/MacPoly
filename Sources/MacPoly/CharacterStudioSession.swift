@@ -6002,7 +6002,7 @@ private actor CharacterStudioPreview {
     var irisLocked = false
 
     func tintIris(_ rgb: SIMD3<Double>) {
-        guard supportsPhotos, !comparing, !irisLocked, appearance.irisColor != nil,
+        guard usesIonaControls, !comparing, !irisLocked, appearance.irisColor != nil,
               appearance.irisColor != rgb, (0..<3).allSatisfy({ (0...1).contains(rgb[$0]) }) else { return }
         appearance.irisColor = rgb
         refined = false
@@ -6010,7 +6010,7 @@ private actor CharacterStudioPreview {
     }
 
     func adjust(_ attribute: Attribute, to value: Double) {
-        guard supportsPhotos, !comparing, attributes.contains(attribute), !protectedAttributes.contains(attribute),
+        guard usesIonaControls, !comparing, attributes.contains(attribute), !protectedAttributes.contains(attribute),
               StudioPortraitAppearance.range.contains(value), appearance[keyPath: attribute.path] != value else { return }
         appearance[keyPath: attribute.path] = value
         refined = false
@@ -6023,17 +6023,24 @@ private actor CharacterStudioPreview {
     private var staged: [ShapeKey]?
     private var fitRevision = 0
     private(set) var pendingPhotos = false
-    var supportsPhotos: Bool { depth != nil }
+    let isStudy: Bool
+    let photoConflict: String?
+    var usesIonaControls: Bool { depth != nil }
+    var supportsPhotos: Bool { isStudy || usesIonaControls }
+    var canChoosePhoto: Bool {
+        supportsPhotos && photoConflict == nil && !stale && !attachingBody &&
+            !loading && !comparing && numberIndex == nil
+    }
     var photoIndices: Range<Int> { baseCount..<keys.count }
     let baseCount: Int
     var canFit: Bool {
-        supportsPhotos && !stale && !loading && !comparing && frontPhoto != nil && sidePhoto != nil
+        canChoosePhoto && frontPhoto != nil && sidePhoto != nil
             && locked.isDisjoint(with: photoIndices)
     }
 
     // The same URL boundary is used by the file chooser and the offscreen check.
     func choosePhoto(side: Bool) {
-        guard !loading && !comparing else { return }
+        guard canChoosePhoto else { return }
         let panel = NSOpenPanel()
         panel.message = side ? "Choose a full profile, facing left or right." : "Choose a straight-on face photo."
         panel.allowedContentTypes = [.jpeg, .png, .heic, .tiff]
@@ -6043,7 +6050,10 @@ private actor CharacterStudioPreview {
     }
 
     func loadPhoto(_ url: URL, side: Bool) async {
-        guard !loading && !stale && !comparing else { return }
+        guard canChoosePhoto else { return }
+        // A rejected replacement must never leave the previous file live for a refit.
+        if side { sidePhoto = nil } else { frontPhoto = nil }
+        pendingPhotos = true
         loading = true
         photoError = nil
         defer { loading = false }
@@ -6058,8 +6068,8 @@ private actor CharacterStudioPreview {
                 }
                 return try StudioPhotoFit.read(Data(contentsOf: url, options: [.mappedIfSafe]))
             }.value
+            guard !stale else { return }
             if side { sidePhoto = photo } else { frontPhoto = photo }
-            pendingPhotos = true
         } catch { photoError = error.localizedDescription }
     }
 
@@ -6117,8 +6127,18 @@ private actor CharacterStudioPreview {
         let study = !StudioPortraitFoundation.studyControls(in: body.shapeKeys).isEmpty
         let shapes = study ? StudioPortraitFoundation.studyControls(in: body.shapeKeys)
                            : StudioPortraitFoundation.controls(in: body.shapeKeys)
-        let photoKeys: [ShapeKey] = study ? [] : StudioPhotoFit.ids(id).compactMap { key in body.shapeKeys.first { $0.id == key } }
-        let ids = Set((shapes + photoKeys).map(\.id))
+        isStudy = study
+        // An artist key with a reserved name must not get sliders or prevent
+        // an otherwise independent sculpt, material or body edit.
+        let photoKeys: [ShapeKey]
+        do {
+            photoKeys = try StudioPhotoFit.validatedKeys(in: scene, person: id)
+            photoConflict = nil
+        } catch {
+            photoKeys = []
+            photoConflict = error.localizedDescription
+        }
+        let ids = Set(shapes.map(\.id))
         let animated = scene.clips.values.contains { clip in
             clip.tracks.contains { track in
                 if case let .shapeKeyWeight(owner, key) = track.target { return owner == id && ids.contains(key) }
@@ -6128,7 +6148,7 @@ private actor CharacterStudioPreview {
         let animatedProperties = (scene.propertyAnimation?.curves.map(\.target) ?? []) +
             (scene.propertyAnimation?.drivers.map(\.target) ?? [])
         guard !animated, !body.shapeKeys.contains(where: \.isSolo),
-              (shapes + photoKeys).allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
+              shapes.allSatisfy({ !$0.isMuted && (study || $0.range == 0...1) }),
               !body.faceControls.contains(where: { pad in pad.links.contains { ids.contains($0.shapeKeyID) } }),
               !animatedProperties.contains(where: { path in
                   path.owner == id.rawValue && path.channel == .shapeWeight &&
@@ -6193,7 +6213,7 @@ private actor CharacterStudioPreview {
                                     weight: depth.millimeters))
         }
         baseCount = controls.count
-        if depth != nil && photoKeys.map(\.name) == StudioPhotoFit.names {
+        if (study || depth != nil) && !photoKeys.isEmpty {
             controls += photoKeys.map { Control(id: $0.id, name: $0.name, range: $0.range, weight: $0.weight) }
             page = .photos
         }
@@ -6256,7 +6276,7 @@ private actor CharacterStudioPreview {
     }
 
     func set(_ index: Int, _ value: Double) {
-        guard !comparing, values.indices.contains(index), !locked.contains(index),
+        guard !comparing, !stale, !loading, values.indices.contains(index), !locked.contains(index),
               keys[index].range.contains(value), values[index] != value else { return }
         refined = false
         problem = nil
