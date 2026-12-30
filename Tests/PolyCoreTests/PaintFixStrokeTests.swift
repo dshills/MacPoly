@@ -214,12 +214,16 @@ final class PaintFixStrokeTests: XCTestCase {
         let bands = PolyCore.ImageResource(name: "Bands", format: .png, width: 1, height: 2, encodedBytes: png)
         var board = try Board(Self.square(0.1...0.45, 0...1) + Self.square(0.55...0.9, 0...1), size: 512, image: bands)
         let tip = PaintPicture(name: "Full", width: 1, height: 1, rgba: [255, 255, 255, 255])!
-        func band(_ row: Int) throws -> [UInt8] {
+        // Decode the reference separately. The clone stroke must still prepare its own base.
+        let reference = PaintCompositor(images: board.images)
+        try reference.prepare(board.stack, map: .color)
+        func band(_ row: Int) -> [UInt8] {
             let place = PaintPlace(tile: 1001, x: 2, y: row)
-            return try Board.rgba(board.compositor.pixels(board.stack, map: .color, place: place), at: 0)
+            return Board.rgba(reference.pixels(board.stack, map: .color, place: place), at: 0)
         }
-        let above = try band(3), below = try band(0)
-        XCTAssertEqual(Set([above, below]), Set([[255, 0, 0, 255], [0, 255, 0, 255]]))
+        let above = band(3), below = band(0)
+        XCTAssertEqual(above, [255, 0, 0, 255])
+        XCTAssertEqual(below, [0, 255, 0, 255])
         try board.stroke([PaintFixture.at(0.5, 0)], from: try board.hit(0.5, 0)) { $0.tool = .clone; $0.mirrors = true; $0.tip = tip }
         for x in [0.5, -0.5] {
             XCTAssertEqual(try board.paint(x, 0.1), above, "\(x)")
