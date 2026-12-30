@@ -257,7 +257,9 @@ public struct SequenceTimeline: Codable, Hashable, Sendable {
 
     /// Keep an exported edit reopenable beside the movie after moving the
     /// edit JSON away from its original media root.
-    public func rebased(from base: URL, to destination: URL) throws -> Self {
+    /// An untitled edit has no stable destination yet. Resolve its media
+    /// now, before a first save can change the working directory.
+    public func rebased(from base: URL, to destination: URL?) throws -> Self {
         try validate()
         var copy = self
         for (i, asset) in assets.enumerated() {

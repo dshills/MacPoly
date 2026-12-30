@@ -167,7 +167,7 @@ public struct SequenceSheet: View {
                 }
                 Button("Apply to document") {
                     perform {
-                        let stored = try editorState.mediaDirectory?().map { try edit.rebased(from: root, to: $0) } ?? edit
+                        let stored = try edit.rebased(from: root, to: editorState.mediaDirectory?())
                         try stored.validate()
                         if editorState.commit(.setSequenceTimeline(stored)) { dismiss() }
                     }

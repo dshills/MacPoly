@@ -90,6 +90,28 @@ extension LibraryArchiveTests {
         }
     }
 
+    func testUntitledSequenceKeepsImportedMediaOnFirstSave() throws {
+        let root = try temp()
+        let source = root.appending(path: "Source", directoryHint: .isDirectory)
+        let shot = root.appending(path: "Shot", directoryHint: .isDirectory)
+        for directory in [source, shot] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let asset = SequenceAsset("take.wav", kind: .sound)
+        let strip = SequenceStrip("Dialogue", source: .asset(asset.id), start: 0, duration: 3)
+        let imported = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(30),
+            root: SequenceEdit(name: "Cut", duration: 3, strips: [strip]), assets: [asset])
+        // The sheet previews relative to its working directory before Apply.
+        let preview = try imported.rebased(from: source, to: root)
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.sequenceTimeline = try preview.rebased(from: root, to: nil)
+        let target = shot.appending(path: "First.macpoly")
+        _ = try PackageWriter().write(snapshot: scene, to: target)
+        let reopened = try PackageReader().read(at: target).snapshot
+        let media = try XCTUnwrap(reopened.sequenceTimeline?.assets.first)
+        XCTAssertEqual(try media.url(root: shot).path, source.appending(path: "take.wav").path)
+    }
+
     func testMovedShotRetainsLibrariesAndSequenceMediaAcrossSaveCopyUndoAndPreview() async throws {
         let root = try temp()
         let versions = root.appending(path: "Versions", directoryHint: .isDirectory)
