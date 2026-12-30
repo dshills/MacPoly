@@ -852,7 +852,7 @@ public enum RenderJobRunner {
                         let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
                         onProgress?(cancelled)
                         return cancelled
-                    case .gpuRenderFailure, .noMetalDevice:
+                    case .gpuRenderFailure, .noMetalDevice, .ioError:
                         jobError = existing
                     default:
                         jobError = .gpuRenderFailure(frame: frame, message: existing.localizedDescription)
@@ -862,12 +862,21 @@ public enum RenderJobRunner {
                 }
 
                 let msg = jobError.localizedDescription
+                let code: String
+                let action: String
+                if case .ioError = jobError {
+                    code = "RENDER_IO_FAILURE"
+                    action = "Verify disk space and folder permissions, then retry."
+                } else {
+                    code = "RENDER_GPU_FAILURE"
+                    action = "Inspect scene resources and retry rendering from frame \(frame)."
+                }
                 diagnostics.append(DiagnosticItem(
-                    code: "RENDER_GPU_FAILURE",
+                    code: code,
                     severity: .error,
                     message: msg,
                     targetEntity: "frame:\(frame)",
-                    suggestedAction: "Inspect scene resources and retry rendering from frame \(frame)."
+                    suggestedAction: action
                 ))
                 manifestFrames[frame] = RenderManifestFrame(
                     frame: frame,

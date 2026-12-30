@@ -1775,6 +1775,52 @@ extension PolyJobsTests {
 }
 
 extension PolyJobsTests {
+    func testRequestedLayersRequireRenderPasses() throws {
+        let folder = try makeTempDirectory().appendingPathComponent("Picture-Layers", isDirectory: true)
+        let output = PathTraceOutput(width: 1, height: 1, samplesRendered: 1, pngData: Data(),
+                                     rgba8SRGBBytes: [], aovs: nil, renderTimeMilliseconds: 0,
+                                     usedHardwareRayTracing: false)
+        XCTAssertThrowsError(try PathTracedFrameRenderBackend.layerWriter(to: folder)(output)) { error in
+            guard case RenderJobError.ioError(let reason) = error else { return XCTFail("Unexpected error \(error)") }
+            XCTAssertTrue(reason.contains(folder.lastPathComponent))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testBlockedLayerFolderFailsStillAsIOAndAllowsRetry() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else {
+            throw XCTSkip("Hardware path tracing unavailable")
+        }
+        let dir = try makeTempDirectory()
+        let file = dir.appendingPathComponent("Picture.png")
+        let blocker = dir.appendingPathComponent("Picture-Layers")
+        let folder = dir.appendingPathComponent("Picture-Layers", isDirectory: true)
+        let original = Data("existing file".utf8)
+        try original.write(to: blocker)
+        let backend = try PathTracedFrameRenderBackend(
+            settings: .init(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true),
+            onOutput: PathTracedFrameRenderBackend.layerWriter(to: folder))
+        let request = RenderJobRequest(snapshot: makeWindmillFixture(width: 64, height: 64).snapshot,
+                                       target: .singleFrame(frame: 0, outputURL: file),
+                                       rendererBuild: backend.rendererBuild)
+        let failed = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+            preflight: try RenderJobRunner.preflight(request: request), backend: backend)
+        guard case .failed(let reason) = failed.state else { return XCTFail("Expected a layer failure") }
+        XCTAssertTrue(reason.contains(folder.lastPathComponent), reason)
+        XCTAssertEqual(failed.diagnostics.last?.code, "RENDER_IO_FAILURE")
+        XCTAssertTrue(failed.writtenFiles.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(try Data(contentsOf: blocker), original)
+
+        try FileManager.default.removeItem(at: blocker)
+        let retry = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+            preflight: try RenderJobRunner.preflight(request: request), backend: backend)
+        XCTAssertEqual(retry.writtenFiles, [file])
+        for name in ["albedo.png", "normal.png", "depth.png", "beauty-linear.tiff"] {
+            XCTAssertFalse(try Data(contentsOf: folder.appendingPathComponent(name)).isEmpty)
+        }
+    }
+
     func testQ10CancelBetweenPathTraceBatchesAndReuseDevice() throws {
         guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else {
             throw XCTSkip("Hardware path tracing unavailable")
