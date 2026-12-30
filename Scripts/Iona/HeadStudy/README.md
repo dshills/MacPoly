@@ -288,3 +288,42 @@ to restore the previous power after a native or MCP edit. Script edits run
 on a separate project copy. This uses the existing lamp editor, independently
 of the portrait's **Skin → Relight skin** control. The lighting study does
 not add a Studio preset or require a new package version.
+
+## Kenji · Silver study
+
+This is a local, art-directed variant of the five-lamp Kenji portrait.
+It leaves the gallery, application defaults, three camera transforms,
+lights, guide roots and performance intact. The study adjusts eleven
+existing weights and four face materials, reshapes **Mouth surround** and
+**Nostril rims**, and restyles the four existing hair layers. The two
+reshaped fields use a 2 µm authoring grid to keep them eligible for exact
+indexed storage. The scene is close to the 64 MiB JSON member limit.
+Adding large custom shapes may exhaust the remaining space.
+
+Run from the repository root on Apple silicon with matching Release products,
+NumPy, SciPy and OpenCV. The input is the private Studio-51 output.
+The script checks the original manifest and requires a fresh destination.
+
+```sh
+PYTHON=python3 PRODUCTS="$PWD/.build/Film/Build/Products/Release" \
+  bash Scripts/Iona/HeadStudy/Silver/run.sh "$source" "$new_folder"
+```
+
+The replay checks undo, redo, package reopen and exact motion fields. It
+samples both triangulations of the nose patch against their original
+oriented areas through 145 half frames and runs the existing brow and eye
+clearance checks. This limited test does not prove a collision-free face
+at arbitrary control settings. To compare silhouettes, run
+`Silver/contour.py` from a review directory containing
+`Reference/Kenji.png`, `Before/Front.png` and `After/Front.png` at
+768 × 1024. The row bands assume the gray backdrop and matched framing.
+They estimate foreground width in pixels. They cannot measure identity.
+
+For an edit, open **Projects/Kenji.macpoly** in the new folder. In **File →
+Character Studio… → Scene portrait… → Sculpt**, select **Jaw width** and change
+36.5% to 14.5%. Apply to the scene or reset the preview. On the same
+project use `scene_inspect` with `match` set to `Head II` to find the mesh
+object ID. In MCP use `shape_key_set_weight` with that object, `shapeKey`
+set to `Jaw width` and `weight` set to `0.145`. With Python and `tools.run`,
+call `scene.tools.shape_key_set_weight(object=target, shape_key="Jaw width", weight=0.145)`.
+The study uses existing editing operations. It adds no new tool or preset.
