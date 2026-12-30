@@ -505,10 +505,22 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         document?.editorState.setSelectionDirectly(selection)
     }
 
+    func beginSave() async throws -> MCPSaveContext {
+        let owner = try project()
+        let editor = owner.editorState
+        let snapshot = editor.committedSnapshot
+        session.didRead(snapshot)
+        return MCPSaveContext(snapshot: snapshot, source: owner.fileURL) { @MainActor [weak owner, weak editor] result in
+            guard let owner, let editor, owner.editorState === editor,
+                  editor.committedSnapshot.documentID == result.documentID,
+                  NSDocumentController.shared.documents.contains(where: { $0 === owner }) else { return }
+            owner.recordMCPSave(result)
+        }
+    }
+
     func recordSave(_ result: PackageWriteResult) {
-        NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }
-            .first { $0.editorState.committedSnapshot.documentID == result.documentID }?
-            .recordMCPSave(result)
+        guard let document, document.editorState.committedSnapshot.documentID == result.documentID else { return }
+        document.recordMCPSave(result)
     }
 
     // MARK: Following the work

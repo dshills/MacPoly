@@ -5,6 +5,7 @@ import CoreGraphics
 import ImageIO
 import XCTest
 import PolyCore
+import PolyStorage
 import PolyAutomation
 import PolyEvaluation
 @testable import PolyMCP
@@ -1041,6 +1042,24 @@ final class PolyMCPTests: XCTestCase {
             let reply = try await callTool(server: server, name: name, arguments: arguments)
             XCTAssertFalse(reply.isError, "\(name): \(reply.result)")
         }
+    }
+
+    func testSaveCompletionCannotAdoptAReplacementWithTheSameID() async throws {
+        let root = try makeTempDir()
+        let scene = DocumentSnapshot.makeDefault()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let staged = try await host.beginSave()
+        let first = root.appending(path: "First.macpoly")
+        let second = root.appending(path: "Second.macpoly")
+        let written = try PackageWriter().write(snapshot: staged.snapshot, to: first)
+        try await host.replaceDocument(snapshot: scene, selection: .init(), fileURL: second)
+        await staged.didSave(written)
+        let replacement = await host.readFileURL()
+        XCTAssertEqual(replacement, second)
+        let current = try await host.beginSave()
+        await current.didSave(written)
+        let adopted = await host.readFileURL()
+        XCTAssertEqual(adopted?.path, first.path)
     }
 
     func testSceneSaveCopyCannotReplaceTheOpenProject() async throws {

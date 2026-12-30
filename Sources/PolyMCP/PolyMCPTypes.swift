@@ -42,7 +42,23 @@ public struct MCPHistorySummary: Sendable, Codable, Equatable {
 
 // MARK: - Document Host Protocol
 
+/// A Save As may finish after the agent has switched projects. Two open
+/// documents can share a persistent ID, so bind completion at snapshot time.
+public struct MCPSaveContext: Sendable {
+    public let snapshot: DocumentSnapshot
+    public let source: URL?
+    public let didSave: @Sendable (PackageWriteResult) async -> Void
+
+    public init(snapshot: DocumentSnapshot, source: URL?,
+                didSave: @escaping @Sendable (PackageWriteResult) async -> Void) {
+        self.snapshot = snapshot
+        self.source = source
+        self.didSave = didSave
+    }
+}
+
 public protocol MCPDocumentHost: Sendable {
+    func beginSave() async throws -> MCPSaveContext
     func readSnapshot() async -> DocumentSnapshot
     func readSelection() async -> SelectionState
     func readFileURL() async -> URL?
@@ -69,6 +85,10 @@ public protocol MCPDocumentHost: Sendable {
 
 /// For a host that keeps no steps a person could go back to, such as the one for scripts.
 public extension MCPDocumentHost {
+    func beginSave() async throws -> MCPSaveContext {
+        MCPSaveContext(snapshot: await readSnapshot(), source: await readFileURL()) { await self.recordSave($0) }
+    }
+
     func readLastAction() async -> (action: LastAction, canChange: Bool)? { nil }
     func changeLastAction(_ values: [(String, Double)]) async throws -> LastAction { throw noSteps }
     func repeatLastAction() async throws -> LastAction { throw noSteps }
@@ -202,6 +222,18 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
 
     public func setSelection(_ selection: SelectionState) async {
         history.updateSelection(selection)
+    }
+
+    public func beginSave() async throws -> MCPSaveContext {
+        let owner = history
+        return MCPSaveContext(snapshot: owner.committedSnapshot, source: fileURL) { [weak self] result in
+            await self?.completeSave(result, owner: owner)
+        }
+    }
+
+    private func completeSave(_ result: PackageWriteResult, owner: TransactionHistory) {
+        guard history === owner else { return }
+        recordSave(result)
     }
 
     public func recordSave(_ result: PackageWriteResult) {

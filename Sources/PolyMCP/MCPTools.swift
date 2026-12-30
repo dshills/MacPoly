@@ -5308,9 +5308,10 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleSceneSave(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
+        let context = try await host.beginSave()
+        let snapshot = context.snapshot
         let saveCopy = args["saveCopy"]?.boolValue ?? false
-        let existingURL = await host.readFileURL()
+        let existingURL = context.source
         let destinationURL: URL
         if let pathStr = args["path"]?.stringValue, !pathStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             destinationURL = resolvePathURL(pathStr)
@@ -5332,7 +5333,7 @@ internal struct MCPToolRegistry: Sendable {
         let result = try PackageWriter().write(snapshot: snapshot, to: destinationURL, options: options)
 
         if !saveCopy {
-            await host.recordSave(result)
+            await context.didSave(result)
         }
 
         return .json(.object([
