@@ -1043,6 +1043,34 @@ final class PolyMCPTests: XCTestCase {
         }
     }
 
+    func testSceneSaveCopyCannotReplaceTheOpenProject() async throws {
+        let folder = try makeTempDir()
+        let source = folder.appending(path: "Shot.macpoly"), copy = folder.appending(path: "Draft.macpoly")
+        let host = InMemoryMCPDocumentHost(), server = MacPolyMCPServer(host: host)
+        let first = try await callTool(server: server, name: "scene_save", arguments: ["path": .string(source.path)])
+        XCTAssertFalse(first.isError)
+        let manifest = source.appending(path: "manifest.json")
+        let original = try Data(contentsOf: manifest)
+        let snapshot = await host.readSnapshot()
+        let id = try XCTUnwrap(snapshot.defaultInitialSelection.activeObjectID)
+        _ = try await host.applyCommand(.renameObject(objectID: id, newName: "Draft"))
+        for path in [nil, source.path, copy.path] {
+            var arguments: [String: JSONValue] = ["saveCopy": .bool(true)]
+            if let path { arguments["path"] = .string(path) }
+            let result = try await callTool(server: server, name: "scene_save", arguments: arguments)
+            XCTAssertEqual(result.isError, path != copy.path)
+            XCTAssertEqual(try Data(contentsOf: manifest), original)
+            let active = await host.readFileURL(), history = await host.readHistorySummary()
+            XCTAssertEqual(active?.path, source.path)
+            XCTAssertTrue(history.isDirty)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.appending(path: "manifest.json").path))
+        let saved = try await callTool(server: server, name: "scene_save")
+        XCTAssertFalse(saved.isError)
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.isDirty)
+    }
+
     func testUnreadableInitialFileIsNotAdoptedAsSaveDestination() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).macpoly")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

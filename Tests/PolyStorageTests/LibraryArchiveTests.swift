@@ -114,6 +114,66 @@ extension LibraryArchiveTests {
         XCTAssertEqual(try media.url(root: shot).path, source.appending(path: "take.wav").path)
     }
 
+    func testSaveCopyProtectsSourceEvenDuringStaging() throws {
+        let root = try temp()
+        let shot = root.appending(path: "Shot.macpoly"), stage = root.appending(path: "Temp.macpoly")
+        let writer = PackageWriter()
+        _ = try writer.write(snapshot: .makeDefault(), to: shot)
+        let scene = try PackageReader().read(at: shot).snapshot
+        let original = try Data(contentsOf: shot.appending(path: "manifest.json"))
+        let other = root.appending(path: "Other", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let equivalent = other.appending(path: "../Shot.macpoly")
+        for (url, final) in [(equivalent, stage), (stage, equivalent)] {
+            XCTAssertThrowsError(try writer.write(snapshot: scene, to: url, options: .init(isSaveCopy: true, finalPackageURL: final))) { failure in
+                guard let error = failure as? StorageError, case .invalidPath = error else { return XCTFail("Unexpected error \(failure)") }
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
+            XCTAssertEqual(try Data(contentsOf: shot.appending(path: "manifest.json")), original)
+        }
+        let copy = try writer.write(snapshot: scene, to: other.appending(path: "Shot.macpoly"), options: .init(isSaveCopy: true))
+        XCTAssertNotEqual(copy.documentID, scene.documentID)
+    }
+
+    func testStagedScriptAdoptedAfterSaveAsPreservesMediaThroughUndoAndRedo() throws {
+        let root = try temp(), source = root.appending(path: "Shot.macpoly")
+        let versions = root.appending(path: "Versions", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        let target = versions.appending(path: "Shot.macpoly")
+        try Data([1]).write(to: root.appending(path: "take.wav"))
+        try Data([2]).write(to: versions.appending(path: "take.wav"))
+        var scene = DocumentSnapshot.makeDefault()
+        let asset = SequenceAsset("take.wav", kind: .sound)
+        let strip = SequenceStrip("Dialogue", source: .asset(asset.id), start: 0, duration: 3)
+        scene.sequenceTimeline = SequenceTimeline(width: 64, height: 64, rate: try RationalRate(30),
+            root: SequenceEdit(name: "Edit", duration: 3, strips: [strip]), assets: [asset])
+        let writer = PackageWriter(), reader = PackageReader()
+        _ = try writer.write(snapshot: scene, to: source)
+        let first = try reader.read(at: source).snapshot
+        let history = TransactionHistory(initialSnapshot: first)
+        let id = try XCTUnwrap(first.defaultInitialSelection.activeObjectID)
+        let staged = try DocumentReducer.apply(command: .renameObject(objectID: id, newName: "Script"),
+                                              to: first, selection: .init()).get().snapshot
+        let saved = try writer.write(snapshot: first, to: target)
+        history.markSaved(revision: saved.writtenRevision, newGeneration: saved.generation, packageURL: saved.url)
+        func check(_ changed: Bool) throws {
+            let current = history.committedSnapshot
+            XCTAssertEqual(current.packageURL?.path, target.path)
+            XCTAssertEqual(current.generation, saved.generation)
+            XCTAssertEqual(current.objects[id]?.name, changed ? "Script" : first.objects[id]?.name)
+            XCTAssertEqual(history.isDirty, changed)
+            let media = try XCTUnwrap(current.sequenceTimeline?.assets.first)
+            XCTAssertEqual(try Data(contentsOf: media.url(root: versions)), Data([1]))
+        }
+        try check(false)
+        XCTAssertTrue(history.adopt(staged, selection: .init(), from: first.revision, label: "Script").isCommitted)
+        try check(true)
+        _ = try history.undo().get()
+        try check(false)
+        _ = try history.redo().get()
+        try check(true)
+    }
+
     func testMovedShotRetainsLibrariesAndSequenceMediaAcrossSaveCopyUndoAndPreview() async throws {
         let root = try temp()
         let versions = root.appending(path: "Versions", directoryHint: .isDirectory)

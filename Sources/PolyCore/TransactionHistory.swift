@@ -369,6 +369,9 @@ public final class TransactionHistory: @unchecked Sendable {
             return recorded(.failed(.staleRevision(expected: revision, actual: base.revision)))
         }
         var next = scene
+        // Save As can move the package while a tool script runs without
+        // changing the revision. Keep both sides of the undo step at the new URL.
+        if next.packageURL != base.packageURL { next.relocatePackage(to: base.packageURL) }
         next.revision = nextRevisionCounter
         next.generation = base.generation
         let ids = Set(base.objects.keys).union(next.objects.keys)

@@ -21,9 +21,29 @@ public struct PackageWriter: Sendable {
         try StoragePipeline.measure("PackageWrite") {
             var local = snapshot
             if let source = options.sourcePackageURL { local.packageURL = source }
+            if options.isSaveCopy, let source = local.packageURL {
+                // AppKit may stage elsewhere before publishing to the chosen URL.
+                try requireSeparateCopy(at: destinationURL, from: source)
+                if let final = options.finalPackageURL, final != destinationURL {
+                    try requireSeparateCopy(at: final, from: source)
+                }
+            }
             local.relocatePackage(to: options.finalPackageURL ?? destinationURL)
             return try save(snapshot: local, to: destinationURL, options: options)
         }
+    }
+
+    private func requireSeparateCopy(at destination: URL, from source: URL) throws {
+        let original = source.resolvingSymlinksInPath()
+        let copy = destination.resolvingSymlinksInPath()
+        if original.path != copy.path {
+            // Differently cased names may still refer to the same package.
+            guard fileSystem.itemExists(at: original), fileSystem.itemExists(at: copy) else { return }
+            let a = try fileSystem.fileIdentity(at: original)
+            let b = try fileSystem.fileIdentity(at: copy)
+            guard a.deviceID == b.deviceID && a.inode == b.inode else { return }
+        }
+        throw StorageError.invalidPath(path: destination.path, reason: "Choose a different name or folder for the copy so the open project stays unchanged.")
     }
 
     private func save(snapshot: DocumentSnapshot, to destinationURL: URL, options: PackageWriteOptions) throws -> PackageWriteResult {
