@@ -86,8 +86,11 @@ __device__ Axis axis(float uv, unsigned size, bool repeat) {
     return {a, b, p - floorf(p)};
 }
 __device__ float linear(unsigned char value) {
+    // Apple rgba8Unorm_srgb returns 12-bit linear texels. Match that grid
+    // before filtering: a small shift in luminance can flip the sampled lobe.
     float s = float(value) / 255.f;
-    return s <= .04045f ? s / 12.92f : powf((s+.055f)/1.055f, 2.4f);
+    float decoded = s <= .04045f ? s / 12.92f : powf((s+.055f)/1.055f, 2.4f);
+    return rintf(decoded * 4095.f) * (1.f / 4095.f);
 }
 __device__ float3 decode(uchar4 c) { return {linear(c.x), linear(c.y), linear(c.z)}; }
 __device__ float3 decode(float4 c) { return rgb(c); }
