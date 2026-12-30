@@ -1259,6 +1259,83 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertTrue(blobsAfterRetire.isEmpty)
     }
 
+    func testRecoveryReloadAcceptsReusedRevisionAndRetiresOnlyAPreviousHistory() async throws {
+        let package = tempRoot.appendingPathComponent("Shot.macpoly")
+        _ = try PackageWriter().write(snapshot: .makeDefault(), to: package)
+        let reader = PackageReader()
+        let manager = RecoveryManager(baseDirectory: tempRoot.appendingPathComponent("Recovery"))
+        var session = RecoverySession()
+        XCTAssertNil(session.beginNewHistory(), "First open has no checkpoints to retire")
+
+        let original = try reader.read(at: package).snapshot
+        let object = try XCTUnwrap(original.objectOrder.first)
+        let before = TransactionHistory(initialSnapshot: original)
+        XCTAssertTrue(before.commit(command: .renameObject(objectID: object, newName: "Discarded")).isCommitted)
+        let old = try XCTUnwrap(session.requestCheckpoint(before.committedSnapshot))
+        _ = try await manager.writeCheckpoint(for: old)
+        XCTAssertNil(session.requestCheckpoint(before.committedSnapshot))
+
+        let reloaded = try reader.read(at: package).snapshot
+        let previous = try XCTUnwrap(session.beginNewHistory())
+        XCTAssertEqual(previous, old.documentID)
+        XCTAssertNotEqual(previous, session.id)
+        let after = TransactionHistory(initialSnapshot: reloaded)
+        XCTAssertTrue(after.commit(command: .renameObject(objectID: object, newName: "Keep")).isCommitted)
+        XCTAssertEqual(after.committedSnapshot.revision, old.revision)
+        let replacement = try XCTUnwrap(session.requestCheckpoint(after.committedSnapshot))
+        _ = try await manager.writeCheckpoint(for: replacement)
+        // Even a delayed retirement cannot affect the reloaded document.
+        try await manager.retireCheckpoints(for: previous)
+        let choices = try await manager.discoverRecoverableDocuments()
+        XCTAssertEqual(choices.map(\.documentID), [session.id])
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(choices.first))
+        XCTAssertEqual(recovered.snapshot.objects[object]?.name, "Keep")
+    }
+
+    func testRecoveryUndoAfterCleanSaveReplacesCancelledRetry() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot.appendingPathComponent("Recovery"),
+                                      fileSystem: fs, retrySchedule: { _ in .seconds(60) })
+        var session = RecoverySession()
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objectOrder.first)
+        let history = TransactionHistory(initialSnapshot: scene)
+        XCTAssertTrue(history.commit(command: .renameObject(objectID: object, newName: "Earlier")).isCommitted)
+        let first = try XCTUnwrap(session.requestCheckpoint(history.committedSnapshot))
+        fs.onWrite = { _ in throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0) }
+        await manager.scheduleCheckpoint(for: first)
+        await manager.waitForIdle(documentID: session.id)
+        let warning = await manager.protectionWarning(for: session.id)
+        XCTAssertNotNil(warning)
+
+        // Completing an older save must not reset the outstanding request.
+        XCTAssertFalse(session.recordSave(writtenRevision: scene.revision, currentRevision: first.revision))
+        XCTAssertNil(session.requestCheckpoint(history.committedSnapshot))
+
+        XCTAssertTrue(history.commit(command: .renameObject(objectID: object, newName: "Saved")).isCommitted)
+        let result = try PackageWriter().write(snapshot: history.committedSnapshot, to: tempRoot.appendingPathComponent("Saved.macpoly"))
+        history.markSaved(revision: result.writtenRevision, newGeneration: result.generation, packageURL: result.url)
+        let current = session.recordSave(writtenRevision: result.writtenRevision, currentRevision: history.committedSnapshot.revision)
+        XCTAssertTrue(current)
+        await manager.recordSave(of: session.id, revision: result.writtenRevision, isCurrentRevision: current)
+        let cleared = await manager.protectionWarning(for: session.id)
+        XCTAssertNil(cleared)
+
+        fs.onWrite = nil
+        _ = try history.undo().get()
+        XCTAssertTrue(history.isDirty)
+        XCTAssertEqual(history.committedSnapshot.revision, first.revision)
+        let retry = try XCTUnwrap(session.requestCheckpoint(history.committedSnapshot))
+        XCTAssertNil(session.requestCheckpoint(history.committedSnapshot))
+        await manager.scheduleCheckpoint(for: retry)
+        await manager.waitForIdle(documentID: session.id)
+        let choices = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(choices.first))
+        XCTAssertEqual(recovered.snapshot.objects[object]?.name, "Earlier")
+        XCTAssertTrue(session.recordSave(writtenRevision: retry.revision, currentRevision: retry.revision))
+        XCTAssertEqual(session.beginNewHistory(), retry.documentID, "Resetting duplicate suppression must not forget ownership")
+    }
+
     func testRecoveryRetriesFailedSequenceScanWithoutLosingTheNewestEdit() async throws {
         let initial = RecoveryManager(baseDirectory: tempRoot)
         var scene = DocumentSnapshot.makeEmpty(name: "Restart")
