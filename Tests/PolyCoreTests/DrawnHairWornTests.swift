@@ -65,7 +65,10 @@ final class DrawnHairWornTests: XCTestCase {
         let again = try run(uncovered.dressCommand([Garment(.hat)], on: hero).command, uncovered)
         let secondHat = try mesh(XCTUnwrap(again.garments(on: hero).first), again)
         XCTAssertTrue(secondHat.validate().isValid)
-        XCTAssertEqual(secondHat.contentHashHex, firstHat.contentHashHex)
+        // Removing a garment retires its mesh ID. The full hash includes that ID,
+        // so compare both fits with the same ID while retaining all mesh data.
+        XCTAssertNotEqual(secondHat.meshID, firstHat.meshID)
+        XCTAssertEqual(secondHat.clone(withNewID: firstHat.meshID).contentHashHex, firstHat.contentHashHex)
         XCTAssertFalse(hidden(hair, first).isEmpty)
         XCTAssertEqual(hidden(hair, again), hidden(hair, first))
         XCTAssertEqual(try mesh(hair, again).contentHashHex, try mesh(hair, first).contentHashHex)
