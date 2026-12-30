@@ -137,6 +137,38 @@ extension LibraryArchiveTests {
         XCTAssertEqual(try PackageReader().read(at: empty).snapshot.documentID, scene.documentID)
     }
 
+    func testStagingChecksTheFinalDestinationBeforeWriting() throws {
+        let root = try temp()
+        let writer = PackageWriter(), scene = DocumentSnapshot.makeDefault()
+        let stage = root.appending(path: "Stage.macpoly")
+        let final = root.appending(path: "Final.macpoly", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: final, withIntermediateDirectories: false)
+        let original = Data("Keep this take".utf8)
+        let hidden = final.appending(path: ".working")
+        try original.write(to: hidden)
+        for copy in [false, true] {
+            XCTAssertThrowsError(try writer.write(snapshot: scene, to: stage, options: .init(isSaveCopy: copy, finalPackageURL: final))) { error in
+                guard case StorageError.invalidPath = error else { return XCTFail("Unexpected error \(error)") }
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
+            XCTAssertEqual(try Data(contentsOf: hidden), original)
+        }
+        let project = root.appending(path: "Original.macpoly")
+        let saved = try writer.write(snapshot: scene, to: project)
+        let loaded = try PackageReader().read(at: project).snapshot
+        let options = PackageWriteOptions(finalPackageURL: project, expectedGeneration: saved.generation,
+                                          expectedFileIdentity: saved.fileIdentity)
+        _ = try writer.write(snapshot: loaded, to: stage, options: options)
+        XCTAssertEqual(try PackageReader().read(at: stage).snapshot.generation, saved.generation + 1)
+        XCTAssertEqual(try PackageReader().read(at: project).snapshot.generation, saved.generation)
+        let otherStage = root.appending(path: "Other.macpoly")
+        _ = try writer.write(snapshot: loaded, to: project)
+        XCTAssertThrowsError(try writer.write(snapshot: loaded, to: otherStage, options: options)) { error in
+            guard case StorageError.externalConflict = error else { return XCTFail("Unexpected error \(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: otherStage.path))
+    }
+
     func testSaveCopyProtectsSourceEvenDuringStaging() throws {
         let root = try temp()
         let shot = root.appending(path: "Shot.macpoly"), stage = root.appending(path: "Temp.macpoly")

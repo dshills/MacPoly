@@ -21,7 +21,9 @@ public struct PackageWriter: Sendable {
         try StoragePipeline.measure("PackageWrite") {
             var local = snapshot
             if let source = options.sourcePackageURL { local.packageURL = source }
-            if options.isSaveCopy, let source = local.packageURL {
+            // Archive and migration copies publish exclusively to a new path.
+            // Packed archives already use that path as their reference base.
+            if options.isSaveCopy, !options.isMigrationCopy, let source = local.packageURL {
                 // AppKit may stage elsewhere before publishing to the chosen URL.
                 try requireSeparateCopy(at: destinationURL, from: source)
                 if let final = options.finalPackageURL, final != destinationURL {
@@ -49,9 +51,6 @@ public struct PackageWriter: Sendable {
     private func save(snapshot: DocumentSnapshot, to destinationURL: URL, options: PackageWriteOptions) throws -> PackageWriteResult {
         try Task.checkCancellation()
         let limits = options.limits
-        if destinationURL.isInsideAnApp {
-            throw StorageError.readOnlyDocument(reason: "This place is inside an application. Save the project in a folder of your own.")
-        }
 
         // 1. Validate editability & repair preconditions (DOC-02)
         if snapshot.isReadOnly {
@@ -85,64 +84,11 @@ public struct PackageWriter: Sendable {
         }
 
         // 3. Inspect existing destination before staging (for external conflict detection)
-        let destinationExists = fileSystem.itemExists(at: destinationURL)
-        var priorManifestIdentity: FileIdentity?
-        var emptyDirectoryIdentity: FileIdentity?
-        var expectedGeneration: UInt64?
-
-        if destinationExists {
-            guard !options.isMigrationCopy else {
-                throw StorageError.readOnlyDocument(reason: "Choose an unused migration destination.")
-            }
-            if try fileSystem.isSymlink(at: destinationURL) {
-                throw StorageError.symlinkRejected(path: destinationURL.path)
-            }
-            let existing = destinationURL.appendingPathComponent("manifest.json")
-            if fileSystem.itemExists(at: existing) {
-                guard try !fileSystem.isSymlink(at: existing) else { throw StorageError.symlinkRejected(path: existing.path) }
-                let currentIdentity = try fileSystem.fileIdentity(at: existing)
-                let size = try fileSystem.attributes(at: existing).size
-                guard size <= UInt64(limits.maxJSONMemberBytes) else {
-                    throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: size,
-                        limit: UInt64(limits.maxJSONMemberBytes), member: "manifest.json")
-                }
-                let header = try CanonicalJSONParser.parseObject(data: fileSystem.readData(at: existing), limits: limits)
-                guard header["major"]?.intValue == PolyStorageModule.currentSchemaMajor,
-                      let minor = header["minor"]?.intValue, minor <= PolyStorageModule.currentSchemaMinor else {
-                    throw StorageError.readOnlyDocument(reason: "Cannot replace a legacy or future package. Save a new copy.")
-                }
-                var preserved: [String: Data] = [:]
-                let (previous, lossless) = try PackageCodec.decodeManifest(from: header, unknownOptionalJSON: &preserved, limits: limits)
-                guard lossless else { throw StorageError.readOnlyDocument(reason: "Unsupported destination fields.") }
-                let currentGen = previous.generation
-                let expGen = options.expectedGeneration ?? (!options.isSaveCopy && snapshot.generation > 0 ? snapshot.generation : nil)
-                if let expGen, currentGen != expGen {
-                    throw StorageError.externalConflict(
-                        expectedGeneration: expGen,
-                        actualGeneration: currentGen,
-                        reason: "Another process saved generation \(currentGen) while this editor expected generation \(expGen)."
-                    )
-                }
-                if let expIdentity = options.expectedFileIdentity, currentIdentity != expIdentity {
-                    throw StorageError.externalConflict(
-                        expectedGeneration: expGen ?? snapshot.generation,
-                        actualGeneration: currentGen,
-                        reason: "Target package identity changed on disk since it was opened or last saved."
-                    )
-                }
-                priorManifestIdentity = currentIdentity
-                expectedGeneration = expGen ?? currentGen
-            } else {
-                // An empty directory may be the caller's staging area. Never
-                // treat an ordinary file or a folder of unrelated work as one.
-                guard try fileSystem.attributes(at: destinationURL).isDirectory,
-                      try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
-                    throw StorageError.invalidPath(path: destinationURL.path,
-                        reason: "Choose a new project location. This destination contains other work.")
-                }
-                emptyDirectoryIdentity = try fileSystem.fileIdentity(at: destinationURL)
-            }
-        }
+        // AppKit may publish a temporary package to a different final URL.
+        // Check both places before staging and again just before handing it back.
+        var targets = [destinationURL]
+        if let final = options.finalPackageURL, final != destinationURL { targets.append(final) }
+        let destinations = try targets.map { try inspect($0, snapshot: snapshot, options: options) }
 
         // 4. Encode all required package members deterministically in memory
         var members: [String: Data] = [:]
@@ -413,31 +359,8 @@ public struct PackageWriter: Sendable {
 
         try Task.checkCancellation()
         // 9. Recheck target file identity & generation immediately before atomic replacement (DOC-03)
-        let targetManifestURL = destinationURL.appendingPathComponent("manifest.json", isDirectory: false)
-        if let prior = priorManifestIdentity {
-            guard fileSystem.itemExists(at: targetManifestURL),
-                  try fileSystem.fileIdentity(at: targetManifestURL) == prior,
-                  try readExistingGeneration(at: targetManifestURL, limits: limits) == expectedGeneration else {
-                throw StorageError.externalConflict(
-                    expectedGeneration: expectedGeneration ?? snapshot.generation,
-                    actualGeneration: try? readExistingGeneration(at: targetManifestURL, limits: limits),
-                    reason: "Another process changed or removed the package during save."
-                )
-            }
-        } else if let prior = emptyDirectoryIdentity {
-            guard fileSystem.itemExists(at: destinationURL),
-                  try !fileSystem.isSymlink(at: destinationURL),
-                  try fileSystem.fileIdentity(at: destinationURL) == prior,
-                  try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
-                throw StorageError.externalConflict(expectedGeneration: snapshot.generation, actualGeneration: nil,
-                    reason: "The destination directory changed during save.")
-            }
-        } else if !destinationExists && fileSystem.itemExists(at: destinationURL) {
-            throw StorageError.externalConflict(
-                expectedGeneration: snapshot.generation,
-                actualGeneration: nil,
-                reason: "Another process created a package at the destination during save."
-            )
+        for (target, state) in zip(targets, destinations) {
+            try recheck(target, state: state, generation: snapshot.generation, limits: limits)
         }
 
         // 10. Atomic coordinated replacement
@@ -469,6 +392,103 @@ public struct PackageWriter: Sendable {
             manifest: manifest,
             fileIdentity: finalIdentity
         )
+    }
+
+    private enum DestinationState {
+        case missing
+        case empty(FileIdentity)
+        case package(FileIdentity, UInt64)
+    }
+
+    private func inspect(_ destinationURL: URL, snapshot: DocumentSnapshot, options: PackageWriteOptions) throws -> DestinationState {
+        if destinationURL.isInsideAnApp {
+            throw StorageError.readOnlyDocument(reason: "This place is inside an application. Save the project in a folder of your own.")
+        }
+        let limits = options.limits
+        if fileSystem.itemExists(at: destinationURL) {
+            guard !options.isMigrationCopy else {
+                throw StorageError.readOnlyDocument(reason: "Choose an unused migration destination.")
+            }
+            if try fileSystem.isSymlink(at: destinationURL) {
+                throw StorageError.symlinkRejected(path: destinationURL.path)
+            }
+            let existing = destinationURL.appendingPathComponent("manifest.json")
+            if fileSystem.itemExists(at: existing) {
+                guard try !fileSystem.isSymlink(at: existing) else { throw StorageError.symlinkRejected(path: existing.path) }
+                let currentIdentity = try fileSystem.fileIdentity(at: existing)
+                let size = try fileSystem.attributes(at: existing).size
+                guard size <= UInt64(limits.maxJSONMemberBytes) else {
+                    throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: size,
+                        limit: UInt64(limits.maxJSONMemberBytes), member: "manifest.json")
+                }
+                let header = try CanonicalJSONParser.parseObject(data: fileSystem.readData(at: existing), limits: limits)
+                guard header["major"]?.intValue == PolyStorageModule.currentSchemaMajor,
+                      let minor = header["minor"]?.intValue, minor <= PolyStorageModule.currentSchemaMinor else {
+                    throw StorageError.readOnlyDocument(reason: "Cannot replace a legacy or future package. Save a new copy.")
+                }
+                var preserved: [String: Data] = [:]
+                let (previous, lossless) = try PackageCodec.decodeManifest(from: header, unknownOptionalJSON: &preserved, limits: limits)
+                guard lossless else { throw StorageError.readOnlyDocument(reason: "Unsupported destination fields.") }
+                let currentGen = previous.generation
+                let expGen = options.expectedGeneration ?? (!options.isSaveCopy && snapshot.generation > 0 ? snapshot.generation : nil)
+                if let expGen, currentGen != expGen {
+                    throw StorageError.externalConflict(
+                        expectedGeneration: expGen,
+                        actualGeneration: currentGen,
+                        reason: "Another process saved generation \(currentGen) while this editor expected generation \(expGen)."
+                    )
+                }
+                if let expIdentity = options.expectedFileIdentity, currentIdentity != expIdentity {
+                    throw StorageError.externalConflict(
+                        expectedGeneration: expGen ?? snapshot.generation,
+                        actualGeneration: currentGen,
+                        reason: "Target package identity changed on disk since it was opened or last saved."
+                    )
+                }
+                return .package(currentIdentity, expGen ?? currentGen)
+            } else {
+                // An empty directory may be the caller's staging area. Never
+                // treat an ordinary file or a folder of unrelated work as one.
+                guard try fileSystem.attributes(at: destinationURL).isDirectory,
+                      try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
+                    throw StorageError.invalidPath(path: destinationURL.path,
+                        reason: "Choose a new project location. This destination contains other work.")
+                }
+                return .empty(try fileSystem.fileIdentity(at: destinationURL))
+            }
+        }
+        return .missing
+    }
+
+    private func recheck(_ destinationURL: URL, state: DestinationState, generation: UInt64, limits: StorageLimits) throws {
+        let targetManifestURL = destinationURL.appendingPathComponent("manifest.json", isDirectory: false)
+        switch state {
+        case let .package(prior, expectedGeneration):
+            guard fileSystem.itemExists(at: targetManifestURL),
+                  try fileSystem.fileIdentity(at: targetManifestURL) == prior,
+                  try readExistingGeneration(at: targetManifestURL, limits: limits) == expectedGeneration else {
+                throw StorageError.externalConflict(
+                    expectedGeneration: expectedGeneration,
+                    actualGeneration: try? readExistingGeneration(at: targetManifestURL, limits: limits),
+                    reason: "Another process changed or removed the package during save."
+                )
+            }
+        case let .empty(prior):
+            guard fileSystem.itemExists(at: destinationURL),
+                  try !fileSystem.isSymlink(at: destinationURL),
+                  try fileSystem.fileIdentity(at: destinationURL) == prior,
+                  try fileSystem.contentsOfDirectory(at: destinationURL).isEmpty else {
+                throw StorageError.externalConflict(expectedGeneration: generation, actualGeneration: nil,
+                    reason: "The destination directory changed during save.")
+            }
+        case .missing:
+            guard fileSystem.itemExists(at: destinationURL) else { return }
+            throw StorageError.externalConflict(
+                expectedGeneration: generation,
+                actualGeneration: nil,
+                reason: "Another process created a package at the destination during save."
+            )
+        }
     }
 
     private func readExistingGeneration(at manifestURL: URL, limits: StorageLimits) throws -> UInt64 {
