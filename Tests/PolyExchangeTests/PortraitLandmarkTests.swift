@@ -4,6 +4,53 @@ import PolyCore
 import XCTest
 
 final class PortraitLandmarkTests: XCTestCase {
+    func testUnderChinTraceFollowsRisingAndFallingProfiles() throws {
+        for slope in [-0.19, 0.0, 0.27] {
+            let angle = try XCTUnwrap(PortraitLandmarks.underChinAngle { x, y in
+                let bg = Double(75 + y)
+                // A small occlusion should not steer the fit.
+                let offset = x == 20 ? 5.0 : 0.0
+                if x < 0 || Double(y) >= 5 + slope * Double(x - 16) + offset {
+                    return [bg, bg, bg]
+                }
+                return [175, 105, 80]
+            })
+            XCTAssertEqual(tan(angle), slope, accuracy: 0.025)
+        }
+    }
+
+    func testUnderChinTraceLeavesUnreliablePhotosAlone() {
+        typealias RGB = SIMD3<Double>
+        let bg = RGB(repeating: 120), skin = RGB(170, 70, 60)
+        XCTAssertNil(PortraitLandmarks.underChinAngle { _, _ in bg })
+        XCTAssertNil(PortraitLandmarks.underChinAngle { x, y in
+            if y > 10 { return nil }
+            return x < 0 || y >= 0 ? bg : skin
+        })
+        XCTAssertNil(PortraitLandmarks.underChinAngle { x, y in
+            x == -7 || (x > 0 && y < 3) ? skin : bg
+        })
+        XCTAssertNil(PortraitLandmarks.underChinAngle { x, y in
+            x < 0 || y > 8 || (0...4).contains(y) ? bg : skin
+        })
+        XCTAssertNil(PortraitLandmarks.underChinAngle { x, y in
+            x < 0 || y > (x % 4 == 0 ? -4 : 6) ? bg : skin
+        })
+    }
+
+    func testUnderChinFitExcludesMouthIslandsAndCompressedCollar() {
+        func weight(_ row: Int, _ width: Double = 0, _ depth: Double = 49) -> Double {
+            PortraitLandmarks.throatWeight(row: row, depth: depth, width: width, z: 36, t: 1)
+        }
+        for row in [0, 302, 316, 411, 432, 436, 462] {
+            XCTAssertEqual(weight(row), 0)
+        }
+        XCTAssertEqual(weight(382), 1)
+        XCTAssertEqual(weight(382, 56), 0)
+        XCTAssertEqual(weight(382, 0, 7), 0)
+        XCTAssertLessThan(weight(410), weight(403))
+    }
+
     func testCheekFalloffProtectsLipsDuringLargeJawChanges() {
         for lipExtent in [20.0, 27, 33] {
             for width in [-9.0, -5, 0, 4, 9] {

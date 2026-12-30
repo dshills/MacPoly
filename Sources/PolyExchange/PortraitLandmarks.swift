@@ -249,11 +249,68 @@ enum PortraitLandmarks {
         }
     }
 
+    /// Follow the underside vertically. A row scan can skip the entire
+    /// hollow between a prominent chin and the throat. Distances are mm
+    /// back from the chin pad and down from the estimated chin base.
+    static func underChinAngle(sample: (Int, Int) -> V?) -> Double? {
+        // Require a clean background just ahead of the chin. Use the same
+        // row to tolerate backdrops with a vertical lighting gradient.
+        var background = [V]()
+        for y in -12...22 {
+            guard let a = sample(-7, y), let b = sample(-13, y),
+                  simd_distance(a, b) < 22 else { return nil }
+            background.append((a + b) * 0.5)
+        }
+        var edge = [Point]()
+        for x in stride(from: 16, through: 40, by: 2) {
+            var difference = [Double]()
+            for (i, bg) in background.enumerated() {
+                guard let color = sample(x, i - 12) else { return nil }
+                difference.append(simd_distance(bg, color))
+            }
+            // Look for a single well-supported foreground to background
+            // crossing. Ignore a stray pixel on either side of the edge.
+            let hits = (3..<(difference.count - 3)).filter { i in
+                difference[i - 1] >= 28 && difference[i] < 28
+                    && max(difference[i - 3], difference[i - 2]) >= 48
+                    && max(difference[i + 1], difference[i + 2]) < 28
+            }
+            guard hits.count == 1, let i = hits.first,
+                  difference.suffix(3).allSatisfy({ $0 < 28 }) else { continue }
+            let fraction = (28 - difference[i]) / (difference[i - 1] - difference[i])
+            edge.append([Double(x), Double(i - 12) - fraction])
+        }
+        guard edge.count >= 10, let first = edge.first, let last = edge.last,
+              last.x - first.x >= 20 else { return nil }
+        // Median of long chords resists stubble and pixel quantization.
+        var slopes = [Double]()
+        for a in edge {
+            for b in edge where b.x - a.x >= 12 {
+                slopes.append((b.y - a.y) / (b.x - a.x))
+            }
+        }
+        let slope = slopes.sorted()[slopes.count / 2]
+        let offsets = edge.map { $0.y - slope * $0.x }.sorted()
+        guard abs(slope) < 0.55, offsets[offsets.count - 2] - offsets[1] <= 3.5 else { return nil }
+        return atan(slope)
+    }
+
+    /// Space the fade along skin loops too. A fitted collar can compress
+    /// the lower neck into the same height range as the unattached throat.
+    /// Non-skin islands follow the 437 skin rows in this topology.
+    static func throatWeight(row: Int, depth: Double, width: Double, z: Double, t: Double) -> Double {
+        guard row > 316, row < 411 else { return 0 }
+        return ramp(316, 345, Double(row)) * ramp(411, 395, Double(row))
+            * ramp(7, 49, depth) * ramp(6, 35, z) * ramp(56, 25, width)
+            * ramp(0.66, 0.95, t) * ramp(1.38, 1.04, t)
+    }
+
     /// A bounded profile search uses the actual image boundary rather than
     /// treating the hidden eye or the edge of a moustache as the nose tip.
     struct Profile {
         let tip, mouth, chin: Point
         let bridge: [Point]
+        let underChin: Double?
         let confidence: Double
 
         init(_ marks: Marks, image: CGImage, height: Double, front: Front) throws {
@@ -332,6 +389,17 @@ enum PortraitLandmarks {
             mouth = [boundary(upper, radius: 8), seam]
             let pad = Point(nose.x - 13, height * 0.86)
             chin = [boundary(pad, radius: 13), pad.y]
+            let origin = chin.x
+            underChin = withExtendedLifetime(ctx) {
+                underChinAngle { back, down in
+                    let x = Int((eye.x + direction * (origin - Double(back)) / mm).rounded())
+                    let y = Int((bottom + Double(down) / mm).rounded())
+                    guard x >= 0, x < width, y >= 0, y < rows else { return nil }
+                    let i = 4 * (y * width + x)
+                    guard pixels[i + 3] == 255 else { return nil }
+                    return V(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]))
+                }
+            }
         }
     }
 }
@@ -505,6 +573,22 @@ extension PortraitLandmarks {
         let fullness = clamp(f.fullness / (mouthH * 0.83) - 1, 0.155) * 0.68
         let cornersY = clamp(f.corner - 0.55, 1.5)
         let chin = clamp(side.chin.x + eye.z + orbit - center(330).z, 4.8) * trust * 0.78
+        // Compare inclinations relative to the nose-to-chin axis. Its
+        // projection is only approximate, so limit pitch compensation.
+        let padZ = center(330).z
+        var liftAtThroat = 0.0
+        if let angle = side.underChin {
+            let contour = (344...394).map { Point(padZ - center($0).z, -center($0).y) }
+            if zip(contour, contour.dropFirst()).allSatisfy({ $0.x < $1.x }),
+               contour[0].x < 16, contour.last!.x > 40 {
+                let inclination = atan((curve(contour, 40) - curve(contour, 16)) / 24)
+                let photo = atan2(side.tip.x - side.chin.x, side.chin.y - side.tip.y)
+                let model = atan2(tip.z + tipZ - padZ - chin, tip.y + tipY - center(330).y)
+                let target = angle + clamp(photo - model, 0.07)
+                let error = tan(inclination) - tan(target)
+                liftAtThroat = clamp(28 * error, 13) * trust
+            }
+        }
         let skin = p.prefix(grid)
         var widths = [Point]()
         for node in f.jaw {
@@ -554,7 +638,10 @@ extension PortraitLandmarks {
             let helix = ramp(51, 85, u) * ramp(4, -12, z) * ramp(-79, -47, y) * ramp(42, 12, y)
             let jaw = sideMask * width + helix * ear
             let prominence = ramp(52, 23, u) * ramp(32, 69, z) * ramp(0, -20, lip) * ramp(1.11, 0.90, t)
-            put(3, V(s * jaw, 0, chin * prominence))
+            // Shear the underside smoothly into the throat. Leave the lip
+            // seam, forward chin, ears and the neck attachment untouched.
+            let underside = throatWeight(row: i / 344, depth: padZ - z, width: u, z: z, t: t)
+            put(3, V(s * jaw, liftAtThroat * underside, chin * prominence))
         }
         let ids = StudioPhotoFit.ids(person)
         return ids.indices.map { ShapeKey(id: ids[$0], name: StudioPhotoFit.names[$0], weight: 1, vertexDeltas: offsets[$0]) }
