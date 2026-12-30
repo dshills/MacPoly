@@ -54,6 +54,19 @@ struct ContractTests {
             let worker = try JSONDecoder().decode(DistributedWorkerInfo.self, from: Data(contentsOf: fixture))
             let backend: DistributedWorkerInfo.Backend = name == "Metal" ? .metal : .cudaOptix
             try worker.check(copy.scene, expected: backend, buildID: worker.build)
+            var uhd = copy.scene
+            uhd.width = 3840
+            uhd.height = 2160
+            if backend == .cudaOptix {
+                for low in [4, 63] {
+                    uhd.samples = low
+                    refused("low-sample UHD on RTX") {
+                        try worker.check(uhd, expected: backend, buildID: worker.build)
+                    }
+                }
+                uhd.samples = 64
+            }
+            try worker.check(uhd, expected: backend, buildID: worker.build)
             refused("wrong backend") {
                 try worker.check(copy.scene, expected: backend == .metal ? .cudaOptix : .metal, buildID: worker.build)
             }

@@ -68,13 +68,6 @@ public actor DistributedBatch {
                 let package = try source.frame(task)
                 let peer = peers[index].info
                 try peer.check(package.scene, expected: peer.backend, buildID: peer.build)
-                if peer.backend == .cudaOptix {
-                    let textures = package.scene.materials.compactMap(\.texture)
-                    guard package.scene.lights.count <= 16,
-                          textures.allSatisfy({ $0.width == textures.first?.width && $0.height == textures.first?.height }) else {
-                        throw DistributedError("UNSUPPORTED_FEATURE: RTX requires equal texture dimensions and at most 16 lights.")
-                    }
-                }
                 let digest = DistributedPackage.digest(try DistributedPackage.manifest(package.scene))
                 keys += [peer.workerID, digest]
                 var size = 0

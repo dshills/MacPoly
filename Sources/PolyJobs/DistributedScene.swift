@@ -376,6 +376,18 @@ public struct DistributedWorkerInfo: Codable, Sendable, Equatable {
             throw DistributedError("Worker or render profile mismatch.")
         }
         let input = try DistributedPackage.inventory(scene).values.reduce(0, +)
+        if backend == .cudaOptix {
+            let textures = scene.materials.compactMap(\.texture)
+            guard scene.lights.count <= 16,
+                  textures.allSatisfy({ $0.width == textures.first?.width && $0.height == textures.first?.height }) else {
+                throw DistributedError("UNSUPPORTED_FEATURE: RTX requires equal texture dimensions and at most 16 lights.")
+            }
+            // The four-sample UHD proof exceeded the cross-device regional limit.
+            // Never raise a reviewed sample count or choose a different device silently.
+            guard scene.width * scene.height < 3840 * 2160 || scene.samples >= 64 else {
+                throw DistributedError("UNSUPPORTED_FEATURE: For UHD or larger on RTX, select at least 64 samples or use Metal.")
+            }
+        }
         guard !busy, input + scene.width * scene.height * 16 <= maxBytes else {
             throw DistributedError("Worker is busy or the task exceeds its transfer budget.")
         }
