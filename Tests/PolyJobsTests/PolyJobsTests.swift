@@ -1775,6 +1775,26 @@ extension PolyJobsTests {
 }
 
 extension PolyJobsTests {
+    func testLayerPreflightRejectsSharedFilesAndFolderAliases() throws {
+        let root = try makeTempDirectory()
+        let alias = root.appendingPathComponent("Alias", isDirectory: true)
+        let real = root.appendingPathComponent("Real", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: real)
+        let layers = real.appendingPathComponent("Layers", isDirectory: true)
+        let linked = alias.appendingPathComponent("Layers", isDirectory: true)
+        for name in ["albedo.png", "normal.png", "depth.png", "beauty-linear.tiff"] {
+            XCTAssertThrowsError(try PathTracedFrameRenderBackend.validateLayerDestinations(
+                still: layers.appendingPathComponent(name), directory: linked))
+        }
+        XCTAssertThrowsError(try PathTracedFrameRenderBackend.validateLayerDestinations(still: layers, directory: linked))
+        XCTAssertNoThrow(try PathTracedFrameRenderBackend.validateLayerDestinations(
+            still: layers.appendingPathComponent("beauty.png"), directory: linked))
+        XCTAssertNoThrow(try PathTracedFrameRenderBackend.validateLayerDestinations(
+            still: real.appendingPathComponent("depth.png"), directory: linked))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: layers.path))
+    }
+
     func testRequestedLayersRequireRenderPasses() throws {
         let folder = try makeTempDirectory().appendingPathComponent("Picture-Layers", isDirectory: true)
         let output = PathTraceOutput(width: 1, height: 1, samplesRendered: 1, pngData: Data(),

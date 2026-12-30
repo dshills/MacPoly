@@ -284,6 +284,9 @@ internal enum RenderCommand {
                 backend = try PathTracedFrameRenderBackend(
                     settings: ptSettings,
                     onOutput: { output in
+                        if wantsAOVs, output.aovs == nil {
+                            throw RenderJobError.ioError("Missing requested render layers.")
+                        }
                         capturedPathTraceOutput.withLock { $0 = output }
                     }
                 )

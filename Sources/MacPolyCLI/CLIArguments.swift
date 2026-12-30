@@ -2,7 +2,7 @@ import Foundation
 import PolyCore
 import PolyMetal
 import PolyExchange
-import PolyMetal
+import PolyJobs
 
 // MARK: - Parsed CLI Commands
 
@@ -1011,6 +1011,22 @@ internal enum CLIArgumentParser {
         }
 
         let isSingle = if case .single = frameSelection { true } else { false }
+        if let aovDirectoryPath {
+            guard engine == .pathTracer, isSingle, format == .png, !estimateOnly, !aovDirectoryPath.isEmpty else {
+                throw CLIUsageError(command: .render, code: "cli.invalid_aov",
+                                    message: "'--aov-dir' requires a folder and a single path-traced PNG render.",
+                                    suggestedAction: "Use '--engine pathtracer --frame N' without '--estimate', or remove '--aov-dir'.",
+                                    jsonRequested: json || jsonHint)
+            }
+            do {
+                try PathTracedFrameRenderBackend.validateLayerDestinations(
+                    still: URL(fileURLWithPath: outputPath, isDirectory: false),
+                    directory: URL(fileURLWithPath: aovDirectoryPath, isDirectory: true))
+            } catch {
+                throw CLIUsageError(command: .render, code: "cli.invalid_aov", message: error.localizedDescription,
+                                    suggestedAction: "Choose a distinct '--output' and '--aov-dir'.", jsonRequested: json || jsonHint)
+            }
+        }
         if region != nil, !isSingle || format.isMovie {
             throw CLIUsageError(
                 command: .render,

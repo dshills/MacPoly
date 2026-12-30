@@ -410,6 +410,22 @@ final class PolyMCPTests: XCTestCase {
 
     // MARK: - 2. End-to-End AI Authoring, Visual Feedback, Undo/Redo, Export & Save
 
+    func testRenderFrameRejectsLayerCollisionBeforeReplacingStill() async throws {
+        let folder = try makeTempDir()
+        let still = folder.appendingPathComponent("albedo.png")
+        let original = Data("existing still".utf8)
+        try original.write(to: still)
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeDefault()))
+        let result = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"), "width": .int(64), "height": .int(64),
+            "outputPath": .string(still.path), "aovDir": .string(folder.path)
+        ])
+        XCTAssertTrue(result.isError)
+        XCTAssertEqual(result.parsedText?["code"]?.stringValue, "INVALID_AOV_OUTPUT")
+        XCTAssertEqual(try Data(contentsOf: still), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["albedo.png"])
+    }
+
     func testSceneDiffTracksAppearanceAndMatchesInspection() async throws {
         let scene = DocumentSnapshot.makeDefault()
         let base = scene.semanticHash()

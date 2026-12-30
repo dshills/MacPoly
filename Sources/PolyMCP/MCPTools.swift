@@ -7095,6 +7095,15 @@ internal struct MCPToolRegistry: Sendable {
         if resolvedEngine == .pathTracer {
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
+            if let aovDirPath, let outPath = args["outputPath"]?.stringValue,
+               !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                do {
+                    try PathTracedFrameRenderBackend.validateLayerDestinations(
+                        still: resolvePathURL(outPath), directory: resolvePathURL(aovDirPath))
+                } catch {
+                    throw MCPToolError(code: "INVALID_AOV_OUTPUT", message: error.localizedDescription)
+                }
+            }
 
             let ptSettings = tracedPreview ? StudioPortraitFilm.traceSettings :
                 try tracingSettings(args, in: snapshot.renderSettings, passes: aovDirPath != nil)
@@ -7123,6 +7132,10 @@ internal struct MCPToolRegistry: Sendable {
                 region: region,
                 capture: { lens = ptSettings.focused(by: $0.activeCamera) }
             )
+
+            if aovDirPath != nil, output.aovs == nil {
+                throw MCPToolError(code: "MISSING_AOV_OUTPUT", message: "Missing requested render layers.")
+            }
 
             var savedPath: String? = nil
             if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

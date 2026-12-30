@@ -312,6 +312,41 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         }
     }
 
+    private enum LayerFile: String, CaseIterable {
+        case albedo = "albedo.png"
+        case normal = "normal.png"
+        case depth = "depth.png"
+        case linearHDR = "beauty-linear.tiff"
+    }
+
+    /// Check the actual atomic write destinations, including folders that have yet to be created.
+    public static func validateLayerDestinations(still: URL, directory: URL) throws {
+        func resolveDirectory(_ url: URL) -> (components: [String], caseSensitive: Bool) {
+            var ancestor = url.absoluteURL.standardizedFileURL
+            var tail: [String] = []
+            while ancestor.pathComponents.count > 1, !FileManager.default.fileExists(atPath: ancestor.path) {
+                tail.append(ancestor.lastPathComponent)
+                ancestor.deleteLastPathComponent()
+            }
+            let resolved = ancestor.resolvingSymlinksInPath()
+            let volume = try? resolved.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            return (resolved.pathComponents + tail.reversed(), volume?.volumeSupportsCaseSensitiveNames ?? false)
+        }
+
+        let picture = resolveDirectory(still.deletingLastPathComponent()).components + [still.lastPathComponent]
+        let folder = resolveDirectory(directory)
+        func sameName(_ a: String, _ b: String) -> Bool {
+            folder.caseSensitive ? a == b : a.caseInsensitiveCompare(b) == .orderedSame
+        }
+        for layer in LayerFile.allCases {
+            let path = folder.components + [layer.rawValue]
+            // Neither file may also be a directory required by the other.
+            if picture.starts(with: path, by: sameName) || path.starts(with: picture, by: sameName) {
+                throw RenderJobError.ioError("The still '\(still.path)' conflicts with render layer '\(layer.rawValue)'. Choose a different file or layer folder.")
+            }
+        }
+    }
+
     /// A requested layer export must finish before the job can publish the still.
     public static func layerWriter(to directory: URL) -> @Sendable (PathTraceOutput) throws -> Void {
         { output in
@@ -333,10 +368,10 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         to directoryURL: URL
     ) throws -> [String: URL] {
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        let albedoURL = directoryURL.appendingPathComponent("albedo.png", isDirectory: false)
-        let normalURL = directoryURL.appendingPathComponent("normal.png", isDirectory: false)
-        let depthURL = directoryURL.appendingPathComponent("depth.png", isDirectory: false)
-        let linearHDRURL = directoryURL.appendingPathComponent("beauty-linear.tiff", isDirectory: false)
+        let albedoURL = directoryURL.appendingPathComponent(LayerFile.albedo.rawValue, isDirectory: false)
+        let normalURL = directoryURL.appendingPathComponent(LayerFile.normal.rawValue, isDirectory: false)
+        let depthURL = directoryURL.appendingPathComponent(LayerFile.depth.rawValue, isDirectory: false)
+        let linearHDRURL = directoryURL.appendingPathComponent(LayerFile.linearHDR.rawValue, isDirectory: false)
 
         try aovs.albedoPNG.write(to: albedoURL, options: .atomic)
         try aovs.normalPNG.write(to: normalURL, options: .atomic)
