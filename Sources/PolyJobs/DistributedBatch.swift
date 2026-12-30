@@ -39,7 +39,9 @@ public actor DistributedBatch {
         let files = DeliveryFiles(root: root, plan: plan)
         let input = try files.input(plan.package)
         let deviceProfiles = try peers.map { peer in
-            try DeliveryFiles.identity(["surface-1", peer.info.backend.rawValue, peer.info.build, peer.identity])
+            var identity = ["surface-1", peer.info.backend.rawValue, peer.info.build, peer.identity]
+            if let revision = peer.info.tracerRevision { identity.append("tracer-\(revision)") }
+            return try DeliveryFiles.identity(identity)
         }
         let workers = zip(peers, deviceProfiles).map { peer, profile in
             DistributedQueue.Worker(id: peer.info.workerID, profile: profile, memoryBytes: 0,

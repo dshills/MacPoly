@@ -51,22 +51,48 @@ struct ContractTests {
         precondition(chart.scene == copy.scene && chart.blobs == copy.blobs)
         for name in ["Metal", "RTX"] {
             let fixture = URL(fileURLWithPath: "Fixtures/Distributed/\(name).json")
-            let worker = try JSONDecoder().decode(DistributedWorkerInfo.self, from: Data(contentsOf: fixture))
+            let bytes = try Data(contentsOf: fixture)
+            let worker = try JSONDecoder().decode(DistributedWorkerInfo.self, from: bytes)
             let backend: DistributedWorkerInfo.Backend = name == "Metal" ? .metal : .cudaOptix
+            precondition(worker.tracerRevision == nil)
             try worker.check(copy.scene, expected: backend, buildID: worker.build)
-            var uhd = copy.scene
-            uhd.width = 3840
-            uhd.height = 2160
-            if backend == .cudaOptix {
-                for low in [4, 63] {
-                    uhd.samples = low
-                    refused("low-sample UHD on RTX") {
-                        try worker.check(uhd, expected: backend, buildID: worker.build)
+
+            func advertised(_ revision: Any) throws -> DistributedWorkerInfo {
+                var info = try JSONSerialization.jsonObject(with: bytes) as! [String: Any]
+                info["tracerRevision"] = revision
+                return try JSONDecoder().decode(DistributedWorkerInfo.self,
+                                                from: JSONSerialization.data(withJSONObject: info))
+            }
+            func sampling(_ candidate: DistributedWorkerInfo, minimum: Int) throws {
+                let sizes = [(3840, 2159, false), (3839, 2160, false), (3840, 2160, true),
+                             (2160, 3840, true), (4096, 2160, true)]
+                for (width, height, uhd) in sizes {
+                    var scene = copy.scene
+                    scene.width = width
+                    scene.height = height
+                    for samples in [1, 3, 4, 63, 64] {
+                        scene.samples = samples
+                        if uhd && samples < minimum {
+                            refused("\(samples) samples on a \(minimum)-sample UHD worker") {
+                                try candidate.check(scene, expected: backend, buildID: worker.build)
+                            }
+                        } else {
+                            try candidate.check(scene, expected: backend, buildID: worker.build)
+                        }
                     }
                 }
-                uhd.samples = 64
             }
-            try worker.check(uhd, expected: backend, buildID: worker.build)
+            try sampling(worker, minimum: backend == .metal ? 1 : 64)
+            if backend == .cudaOptix {
+                let revised = try advertised(2)
+                precondition(revised.tracerRevision == 2)
+                try sampling(revised, minimum: 4)
+                for invalid in [NSNull(), false, "2", 1, 2.5, 3, -2] as [Any] {
+                    refused("invalid tracer revision \(invalid)") { _ = try advertised(invalid) }
+                }
+            } else {
+                refused("Metal tracer revision") { _ = try advertised(2) }
+            }
             refused("wrong backend") {
                 try worker.check(copy.scene, expected: backend == .metal ? .cudaOptix : .metal, buildID: worker.build)
             }

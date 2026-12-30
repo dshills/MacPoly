@@ -367,6 +367,29 @@ public struct DistributedWorkerInfo: Codable, Sendable, Equatable {
     public let build, profile: String
     public let busy: Bool
     public let maxBytes: Int
+    /// Older RTX advertisements omit the tracer revision. Only CUDA can claim it.
+    public let tracerRevision: Int?
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        version = try fields.decode(Int.self, forKey: .version)
+        workerID = try fields.decode(String.self, forKey: .workerID)
+        backend = try fields.decode(Backend.self, forKey: .backend)
+        build = try fields.decode(String.self, forKey: .build)
+        profile = try fields.decode(String.self, forKey: .profile)
+        busy = try fields.decode(Bool.self, forKey: .busy)
+        maxBytes = try fields.decode(Int.self, forKey: .maxBytes)
+        if fields.contains(.tracerRevision) {
+            let revision = try fields.decode(Int.self, forKey: .tracerRevision)
+            guard backend == .cudaOptix, revision == 2 else {
+                throw DecodingError.dataCorruptedError(forKey: .tracerRevision, in: fields,
+                                                       debugDescription: "Unsupported worker tracer revision.")
+            }
+            tracerRevision = revision
+        } else {
+            tracerRevision = nil
+        }
+    }
 
     public func check(_ scene: DistributedScene, expected: Backend, buildID: String) throws {
         guard version == 1, backend == expected, build == buildID, !build.isEmpty, build.utf8.count <= 128,
@@ -382,10 +405,10 @@ public struct DistributedWorkerInfo: Codable, Sendable, Equatable {
                   textures.allSatisfy({ $0.width == textures.first?.width && $0.height == textures.first?.height }) else {
                 throw DistributedError("UNSUPPORTED_FEATURE: RTX requires equal texture dimensions and at most 16 lights.")
             }
-            // The four-sample UHD proof exceeded the cross-device regional limit.
-            // Never raise a reviewed sample count or choose a different device silently.
-            guard scene.width * scene.height < 3840 * 2160 || scene.samples >= 64 else {
-                throw DistributedError("UNSUPPORTED_FEATURE: For UHD or larger on RTX, select at least 64 samples or use Metal.")
+            // Preserve the stricter UHD gate for legacy tracers and the reviewed sample count.
+            let minimum = tracerRevision == 2 ? 4 : 64
+            guard scene.width * scene.height < 3840 * 2160 || scene.samples >= minimum else {
+                throw DistributedError("UNSUPPORTED_FEATURE: For UHD or larger on RTX, select at least \(minimum) samples or use Metal.")
             }
         }
         guard !busy, input + scene.width * scene.height * 16 <= maxBytes else {

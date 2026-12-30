@@ -18,7 +18,7 @@ import proof
 import worker
 
 DRIVER = Path(__file__).resolve().parents[2] / "Scripts" / "Distributed" / "transfer.py"
-QUALIFIED = dict(backend="cudaOptix", enabled=True, qualified=True, profile="surface-1")
+QUALIFIED = dict(backend="cudaOptix", enabled=True, qualified=True, profile="surface-1", tracerRevision=2)
 BLOB = b"test input"
 NAME = hashlib.sha256(BLOB).hexdigest()
 FILM = b"test film" * 512
@@ -92,6 +92,20 @@ class Proof(unittest.TestCase):
             self.assertEqual(info["backend"], "metal")
             self.assertEqual(info["build"], worker.digest(Path(self.device.args.cli)))
         self.assertFalse(path.exists())
+
+    def test_tracer_revision_is_a_qualified_cuda_claim(self):
+        self.assertNotIn("tracerRevision", self.device.info())
+        for invalid in [None, False, "2", 1, 2.0, 3, -2]:
+            with self.subTest(revision=invalid), mock.patch("worker.subprocess.run") as run:
+                run.return_value.stdout = json.dumps(dict(QUALIFIED, tracerRevision=invalid)).encode()
+                with self.assertRaisesRegex(worker.Refusal, "Unsupported CUDA tracer revision"):
+                    self.gpu()
+        with mock.patch("worker.subprocess.run") as run:
+            legacy = QUALIFIED.copy()
+            del legacy["tracerRevision"]
+            run.return_value.stdout = json.dumps(legacy).encode()
+            self.gpu()
+        self.assertNotIn("tracerRevision", self.device.info())
 
     def test_cuda_qualification(self):
         args = self.device.args
@@ -233,7 +247,20 @@ class Proof(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
-        self.assertEqual(invoke("info")["backend"], backend)
+        info = invoke("info")
+        self.assertEqual(info["backend"], backend)
+        if backend == "cudaOptix":
+            self.assertEqual(info["tracerRevision"], 2)
+            legacy = self.device.info()
+            del legacy["tracerRevision"]
+            with mock.patch.object(self.device, "info", return_value=legacy):
+                self.assertNotIn("tracerRevision", invoke("info"))
+        else:
+            self.assertNotIn("tracerRevision", info)
+        for revision in ([None, True, "2", 1, 2.0, 3] if backend == "cudaOptix" else [2]):
+            bad = dict(self.device.info(), tracerRevision=revision)
+            with mock.patch.object(self.device, "info", return_value=bad):
+                invoke("info", refusal="Unsupported worker tracer revision")
         other = "metal" if backend == "cudaOptix" else "cudaOptix"
         invoke("info", "--expected-backend", other, refusal="Reviewed backend changed")
         config.write_text(json.dumps(dict(pair, backend=other)))
@@ -261,6 +288,10 @@ class Proof(unittest.TestCase):
                              "--digest", worker.digest(package / "scene.json"), "--package", package,
                              "--output", film, "--heartbeat", heartbeat)
             self.assertEqual(receipt["backend"], backend)
+            if backend == "cudaOptix":
+                self.assertEqual(receipt["tracerRevision"], 2)
+            else:
+                self.assertNotIn("tracerRevision", receipt)
             self.assertEqual(receipt["uploaded"], uploaded)
             self.assertEqual(receipt["sha256"], worker.digest(film))
             self.assertEqual(film.read_bytes(), FILM)

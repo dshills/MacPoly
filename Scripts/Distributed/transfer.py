@@ -74,6 +74,11 @@ class Connection:
             require(info.get("qualified") is True and info.get("enabled") is True
                     and re.fullmatch("[a-f0-9]{64}", info["build"]), "Unqualified CUDA worker")
             fields += ("qualified", "enabled")
+        if "tracerRevision" in info:
+            revision = info["tracerRevision"]
+            require(self.backend == "cudaOptix" and type(revision) is int and revision == 2,
+                    "Unsupported worker tracer revision")
+            fields += ("tracerRevision",)
         return {key: info[key] for key in fields}
 
     def transfer(self, args):
@@ -143,10 +148,13 @@ class Connection:
                     output.unlink(missing_ok=True)
                     raise
             done = True
-            return dict(sha256=sha.hexdigest(), scene=args.digest, workerID=info["workerID"],
-                        backend=info["backend"], epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
-                        prepareSeconds=tracing-start, renderSeconds=returning-tracing,
-                        returnSeconds=time.monotonic()-returning)
+            receipt = dict(sha256=sha.hexdigest(), scene=args.digest, workerID=info["workerID"],
+                           backend=info["backend"], epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
+                           prepareSeconds=tracing-start, renderSeconds=returning-tracing,
+                           returnSeconds=time.monotonic()-returning)
+            if "tracerRevision" in info:
+                receipt["tracerRevision"] = info["tracerRevision"]
+            return receipt
         finally:
             if offered:
                 try:

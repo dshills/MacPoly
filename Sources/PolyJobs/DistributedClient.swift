@@ -19,6 +19,7 @@ public struct DistributedClient: Sendable {
     private struct Result: Decodable {
         let sha256, scene, workerID, epoch, attempt: String
         let backend: DistributedWorkerInfo.Backend
+        let tracerRevision: Int?
         let uploaded, returned: Int
         let prepareSeconds, renderSeconds, returnSeconds: Double
     }
@@ -103,7 +104,8 @@ public struct DistributedClient: Sendable {
                                             "--expected-id", peer.info.workerID, "--expected-build", peer.info.build],
                                   contact: contact, heartbeat: heartbeat)
         let result = try JSONDecoder().decode(Result.self, from: data)
-        guard result.backend == peer.info.backend, result.scene == lease.frame.sceneDigest, result.epoch == String(lease.epoch),
+        guard result.backend == peer.info.backend, result.tracerRevision == peer.info.tracerRevision,
+              result.scene == lease.frame.sceneDigest, result.epoch == String(lease.epoch),
               result.workerID == lease.workerID, result.attempt == lease.attemptID,
               result.returned == package.scene.width * package.scene.height * 16 else {
             throw DistributedDispatch.TransferFailure(.invalidResult, "Mismatched worker response.")

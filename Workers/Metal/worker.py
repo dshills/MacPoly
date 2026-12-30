@@ -66,8 +66,11 @@ def qualify_cuda(args):
     require(isinstance(report, dict) and report.get("backend") == "cudaOptix"
             and report.get("profile") == "surface-1" and report.get("qualified") is True
             and report.get("enabled") is True, "CUDA renderer did not qualify for surface-1", 503)
+    revision = report.get("tracerRevision")
+    if "tracerRevision" in report:
+        require(type(revision) is int and revision == 2, "Unsupported CUDA tracer revision", 503)
     require(executable_id(args.cli) == build, "CUDA executable changed during qualification", 503)
-    return build
+    return build, revision
 
 
 class Device:
@@ -77,7 +80,8 @@ class Device:
         self.args = args
         self.backend = getattr(args, "backend", "metal")
         require(self.backend in ("metal", "cudaOptix"), "Unsupported render backend")
-        self.qualified_build = qualify_cuda(args) if self.backend == "cudaOptix" else None
+        if self.backend == "cudaOptix":
+            self.qualified_build, self.tracer_revision = qualify_cuda(args)
         self.directory = directory
         self.cache = directory / "cache"
         self.cache.mkdir()
@@ -103,6 +107,8 @@ class Device:
                     build=self.args.build, maxBytes=min(self.args.cache_mib, 512) << 20, busy=self.active is not None)
         if self.backend == "cudaOptix":
             info.update(qualified=True, enabled=True)
+            if self.tracer_revision is not None:
+                info["tracerRevision"] = self.tracer_revision
         return info
 
     def purge(self):
