@@ -192,6 +192,22 @@ public extension DocumentSnapshot {
 /// Quick portrait review on a disposable scene. Keep the artist's lights,
 /// exposure and grade, including when the same command is used for Apply.
 public enum StudioPortraitFilm {
+    // Keep the editor and render_frame on the same camera grid and transport.
+    // One ray through the cornea and a return path need more than a direct hit.
+    public static let width = 512
+    public static let height = 640
+    public static let traceSettings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 4, enableDenoiser: true)
+
+    public enum Preview: Sendable {
+        case scene, film, traced
+    }
+
+    public static func initialPreview(in scene: DocumentSnapshot, supportsTracing: Bool) -> Preview {
+        guard scene.environment.postProcess == PostProcessSettings(),
+              scene.filmColor == nil, scene.compositeGraph?.isActive != true else { return .scene }
+        return supportsTracing ? .traced : .film
+    }
+
     public static func preview(in scene: DocumentSnapshot, portrait: ObjectID) throws -> DocumentSnapshot {
         // The grade belongs to the preview image. A complete Head II study
         // can use it before a body, rig or clothing has been fitted.

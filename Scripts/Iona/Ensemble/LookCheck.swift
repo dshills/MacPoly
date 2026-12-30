@@ -22,14 +22,14 @@ import PolyStorage
         let original = input.semanticHash()
         let pane = try StudioScenePortrait(editor)
         let standalone = args.dropFirst(3).contains("--standalone")
-        precondition(pane.isStudy && pane.filmic)
+        precondition(pane.isStudy && pane.quick == (pane.canTracePreview ? .traced : .film))
         if standalone {
             precondition(pane.initialProportions == nil && input.objects[pane.person]?.parentID == nil)
             var graded = input
             graded.environment.postProcess.vignetteIntensity = 0.3
             let other = DocumentEditorState(initialSnapshot: graded)
             let custom = try StudioScenePortrait(other)
-            precondition(custom.isStudy && !custom.filmic)
+            precondition(custom.isStudy && custom.quick == .scene)
             pane.camera = input.objects.values.first { $0.name == "Front" }!.id
         } else {
             precondition(pane.initialProportions != nil && pane.canOrbit)
@@ -90,14 +90,28 @@ import PolyStorage
             pane.orbit?.zoom = 1.25
             precondition(pane.orbit == StudioPortraitOrbit(yaw: 35, pitch: 8, zoom: 1.25))
         }
+        let traced = pane.canTracePreview ? try await capture("Traced") : nil
+        if traced != nil { try await press("film") }
+        precondition(pane.view.quick == .film)
         let film = try await capture("Film")
-        try await press("film")
-        precondition(!pane.view.filmic)
+        precondition(film != traced)
+        try await press("scene")
+        precondition(pane.view.quick == .scene)
         let plain = try await capture("Scene")
         precondition(plain != film)
         try await press("film")
         let again = try await capture("Again")
         precondition(again == film)
+        if let traced {
+            try await press("traced")
+            let repeatTrace = try await capture("TracedAgain")
+            precondition(repeatTrace == traced)
+            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try rep.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("Panel.png"))
+            }
+            try await press("film")
+        }
         if !standalone {
             try await press("orbitReset")
             precondition(pane.orbit == StudioPortraitOrbit())

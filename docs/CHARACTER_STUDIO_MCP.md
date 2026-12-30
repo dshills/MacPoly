@@ -197,13 +197,22 @@ with macpoly.script("Style portrait", needs=["tools.run"]) as scene:
 
 ## Preview a fitted portrait in Film
 
-With a standalone or fitted Head II portrait, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Path trace**. Turn on **Film preview** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. On a fitted stage, choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. Both effects are temporary. Applying character edits leaves your camera, lights and display settings intact.
+With a standalone or fitted Head II portrait, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Refine**. Choose **Traced** for a native, denoised look through the corneas or **Film** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. On a fitted stage, choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. The preview and camera changes are temporary. Applying character edits leaves your camera, lights and display settings intact.
 
-For a **standalone head**, get the portraitID from the portraits list in `character_studio_inspect` and the activeClipID from `scene_inspect` under renderSettings. Use those IDs in `render_frame` with portraitCharacter, clip, camera, frame and `portraitMode="film"`. Leave out orbit settings on unmounted cameras. The same call in a script with tools.run looks like this.
+For **Traced**, give the portrait, camera, clip and frame. This preview always uses the path tracer, the scene lights, 512 × 640 pixels, eight samples, four bounces, native denoising and AgX. No external finishing libraries are required. Use a Mac with hardware ray tracing. The tool rejects incompatible engines, sizes, sample overrides, light overrides, an active compositor, regions, passes and transparent output. The receipt includes `portraitMode`, `samplesRendered`, `bounces` and `engine`.
+
+```json
+{"tool":"render_frame","settings":{"portraitCharacter":"<portrait or fitted body UUID>","portraitMode":"traced","camera":"Front","clip":"<active clip UUID>","frame":23}}
+```
+
+For a **standalone head**, get the portraitID from the portraits list in `character_studio_inspect` and the activeClipID from `scene_inspect` under renderSettings. Use those IDs in `render_frame` with portraitCharacter, clip, camera, frame and `portraitMode="film"`. Leave out orbit settings on unmounted cameras. Compare the two previews in a script with tools.run.
 
 ```python
 head, = scene.tools.character_studio_inspect()["portraits"]
 take = scene.tools.scene_inspect(limit=1)["renderSettings"]["activeClipID"]
+traced = scene.tools.render_frame(
+    portrait_character=head["portraitID"], portrait_mode="traced",
+    clip=take, camera="Front", frame=23, include_base64_image=True)
 view = scene.tools.render_frame(
     portrait_character=head["portraitID"], portrait_mode="film", camera="Front",
     clip=take, frame=23, engine="raster", shading_mode="sceneLit",

@@ -4374,17 +4374,14 @@ struct StudioScenePortraitView: View {
                 if !portrait.angleCameras.isEmpty {
                     Toggle("Three views", isOn: $portrait.threeViews)
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
-                        .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
+                        .help("Compare the front, three-quarter and profile views at this frame. Refine uses 32 samples on the large view.")
                 }
                 if portrait.isStudy {
-                    Toggle("Film preview", isOn: $portrait.filmic)
-                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.film")
-                        .disabled(portrait.refined)
-                        .help("Use AgX highlight rolloff and edge smoothing in the quick preview. Turn off to see the scene settings.")
+                    quickPreview.disabled(portrait.refined).opacity(portrait.refined ? 0.5 : 1)
                 }
                 Toggle("Original", isOn: $portrait.comparing)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
-                Toggle("Path trace", isOn: $portrait.refined)
+                Toggle(portrait.isStudy ? "Refine" : "Path trace", isOn: $portrait.refined)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.refine")
             }.padding(16)
             Divider()
@@ -4637,6 +4634,33 @@ struct StudioScenePortraitView: View {
         }
     }
 
+    private var quickPreview: some View {
+        HStack(spacing: 3) {
+            previewChoice("Scene", .scene, "scene", "Use the scene display settings in the raster preview.")
+            previewChoice("Film", .film, "film", "Smooth edges and roll off highlights in the raster preview.")
+            if portrait.canTracePreview {
+                previewChoice("Traced", .traced, "traced", "Trace eight samples through the eyes, skin and hair. Uses the scene lights and native denoising.")
+            }
+        }
+    }
+
+    private func previewChoice(_ label: String, _ value: StudioPortraitFilm.Preview, _ key: String, _ help: String) -> some View {
+        let selected = portrait.quick == value
+        return Button {
+            portrait.quick = value
+        } label: {
+            Text(label).fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundStyle(selected ? Color.black : Color.primary)
+                .background(selected ? gold : Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("studio.profile." + key)
+        .accessibilityValue(selected ? "Selected" : "")
+        .help(help)
+    }
+
     private var filmControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
@@ -4882,7 +4906,7 @@ struct StudioScenePortraitView: View {
                             .accessibilityIdentifier("studio.profile.eyes." + String(describing: field))
                     }
                 }
-                Text(material.hasCornea ? "Path trace shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Path trace shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
+                Text(material.hasCornea ? "Ray tracing shows the curved cornea. IOR bends light over the recessed iris. Roughness softens the reflections. Sclera brightness controls the whites." : "Ray tracing shows the light reflected across iris and pupil. IOR controls its strength. Higher roughness softens the reflection. Sclera brightness scales the tinted whites.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.trailing, 8)
         }.disabled(portrait.comparing || portrait.loading || portrait.stale)
@@ -5030,7 +5054,7 @@ struct StudioScenePortraitView: View {
                                 .accessibilityIdentifier("studio.profile.skin." + String(describing: field))
                         }
                     }
-                    Text("Use Path trace to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
+                    Text("Use ray tracing to judge scattering and pore detail. Roughness scales the shine map across the face and lips.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.trailing, 8)
@@ -5253,7 +5277,7 @@ struct StudioScenePortraitView: View {
                 Text("To tint, restore the original unshared hair materials and strand maps.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use Path trace to check the highlights.")
+            Text("Grouping gathers the ends. Flyaways let individual strands stray. Luster changes the finish on both layers. Use ray tracing to check the highlights.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(portrait.comparing || portrait.loading)
     }

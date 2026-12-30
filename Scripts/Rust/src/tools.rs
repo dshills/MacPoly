@@ -7404,13 +7404,13 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// File path for the PNG.
     pub output_path: Option<&'a str>,
-    /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film also accepts a standalone Head II name or portraitID. Preview only.
+    /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.
     pub portrait_character: Option<&'a str>,
     /// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
     pub portrait_finish: Option<&'a str>,
     /// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
     pub portrait_lighting: Option<&'a str>,
-    /// Film previews a standalone or fitted Head II portrait with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
+    /// For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film, traced.
     pub portrait_mode: Option<&'a str>,
     /// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
     pub portrait_pitch: Option<f64>,

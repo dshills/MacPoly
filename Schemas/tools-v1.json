@@ -16961,7 +16961,7 @@
             "type" : "string"
           },
           "portraitCharacter" : {
-            "description" : "Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film also accepts a standalone Head II name or portraitID. Preview only.",
+            "description" : "Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film and traced also accept a standalone Head II name or portraitID. Preview only.",
             "type" : "string"
           },
           "portraitFinish" : {
@@ -16983,12 +16983,13 @@
             "type" : "string"
           },
           "portraitMode" : {
-            "description" : "Film previews a standalone or fitted Head II portrait with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.",
+            "description" : "For standalone or fitted Head II, use portraitCharacter, camera and clip. Film uses sceneLit raster. Traced matches the native 512 × 640 preview with eight samples, four bounces and native denoising. Omit engine, size, sample, shading, finish and lighting overrides. Other fitted portraits support bare, clay or both.",
             "enum" : [
               "bare",
               "clay",
               "bareClay",
-              "film"
+              "film",
+              "traced"
             ],
             "type" : "string"
           },

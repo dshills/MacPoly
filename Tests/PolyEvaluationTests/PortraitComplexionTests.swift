@@ -102,6 +102,22 @@ final class PortraitComplexionTests: XCTestCase {
         XCTAssertThrowsError(try StudioPortraitFilm.preview(in: scene, portrait: head))
     }
 
+    func testTraceDefaultsPreserveArtistGradeAndUseNativeTransport() throws {
+        var scene = fixture()
+        scene.environment.postProcess = PostProcessSettings()
+        XCTAssertEqual(StudioPortraitFilm.initialPreview(in: scene, supportsTracing: true), .traced)
+        XCTAssertEqual(StudioPortraitFilm.initialPreview(in: scene, supportsTracing: false), .film)
+        scene.environment.postProcess.vignetteIntensity = 0.17
+        XCTAssertEqual(StudioPortraitFilm.initialPreview(in: scene, supportsTracing: true), .scene)
+        XCTAssertEqual(StudioPortraitFilm.initialPreview(in: scene, supportsTracing: false), .scene)
+        let settings = StudioPortraitFilm.traceSettings
+        XCTAssertEqual(settings.samplesPerPixel, 8)
+        XCTAssertEqual(settings.maxBounces, 4)
+        XCTAssertTrue(settings.enableDenoiser)
+        XCTAssertEqual(settings.motionBlurShutter, 0)
+        XCTAssertFalse(settings.enableAOVExport)
+    }
+
     private let head = ObjectID(), body = ObjectID()
     private let faceID = MaterialID(), bodyID = MaterialID()
 

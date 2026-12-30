@@ -791,7 +791,7 @@ extension CharacterToolTests {
         let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "render_frame" })
         let mode = try XCTUnwrap(live.inputSchema["properties"]?["portraitMode"])
         XCTAssertEqual(mode, copy.inputSchema["properties"]?["portraitMode"])
-        XCTAssertEqual(mode["enum"]?.arrayValue?.compactMap(\.stringValue), ["bare", "clay", "bareClay", "film"])
+        XCTAssertEqual(mode["enum"]?.arrayValue?.compactMap(\.stringValue), ["bare", "clay", "bareClay", "film", "traced"])
 
         // Give the carrier a real camera and take, but no attached Head II.
         let made = try StudioCharacter.portraitBody.make(animated: true)
@@ -808,6 +808,24 @@ extension CharacterToolTests {
             "portraitCharacter": .string(made.bodyID.uuidString), "portraitMode": .string("film"),
             "camera": .string(camera.id.uuidString), "clip": .string(take.uuidString)
         ]
+        var traced = base
+        traced["portraitMode"] = .string("traced")
+        let conflicts: [[String: JSONValue]] = [
+            ["engine": .string("raster")], ["shadingMode": .string("solid")],
+            ["spp": .int(1)], ["denoise": .bool(false)], ["portraitFinish": .string("agx")],
+            ["viewLight": .string("gallery")], ["width": .int(640)], ["height": .int(480)],
+            ["samples": .int(4)], ["transparent": .bool(true)], ["estimateOnly": .bool(true)],
+            ["region": .array([.double(0), .double(0), .double(1), .double(1)])]
+        ]
+        for patch in conflicts {
+            let options = traced.merging(patch) { _, value in value }
+            XCTAssertThrowsError(try tools.portraitInspection(options, in: scene)) { error in
+                XCTAssertTrue((error as? MCPToolError)?.message.contains("Traced") == true, String(describing: error))
+            }
+        }
+        XCTAssertThrowsError(try tools.portraitInspection(traced, in: scene)) { error in
+            XCTAssertTrue((error as? MCPToolError)?.message.contains("Head II") == true)
+        }
         let invalid: [([String: JSONValue], String)] = [
             (["engine": .string("pathtracer")], "sceneLit"),
             (["shadingMode": .string("materialPreview")], "sceneLit"),

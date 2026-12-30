@@ -1066,11 +1066,12 @@ extension MCPToolRegistry {
         guard let character = args["portraitCharacter"]?.stringValue, inspection != nil || lighting != nil || orbiting else {
             throw Self.refused("Give portraitCharacter with an inspection, light or orbit setting.")
         }
-        // A direct head target is specific to Film. Keep other inspection
-        // modes and bare orbit requests on their existing body contract.
+        // Only these two preview paths support a standalone Head II.
+        let traced = inspection?.stringValue == "traced"
+        let preview = traced || inspection?.stringValue == "film"
         let subject: ObjectID
         let portraitID: ObjectID?
-        if inspection?.stringValue == "film", let head = try studioHead(character, in: scene) {
+        if preview, let head = try studioHead(character, in: scene) {
             subject = head.object.id
             portraitID = subject
         } else {
@@ -1079,25 +1080,38 @@ extension MCPToolRegistry {
             portraitID = figure.portraitID
         }
         var copy = scene
-        if inspection?.stringValue == "film" {
-            guard args["engine"] == nil || args["engine"]?.stringValue?.lowercased() == "raster",
-                  args["shadingMode"] == nil || args["shadingMode"]?.stringValue == "sceneLit",
+        if preview {
+            let engine: RenderEngineKind = traced ? .pathTracer : .raster
+            let mode: ShadingMode = traced ? .pathTraced : .sceneLit
+            guard try renderEngineKind(args, or: engine) == engine,
+                  args["shadingMode"] == nil || args["shadingMode"]?.stringValue == mode.rawValue,
                   args["viewLight"] == nil, lighting == nil, args["portraitFinish"] == nil,
                   args["aovDir"] == nil, Self.tracingProperties.keys.allSatisfy({ args[$0] == nil }),
                   scene.compositeGraph?.isActive != true else {
-                throw Self.refused("Film uses sceneLit raster with the scene lights. Omit tracing options, light overrides and the compositor.")
+                throw Self.refused(traced ?
+                    "Traced uses the pathtracer with the scene lights. Omit tracing options, light overrides and the compositor." :
+                    "Film uses sceneLit raster with the scene lights. Omit tracing options, light overrides and the compositor.")
+            }
+            if traced {
+                guard args["size"] == nil, args["region"] == nil, args["samples"] == nil,
+                      args["width"] == nil || args["width"]?.intValue == StudioPortraitFilm.width,
+                      args["height"] == nil || args["height"]?.intValue == StudioPortraitFilm.height,
+                      args["transparent"] == nil || args["transparent"]?.boolValue == false,
+                      args["estimateOnly"] == nil || args["estimateOnly"]?.boolValue == false else {
+                    throw Self.refused("Traced is a complete opaque 512 × 640 preview. Omit size, region, samples and estimates.")
+                }
             }
             guard let view = args["camera"]?.stringValue, !view.isEmpty,
                   let take = args["clip"]?.stringValue, !take.isEmpty,
                   try resolveObject(view, in: scene).kind.cameraData != nil else {
-                throw Self.refused("Give an explicit camera and clip for Film.")
+                throw Self.refused("Give an explicit camera and clip for the portrait preview.")
             }
             _ = try resolveClip(take, in: scene)
-            guard let head = portraitID else { throw Self.refused("Film requires a Head II portrait.") }
+            guard let head = portraitID else { throw Self.refused("Preview requires a Head II portrait.") }
             copy = try StudioPortraitFilm.preview(in: scene, portrait: head)
         } else if let inspection {
             guard let mode = inspection.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
-                throw Self.refused("Choose film, bare, clay or bareClay for portraitMode.")
+                throw Self.refused("Choose traced, film, bare, clay or bareClay for portraitMode.")
             }
             copy = try StudioCranialDepth.inspection(in: scene, person: subject,
                                                      hideHair: mode != "clay", clay: mode != "bare")

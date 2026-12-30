@@ -112,7 +112,7 @@ import PolyStorage
         } else {
             precondition(sculpt.keys.count == (contact ? 53 : 45) && sculpt.angleCameras.count == 3)
             if detail {
-                precondition(sculpt.isStudy && sculpt.filmic && sculpt.skinLightMode == .detail)
+                precondition(sculpt.isStudy && sculpt.quick == (sculpt.canTracePreview ? .traced : .film) && sculpt.skinLightMode == .detail)
                 precondition(scene.objects[sculpt.camera]?.name == "Front")
             }
             if contact {

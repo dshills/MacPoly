@@ -53,11 +53,17 @@ Use [the same groom settings in MCP and scripts](CHARACTER_STUDIO_MCP.md#style-a
 
 ### Compare the quick preview to the finished portrait
 
-Open **Scene portrait…** on a Head II portrait, before or after adding a body. **Film preview** uses AgX to soften bright highlights and smooths edges in the quick view. It starts on when the project has default post-processing. Switch it off to review the saved scene settings. **Path trace** has its own finishing controls. Expect differences in the eyes, hair and shadows between these renderers.
+Open **Scene portrait…** on a Head II portrait, before or after adding a body. The three preview choices leave the scene and its undo history intact.
+
+- **Traced** shows how the lights reach the eyes, skin and hair. It renders 512 × 640 at eight samples and four bounces with native denoising and AgX. It starts selected on a Mac with Metal ray tracing when the display is unmodified. Use it to judge gaze and eyelid shadows.
+- **Film** smooths edges and softens highlights in the raster preview. It is the default without hardware ray tracing.
+- **Scene** uses the saved display settings in the raster preview. It starts selected when you have a custom display, film color configuration or active compositor. Traced is unavailable with an active compositor.
+
+Use **Refine** for the larger, 32-sample path trace with separate finish controls. On older Iona portraits this is called **Path trace**. Expect differences in color and detail between finishes.
 
 **Orbit** uses the matching Front, Three-quarter and Profile cameras on the original static portrait stage. Drag the picture or use Turn, Elevation and Zoom. Reset returns to Front. Exit orbit restores your previous camera. The orbit stays centered on the stage as the character moves. These view changes leave the saved camera, grade and undo history alone.
 
-For automation, see [Film preview and Orbit](CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). During ordinary viewport playback, dense fitted hair with a breeze uses a consistent set of strand samples across frames. The portrait editor and finished renders use the full strands.
+For automation, see [Traced, Film and Orbit](CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). During ordinary viewport playback, dense fitted hair with a breeze uses a consistent set of strand samples across frames. The portrait editor and finished renders use the full strands.
 
 ## Create and edit
 

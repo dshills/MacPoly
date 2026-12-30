@@ -21,7 +21,7 @@ Use `--acting` to include the fitted edits followed by [performance controls](..
 
 Use `--style` to continue through wardrobe, shared hair settings and an editable breeze. This runs [the native panel](Ensemble/StyleCheck.swift) on Kenji, then [MCP and Python](Ensemble/style.py) for each performance. Open the resulting Styled.macpoly and compare its original performance and Portrait breeze at the same frame. The strands move most around frame 23 of the supplied takes.
 
-Use `--look` for the full sequence through [Film preview and Orbit](../../docs/CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). This adds an offscreen control check and four local MCP and Python image comparisons using ffmpeg. For a shorter replay on existing styled projects, run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/styled /new/output/directory`. Use `Name/Styled.macpoly` or `Name/Name.macpoly` for each input.
+Use `--look` for the full sequence through [Film preview and Orbit](../../docs/CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). This adds an offscreen control check and four local MCP and Python image comparisons using ffmpeg. Use a Metal ray tracing Mac for the Traced checks. For standalone heads, run LookCheck with the project, a new output directory and `--standalone`. Run `look.py CLI PROJECTS NEW_OUTPUT Evan Amara Kenji Priya --standalone --native EVAN_OUTPUT` with the matching four packages. It checks Traced and Film against the generated Python client and compares both modes and Scene against the first native capture. For a shorter replay on existing styled projects, run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/styled /new/output/directory`. Use `Name/Styled.macpoly` or `Name/Name.macpoly` for each input.
 
 To test Film before adding a body, build `Ensemble/LookCheck.swift` as in the --look check. Run it with a standalone Head II project, a fresh capture directory and `--standalone`. Then run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/Projects /fresh/comparisons Priya --standalone --native /path/to/capture` with the same first character. These checks expect a Front camera, frames through 23 and default post-processing. They verify that a custom grade starts outside Film, the Film switch leaves no edit and the rendered pixels match between all three hosts.
 
@@ -880,7 +880,7 @@ locks, rejected settings, history and restoration after reopening.
 ### Portrait finishing
 
 Open the fitted project and choose **File → Character Studio → Scene
-portrait → Path trace**. The large preview uses 32 samples, three bounces
+portrait → Path trace** (**Refine** on Head II). The large preview uses 32 samples, three bounces
 and a 640 × 800 frame. Select **1024 × 1280** to trace the larger picture,
 then **Save PNG** to save the displayed result. These settings belong
 to the current inspection. The scene, Quick previews, thumbnails, EXR

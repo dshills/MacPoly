@@ -5567,7 +5567,7 @@ struct StudioPhotoAlignment: Sendable {
         var fittedHair: PortraitHair?
         var breeze: Double
         var refined = false
-        var filmic = false
+        var quick = StudioPortraitFilm.Preview.scene
         var finish: PortraitFinish?
         var fullSize = false
         var fitRevision = 0
@@ -5961,7 +5961,8 @@ struct StudioPhotoAlignment: Sendable {
         problem = nil
     }
 
-    var filmic = false
+    let canTracePreview: Bool
+    var quick = StudioPortraitFilm.Preview.scene
     let initialProportions: PortraitProportions?
     private(set) var proportions: PortraitProportions?
     let initialComplexion: PortraitComplexion?
@@ -6305,7 +6306,9 @@ struct StudioPhotoAlignment: Sendable {
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
         // A custom display transform takes precedence until the artist opts in.
-        filmic = study && scene.environment.postProcess == PostProcessSettings()
+        let tracing = study && MTLCreateSystemDefaultDevice()?.supportsRaytracing == true
+        canTracePreview = tracing && scene.compositeGraph?.isActive != true
+        quick = study ? StudioPortraitFilm.initialPreview(in: scene, supportsTracing: tracing) : .scene
         proportions = initialProportions
         initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
         complexion = initialComplexion
@@ -6336,7 +6339,7 @@ struct StudioPhotoAlignment: Sendable {
              complexion: comparing ? initialComplexion : complexion,
              acting: comparing ? PortraitActing() : acting,
              fittedHair: comparing ? initialHair : fittedHair, breeze: comparing ? 0 : breeze,
-             refined: refined, filmic: filmic && !refined, finish: refined ? finish : nil,
+             refined: refined, quick: refined ? .scene : quick, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
@@ -6644,7 +6647,7 @@ private actor StudioPortraitPainter {
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
         scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
-        if sample.filmic {
+        if sample.quick != .scene {
             scene = try StudioPortraitFilm.preview(in: scene, portrait: person)
         }
         if let light = sample.lighting, let take = scene.shownClip {
@@ -6725,13 +6728,17 @@ private actor StudioPortraitPainter {
             throw PolyCoreError.invalidOperation("Could not evaluate this portrait view.")
         }
         let bytes: Data
-        if sample.refined {
+        if sample.refined || sample.quick == .traced {
             guard let device = MTLCreateSystemDefaultDevice() else { throw PolyMetalError.noMetalDevice }
             let artist = try tracer ?? MetalPathTracer(device: device)
             tracer = artist
             let width = sample.fullSize ? 1024 : 640, height = sample.fullSize ? 1280 : 800
             let settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 3, enableDenoiser: true)
-            if let finish = sample.finish {
+            if sample.quick == .traced {
+                bytes = try artist.renderFrame(packet: packet, width: StudioPortraitFilm.width,
+                    height: StudioPortraitFilm.height, settings: StudioPortraitFilm.traceSettings,
+                    isCancelled: { Task.isCancelled }).pngData
+            } else if let finish = sample.finish {
                 bytes = try artist.renderPortrait(packet: packet, width: width, height: height, settings: settings,
                                                   finish: finish, isCancelled: { Task.isCancelled }).pngData
             } else {
@@ -6742,7 +6749,7 @@ private actor StudioPortraitPainter {
             let artist = try raster ?? OffscreenRenderer()
             raster = artist
             bytes = try artist.renderFrame(packet: packet,
-                settings: RenderSettings(width: 512, height: 640, samplesPerPixel: 4)).pngData
+                settings: RenderSettings(width: StudioPortraitFilm.width, height: StudioPortraitFilm.height, samplesPerPixel: 4)).pngData
         }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
