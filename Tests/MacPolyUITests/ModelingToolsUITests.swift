@@ -85,15 +85,27 @@ final class ModelingToolsUITests: XCTestCase {
         search.typeKey(.delete, modifierFlags: [])
     }
 
-    /// Scrolls until the item is well inside the window. A panel also calls items below its visible part hittable, and clicks on them go nowhere.
+    /// The coordinate of a row moves with it and becomes invalid once the row is clipped.
+    /// Scroll the stationary inspector instead, and only click controls inside its viewport.
     @MainActor
-    private func scroll(_ panel: XCUICoordinate, to item: XCUIElement) {
-        let window = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 90)
+    private func revealInInspector(_ item: XCUIElement) {
+        let panel = element("macpoly.inspector.root").scrollViews.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let viewport = panel.frame.insetBy(dx: 0, dy: 12)
         for _ in 0..<20 {
-            if item.exists, !item.frame.isEmpty, window.contains(CGPoint(x: item.frame.midX, y: item.frame.midY)) { return }
+            if item.exists {
+                let frame = item.frame
+                if !frame.isEmpty, !frame.isInfinite {
+                    if viewport.contains(CGPoint(x: frame.midX, y: frame.midY)), item.isHittable { return }
+                    if frame.midY < viewport.minY {
+                        panel.scroll(byDeltaX: 0, deltaY: 60)
+                        continue
+                    }
+                }
+            }
             panel.scroll(byDeltaX: 0, deltaY: -120)
         }
-        XCTFail("Scrolling must bring the item into view.")
+        XCTFail("Could not bring \(item) into the inspector viewport \(viewport).")
     }
 
     @MainActor
@@ -378,6 +390,7 @@ final class ModelingToolsUITests: XCTestCase {
     func testCommandSearchAddsARoofWithHeadings() throws {
         app = isolatedMacPolyApp()
         app.launch()
+        defer { app.terminate() }
         let cube = element("macpoly.sceneTree.object.Cube")
         XCTAssertTrue(cube.waitForExistence(timeout: 12))
         cube.click()
@@ -393,11 +406,8 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [added], timeout: 6), .completed, "The status line must say that the roof was added.")
 
         let heading = element("macpoly.settingPanel.Size and Place"), width = element("macpoly.inspector.geometryNodes.input.width")
-        let position = element("macpoly.section.Transform")
-        XCTAssertTrue(position.waitForExistence(timeout: 5))
-        let inspector = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 200))
-        // The headings are below the visible part of the inspector.
-        scroll(inspector, to: heading)
+        XCTAssertTrue(element("macpoly.section.Transform").waitForExistence(timeout: 5))
+        revealInInspector(heading)
         XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
         XCTAssertTrue(width.exists)
         heading.click()
@@ -434,6 +444,7 @@ final class ModelingToolsUITests: XCTestCase {
     func testABuildingColorFollowsThePaletteAndLetsGo() throws {
         app = isolatedMacPolyApp()
         app.launch()
+        defer { app.terminate() }
         XCTAssertTrue(element("macpoly.sceneTree.object.Cube").waitForExistence(timeout: 12))
         for words in ["building", "collect palette"] {
             app.typeKey("p", modifierFlags: [.command, .shift])
@@ -443,10 +454,10 @@ final class ModelingToolsUITests: XCTestCase {
             XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
             XCTAssertTrue(element("macpoly.sceneTree.object.Building").waitForExistence(timeout: 10))
         }
-        let floors = element("macpoly.inspector.geometryNodes.input.floors"), walls = element("macpoly.inspector.geometryNodes.palette.wallColor")
+        let floors = app.sliders["macpoly.inspector.geometryNodes.input.floors"].firstMatch
+        let walls = element("macpoly.inspector.geometryNodes.palette.wallColor")
         XCTAssertTrue(floors.waitForExistence(timeout: 8))
-        let inspector = floors.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        scroll(inspector, to: walls)
+        revealInInspector(walls)
         XCTAssertTrue(walls.waitForExistence(timeout: 5), "A color setting must have the palette button.")
         waitForLabel(walls, "follows")
         // A "…" menu says what it is for, not only "More".

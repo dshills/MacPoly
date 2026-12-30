@@ -68,13 +68,30 @@ final class RiggingUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         XCTAssertEqual(button.label, "Bone groups")
         button.click()
-        for (name, count) in [("Left Arm", 1), ("Right Arm", 2)] {
-            let eye = app.buttons["Hide \(name)"].firstMatch
-            XCTAssertTrue(eye.waitForExistence(timeout: 3), "The list stays open until \(name) is hidden too.")
+        func changeVisibility(_ name: String, hide: Bool, hiddenCount: Int) {
+            let before = hide ? "Hide \(name)" : "Show \(name)"
+            let after = hide ? "Show \(name)" : "Hide \(name)"
+            let eye = app.buttons.matching(NSPredicate(format: "label == %@", before)).firstMatch
+            XCTAssertTrue(eye.waitForExistence(timeout: 5), "The list must stay open for \(before).")
+            let id = eye.identifier
+            XCTAssertTrue(id.hasPrefix("macpoly.rig.groups.visibility."))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: eye)
+            XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 5), .completed, "The eye must be clickable.")
             eye.click()
-            XCTAssertTrue(app.buttons["Show \(name)"].firstMatch.waitForExistence(timeout: 3), "\(name) is hidden and the list is still there.")
-            XCTAssertEqual(button.label, "Bone groups, \(count) hidden")
+
+            let count = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Bone groups, \(hiddenCount) hidden"), object: button)
+            XCTAssertEqual(XCTWaiter().wait(for: [count], timeout: 5), .completed, "The HUD must reflect \(before).")
+            // The same eye must reverse its action and the row must stop accepting selections while hidden.
+            let updated = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", id, after)).firstMatch
+            XCTAssertTrue(updated.waitForExistence(timeout: 5), "Expected \(after) in the still-open list after clicking \(before).")
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ", ")).firstMatch
+            XCTAssertTrue(row.exists)
+            XCTAssertEqual(row.isEnabled, !hide)
         }
+        changeVisibility("Left Arm", hide: true, hiddenCount: 1)
+        changeVisibility("Right Arm", hide: true, hiddenCount: 2)
+        changeVisibility("Left Arm", hide: false, hiddenCount: 1)
+        changeVisibility("Left Arm", hide: true, hiddenCount: 2)
         app.buttons["Body, 5 bones"].firstMatch.click()
         let summary = app.descendants(matching: .any)["macpoly.rig.summary"].firstMatch
         func says(_ text: String) -> Bool {
