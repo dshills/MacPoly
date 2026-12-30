@@ -289,6 +289,32 @@ final class AnimationCurveEditingTests: XCTestCase {
         }
     }
 
+    func testScaleValidationIncludesTheFinalModifiedRange() throws {
+        let scene = try CurveScene()
+        var curve = PropertyCurve(clipID: scene.clip, target: .init(scene.box.rawValue, .scaleX),
+                                  keys: [.init(tick: 0, value: .scalar(1)), .init(tick: 480, value: .scalar(3))])
+        func change(_ modifiers: [ActionModifier]) -> DocumentCommand {
+            curve.channel = .init(trackID: curve.id, modifiers: modifiers)
+            return .setPropertyAnimation(.init(curves: [curve]))
+        }
+        let shift = ActionModifier.affine(scale: 1, offset: -2)
+        let limit = ActionModifier.limit(minimum: 0.5, maximum: 4)
+        XCTAssertThrowsError(try scene.reduce(change([shift]))) { error in
+            guard let problem = error as? PolyCoreError, case .scaleCrossesZero = problem else {
+                return XCTFail("Expected a zero-crossing refusal, got \(error)")
+            }
+        }
+        XCTAssertNoThrow(try scene.reduce(change([shift, limit])), "The final clamp keeps the scale positive")
+        XCTAssertThrowsError(try scene.reduce(change([limit, shift])))
+        XCTAssertNoThrow(try scene.reduce(change([.affine(scale: -2, offset: 0)])))
+        curve.keys.removeLast()
+        XCTAssertThrowsError(try scene.reduce(change([.affine(scale: 0, offset: 0)])))
+        for target in [TrackTarget.objectScale(scene.box), .jointScale(scene.rig, scene.bone)] {
+            let scale = try scene.curve(target)
+            XCTAssertThrowsError(try scene.edit(.modifiers(scale.id, [shift])))
+        }
+    }
+
     func testDirectAndBatchScaleEditsRejectZeroCrossingsForBonesAndObjects() throws {
         let scene = try CurveScene()
         for target in [TrackTarget.jointScale(scene.rig, scene.bone), .objectScale(scene.box)] {

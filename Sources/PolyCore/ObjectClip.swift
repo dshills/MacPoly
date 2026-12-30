@@ -176,9 +176,13 @@ public extension DocumentSnapshot {
         // A lone key equal to the base transform with no modifiers is stationary.
         func changesPlacement(_ item: SceneObject) -> Bool {
             let id = item.id
-            if propertyAnimation?.curves.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true ||
-                propertyAnimation?.drivers.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true {
-                return true
+            if propertyAnimation?.drivers.contains(where: { $0.target.owner == id.rawValue && $0.target.channel.isPlace }) == true { return true }
+            for curve in propertyAnimation?.curves ?? [] where curve.target.owner == id.rawValue && curve.target.channel.isPlace {
+                guard curve.keys.count == 1, let key = curve.keys.first, curve.channel?.modifiers.isEmpty != false,
+                      let rest = try? curve.target.defaultValue(in: self, custom: []), key.value == .scalar(rest) else { return true }
+                for take in clips.values {
+                    if take.action?.layers.contains(where: { layer in layer.strips.contains { $0.clipID == curve.clipID } }) == true { return true }
+                }
             }
             for take in clips.values {
                 guard take.actionTargets(in: self).contains(where: { $0.objectID == id && $0.isTransformChannel }) else { continue }
@@ -198,7 +202,8 @@ public extension DocumentSnapshot {
         }
         var movingParents = Set<ObjectID>()
         for (id, object) in clip.objects {
-            guard let parent = object.parentID, clip.objects[parent] == nil, clip.isPlacedByAnimation(id) else { continue }
+            // An unkeyed root still carries its parent's motion to its descendants.
+            guard let parent = object.parentID, clip.objects[parent] == nil else { continue }
             var current: ObjectID? = parent, seen = Set<ObjectID>()
             while let ancestor = current, seen.insert(ancestor).inserted, let item = objects[ancestor] {
                 if changesPlacement(item) || !item.constraints.isEmpty {
@@ -496,6 +501,12 @@ public extension DocumentSnapshot {
                     owners.contains(driver.target.typedOwner) && driver.variables.values.allSatisfy { known?.contains($0.typedOwner) ?? true }
                 },
                 custom: motion.custom.filter { owners.contains($0.path.typedOwner) }))
+            for driver in moved.drivers {
+                let path = driver.target
+                if rebases[ObjectID(path.owner)]?.changes(path.channel) == true {
+                    throw PolyCoreError.invalidOperation("A driver sets this object's placement. Paste in place or include its parent to keep the driven motion.")
+                }
+            }
             for i in moved.curves.indices {
                 let path = moved.curves[i].target
                 guard path.channel.isPlace, let rebase = rebases[ObjectID(path.owner)] else { continue }
@@ -511,6 +522,7 @@ public extension DocumentSnapshot {
             }
         }
 
+        try PastedMotion.checkLayers(in: next, rebases: rebases)
         try next.validateLibraryClosure()
         try next.validateBoneAttachments()
         var notes: [String] = []
@@ -587,6 +599,41 @@ private struct PastedMotion {
 
     private var translatedOnly: Bool {
         (0..<3).allSatisfy { simd_distance(basis[$0], matrix_identity_double3x3[$0]) < 1e-12 }
+    }
+
+    func changes(_ channel: AnimatedChannel) -> Bool {
+        switch channel {
+        case .locationX, .locationY, .locationZ:
+            return !translatedOnly || before[channel.component] != after[channel.component]
+        case .scaleX, .scaleY, .scaleZ: return !translatedOnly
+        default: return false
+        }
+    }
+
+    /// A displacement strip adds its keys to the rest position. Shifting the
+    /// same keys for ordinary playback would also shift the displacement.
+    static func checkLayers(in scene: DocumentSnapshot, rebases: [ObjectID: PastedMotion]) throws {
+        guard !rebases.isEmpty else { return }
+        let strips = scene.clips.values.flatMap { $0.action?.layers ?? [] }.flatMap(\.strips).filter { $0.mix != .replace }
+        guard !strips.isEmpty else { return }
+        var shifted = [ClipID: Set<ObjectID>]()
+        for clip in scene.clips.values {
+            for track in clip.tracks {
+                if case .objectTranslation(let id) = track.target, rebases[id] != nil {
+                    shifted[clip.id, default: []].insert(id)
+                }
+            }
+        }
+        for curve in scene.propertyAnimation?.curves ?? [] {
+            let id = ObjectID(curve.target.owner)
+            if rebases[id]?.changes(curve.target.channel) == true {
+                shifted[curve.clipID, default: []].insert(id)
+            }
+        }
+        for strip in strips {
+            guard let ids = shifted[strip.clipID], strip.slot.map({ ids.contains($0.source) }) ?? true else { continue }
+            throw PolyCoreError.invalidOperation("An action layer blends relative motion. Paste in place or include the parent to keep the layer's motion.")
+        }
     }
 
     private var unsupportedModifier: PolyCoreError {

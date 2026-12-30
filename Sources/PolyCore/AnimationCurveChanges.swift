@@ -705,11 +705,36 @@ private struct EditedCurve {
     var crossesZero: Bool {
         guard target.isScale else { return false }
         let least = Transform.minScaleMagnitude
+        // Playback applies modifiers in order after interpolation. A positive
+        // curve can still become singular, even if both endpoint samples are safe.
+        func safeRange(_ lower: Double, _ upper: Double) -> Bool {
+            guard lower >= least || upper <= -least else { return false }
+            var lo = lower, hi = upper
+            for modifier in channel.modifiers {
+                switch modifier {
+                case .affine(let factor, let offset):
+                    let a = lo * factor + offset, b = hi * factor + offset
+                    lo = min(a, b)
+                    hi = max(a, b)
+                case .limit(let minimum, let maximum):
+                    lo = min(max(lo, minimum), maximum)
+                    hi = min(max(hi, minimum), maximum)
+                case .wave(let amplitude, let hz):
+                    if hz != 0 { lo -= abs(amplitude); hi += abs(amplitude) }
+                case .noise(let amplitude, _, _):
+                    lo -= abs(amplitude)
+                    hi += abs(amplitude)
+                case .stepped: break
+                }
+            }
+            return lo.isFinite && hi.isFinite && (lo >= least || hi <= -least)
+        }
         let handles = Dictionary(channel.handles.map { ($0.keyID, $0) }) { a, _ in a }
         let eases = Dictionary((channel.eases ?? []).map { ($0.keyID, $0.curve) }) { a, _ in a }
         for i in keys.indices {
             let from = keys[i], a = from.value.components
             guard a.allSatisfy({ $0.magnitude >= least }) else { return true }
+            if keys.count == 1 { return !a.allSatisfy { safeRange($0, $0) } }
             guard i + 1 < keys.count else { continue }
             let to = keys[i + 1], b = to.value.components, seconds = TimeClock.ticksToSeconds(to.tick - from.tick)
             for axis in a.indices {
@@ -725,7 +750,7 @@ private struct EditedCurve {
                     low = min(a[axis] + change * range.lowerBound, a[axis] + change * range.upperBound)
                     high = max(a[axis] + change * range.lowerBound, a[axis] + change * range.upperBound)
                 }
-                guard low >= least || high <= -least else { return true }
+                guard safeRange(low, high) else { return true }
             }
         }
         return false
