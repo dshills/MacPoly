@@ -10,12 +10,12 @@ struct RigHUD: View {
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
     @State private var groupsButton = CGRect.zero
-    private static let bar = "macpoly.rig.bar"
+    private nonisolated static let bar = "macpoly.rig.bar"
     enum Panel: Identifiable { case library, between, shape, constraints, trails, groups, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
     /// The name of the space that `barFrame` is measured in.
-    static let canvas = "macpoly.canvas"
+    nonisolated static let canvas = "macpoly.canvas"
 
     var body: some View {
         ViewThatFits(in: .horizontal) {

@@ -36,20 +36,23 @@ extension XCTestCase {
         let stem = staged.deletingPathExtension().lastPathComponent
         let named = NSPredicate(format: "identifier BEGINSWITH %@ OR label BEGINSWITH %@ OR value BEGINSWITH %@ OR title BEGINSWITH %@",
                                 stem, stem, stem, stem)
-        let candidates = window.descendants(matching: .any).matching(named)
-        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout: 10), "Finder must list \(source.lastPathComponent).")
-        let entries = candidates.allElementsBoundByIndex
-        let files = entries.filter { $0.isHittable }
-        let icon = files.first { $0.elementType == .image }
-        let file = try XCTUnwrap(icon ?? files.first { $0.elementType == .textField || $0.elementType == .staticText },
-                                 "Finder must expose a draggable file icon or filename. Found \(entries.map(\.elementType)).")
+        // Column view also exposes the filename in its preview and path bar.
+        // Those static labels cannot start a drag, even when they are hittable.
+        let name = window.textFields.matching(named).firstMatch
+        let hasName = name.waitForExistence(timeout: 5) && name.isHittable
+        let file = hasName ? name : window.images.matching(named).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 5) && file.isHittable,
+                      "Finder must expose a draggable filename or file icon for \(source.lastPathComponent).")
         let frame = file.frame
-        let dx = icon == nil ? min(frame.width / 2, 12) : frame.width / 2
-        let start = file.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: dx, dy: 0))
-        // Keep both coordinates relative to the Finder item so XCTest never
-        // needs to switch applications to resolve the end of the gesture.
-        let end = start.withOffset(CGVector(dx: target.x - frame.minX - dx, dy: target.y - frame.midY))
-        print("Dragging \(staged.lastPathComponent) from Finder \(file.elementType) \(frame) to \(target), window \(window.frame)")
+        let dx = hasName ? min(frame.width / 2, 12) : frame.width / 2
+        let bounds = window.frame
+        XCTAssertTrue(bounds.contains(CGPoint(x: frame.minX + dx, y: frame.midY)))
+        // Resolve both points against the same window. Re-querying the file
+        // during the gesture also walks the full preview hierarchy each time.
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: frame.minX + dx - bounds.minX, dy: frame.midY - bounds.minY))
+        let end = origin.withOffset(CGVector(dx: target.x - bounds.minX, dy: target.y - bounds.minY))
+        print("Dragging \(staged.lastPathComponent) from Finder \(file.elementType) \(frame) to \(target), window \(bounds)")
         start.hover()
         start.click(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
     }
