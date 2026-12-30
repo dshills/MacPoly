@@ -276,7 +276,7 @@ public enum DeliveryRunner {
         plan.engine == .pathTracer ? try PathTracedFrameRenderBackend(settings: plan.traceSettings()) : try MetalFrameRenderBackend()
     }
 
-    private static func selected(_ snapshot: DocumentSnapshot, _ shot: DeliveryShot, rate: RationalRate) throws -> DocumentSnapshot {
+    static func selected(_ snapshot: DocumentSnapshot, _ shot: DeliveryShot, rate: RationalRate) throws -> DocumentSnapshot {
         var source = snapshot
         if let scene = shot.scene { source.sceneLayout?.activeSceneID = scene }
         if let layer = shot.layer { source.sceneLayout?.updateScene { $0.activeLayerID = layer } }

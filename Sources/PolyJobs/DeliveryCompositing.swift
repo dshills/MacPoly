@@ -16,7 +16,7 @@ struct DeliveryCompositing {
 
     private let filmColor: FilmColorConfiguration?
 
-    init(files: DeliveryFiles, filmColor: FilmColorConfiguration? = nil) throws {
+    init(files: DeliveryFiles, filmColor: FilmColorConfiguration? = nil, planningOnly: Bool = false) throws {
         self.filmColor = filmColor
         self.files = files
         let plan = files.plan
@@ -76,8 +76,8 @@ struct DeliveryCompositing {
         self.graphs = graphs
         schedule = try .init(plan: plan, links: links)
         // Reuse compiled kernels, tile cache and resident geometry across the whole job.
-        processor = try CompositeProcessor(kernel: graphs.isEmpty ? nil : MetalCompositeKernel())
-        tracer = try plan.shots.contains { $0.image == .exr && $0.graph == nil } ? MetalPathTracer() : nil
+        processor = try CompositeProcessor(kernel: planningOnly || graphs.isEmpty ? nil : MetalCompositeKernel())
+        tracer = try !planningOnly && plan.shots.contains { $0.image == .exr && $0.graph == nil } ? MetalPathTracer() : nil
     }
 
     private static func filename(_ template: String, _ frame: Int) -> String {
