@@ -23,6 +23,7 @@ public enum DistributedStudio {
         let id, build, host: String
         let port: Int
         let cert, key, peer: String
+        let backend: DistributedWorkerInfo.Backend?
 
         func validate() throws -> Device {
             let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
@@ -43,7 +44,7 @@ public enum DistributedStudio {
                   let der = Data(base64Encoded: parts.dropFirst().dropLast().joined()), !der.isEmpty else {
                 throw DistributedError("INVALID_PAIR: Supply one PEM worker certificate.")
             }
-            return Device(id: id, build: build, host: host, port: port, fingerprint: DistributedPackage.digest(der))
+            return Device(id: id, build: build, host: host, port: port, fingerprint: DistributedPackage.digest(der), backend: backend ?? .metal)
         }
     }
 
@@ -51,6 +52,7 @@ public enum DistributedStudio {
         let id, build, host: String
         let port: Int
         let fingerprint: String
+        let backend: DistributedWorkerInfo.Backend?
     }
 
     private struct Registration: Codable {
@@ -219,16 +221,21 @@ public enum DistributedStudio {
               request.includeLocal != true else {
             throw DistributedError("INVALID_REQUEST: Select one remote worker or a remote pool.")
         }
-        guard request.backend == "metal" else {
-            throw DistributedError("UNSUPPORTED_FEATURE: This coordinator supports remote Metal only.")
-        }
         let file = try request.file()
         let pairs = try ids.map(registered)
+        let selected = try pairs.map { try DeliveryFiles.decode(Pair.self, at: $0).backend ?? .metal }
+        let expected = Set(selected).count > 1 ? "mixed" : selected[0].rawValue
+        guard request.backend == expected else {
+            throw DistributedError("UNSUPPORTED_FEATURE: Requested backend does not match the selected workers.")
+        }
         let transport = try client()
         var devices = [DistributedBatch.Peer]()
         for url in pairs { devices.append(try await transport.check(url)) }
         let batch = try DistributedBatch(file: file, peers: devices)
         let review = batch.review
+        guard Set(review.backends.values) == Set(selected.map(\.rawValue)) else {
+            throw DistributedError("INVALID_REQUEST: Choose enough independent shots for the selected backends.")
+        }
         if request.action == "check" { return try DeliveryFiles.encode(review) }
         guard request.reviewID == review.reviewID else {
             throw DistributedError("REVIEW_CHANGED: Check the job again before sending data.")

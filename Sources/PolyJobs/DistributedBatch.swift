@@ -13,7 +13,7 @@ public actor DistributedBatch {
 
     public struct Review: Codable, Sendable {
         public let reviewID, generation: String
-        public let assignment: [String: String]
+        public let assignment, backends: [String: String]
         public let frames, coldAssetBytes, filmBytes: Int
         public let assets: [String]
     }
@@ -39,19 +39,21 @@ public actor DistributedBatch {
         let files = DeliveryFiles(root: root, plan: plan)
         let input = try files.input(plan.package)
         let deviceProfiles = try peers.map { peer in
-            try DeliveryFiles.identity(["surface-1", "metal", peer.info.build, peer.identity])
+            try DeliveryFiles.identity(["surface-1", peer.info.backend.rawValue, peer.info.build, peer.identity])
         }
         let workers = zip(peers, deviceProfiles).map { peer, profile in
             DistributedQueue.Worker(id: peer.info.workerID, profile: profile, memoryBytes: 0,
                                     transferBytes: peer.info.maxBytes)
         }
         let renderer = try DeliveryFiles.identity(deviceProfiles)
-        var assignment = [String: String]()
+        var assignment = [String: String](), backends = [String: String]()
         let shots = plan.shots.filter { $0.graph == nil }
         var choices = [String: Int]()
         for (index, shot) in shots.enumerated() {
             choices[shot.name] = index % peers.count
-            assignment[shot.name] = peers[index % peers.count].info.workerID
+            let assigned = peers[index % peers.count].info
+            assignment[shot.name] = assigned.workerID
+            backends[shot.name] = assigned.backend.rawValue
         }
         var frames = [DistributedQueue.Frame]()
         var keys = [try DeliveryFiles.digest(file), try DeliveryFiles.digest(input.appendingPathComponent("manifest.json")),
@@ -65,7 +67,14 @@ public actor DistributedBatch {
             try autoreleasepool {
                 let package = try source.frame(task)
                 let peer = peers[index].info
-                try peer.check(package.scene, expected: .metal, buildID: peer.build)
+                try peer.check(package.scene, expected: peer.backend, buildID: peer.build)
+                if peer.backend == .cudaOptix {
+                    let textures = package.scene.materials.compactMap(\.texture)
+                    guard package.scene.lights.count <= 16,
+                          textures.allSatisfy({ $0.width == textures.first?.width && $0.height == textures.first?.height }) else {
+                        throw DistributedError("UNSUPPORTED_FEATURE: RTX requires equal texture dimensions and at most 16 lights.")
+                    }
+                }
                 let digest = DistributedPackage.digest(try DistributedPackage.manifest(package.scene))
                 keys += [peer.workerID, digest]
                 var size = 0
@@ -86,7 +95,7 @@ public actor DistributedBatch {
         self.renderer = renderer
         self.source = source
         review = Review(reviewID: try DeliveryFiles.identity(keys), generation: plan.generation,
-                        assignment: assignment, frames: frames.count, coldAssetBytes: coldBytes,
+                        assignment: assignment, backends: backends, frames: frames.count, coldAssetBytes: coldBytes,
                         filmBytes: filmBytes * frames.count, assets: assets.keys.sorted())
     }
 

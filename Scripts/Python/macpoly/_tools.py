@@ -2473,11 +2473,11 @@ class Tools:
         """
         return self._run('render_workers', {"action": action})
 
-    def render_dispatch(self, *, action: Literal["check", "submit"], backend: Literal["metal", "cudaOptix"], mode: Literal["single", "pool"], path: str, worker_ids: Sequence[str], include_local: bool | None = None, review_id: str | None = None, submission_id: str | None = None) -> Any:
+    def render_dispatch(self, *, action: Literal["check", "submit"], backend: Literal["metal", "cudaOptix", "mixed"], mode: Literal["single", "pool"], path: str, worker_ids: Sequence[str], include_local: bool | None = None, review_id: str | None = None, submission_id: str | None = None) -> Any:
         """Check an authorized shot list for distributed rendering. Review the result before submitting with the same job and workers. Use a clean script session with folder access.
 
         action: Check the job or submit a reviewed job.
-        backend: Only Metal is currently qualified for dispatch.
+        backend: Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order.
         mode: Single requires one worker. Pool assigns whole shots in worker order.
         path: Path to the authorized job.json from deliver_shots.
         worker_ids: Workers selected from render_workers.

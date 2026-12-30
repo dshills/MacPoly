@@ -47,7 +47,7 @@ extension MCPToolRegistry {
                     "action": S.string("Check the job or submit a reviewed job.", enumValues: ["check", "submit"]),
                     "path": S.string("Path to the authorized job.json from deliver_shots."),
                     "mode": S.string("Single requires one worker. Pool assigns whole shots in worker order.", enumValues: ["single", "pool"]),
-                    "backend": S.string("Only Metal is currently qualified for dispatch.", enumValues: ["metal", "cudaOptix"]),
+                    "backend": S.string("Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order.", enumValues: ["metal", "cudaOptix", "mixed"]),
                     "includeLocal": S.boolean("Local tracing is unavailable. Omit or use false."),
                     "workerIDs": S.array(items: S.string("Paired worker ID."), description: "Workers selected from render_workers."),
                     "reviewID": S.string("Required for submit. Use the review ID returned by check."),

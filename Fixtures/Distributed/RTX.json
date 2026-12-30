@@ -1,1 +1,1 @@
-{"version":1,"workerID":"simulated-rtx","backend":"cudaOptix","build":"simulated-only","profile":"surface-1","busy":false,"maxBytes":536870912}
+{"version":1,"workerID":"simulated-rtx","backend":"cudaOptix","build":"simulated-only","profile":"surface-1","enabled":true,"qualified":true,"busy":false,"maxBytes":536870912}

@@ -13954,10 +13954,11 @@
             "type" : "string"
           },
           "backend" : {
-            "description" : "Only Metal is currently qualified for dispatch.",
+            "description" : "Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order.",
             "enum" : [
               "metal",
-              "cudaOptix"
+              "cudaOptix",
+              "mixed"
             ],
             "type" : "string"
           },

@@ -3533,8 +3533,8 @@ export interface RenderWorkersTool {
 export interface RenderDispatchTool {
   /** Check the job or submit a reviewed job. */
   readonly action: "check" | "submit";
-  /** Only Metal is currently qualified for dispatch. */
-  readonly backend: "metal" | "cudaOptix";
+  /** Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order. */
+  readonly backend: "metal" | "cudaOptix" | "mixed";
   /** Single requires one worker. Pool assigns whole shots in worker order. */
   readonly mode: "single" | "pool";
   /** Path to the authorized job.json from deliver_shots. */

@@ -5999,7 +5999,7 @@ impl Fields for RenderWorkersTool<'_> {
 pub struct RenderDispatchTool<'a> {
     /// Check the job or submit a reviewed job. One of: check, submit.
     pub action: &'a str,
-    /// Only Metal is currently qualified for dispatch. One of: metal, cudaOptix.
+    /// Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order. One of: metal, cudaOptix, mixed.
     pub backend: &'a str,
     /// Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool.
     pub mode: &'a str,

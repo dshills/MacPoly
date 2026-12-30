@@ -13,10 +13,12 @@ public struct DistributedClient: Sendable {
 
     private struct Pairing: Decodable {
         let id, build, peer: String
+        let backend: DistributedWorkerInfo.Backend?
     }
 
     private struct Result: Decodable {
         let sha256, scene, workerID, epoch, attempt: String
+        let backend: DistributedWorkerInfo.Backend
         let uploaded, returned: Int
         let prepareSeconds, renderSeconds, returnSeconds: Double
     }
@@ -61,10 +63,17 @@ public struct DistributedClient: Sendable {
     public func check(_ path: URL) async throws -> DistributedBatch.Peer {
         let pair = try DeliveryFiles.decode(Pairing.self, at: path)
         let identity = try identity(path)
-        let response = try await call("info", config: path, job: "check", epoch: 1)
+        let expected = pair.backend ?? .metal
+        let response = try await call("info", config: path, job: "check", epoch: 1,
+                                      options: ["--expected-backend", expected.rawValue])
         let info = try JSONDecoder().decode(DistributedWorkerInfo.self, from: response)
-        guard info.workerID == pair.id, info.build == pair.build, info.backend == .metal else {
+        guard info.workerID == pair.id, info.build == pair.build, info.backend == expected else {
             throw DistributedError("Unrecognized worker.")
+        }
+        if expected == .cudaOptix {
+            struct Capability: Decodable { let qualified, enabled: Bool }
+            let flags = try JSONDecoder().decode(Capability.self, from: response)
+            guard flags.qualified && flags.enabled else { throw DistributedError("RTX worker failed qualification.") }
         }
         return .init(info, identity: identity)
     }
@@ -87,10 +96,11 @@ public struct DistributedClient: Sendable {
                                   options: ["--attempt", lease.attemptID, "--cli", cli.path, "--package", input.path,
                                             "--digest", lease.frame.sceneDigest, "--output", output.path,
                                             "--heartbeat", contact.path, "--expected-peer", peer.identity,
+                                            "--expected-backend", peer.info.backend.rawValue,
                                             "--expected-id", peer.info.workerID, "--expected-build", peer.info.build],
                                   contact: contact, heartbeat: heartbeat)
         let result = try JSONDecoder().decode(Result.self, from: data)
-        guard result.scene == lease.frame.sceneDigest, result.epoch == String(lease.epoch),
+        guard result.backend == peer.info.backend, result.scene == lease.frame.sceneDigest, result.epoch == String(lease.epoch),
               result.workerID == lease.workerID, result.attempt == lease.attemptID,
               result.returned == package.scene.width * package.scene.height * 16 else {
             throw DistributedDispatch.TransferFailure(.invalidResult, "Mismatched worker response.")

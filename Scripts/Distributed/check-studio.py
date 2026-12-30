@@ -1,4 +1,5 @@
-"""Exercise native service, MCP stdio and a generated script with a disposable Metal worker."""
+"""Exercise native service, MCP stdio and a generated script with a disposable Metal worker or an explicit GPU test pair."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -78,24 +79,37 @@ def snapshots(parent):
             for f in parent.rglob("*") if f.is_file()}
 
 
-with tempfile.TemporaryDirectory(dir=root / ".build") as temp, worker(cli) as pair:
+with tempfile.TemporaryDirectory(dir=root / ".build") as temp, ExitStack() as stack:
     directory = Path(temp)
     env = dict(os.environ, MACPOLY_DISTRIBUTED_TEST_ROOT=str(directory / "host"),
                MACPOLY_DISTRIBUTED_TEST_CLI=str(cli))
-    trust = dict(action="previewPair", path=str(pair))
-    peer = native("render_workers", trust)
-    trust.update(action="pair", fingerprint="incorrect")
-    native("render_workers", trust, "REVIEW_CHANGED")
-    trust.update(fingerprint=peer["fingerprint"])
-    native("render_workers", trust)
-
+    # Only supply a private pairing for the disposable test scene.
+    pairs = []
+    if "--rtx" in sys.argv:
+        pairs.append(Path(sys.argv[sys.argv.index("--rtx") + 1]).resolve(strict=True))
+        check(json.loads(pairs[0].read_bytes()).get("backend") == "cudaOptix", "Use an RTX pairing")
+    if not pairs or "--mixed" in sys.argv:
+        pairs.append(stack.enter_context(worker(cli)))
+    peers = []
+    for pair in pairs:
+        trust = dict(action="previewPair", path=str(pair))
+        peer = native("render_workers", trust)
+        trust.update(action="pair", fingerprint="incorrect")
+        native("render_workers", trust, "REVIEW_CHANGED")
+        trust.update(fingerprint=peer["fingerprint"])
+        native("render_workers", trust)
+        peers.append(peer)
+    peers.sort(key=lambda value: value["id"])
+    ids = [p["id"] for p in peers]
+    backend = "mixed" if len(peers) > 1 else peers[0]["backend"]
+    print("Testing", backend, ids, flush=True)
     reference = None
     if "--panel" in sys.argv:
         folder = directory / "panel"
         folder.mkdir()
         shutil.copyfile(src, folder / "job.json")
         shutil.copytree(src.parent / "Source.macpoly", folder / "Source.macpoly")
-        subprocess.run([operator.with_name("panel"), folder / "job.json"], check=True, timeout=100, env=env)
+        subprocess.run([operator.with_name("panel"), folder / "job.json", *ids], check=True, timeout=100, env=env)
         reference = {k: v for k, v in snapshots(folder / "Proof").items() if k.endswith(".png")}
         check(reference, "The panel did not publish the fixture")
     if "--ui" in sys.argv:
@@ -120,14 +134,18 @@ with tempfile.TemporaryDirectory(dir=root / ".build") as temp, worker(cli) as pa
         package = folder / "Source.macpoly"
         shutil.copytree(src.parent / package.name, package)
         original = snapshots(package)
-        check(call("render_workers", dict(action="list"))["workers"] == [peer], "Worker mismatch")
-        args = dict(action="check", path=str(job), workerIDs=[peer["id"]], backend="metal", mode="single")
-        call("render_dispatch", dict(args, backend="cudaOptix"), "UNSUPPORTED_FEATURE")
+        check(call("render_workers", dict(action="list"))["workers"] == peers, "Worker mismatch")
+        args = dict(action="check", path=str(job), workerIDs=ids, backend=backend, mode="single" if len(ids) == 1 else "pool")
+        call("render_dispatch", dict(args, backend="cudaOptix" if backend == "metal" else "metal"), "UNSUPPORTED_FEATURE")
         call("render_dispatch", dict(args, includeLocal=True), "INVALID_REQUEST")
         if call == script:
             script("render_dispatch", args, "regular script", preview=True)
             script("render_dispatch", args, "clean script", dirty=True)
         review = call("render_dispatch", args)
+        for index, shot in enumerate(["Hold", "Slide"]):
+            device = peers[index % len(peers)]
+            check(review["assignment"][shot] == device["id"] and
+                  review["backends"][shot] == device["backend"], "Unreviewed backend assignment")
         args.update(action="submit", reviewID="stale")
         call("render_dispatch", args, "REVIEW_CHANGED")
         args.update(reviewID=review["reviewID"])
@@ -157,6 +175,11 @@ with tempfile.TemporaryDirectory(dir=root / ".build") as temp, worker(cli) as pa
         if call != native:
             call("render_dispatch", dict(args, submissionID="different"), "NOT_PERMITTED")
         check(snapshots(package) == original, "Source was changed")
+        receipts = [json.loads(f.read_bytes()) for f in (folder / ".Proof.distributed").glob("*.receipt")]
+        check(len(receipts) == review["frames"], "Missing frame receipts")
+        for receipt in receipts:
+            lease = receipt["lease"]
+            check(review["assignment"][lease["frame"]["shot"]] == lease["workerID"], "Wrong worker")
         images = {k: v for k, v in snapshots(folder / "Proof").items() if k.endswith(".png")}
         check(len(images) == review["frames"] and (reference is None or images == reference), str(images))
         reference = images

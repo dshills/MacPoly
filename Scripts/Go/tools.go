@@ -5159,7 +5159,7 @@ func (t Tools) RenderWorkers(settings RenderWorkersTool) (*ToolReply, error) {
 type RenderDispatchTool struct {
 	// Check the job or submit a reviewed job. One of: check, submit.
 	Action string `json:"action"`
-	// Only Metal is currently qualified for dispatch. One of: metal, cudaOptix.
+	// Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order. One of: metal, cudaOptix, mixed.
 	Backend string `json:"backend"`
 	// Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool.
 	Mode string `json:"mode"`

@@ -4,7 +4,11 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "workerID", "backend", "build", "profile", "busy", "maxBytes"],
+  "if": {"properties": {"backend": {"const": "cudaOptix"}}},
+  "then": {"required": ["enabled", "qualified"]},
   "properties": {
+    "enabled": {"const": true},
+    "qualified": {"const": true},
     "version": {"const": 1},
     "workerID": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
     "backend": {"enum": ["metal", "cudaOptix"]},

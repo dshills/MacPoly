@@ -8,6 +8,8 @@ struct DistributedPanel: View {
     private struct Worker: Decodable, Identifiable, Equatable {
         let id, host, build, fingerprint: String
         let port: Int
+        let backend: DistributedWorkerInfo.Backend?
+        var renderer: String { backend == .cudaOptix ? "CUDA / OptiX" : "Metal" }
         var address: String { "\(host) · port \(port)" }
     }
     private struct Workers: Decodable { let workers: [Worker] }
@@ -40,7 +42,7 @@ struct DistributedPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            StudioHint("Choose trusted Macs. Check Job contacts them to check compatibility before sending any scene data.")
+            StudioHint("Choose trusted workers. Check Job contacts them to check compatibility before sending any scene data.")
             Group {
                 HStack {
                     Button("Pair Worker…") { choose(pairing: true) }
@@ -53,12 +55,12 @@ struct DistributedPanel: View {
                             if value { selected.insert(worker.id) } else { selected.remove(worker.id) }
                         }))
                         #if DISTRIBUTED_PANEL_TEST
-                        .recordControl("worker")
+                        .recordControl("worker-" + worker.id)
                         #endif
                         Spacer()
                         Button("Revoke…") { revoke(worker) }
                     }
-                    StudioHint("\(worker.address) · Metal · \(worker.build)")
+                    StudioHint("\(worker.address) · \(worker.renderer) · \(worker.build)")
                     DisclosureGroup("Certificate SHA-256") {
                         Text(worker.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
                     }
@@ -111,7 +113,7 @@ struct DistributedPanel: View {
             Text("\(plan.generation) · \(plan.frames) frames").bold()
             Text(input.file.path).font(.caption).textSelection(.enabled)
             ForEach(plan.assignment.keys.sorted(), id: \.self) { shot in
-                Text("\(shot) → \(plan.assignment[shot] ?? "")")
+                Text("\(shot) → \(plan.assignment[shot] ?? "") · \(plan.backends[shot] == "cudaOptix" ? "CUDA / OptiX" : "Metal")")
             }
             Text("\(plan.assets.count) assets · \(bytes(plan.coldAssetBytes)) to send with empty caches")
             Text("\(bytes(plan.filmBytes)) of raw frames to receive")
@@ -184,7 +186,7 @@ struct DistributedPanel: View {
                 let worker = try JSONDecoder().decode(Worker.self, from: data)
                 confirmation = Confirmation(title: "Trust \(worker.id)?", details: """
                     \(worker.address)
-                    Metal · \(worker.build)
+                    \(worker.renderer) · \(worker.build)
 
                     Check this certificate fingerprint (DER SHA-256) directly with the owner before pairing.
 
@@ -297,7 +299,8 @@ struct DistributedPanel: View {
         var fields = arguments
         if tool == "render_dispatch", let ids = fields["workerIDs"] as? [String] {
             fields["mode"] = ids.count == 1 ? "single" : "pool"
-            fields["backend"] = "metal"
+            let backends = Set(workers.filter { ids.contains($0.id) }.map { $0.backend ?? .metal })
+            fields["backend"] = backends.count > 1 ? "mixed" : backends.first?.rawValue
         }
         fields["action"] = action
         let data = try JSONSerialization.data(withJSONObject: fields)

@@ -1,14 +1,14 @@
 # Render Network on Mac
 
-Use a trusted LAN to move whole source shots to Metal workers. The editing Mac evaluates a frozen copy, checks every frame and finishes the returned linear images. It writes the only output generation. You can close the document while its helper runs.
+Use a trusted LAN to move whole source shots to Metal Macs and Linux CUDA/OptiX workers. The editing Mac evaluates a frozen copy, checks every frame and finishes the returned linear images. It writes the only output generation. You can close the document while its helper runs.
 
 **Pilot scope.** Use a perspective camera with pinhole focus, opaque default materials with base color or an ordinary base-color map, triangle geometry, standard shadow-casting point lights and a constant studio or transparent background with zero sky intensity. Select the Realistic path tracer. Turn off denoising, glow, shutter, depth of field, bounce clamping, extra passes, drawing and project compositing. Unsupported scenes fail review. [Shading details](DISTRIBUTED_SHADING.md) explain the supported equations.
 
 ## Set up a trusted worker
 
 1. Build the MacPoly and MacPolyCLI targets. The coordinator looks for Python 3 with TLS 1.3 at `/opt/homebrew/bin/python3` or `/usr/local/bin/python3`. Keep `transfer.py` beside a standalone CLI. The app bundles its own copy.
-2. On each worker follow the [Metal worker instructions](../Workers/Metal/README.md). Use the CLI SHA-256 as the build identifier. Exchange public certificates only. Keep both private keys on their original machines. Check both fingerprints with the owners.
-3. On the coordinator create a private `pair.json` for each worker. Enter the ID, build and port shown by that worker. The three file paths are absolute paths **on the coordinator**. The peer path names the worker's public certificate.
+2. On each worker follow the [Metal or Linux RTX worker instructions](../Workers/Metal/README.md). Use the CLI SHA-256 as the build identifier. Exchange public certificates only. Keep both private keys on their original machines. Check both fingerprints with the owners.
+3. On the coordinator create a private `pair.json` for each worker. Enter the ID, build and port shown by that worker. The three file paths are absolute paths **on the coordinator**. The peer path names the worker's public certificate. Use `"backend":"cudaOptix"` for Linux. Omitting the backend selects Metal. Linux requires a [portable CUDA build](../Workers/Portable/README.md) that passes its startup render. Use at most 16 point lights and equal dimensions for mapped textures on RTX.
 
 ```json
 {
@@ -44,7 +44,7 @@ For MCP use `tools_find` and `tools_run` or call `render_dispatch` directly. Sen
 {"action":"check","path":"/Users/me/ShotList/job.json","workerIDs":["mini","pro"],"mode":"pool","backend":"metal"}
 ```
 
-Repeat with `"action":"submit"`, adding the returned `reviewID` and optionally a unique `submissionID`. Reuse the same submission ID only for an exact retry. To inspect the queue call `render_jobs` with `{"action":"status","jobID":"…"}`. Use `single` with one ID for a single worker. Local tracing and `cudaOptix` are refused.
+Repeat with `"action":"submit"`, adding the returned `reviewID` and optionally a unique `submissionID`. Reuse the same submission ID only for an exact retry. To inspect the queue call `render_jobs` with `{"action":"status","jobID":"…"}`. Use `single` with one ID for a single worker. Select `backend` to match the paired workers. Use `metal`, `cudaOptix` or `mixed`. For example, select a Mac and an RTX worker in the panel, pass `"workerIDs":["mini","rtx"],"mode":"pool","backend":"mixed"` in MCP or use `worker_ids=["mini","rtx"], mode="pool", backend="mixed"` in Python. Review both `assignment` and `backends` before submitting. A mixed pool needs enough independent shots to use both backends. Retries keep the reviewed worker, certificate, build and backend. Local tracing is excluded.
 
 For Python use a saved job already approved for scripting. The same three methods are available through generated TypeScript, Go, Rust, C and C++ bindings.
 
@@ -75,6 +75,8 @@ xcodebuild -project MacPoly.xcodeproj -scheme MacPolyCLI -configuration Debug \
 Scripts/Distributed/check-studio.sh .build/DistributedDD/Build/Products/Debug
 Scripts/Distributed/check-contract.sh
 ```
+
+Append `--rtx /absolute/path/to/pair.json` to the studio check to run on a paired Linux test worker. Add `--mixed` to split separate shots with the temporary Metal worker. Both options send the generated synthetic scene to the selected worker.
 
 For a hardware run use [ProofScene.swift](../Scripts/Distributed/ProofScene.swift) with its default 24 frames per shot. The explicit operator CLI accepts the following command sequence. Inspect the review before copying its ID. For interrupted runs use `resume` with the same arguments.
 

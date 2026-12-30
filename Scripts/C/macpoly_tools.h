@@ -4329,7 +4329,7 @@ static inline mp_tool_reply mp_tool_render_workers(mp_scene *scene, mp_tool_rend
 
 typedef struct {
     const char *action; /* Required. Check the job or submit a reviewed job. One of: check, submit. */
-    const char *backend; /* Required. Only Metal is currently qualified for dispatch. One of: metal, cudaOptix. */
+    const char *backend; /* Required. Match the selected devices. Mixed assigns separate shots to paired Metal and CUDA/OptiX workers in order. One of: metal, cudaOptix, mixed. */
     const char *mode; /* Required. Single requires one worker. Pool assigns whole shots in worker order. One of: single, pool. */
     const char *path; /* Required. Path to the authorized job.json from deliver_shots. */
     mp_texts worker_ids; /* Required. Workers selected from render_workers. */

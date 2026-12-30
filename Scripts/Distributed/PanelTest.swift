@@ -27,14 +27,14 @@ struct PanelTest {
 
     static func exercise(_ app: NSApplication) async {
         let path = URL(fileURLWithPath: CommandLine.arguments[1])
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 830),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 1000),
                               styleMask: [.titled], backing: .buffered, defer: false)
         var chosen = false
         let view = NSHostingView(rootView: DistributedPanel { pairing in
             precondition(!pairing)
             chosen = true
             return path
-        }.padding().frame(width: 420, height: 830, alignment: .topLeading).coordinateSpace(name: "panel"))
+        }.padding().frame(width: 420, height: 1000, alignment: .topLeading).coordinateSpace(name: "panel"))
         window.contentView = view
         window.makeKeyAndOrderFront(nil)
         window.display()
@@ -53,7 +53,7 @@ struct PanelTest {
             await wait(name) { controls[name] != nil }
             try? await Task.sleep(for: .seconds(0.3))
             let bounds = controls[name]!
-            let point = view.convert(CGPoint(x: name == "worker" ? bounds.minX + 7 : bounds.midX, y: bounds.midY), to: nil)
+            let point = view.convert(CGPoint(x: name.hasPrefix("worker-") ? bounds.minX + 7 : bounds.midX, y: bounds.midY), to: nil)
             func event(_ type: NSEvent.EventType) -> NSEvent {
                 NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -65,7 +65,7 @@ struct PanelTest {
         }
         await click("check")
         guard !chosen else { exit(2) }
-        await click("worker")
+        for id in CommandLine.arguments.dropFirst(2) { await click("worker-" + id) }
         await click("check")
         await wait("job selection") { chosen }
         await click("submit")
