@@ -57,6 +57,8 @@ public struct RecoverableDocumentInfo: Sendable, Hashable {
     public let checkpointURL: URL
     public let checkpointSequence: UInt64
     public let fellBackFromCorruptCheckpoint: Bool
+    /// The newer checkpoint could not be read, for example because a volume is offline.
+    public let newerCheckpointUnavailable: String?
 
     public init(
         documentID: DocumentID,
@@ -66,7 +68,8 @@ public struct RecoverableDocumentInfo: Sendable, Hashable {
         isUntitled: Bool,
         checkpointURL: URL,
         checkpointSequence: UInt64,
-        fellBackFromCorruptCheckpoint: Bool
+        fellBackFromCorruptCheckpoint: Bool,
+        newerCheckpointUnavailable: String? = nil
     ) {
         self.documentID = documentID
         self.documentName = documentName
@@ -76,7 +79,14 @@ public struct RecoverableDocumentInfo: Sendable, Hashable {
         self.checkpointURL = checkpointURL
         self.checkpointSequence = checkpointSequence
         self.fellBackFromCorruptCheckpoint = fellBackFromCorruptCheckpoint
+        self.newerCheckpointUnavailable = newerCheckpointUnavailable
     }
+}
+
+/// Startup can still offer verified copies when another document could not be scanned.
+public struct RecoveryScan: Sendable {
+    public let documents: [RecoverableDocumentInfo]
+    public let failures: [StorageError]
 }
 
 // MARK: - RecoveryManager Actor (DOC-04, ARCH-02)
@@ -120,11 +130,13 @@ public actor RecoveryManager {
     }
     private var unprotected: [DocumentID: UnprotectedRevision] = [:]
     private var inFlightDocuments: Set<DocumentID> = []
-    /// Revisions saved while a checkpoint was being written, which that write need not protect if it fails.
-    private var savedDuringWrite: [DocumentID: UInt64] = [:]
+    private struct SaveDuringWrite {
+        let revision: UInt64
+        var supersedesActiveRequest: Bool
+    }
+    private var savedDuringWrite: [DocumentID: SaveDuringWrite] = [:]
     private var pendingRequests: [DocumentID: PendingRequest] = [:]
     private var idleWaiters: [DocumentID: [CheckedContinuation<Void, Never>]] = [:]
-    private var sequenceCounters: [DocumentID: UInt64] = [:]
     private var completedWriteCount: [DocumentID: Int] = [:]
     private var lastIO: Task<Void, Never>?
 
@@ -179,14 +191,8 @@ public actor RecoveryManager {
     public func scheduleCheckpoint(for snapshot: DocumentSnapshot, isUntitled: Bool = false) {
         let docID = snapshot.documentID
         if inFlightDocuments.contains(docID) {
-            // Coalesce: keep only the newest dirty revision
-            if let existing = pendingRequests[docID] {
-                if snapshot.revision >= existing.snapshot.revision {
-                    pendingRequests[docID] = PendingRequest(snapshot: snapshot, isUntitled: isUntitled)
-                }
-            } else {
-                pendingRequests[docID] = PendingRequest(snapshot: snapshot, isUntitled: isUntitled)
-            }
+            // Actor arrival order determines recency. Undo moves to an earlier revision.
+            pendingRequests[docID] = PendingRequest(snapshot: snapshot, isUntitled: isUntitled)
             return
         }
 
@@ -233,6 +239,8 @@ public actor RecoveryManager {
         cancelRetry(for: docID)
         let result = await write(first)
         while let next = pendingRequests.removeValue(forKey: docID) {
+            // A request received after a clean save may be an Undo to an earlier revision.
+            savedDuringWrite[docID]?.supersedesActiveRequest = false
             _ = await write(next)
         }
         scheduleRetry(for: docID)
@@ -261,23 +269,26 @@ public actor RecoveryManager {
         unprotected[docID]?.retry = nil
     }
 
-    /// Records that a save on disk now holds `revision`, so an older failed checkpoint no longer matters.
-    public func recordSave(of documentID: DocumentID, revision: UInt64) {
-        if inFlightDocuments.contains(documentID) { savedDuringWrite[documentID] = revision }
-        guard let failed = unprotected[documentID], failed.request.snapshot.revision <= revision else { return }
-        markProtected(documentID)
+    /// A clean save supersedes older work. A save racing with edits only protects the exact revision
+    /// written, because Undo can make even a numerically smaller revision the latest unsaved edit.
+    public func recordSave(of documentID: DocumentID, revision: UInt64, isCurrentRevision: Bool = false) {
+        if inFlightDocuments.contains(documentID) {
+            savedDuringWrite[documentID] = SaveDuringWrite(revision: revision, supersedesActiveRequest: isCurrentRevision)
+            if isCurrentRevision { pendingRequests.removeValue(forKey: documentID) }
+        }
+        if isCurrentRevision || unprotected[documentID]?.request.snapshot.revision == revision {
+            markProtected(documentID)
+        }
     }
 
     private func write(_ request: PendingRequest) async -> Result<RecoveryCheckpointSummary, any Error> {
         let docID = request.snapshot.documentID
-        let seq = nextSequence(for: docID)
         let (base, fs, lim) = (baseDirectory, fileSystem, limits)
         do {
             let summary = try await performIO {
                 try RecoveryIO.writeVerifiedCheckpoint(
                     snapshot: request.snapshot,
                     isUntitled: request.isUntitled,
-                    sequence: seq,
                     baseDirectory: base,
                     fileSystem: fs,
                     limits: lim
@@ -287,7 +298,7 @@ public actor RecoveryManager {
             markProtected(docID)
             return .success(summary)
         } catch {
-            if let saved = savedDuringWrite[docID], request.snapshot.revision <= saved {
+            if let saved = savedDuringWrite[docID], saved.supersedesActiveRequest || request.snapshot.revision == saved.revision {
                 markProtected(docID)
             } else {
                 markUnprotected(request, error: error)
@@ -318,28 +329,6 @@ public actor RecoveryManager {
         }
     }
 
-    private func nextSequence(for docID: DocumentID) -> UInt64 {
-        if let existing = sequenceCounters[docID] {
-            let next = existing + 1
-            sequenceCounters[docID] = next
-            return next
-        }
-        // Scan existing checkpoint directories so sequences remain strictly monotonic across restarts
-        let docDir = documentRecoveryDirectory(for: docID)
-        var maxSeq: UInt64 = 0
-        if fileSystem.itemExists(at: docDir),
-           let children = try? fileSystem.contentsOfDirectory(at: docDir) {
-            for child in children {
-                if let seq = RecoveryIO.parseCheckpointSequence(fromDirectoryName: child.lastPathComponent) {
-                    maxSeq = max(maxSeq, seq)
-                }
-            }
-        }
-        let next = maxSeq + 1
-        sequenceCounters[docID] = next
-        return next
-    }
-
     private func markProtected(_ docID: DocumentID) {
         cancelRetry(for: docID)
         if unprotected.removeValue(forKey: docID) != nil { warningHandler?(docID, nil) }
@@ -362,7 +351,13 @@ public actor RecoveryManager {
     /// Scans the recovery store and returns the newest verified checkpoint per recoverable document.
     /// Automatically falls back to the valid older checkpoint if the newest checkpoint is corrupt (`T03`).
     public func discoverRecoverableDocuments() throws -> [RecoverableDocumentInfo] {
-        try RecoveryIO.discoverRecoverableDocuments(
+        let scan = try scanRecoverableDocuments()
+        if let failure = scan.failures.first { throw failure }
+        return scan.documents
+    }
+
+    public func scanRecoverableDocuments() throws -> RecoveryScan {
+        try RecoveryIO.scanRecoverableDocuments(
             baseDirectory: baseDirectory,
             fileSystem: fileSystem,
             limits: limits
@@ -390,7 +385,6 @@ public actor RecoveryManager {
             pendingRequests.removeValue(forKey: documentID)
             finishDocumentLoop(documentID)
         }
-        sequenceCounters.removeValue(forKey: documentID)
 
         let docDir = documentRecoveryDirectory(for: documentID)
         let (base, fs, lim) = (baseDirectory, fileSystem, limits)
@@ -405,15 +399,11 @@ public actor RecoveryManager {
     /// Lists all checkpoint directory URLs currently stored for `documentID`, sorted newest first.
     public func checkpointDirectories(for documentID: DocumentID) throws -> [URL] {
         let docDir = documentRecoveryDirectory(for: documentID)
-        guard fileSystem.itemExists(at: docDir) else { return [] }
-        let entries = try fileSystem.contentsOfDirectory(at: docDir)
-        let parsed: [(seq: UInt64, url: URL)] = entries.compactMap { url in
-            guard let seq = RecoveryIO.parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else {
-                return nil
-            }
-            return (seq, url)
+        do {
+            return try RecoveryIO.checkpoints(in: docDir, fileSystem: fileSystem).map(\.url)
+        } catch StorageError.fileNotFound {
+            return []
         }
-        return parsed.sorted { $0.seq > $1.seq }.map(\.url)
     }
 }
 
@@ -440,6 +430,13 @@ private enum RecoveryIO {
         return UInt64(firstPart)
     }
 
+    static func checkpoints(in directory: URL, fileSystem: any StorageFileSystem) throws -> [(seq: UInt64, url: URL)] {
+        try fileSystem.contentsOfDirectory(at: directory).compactMap { url -> (seq: UInt64, url: URL)? in
+            guard let seq = parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else { return nil }
+            return (seq, url)
+        }.sorted { $0.seq > $1.seq }
+    }
+
     /// Keeps a verified blob that is already there.
     private static func storeBlob(_ data: Data, named name: String, sha: String, in directory: URL, fileSystem: any StorageFileSystem) throws {
         let url = directory.appendingPathComponent(name, isDirectory: false)
@@ -461,7 +458,6 @@ private enum RecoveryIO {
     static func writeVerifiedCheckpoint(
         snapshot: DocumentSnapshot,
         isUntitled: Bool,
-        sequence: UInt64,
         baseDirectory: URL,
         fileSystem: any StorageFileSystem,
         limits: StorageLimits
@@ -481,6 +477,14 @@ private enum RecoveryIO {
         if !fileSystem.itemExists(at: docDir) {
             try fileSystem.createDirectory(at: docDir, withIntermediateDirectories: true)
         }
+
+        // Sequence allocation belongs to serialized I/O. A failed listing must enter
+        // the regular protection warning and retry path, never guess a starting value.
+        let previous = try checkpoints(in: docDir, fileSystem: fileSystem).first?.seq ?? 0
+        guard previous < UInt64.max else {
+            throw StorageError.recoveryFailed(detail: "Checkpoint sequence limit reached.")
+        }
+        let sequence = previous + 1
 
         // 1. Persist valid images and motions to shared content-addressed blobs/ directory (deduplicated by SHA-256)
         var blobRefs: [RecoveryBlobReference] = []
@@ -654,7 +658,7 @@ private enum RecoveryIO {
 
         // 6. Enforce retention limit: retain at most 2 verified checkpoints per document
         try pruneOldCheckpoints(
-            in: docDir,
+            in: docDir, latest: finalCheckpointURL,
             baseDirectory: baseDirectory,
             fileSystem: fileSystem,
             limits: limits
@@ -673,38 +677,29 @@ private enum RecoveryIO {
     }
 
     static func pruneOldCheckpoints(
-        in docDir: URL,
+        in docDir: URL, latest: URL,
         baseDirectory: URL,
         fileSystem: any StorageFileSystem,
         limits: StorageLimits
     ) throws {
-        let entries = try fileSystem.contentsOfDirectory(at: docDir)
-        let checkpoints: [(seq: UInt64, url: URL)] = entries.compactMap { url in
-            guard let seq = parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else { return nil }
-            return (seq, url)
-        }.sorted { $0.seq > $1.seq }
-
-        var verifiedKept = 0
+        let checkpoints = try Self.checkpoints(in: docDir, fileSystem: fileSystem)
+        // Never swallow a verification failure for the write we are about to acknowledge.
+        guard checkpoints.first?.url.lastPathComponent == latest.lastPathComponent else {
+            throw StorageError.recoveryFailed(detail: "The new checkpoint is missing or superseded.")
+        }
+        _ = try verifyCheckpoint(at: latest, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
+        var verifiedKept = 1
         var removedAny = false
-        for cp in checkpoints {
+        for cp in checkpoints.dropFirst() {
             do {
                 _ = try verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
                 if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
                     verifiedKept += 1
                     continue
                 }
-            } catch let err as StorageError {
-                switch err {
-                case .malformedJSON, .inventoryMismatch, .corruptMesh, .missingRequiredMember,
-                     .recoveryFailed, .schemaValidationFailed, .invalidUTF8, .duplicateJSONKey,
-                     .structuralCorruption, .invalidImageHeader, .symlinkRejected:
-                    break // Definitively corrupt checkpoint: safe to remove.
-                default:
-                    // Preserve checkpoints that belong to newer/unsupported versions or fail due to transient I/O/budget errors.
-                    continue
-                }
             } catch {
-                continue
+                // Preserve unsupported versions, transient I/O failures and budget errors.
+                guard isCorrupt(error) else { continue }
             }
             try? fileSystem.removeItem(at: cp.url)
             removedAny = true
@@ -715,52 +710,78 @@ private enum RecoveryIO {
         }
     }
 
-    static func discoverRecoverableDocuments(
+    private static func isCorrupt(_ error: any Error) -> Bool {
+        guard let error = error as? StorageError else { return false }
+        switch error {
+        case .malformedJSON, .inventoryMismatch, .corruptMesh, .missingRequiredMember,
+             .recoveryFailed, .schemaValidationFailed, .invalidUTF8, .duplicateJSONKey,
+             .structuralCorruption, .invalidImageHeader, .symlinkRejected:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func scanRecoverableDocuments(
         baseDirectory: URL,
         fileSystem: any StorageFileSystem,
         limits: StorageLimits
-    ) throws -> [RecoverableDocumentInfo] {
+    ) throws -> RecoveryScan {
         let docsDir = baseDirectory.appendingPathComponent("documents", isDirectory: true)
-        guard fileSystem.itemExists(at: docsDir) else { return [] }
-
-        let docEntries = try fileSystem.contentsOfDirectory(at: docsDir)
+        let docEntries: [URL]
+        do {
+            docEntries = try fileSystem.contentsOfDirectory(at: docsDir)
+        } catch StorageError.fileNotFound {
+            return RecoveryScan(documents: [], failures: [])
+        }
         var results: [RecoverableDocumentInfo] = []
-
+        var failures: [StorageError] = []
         for docURL in docEntries {
-            guard let attrs = try? fileSystem.attributes(at: docURL),
-                  attrs.isDirectory, !attrs.isSymlink,
-                  let expectedDocID = DocumentID(uuidString: docURL.lastPathComponent) else {
-                continue
-            }
-
-            let children = (try? fileSystem.contentsOfDirectory(at: docURL)) ?? []
-            let checkpoints: [(seq: UInt64, url: URL)] = children.compactMap { url in
-                guard let seq = parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else { return nil }
-                return (seq, url)
-            }.sorted { $0.seq > $1.seq }
-
-            var skippedCorruptNewer = false
-            for cp in checkpoints {
-                if let meta = try? verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits),
-                   meta.documentID == expectedDocID {
-                    results.append(RecoverableDocumentInfo(
-                        documentID: meta.documentID,
-                        documentName: meta.documentName,
-                        revision: meta.revision,
-                        timestamp: Date(timeIntervalSince1970: meta.timestampEpochSeconds),
-                        isUntitled: meta.isUntitled,
-                        checkpointURL: cp.url,
-                        checkpointSequence: meta.sequence,
-                        fellBackFromCorruptCheckpoint: skippedCorruptNewer
-                    ))
-                    break
-                } else {
-                    skippedCorruptNewer = true
+            do {
+                if let latest = try newestVerifiedCopy(in: docURL, baseDirectory: baseDirectory,
+                                                       fileSystem: fileSystem, limits: limits) {
+                    results.append(latest)
                 }
+            } catch {
+                failures.append(error as? StorageError ?? .recoveryFailed(detail: error.localizedDescription))
             }
         }
+        return RecoveryScan(documents: results.sorted { $0.timestamp > $1.timestamp }, failures: failures)
+    }
 
-        return results.sorted { $0.timestamp > $1.timestamp }
+    private static func newestVerifiedCopy(
+        in docURL: URL, baseDirectory: URL, fileSystem: any StorageFileSystem, limits: StorageLimits
+    ) throws -> RecoverableDocumentInfo? {
+        guard let docID = DocumentID(uuidString: docURL.lastPathComponent) else { return nil }
+        let attrs = try fileSystem.attributes(at: docURL)
+        guard attrs.isDirectory, !attrs.isSymlink else { return nil }
+        let checkpoints = try Self.checkpoints(in: docURL, fileSystem: fileSystem)
+        var firstFailure: (any Error)?
+        var unavailable: String?
+        for cp in checkpoints {
+            do {
+                let meta = try verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
+                guard meta.documentID == docID, meta.sequence == cp.seq else {
+                    throw StorageError.recoveryFailed(detail: "Checkpoint metadata does not match its directory.")
+                }
+                return RecoverableDocumentInfo(
+                    documentID: docID,
+                    documentName: meta.documentName,
+                    revision: meta.revision,
+                    timestamp: Date(timeIntervalSince1970: meta.timestampEpochSeconds),
+                    isUntitled: meta.isUntitled,
+                    checkpointURL: cp.url,
+                    checkpointSequence: meta.sequence,
+                    fellBackFromCorruptCheckpoint: firstFailure != nil && unavailable == nil,
+                    newerCheckpointUnavailable: unavailable
+                )
+            } catch {
+                if firstFailure == nil { firstFailure = error }
+                if !isCorrupt(error), unavailable == nil { unavailable = error.localizedDescription }
+            }
+        }
+        if let firstFailure { throw firstFailure }
+        return nil
     }
 
     static func verifyCheckpoint(
@@ -1020,7 +1041,14 @@ private enum RecoveryIO {
             readOnly: !lossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
         var diagnostics = repairIssues + volumeProblems
-        if info.fellBackFromCorruptCheckpoint {
+        if let reason = info.newerCheckpointUnavailable {
+            diagnostics.append(DiagnosticItem(
+                code: "RECOVERY_NEWER_CHECKPOINT_UNAVAILABLE",
+                severity: .warning,
+                message: "Recovered revision \(meta.revision). A newer checkpoint could not be read. \(reason)",
+                suggestedAction: "Retry recovery when the newer checkpoint is accessible."
+            ))
+        } else if info.fellBackFromCorruptCheckpoint {
             diagnostics.append(DiagnosticItem(
                 code: "RECOVERY_FALLBACK_OLDER_CHECKPOINT",
                 severity: .warning,

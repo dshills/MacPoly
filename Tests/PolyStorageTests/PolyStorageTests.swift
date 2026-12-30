@@ -1259,6 +1259,212 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertTrue(blobsAfterRetire.isEmpty)
     }
 
+    func testRecoveryRetriesFailedSequenceScanWithoutLosingTheNewestEdit() async throws {
+        let initial = RecoveryManager(baseDirectory: tempRoot)
+        var scene = DocumentSnapshot.makeEmpty(name: "Restart")
+        for revision in UInt64(1)...3 {
+            scene.revision = revision
+            _ = try await initial.writeCheckpoint(for: scene)
+        }
+        let fs = HookedFileSystem()
+        let restored = expectation(description: "checkpoint retried and protected")
+        let warnings = LockedBox<[String?]>([])
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs,
+            retrySchedule: { _ in .milliseconds(10) },
+            onProtectionWarningChanged: { _, warning in
+                warnings.withLock { $0.append(warning) }
+                if warning == nil { restored.fulfill() }
+            })
+        fs.failNextListing.withLock { $0 = scene.documentID.uuidString }
+        scene.revision = 4
+        do {
+            _ = try await manager.writeCheckpoint(for: scene)
+            XCTFail("An incomplete scan cannot allocate a reliable sequence")
+        } catch StorageError.ioError(let operation, _, _) {
+            XCTAssertEqual(operation, "list")
+        }
+        await fulfillment(of: [restored], timeout: 10)
+        let changes = warnings.withLock { $0 }
+        XCTAssertEqual(changes.count, 2)
+        XCTAssertNotNil(changes.first ?? nil)
+        XCTAssertNil(changes.last ?? "missing")
+        let choices = try await manager.discoverRecoverableDocuments()
+        let latest = try XCTUnwrap(choices.first)
+        XCTAssertEqual(latest.checkpointSequence, 4)
+        let copy = try await manager.openRecoveredCopy(from: latest)
+        XCTAssertEqual(copy.snapshot.revision, 4)
+        let retained = try await manager.checkpointDirectories(for: scene.documentID)
+        XCTAssertEqual(retained.count, 2)
+    }
+
+    func testRecoveryDoesNotReportSuccessAfterFailedPublishVerification() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs, retrySchedule: { _ in .seconds(60) })
+        var scene = DocumentSnapshot.makeEmpty(name: "Check published data")
+        _ = try await manager.writeCheckpoint(for: scene)
+        scene.revision = 1
+        fs.rejectPublishedManifest.withLock { $0 = true }
+        do {
+            _ = try await manager.writeCheckpoint(for: scene)
+            XCTFail("A failed read-back must not acknowledge the checkpoint")
+        } catch StorageError.ioError { }
+        let warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNotNil(warning)
+        fs.rejectPublishedManifest.withLock { $0 = false }
+        _ = try await manager.writeCheckpoint(for: scene)
+        let latest = try await manager.discoverRecoverableDocuments()
+        XCTAssertEqual(latest.first?.revision, 1)
+        let cleared = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNil(cleared)
+    }
+
+    func testRecoveryCoalescingHonorsUndoDuringASlowCheckpoint() async throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objectOrder.first)
+        let history = TransactionHistory(initialSnapshot: scene)
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        let started = expectation(description: "first write reached disk")
+        let release = DispatchSemaphore(value: 0)
+        let first = LockedBox(true)
+        fs.onWrite = { _ in
+            guard first.withLock({ value in defer { value = false }; return value }) else { return }
+            started.fulfill()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        func rename(_ name: String) {
+            guard case .committed = history.commit(command: .renameObject(objectID: id, newName: name)) else {
+                return XCTFail("Could not rename the object")
+            }
+        }
+        rename("First")
+        await manager.scheduleCheckpoint(for: history.committedSnapshot)
+        await fulfillment(of: [started], timeout: 10)
+        rename("Second")
+        rename("Third")
+        await manager.scheduleCheckpoint(for: history.committedSnapshot)
+        _ = try history.undo().get()
+        XCTAssertTrue(history.isDirty)
+        await manager.scheduleCheckpoint(for: history.committedSnapshot)
+        release.signal()
+        await manager.waitForIdle(documentID: scene.documentID)
+        let choices = try await manager.discoverRecoverableDocuments()
+        let latest = try XCTUnwrap(choices.first)
+        let recovered = try await manager.openRecoveredCopy(from: latest)
+        XCTAssertEqual(recovered.snapshot.revision, history.committedSnapshot.revision)
+        XCTAssertEqual(recovered.snapshot.objects[id]?.name, "Second")
+        let writes = await manager.writeCount(for: scene.documentID)
+        XCTAssertEqual(writes, 2)
+    }
+
+    func testRecoverySavingAPreUndoRevisionDoesNotCancelProtection() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs, retrySchedule: { _ in .seconds(60) })
+        let started = expectation(description: "unsaved undo reached disk")
+        let release = DispatchSemaphore(value: 0)
+        fs.onWrite = { _ in
+            started.fulfill()
+            _ = release.wait(timeout: .now() + 10)
+            throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0)
+        }
+        var scene = DocumentSnapshot.makeEmpty(name: "Undo during save")
+        scene.revision = 2
+        await manager.scheduleCheckpoint(for: scene)
+        await fulfillment(of: [started], timeout: 10)
+        await manager.recordSave(of: scene.documentID, revision: 3)
+        release.signal()
+        await manager.waitForIdle(documentID: scene.documentID)
+        var warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNotNil(warning)
+        await manager.recordSave(of: scene.documentID, revision: 3)
+        warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNotNil(warning)
+        await manager.recordSave(of: scene.documentID, revision: 2)
+        warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNil(warning)
+    }
+
+    func testRecoveryCleanSaveSupersedesPendingEditsButKeepsAFollowingUndo() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs, retrySchedule: { _ in .seconds(60) })
+        let started = expectation(description: "blocked write")
+        let release = DispatchSemaphore(value: 0)
+        let attempts = LockedBox(0)
+        fs.onWrite = { _ in
+            if attempts.withLock({ $0 += 1; return $0 }) == 1 {
+                started.fulfill()
+                _ = release.wait(timeout: .now() + 10)
+            }
+            throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0)
+        }
+        var scene = DocumentSnapshot.makeEmpty(name: "Before save")
+        scene.revision = 1
+        await manager.scheduleCheckpoint(for: scene)
+        await fulfillment(of: [started], timeout: 10)
+        scene.revision = 3
+        await manager.scheduleCheckpoint(for: scene)
+        await manager.recordSave(of: scene.documentID, revision: 4, isCurrentRevision: true)
+        scene.revision = 2
+        scene.name = "After undo"
+        await manager.scheduleCheckpoint(for: scene)
+        release.signal()
+        await manager.waitForIdle(documentID: scene.documentID)
+        XCTAssertEqual(attempts.withLock { $0 }, 2)
+        var warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertTrue(warning?.contains("After undo") == true)
+        await manager.recordSave(of: scene.documentID, revision: 4, isCurrentRevision: true)
+        warning = await manager.protectionWarning(for: scene.documentID)
+        XCTAssertNil(warning)
+    }
+
+    func testRecoveryIncompleteScanReportsFailureAndKeepsOtherDocumentsAvailable() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        let a = DocumentSnapshot.makeEmpty(name: "Hidden")
+        let b = DocumentSnapshot.makeEmpty(name: "Available")
+        _ = try await manager.writeCheckpoint(for: a)
+        _ = try await manager.writeCheckpoint(for: b)
+        fs.failNextListing.withLock { $0 = a.documentID.uuidString }
+        do {
+            _ = try await manager.discoverRecoverableDocuments()
+            XCTFail("A failed directory read must not look like a complete scan")
+        } catch StorageError.ioError(let operation, _, _) {
+            XCTAssertEqual(operation, "list")
+        }
+        fs.denyAttributes.withLock { $0 = a.documentID.uuidString }
+        let scan = try await manager.scanRecoverableDocuments()
+        XCTAssertEqual(scan.documents.map(\.documentID), [b.documentID])
+        XCTAssertEqual(scan.failures.count, 1)
+        fs.denyAttributes.withLock { $0 = nil }
+        let retry = try await manager.discoverRecoverableDocuments()
+        XCTAssertEqual(Set(retry.map(\.documentID)), [a.documentID, b.documentID])
+    }
+
+    func testRecoveryUnreadableCheckpointFallsBackWithoutClaimingCorruption() async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        var scene = DocumentSnapshot.makeEmpty(name: "Temporarily inaccessible")
+        scene.revision = 1
+        _ = try await manager.writeCheckpoint(for: scene)
+        scene.revision = 2
+        let latest = try await manager.writeCheckpoint(for: scene)
+        fs.inaccessiblePath.withLock { $0 = latest.checkpointURL.appendingPathComponent("manifest.json").standardizedFileURL.path }
+        let choices = try await manager.discoverRecoverableDocuments()
+        let older = try XCTUnwrap(choices.first)
+        XCTAssertEqual(older.revision, 1)
+        XCTAssertFalse(older.fellBackFromCorruptCheckpoint)
+        XCTAssertNotNil(older.newerCheckpointUnavailable)
+        let copy = try await manager.openRecoveredCopy(from: older)
+        XCTAssertTrue(copy.diagnostics.contains { $0.code == "RECOVERY_NEWER_CHECKPOINT_UNAVAILABLE" })
+        XCTAssertFalse(copy.diagnostics.contains { $0.code == "RECOVERY_FALLBACK_OLDER_CHECKPOINT" })
+        fs.inaccessiblePath.withLock { $0 = nil }
+        let retry = try await manager.discoverRecoverableDocuments()
+        let newest = try XCTUnwrap(retry.first)
+        XCTAssertNil(newest.newerCheckpointUnavailable)
+        let complete = try await manager.openRecoveredCopy(from: newest)
+        XCTAssertEqual(complete.snapshot.revision, 2)
+    }
+
     func testT03RecoveryCoalescingAndProtectionWarning() async throws {
         let recoveryBase = tempRoot.appendingPathComponent("RecoveryCoalesce", isDirectory: true)
         let slowFS = FaultInjectingFileSystem(base: LocalFileSystem(), faults: [.delayWrite(milliseconds: 25)])
@@ -1867,7 +2073,8 @@ final class PolyStorageTests: XCTestCase {
             let discovered = try await manager.discoverRecoverableDocuments()
             let info = try XCTUnwrap(discovered.first)
             XCTAssertEqual(info.checkpointSequence, 1)
-            XCTAssertTrue(info.fellBackFromCorruptCheckpoint)
+            XCTAssertFalse(info.fellBackFromCorruptCheckpoint)
+            XCTAssertNotNil(info.newerCheckpointUnavailable)
             let opened = try await manager.openRecoveredCopy(from: info)
             XCTAssertEqual(opened.snapshot.revision, doc1.revision)
 
@@ -1904,8 +2111,11 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
         guard let path = inaccessiblePath.withLock({ $0 }) else { return false }
         return path == url.standardizedFileURL.path
     }
+    let rejectPublishedManifest = LockedBox(false)
     func readData(at url: URL) throws -> Data {
-        if isInaccessible(url) {
+        let publishedManifest = url.lastPathComponent == "manifest.json"
+            && url.deletingLastPathComponent().lastPathComponent.hasPrefix("checkpoint-")
+        if isInaccessible(url) || (publishedManifest && rejectPublishedManifest.withLock { $0 }) {
             throw StorageError.ioError(operation: "read", path: url.path, underlying: "Injected EIO")
         }
         return try base.readData(at: url)
@@ -1930,7 +2140,15 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
     func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
     func fsync(at url: URL) throws { try base.fsync(at: url) }
     func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
+    let failNextListing = LockedBox<String?>(nil)
     func contentsOfDirectory(at url: URL) throws -> [URL] {
+        if failNextListing.withLock({ name in
+            guard name == url.lastPathComponent else { return false }
+            name = nil
+            return true
+        }) {
+            throw StorageError.ioError(operation: "list", path: url.path, underlying: "Injected EIO")
+        }
         if isInaccessible(url) { throw StorageError.permissionDenied(path: url.path) }
         return try base.contentsOfDirectory(at: url)
     }
