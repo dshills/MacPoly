@@ -137,3 +137,23 @@ scene.tools.character_studio_edit(
 ```
 
 The **Projects** directory holds the original portrait takes with the same groom and UV repairs. Attach a body before using the walking character's hair controls.
+
+## Outline study
+
+The offline builder accepts the four **Crown** portraits, the corresponding walks, the original generated front images and the neutral front renders. Keep the source tree intact. All sixteen inputs are pinned in [source.sha256](Outline/source.sha256). This study uses CPU Vision landmarks and the same uniform-background contour measurement on each pair. Front silhouettes constrain span, lobe height and jaw width. Ear slant and insertion use the local mesh. The side views are for visual review only. This is calibrated to these portraits and does not establish a general fit for unseen photos.
+
+From the repository root with local Release libraries and a Python environment containing NumPy, SciPy and OpenCV, choose a fresh output directory.
+
+```sh
+PRODUCTS="$releaseProducts" PYTHON="$python" bash Scripts/Iona/HeadStudy/Outline/run.sh "$crown" "$newFolder"
+```
+
+The builder revises two existing shape keys in **Projects** and **Walk**. It retains the original key IDs, motion, lids, groom and material assignments. It bounds the precision of changed offsets to a tenth of a micrometre to keep the portrait scene JSON within the existing package limit. It checks the patches for triangle reversal, saves and reopens, then checks the root loops against the head grid at rest and at twelve expression endpoints. The root check measures overlap, not a welded seam. No application installation or starter replacement is involved.
+
+Open the resulting portrait and choose **File → Character Studio → Scene portrait → Sculpt → Profile**. Adjust **Helix span** or **Jaw and pinna**, then **Apply to Scene**. To reproduce the same edit from MCP use `shape_key_set_weight` with `{"object":"Head II","shapeKey":"Helix span","weight":0.65}`. The Python call is
+
+```python
+scene.tools.shape_key_set_weight(object="Head II", shape_key="Helix span", weight=0.65)
+```
+
+Use `scene_inspect` for the head ID when more than one head is present. These two 0–1 controls include earlier sculpt work. The original packages remain the exact previous version. The separate **Refit photos** operation does not re-run this offline contour measurement.
