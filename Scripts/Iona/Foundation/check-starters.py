@@ -20,8 +20,15 @@ if sys.argv[3:] == ["--contact"]:
         "priya": "145a79be158fb23bcd15d2bc4847a2cc54e12d456f2d2cc617a8dcc86a46942e",
         "evan": "c24b3723351c43b16250da05a0cb6e14c36099ad488e4b8242a6dba5b624c81f",
     }
+elif sys.argv[3:] == ["--detail"]:
+    expected = {
+        "amara": "ccda83faefb260ca32d7502968ab7f087850d9f9e16e839fb25f2b3f72b55eaa",
+        "evan": "b9fb0cb50e19169322ed75e7c9133407184d3f508f31fc984d80794c0c31306c",
+        "kenji": "9cdec42b27b78c444c269a1e2b4f95229a41834a0dfb38cf79df08512cde66f7",
+        "priya": "ba492099aa9cffb90c54860dee80242e6b7b2946d40e43b7cd5d37f072e8f09c",
+    }
 elif sys.argv[3:]:
-    raise SystemExit("Expected an optional --contact")
+    raise SystemExit("Expected an optional --contact or --detail")
 
 
 def mcp(cli):

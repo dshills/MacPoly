@@ -53,7 +53,7 @@ Use [the same groom settings in MCP and scripts](CHARACTER_STUDIO_MCP.md#style-a
 
 ### Compare the quick preview to the finished portrait
 
-Open **Scene portrait…** on a fitted head. **Film preview** uses AgX to soften bright highlights and smooths edges in the quick view. It starts on when the project has default post-processing. Switch it off to review the saved scene settings. **Path trace** has its own finishing controls. Expect differences in the eyes, hair and shadows between these renderers.
+Open **Scene portrait…** on a Head II portrait, before or after adding a body. **Film preview** uses AgX to soften bright highlights and smooths edges in the quick view. It starts on when the project has default post-processing. Switch it off to review the saved scene settings. **Path trace** has its own finishing controls. Expect differences in the eyes, hair and shadows between these renderers.
 
 **Orbit** uses the matching Front, Three-quarter and Profile cameras on the original static portrait stage. Drag the picture or use Turn, Elevation and Zoom. Reset returns to Front. Exit orbit restores your previous camera. The orbit stays centered on the stage as the character moves. These view changes leave the saved camera, grade and undo history alone.
 

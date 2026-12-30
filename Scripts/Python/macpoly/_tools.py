@@ -3062,10 +3062,10 @@ class Tools:
         height: Pixels, like width.
         include_base64_image: Return the picture itself (default true).
         output_path: File path for the PNG.
-        portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
+        portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film also accepts a standalone Head II name or portraitID. Preview only.
         portrait_finish: Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.
         portrait_lighting: With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.
-        portrait_mode: Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.
+        portrait_mode: Film previews a standalone or fitted Head II portrait with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.
         portrait_pitch: Orbit elevation in degrees from –50 to 50. Positive looks down from above.
         portrait_yaw: Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
         portrait_zoom: Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.

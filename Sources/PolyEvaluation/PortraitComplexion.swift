@@ -193,8 +193,11 @@ public extension DocumentSnapshot {
 /// exposure and grade, including when the same command is used for Apply.
 public enum StudioPortraitFilm {
     public static func preview(in scene: DocumentSnapshot, portrait: ObjectID) throws -> DocumentSnapshot {
-        guard PortraitProportions(in: scene, portrait: portrait) != nil else {
-            throw PolyCoreError.invalidOperation("Choose a fitted portrait on its Studio body for Film preview.")
+        // The grade belongs to the preview image. A complete Head II study
+        // can use it before a body, rig or clothing has been fitted.
+        guard let mesh = scene.objects[portrait]?.kind.meshData,
+              !StudioPortraitFoundation.studyControls(in: mesh.shapeKeys).isEmpty else {
+            throw PolyCoreError.invalidOperation("Choose a Head II portrait for Film preview.")
         }
         var copy = scene
         copy.environment.postProcess.toneMapper = .agx

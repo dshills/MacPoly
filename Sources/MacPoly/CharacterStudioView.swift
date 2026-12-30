@@ -4376,7 +4376,7 @@ struct StudioScenePortraitView: View {
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
                         .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
                 }
-                if portrait.initialProportions != nil {
+                if portrait.isStudy {
                     Toggle("Film preview", isOn: $portrait.filmic)
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.film")
                         .disabled(portrait.refined)

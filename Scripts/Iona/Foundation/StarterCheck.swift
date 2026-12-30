@@ -105,11 +105,16 @@ import PolyStorage
         precondition(copy.fileURL == nil && scene.documentID != source.editorState.committedSnapshot.documentID)
         let digest = scene.semanticHash()
         let sculpt = try StudioScenePortrait(copy.editorState)
-        let contact = ProcessInfo.processInfo.environment["MACPOLY_CHECK_CONTACT"] == "1" && requested != .iona
+        let detail = ProcessInfo.processInfo.environment["MACPOLY_CHECK_DETAIL"] == "1" && requested != .iona
+        let contact = detail || (ProcessInfo.processInfo.environment["MACPOLY_CHECK_CONTACT"] == "1" && requested != .iona)
         if requested == .iona {
             precondition(sculpt.baseCount == 27 && digest == "1901f019c8ad4d13f043176ebadc746708c7c1859812336b9814461921c2d344")
         } else {
             precondition(sculpt.keys.count == (contact ? 53 : 45) && sculpt.angleCameras.count == 3)
+            if detail {
+                precondition(sculpt.isStudy && sculpt.filmic && sculpt.skinLightMode == .detail)
+                precondition(scene.objects[sculpt.camera]?.name == "Front")
+            }
             if contact {
                 precondition(sculpt.keys.contains { $0.name == "Brow finesse" })
                 precondition(!sculpt.keys.contains { $0.name == "Lid contact" })

@@ -197,9 +197,20 @@ with macpoly.script("Style portrait", needs=["tools.run"]) as scene:
 
 ## Preview a fitted portrait in Film
 
-With a Head II portrait fitted to a Studio body, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Path trace**. Turn on **Film preview** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. Choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. Both effects are temporary. Applying character edits leaves your camera, lights and display settings intact.
+With a standalone or fitted Head II portrait, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Path trace**. Turn on **Film preview** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. On a fitted stage, choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. Both effects are temporary. Applying character edits leaves your camera, lights and display settings intact.
 
-For the same frame via MCP, get the body UUID from `character_studio_inspect`, then inspect that body for `state.performanceClipID`. Pass the body UUID and the take UUID to `render_frame`. These are the quick preview settings at frame 23.
+For a **standalone head**, get the portraitID from the portraits list in `character_studio_inspect` and the activeClipID from `scene_inspect` under renderSettings. Use those IDs in `render_frame` with portraitCharacter, clip, camera, frame and `portraitMode="film"`. Leave out orbit settings on unmounted cameras. The same call in a script with tools.run looks like this.
+
+```python
+head, = scene.tools.character_studio_inspect()["portraits"]
+take = scene.tools.scene_inspect(limit=1)["renderSettings"]["activeClipID"]
+view = scene.tools.render_frame(
+    portrait_character=head["portraitID"], portrait_mode="film", camera="Front",
+    clip=take, frame=23, engine="raster", shading_mode="sceneLit",
+    width=512, height=640, samples=4, include_base64_image=True)
+```
+
+For an **attached head** via MCP, get the body UUID from `character_studio_inspect`, then inspect that body for `state.performanceClipID`. Pass the body UUID and the take UUID to `render_frame`. These are the quick preview settings at frame 23.
 
 ```json
 {"tool":"render_frame","settings":{"portraitCharacter":"<body UUID>","portraitMode":"film","camera":"Front","clip":"<take UUID>","frame":23,"engine":"raster","shadingMode":"sceneLit","width":512,"height":640,"samples":4,"portraitYaw":35,"portraitPitch":8,"portraitZoom":1.25}}

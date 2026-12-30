@@ -195,3 +195,11 @@ scene.tools.shape_key_set_weight(object="Head II", shape_key="Brow finesse", wei
 These controls adjust the fitted shapes. Zeroing them does not recover a previous build. **Skin → Relight skin** switches between the new fitted chart and its relit variant. Retain the input projects for a full comparison. The generator does not replace any installed starter kit or add a general photo import option.
 
 Each build checks undo, redo, package readback and restoration of both light states. After reopening, it samples the original take at half-frame intervals in local head coordinates. It checks iris and cap clearance over the sclera, full blink coverage, and strand centers entering the forehead. These are sampled surface checks. They do not guarantee collision-free geometry at arbitrary slider combinations.
+
+## Detail gallery
+
+The local Detail kits include the fitted brows, lid contact, original motion and Detail complexion. The Front, Three-quarter and Profile cameras share projection and optics. Match all three before checking Orbit on a fitted body. The loader checks a fingerprint for each approved portrait. Saving over one with a modified project prevents it from opening as a new template.
+
+Stage the approved set with `bash Scripts/Iona/prepare-starters.sh --detail /path/to/Studio-47`. Supply a directory with `Projects/Name.macpoly` and `Portraits/Name/Front.png` for each person. The script refuses to overwrite an existing set. It leaves earlier kits in `LocalAssets/CharacterStudio` intact. Xcode prefers `LocalAssets/CharacterStudioDetail` when present. To use the earlier set again, move the Detail folder outside LocalAssets and rebuild the app. Do not check either directory into Git.
+
+Open **File → Character Studio…** and press a portrait. Use `scene_new` with the lowercase template name through MCP, or `macpoly script run … --template kenji` in a script host. For a standalone portrait, inspect **Scene portrait… → Film preview** before fitting a body. A custom display setting takes precedence. See the [gallery checks](../README.md#local-portrait-gallery). For this set, run the native helper with `MACPOLY_CHECK_DETAIL=1` and append `--detail` to each of the native log, MCP and script checks. Run the storage helper beside the app to test another save, reopen and mismatched-template refusal.

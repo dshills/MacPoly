@@ -757,6 +757,18 @@ public enum StudioStarter: String, CaseIterable, Sendable {
         }
     }
 
+    // The Detail set uses the later complexion maps and matching lenses
+    // across all three views. Keep earlier locally staged sets readable.
+    var detailFingerprint: String? {
+        switch self {
+        case .kenji: "9cdec42b27b78c444c269a1e2b4f95229a41834a0dfb38cf79df08512cde66f7"
+        case .evan: "b9fb0cb50e19169322ed75e7c9133407184d3f508f31fc984d80794c0c31306c"
+        case .amara: "ccda83faefb260ca32d7502968ab7f087850d9f9e16e839fb25f2b3f72b55eaa"
+        case .priya: "ba492099aa9cffb90c54860dee80242e6b7b2946d40e43b7cd5d37f072e8f09c"
+        case .iona: nil
+        }
+    }
+
     public var preview: URL? { resource("png") }
     public var project: URL? { resource("macpoly") }
 
@@ -797,7 +809,7 @@ public extension PackageReader {
     internal static func portraitCopy(of loaded: PackageLoadResult, starter: StudioStarter, name: String?) throws -> DocumentSnapshot {
         var scene = loaded.snapshot
         func accepts(_ digest: String) -> Bool {
-            digest == starter.fingerprint || digest == starter.contactFingerprint
+            digest == starter.fingerprint || digest == starter.contactFingerprint || digest == starter.detailFingerprint
         }
         guard !scene.isReadOnly, !loaded.requiresRepair, accepts(scene.semanticHash()) else {
             throw PolyCoreError.invalidOperation("The local \(starter.title) portrait is damaged or belongs to a different version. Open a saved portrait instead.")

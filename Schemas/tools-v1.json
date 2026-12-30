@@ -16961,7 +16961,7 @@
             "type" : "string"
           },
           "portraitCharacter" : {
-            "description" : "Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.",
+            "description" : "Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film also accepts a standalone Head II name or portraitID. Preview only.",
             "type" : "string"
           },
           "portraitFinish" : {
@@ -16983,7 +16983,7 @@
             "type" : "string"
           },
           "portraitMode" : {
-            "description" : "Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.",
+            "description" : "Film previews a standalone or fitted Head II portrait with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.",
             "enum" : [
               "bare",
               "clay",

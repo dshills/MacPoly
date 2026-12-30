@@ -78,6 +78,30 @@ final class PortraitComplexionTests: XCTestCase {
         XCTAssertEqual(scene.semanticHash(), original)
     }
 
+    func testFilmOnRenamedStandaloneStudyKeepsCustomGradeAndDoesNotNeedARig() throws {
+        var scene = fixture()
+        var data = try XCTUnwrap(scene.objects[head]?.kind.meshData)
+        data.skinBinding = nil
+        scene.objects[head]?.kind = .mesh(data)
+        scene.objects[head]?.name = "In progress"
+        scene.objects[head]?.parentID = nil
+        scene.objects.removeValue(forKey: body)
+        scene.objectOrder = [head]
+        scene.environment.postProcess.vignetteIntensity = 0.32
+        let original = scene.semanticHash()
+        XCTAssertNil(PortraitProportions(in: scene, portrait: head))
+        let film = try StudioPortraitFilm.preview(in: scene, portrait: head)
+        var expected = scene
+        expected.environment.postProcess.toneMapper = .agx
+        expected.environment.postProcess.fxaaEnabled = true
+        XCTAssertEqual(film.semanticHash(), expected.semanticHash())
+        XCTAssertEqual(scene.semanticHash(), original)
+        data.shapeKeys.removeAll { $0.name == "Lid opening" }
+        scene.objects[head]?.kind = .mesh(data)
+        scene.objects[head]?.name = "Head II"
+        XCTAssertThrowsError(try StudioPortraitFilm.preview(in: scene, portrait: head))
+    }
+
     private let head = ObjectID(), body = ObjectID()
     private let faceID = MaterialID(), bodyID = MaterialID()
 

@@ -6305,7 +6305,7 @@ struct StudioPhotoAlignment: Sendable {
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
         // A custom display transform takes precedence until the artist opts in.
-        filmic = initialProportions != nil && scene.environment.postProcess == PostProcessSettings()
+        filmic = study && scene.environment.postProcess == PostProcessSettings()
         proportions = initialProportions
         initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
         complexion = initialComplexion

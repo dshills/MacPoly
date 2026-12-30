@@ -6440,13 +6440,13 @@ type RenderFrameTool struct {
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
-	// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
+	// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Film also accepts a standalone Head II name or portraitID. Preview only.
 	PortraitCharacter *string `json:"portraitCharacter,omitempty"`
 	// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
 	PortraitFinish *string `json:"portraitFinish,omitempty"`
 	// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
 	PortraitLighting *string `json:"portraitLighting,omitempty"`
-	// Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
+	// Film previews a standalone or fitted Head II portrait with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
 	PortraitMode *string `json:"portraitMode,omitempty"`
 	// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
 	PortraitPitch *float64 `json:"portraitPitch,omitempty"`

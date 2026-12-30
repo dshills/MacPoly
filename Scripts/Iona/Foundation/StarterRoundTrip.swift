@@ -15,7 +15,7 @@ for starter in all where args.count == 2 || args.dropFirst(2).contains(starter.r
     precondition(copy.documentID != source.snapshot.documentID && renamed.documentID != copy.documentID)
     precondition(copy.generation == 0 && copy.revision == 0 && renamed.name == "Study")
     let digest = source.snapshot.semanticHash()
-    let contact = digest == starter.contactFingerprint
+    let contact = digest == starter.contactFingerprint || digest == starter.detailFingerprint
     precondition(contact || digest == starter.fingerprint)
     let shapes = copy.objects[copy.objectOrder.first!]!.kind.meshData!.shapeKeys
     precondition(shapes.count == (contact ? 66 : 57))
