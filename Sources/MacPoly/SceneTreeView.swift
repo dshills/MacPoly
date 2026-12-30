@@ -795,7 +795,7 @@ public struct SceneTreeView: View {
             }
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: renamingObjectID == object.id ? .contain : .combine)
         .accessibilityLabel("\(object.name), \(kindLabel(for: object))" + (heldBone(object).map { ", attached to \($0.shown)" } ?? ""))
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityIdentifier("macpoly.sceneTree.object.\(object.name)")
