@@ -2017,7 +2017,7 @@ public enum StudioPortraitLighting: String, CaseIterable, Sendable {
 }
 
 /// Orbit a fitted study from its two perpendicular, static authored cameras.
-/// The front and side rays locate the original portrait target in world space.
+/// The front and side rays locate the target in their shared coordinate frame.
 /// Only the temporary front camera is moved. The authored take is never edited.
 public struct StudioPortraitOrbit: Sendable, Equatable {
     public var yaw: Double
@@ -2035,25 +2035,42 @@ public struct StudioPortraitOrbit: Sendable, Equatable {
               let clip = scene.clips[clipID], clip.action?.layers.isEmpty != false else {
             throw PolyCoreError.invalidOperation("Use yaw from –180° to 180°, elevation from –50° to 50° and zoom from 0.65 to 2.5.")
         }
-        func fixed(_ label: String) -> SceneObject? {
-            let matches = scene.objects.values.filter { $0.name == label && $0.kind.cameraData != nil }
-            guard matches.count == 1, let obj = matches.first, obj.parentID == nil,
-                  obj.constraints.isEmpty, obj.transform.scale == SIMD3(repeating: 1),
-                  !clip.tracks.contains(where: { $0.target.objectID == obj.id }),
-                  !scene.objects.values.contains(where: { $0.parentID == obj.id }) else { return nil }
-            // A component curve or driver can replace the temporary
-            // transform even when there are no ordinary camera keys.
+        func fixed(_ obj: SceneObject) -> Bool {
+            guard obj.constraints.isEmpty, obj.transform.isValid, abs(obj.transform.rotation.length - 1) < 1e-8,
+                  !clip.tracks.contains(where: { $0.target.objectID == obj.id }) else { return false }
+            // Component curves or drivers can replace a transform even without
+            // ordinary camera keys. This applies to the mount as well.
             if let properties = scene.propertyAnimation {
                 func affectsCamera(_ path: AnimatedPath) -> Bool {
                     path.owner == obj.id.rawValue && path.channel != .custom
                 }
                 if properties.curves.contains(where: { $0.clipID == clipID && affectsCamera($0.target) })
-                    || properties.drivers.contains(where: { affectsCamera($0.target) }) { return nil }
+                    || properties.drivers.contains(where: { affectsCamera($0.target) }) { return false }
             }
+            return true
+        }
+        let stage: SceneObject?
+        if scene.objects[camera]?.name == "Front" {
+            guard let id = scene.objects[camera]?.parentID, let mount = scene.objects[id],
+                  mount.name == "Portrait stage", case .empty = mount.kind, mount.parentID == nil,
+                  fixed(mount), mount.transform.scale.x > 0,
+                  mount.transform.scale == SIMD3(repeating: mount.transform.scale.x) else {
+                throw PolyCoreError.invalidOperation("Use the original static portrait stage with uniform positive scale.")
+            }
+            stage = mount
+        } else {
+            stage = nil
+        }
+        func shot(_ label: String) -> SceneObject? {
+            let matches = scene.objects.values.filter { $0.name == label && $0.kind.cameraData != nil }
+            guard matches.count == 1, let obj = matches.first, obj.parentID == stage?.id,
+                  fixed(obj), obj.transform.scale == SIMD3(repeating: 1),
+                  !scene.objects.values.contains(where: { $0.parentID == obj.id }) else { return nil }
             return obj
         }
-        guard let front = fixed("11   Gaze front"), let side = fixed("13   Gaze profile"), front.id == camera else {
-            throw PolyCoreError.invalidOperation("Choose Gaze front with its matching static profile camera.")
+        guard let front = shot(stage == nil ? "11   Gaze front" : "Front"),
+              let side = shot(stage == nil ? "13   Gaze profile" : "Profile"), front.id == camera else {
+            throw PolyCoreError.invalidOperation("Choose the front portrait camera with its matching static profile.")
         }
         let eye = front.transform.translation
         let other = side.transform.translation
@@ -2065,17 +2082,43 @@ public struct StudioPortraitOrbit: Sendable, Equatable {
         let radius = (simd_dot(separation, z) - dot * simd_dot(separation, r)) / (1 - dot * dot)
         let center = eye - z * radius
         let sideDistance = simd_dot(other - center, r)
-        guard (0.3...1.2).contains(radius),
+        guard (0.3...(stage == nil ? 1.2 : 1.3)).contains(radius),
               abs(sideDistance - radius) < 0.01,
               simd_distance(center, other - r * sideDistance) < 0.002 else {
             throw PolyCoreError.invalidOperation("The cameras no longer share a portrait target.")
         }
+        // The mounted rig turns around stage Y. Its three cameras retain the
+        // same slight elevation above the target, including at 90 degrees.
+        let up = stage == nil ? front.transform.rotation.rotate([0, 1, 0]) : SIMD3<Double>(0, 1, 0)
+        if let stage {
+            let distance = radius * stage.transform.scale.x / zoom
+            func aligned(_ shot: SceneObject, at degrees: Double) -> Bool {
+                let expected = Quatd(axis: up, angleDegrees: degrees).rotate(z)
+                let actual = shot.transform.rotation
+                guard let lens = shot.kind.cameraData, case .perspective(let focal) = lens.projection,
+                      focal.isFinite, focal > 0, lens.projection == front.kind.cameraData?.projection,
+                      lens.optics == front.kind.cameraData?.optics, lens.nearClip < distance, distance < lens.farClip,
+                      let right = simd_cross(up, expected).normalized() else { return false }
+                return simd_distance(shot.transform.translation, center + radius * expected) < 0.002 &&
+                    simd_distance(actual.rotate([0, 0, 1]), expected) < 0.001 &&
+                    simd_distance(actual.rotate([1, 0, 0]), right) < 0.001
+            }
+            guard let quarter = shot("Three-quarter"), aligned(front, at: 0),
+                  aligned(quarter, at: 45), aligned(side, at: 90) else {
+                throw PolyCoreError.invalidOperation("Restore the matching Front, Three-quarter and Profile cameras on the portrait stage.")
+            }
+        }
         if self == Self() { return scene }
-        let up = front.transform.rotation.rotate([0, 1, 0])
         let right = simd_normalize(simd_cross(up, z))
-        let a = yaw * .pi / 180
         let b = pitch * .pi / 180
-        let direction = (cos(a) * z + sin(a) * right) * cos(b) + sin(b) * up
+        let direction: SIMD3<Double>
+        if stage != nil {
+            let raised = cos(b) * z + sin(b) * simd_cross(z, right)
+            direction = Quatd(axis: up, angleDegrees: yaw).rotate(raised)
+        } else {
+            let a = yaw * .pi / 180
+            direction = (cos(a) * z + sin(a) * right) * cos(b) + sin(b) * up
+        }
         var copy = scene
         copy.objects[camera]?.transform = CameraMath.cameraWorldTransform(
             eye: center + direction * (radius / zoom), target: center, up: up)

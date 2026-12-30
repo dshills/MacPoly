@@ -6,13 +6,19 @@ import PolyCore
 /// path tracer and exchange. Parallel transport avoids twisting along bends.
 enum GroomGeometry {
     static func build(_ groom: GroomResource, on mesh: MeshHandle, limit: Int? = nil, wind: SIMD3<Double> = .zero,
-                      broker: ResourceBroker,
+                      steady: Bool = false, broker: ResourceBroker,
                       priority: ResourcePriority, documentID: DocumentID) throws -> MeshHandle? {
         guard !groom.guides.isEmpty else { return nil }
         let scratch = groom.segmentCount * 4096
         let lease = try broker.acquire(ResourceRequest(cpuScratchBytes: scratch), priority: priority, documentID: documentID)
         defer { withExtendedLifetime(lease) {} }
-        let all = try groom.deformed(on: mesh), strands = limit.map { LiveHair.thinned(all, to: $0) } ?? all
+        let all = try groom.deformed(on: mesh)
+        let strands: [GroomStrand]
+        if let limit, steady {
+            strands = LiveHair.sampled(all, to: limit, wind: wind)
+        } else {
+            strands = limit.map { LiveHair.thinned(all, to: $0) } ?? all
+        }
         var vertices: [SIMD3<Double>] = []
         var corners: [UInt32] = []
         var uvs: [SIMD2<Float>] = []
@@ -21,7 +27,7 @@ enum GroomGeometry {
         vertices.reserveCapacity(strands.reduce(0) { $0 + 3 * $1.points.count })
         let around = [SIMD2<Double>(1, 0), SIMD2(-0.5, sqrt(0.75)), SIMD2(-0.5, -sqrt(0.75))]
         for strand in strands {
-            let path = PortraitBreeze.bent(strand, wind: wind)
+            let path = steady && limit != nil ? strand.points : PortraitBreeze.bent(strand, wind: wind)
             var side = SIMD3<Double>.zero
             let base = vertices.count
             let last = path.count - 1

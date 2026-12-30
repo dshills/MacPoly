@@ -5477,6 +5477,7 @@ private actor CharacterStudioPreview {
         var fittedHair: PortraitHair?
         var breeze: Double
         var refined = false
+        var filmic = false
         var finish: PortraitFinish?
         var fullSize = false
         var fitRevision = 0
@@ -5869,6 +5870,7 @@ private actor CharacterStudioPreview {
         problem = nil
     }
 
+    var filmic = false
     let initialProportions: PortraitProportions?
     private(set) var proportions: PortraitProportions?
     let initialComplexion: PortraitComplexion?
@@ -6176,6 +6178,8 @@ private actor CharacterStudioPreview {
         fittedHair = initialHair
         offersActing = study && clip?.id == scene.shownClip?.id && PortraitActing.supports(in: scene, portrait: id)
         initialProportions = study ? PortraitProportions(in: scene, portrait: id) : nil
+        // A custom display transform takes precedence until the artist opts in.
+        filmic = initialProportions != nil && scene.environment.postProcess == PostProcessSettings()
         proportions = initialProportions
         initialComplexion = study ? PortraitComplexion(in: scene, portrait: id) : nil
         complexion = initialComplexion
@@ -6205,7 +6209,7 @@ private actor CharacterStudioPreview {
              complexion: comparing ? initialComplexion : complexion,
              acting: comparing ? PortraitActing() : acting,
              fittedHair: comparing ? initialHair : fittedHair, breeze: comparing ? 0 : breeze,
-             refined: refined, finish: refined ? finish : nil,
+             refined: refined, filmic: filmic && !refined, finish: refined ? finish : nil,
              fullSize: refined && fullSize, fitRevision: comparing ? 0 : fitRevision,
              angles: threeViews ? angleCameras : [], hideHair: hideHair, clay: clay, lighting: lighting, orbit: orbit, poses: comparing ? [:] : stagedPoses)
     }
@@ -6496,6 +6500,9 @@ private actor StudioPortraitPainter {
         var scene = try DocumentReducer.apply(command: command, to: base, selection: .init(),
                                               nextRevision: base.revision).get().snapshot
         scene = try StudioCranialDepth.inspection(in: scene, person: person, hideHair: sample.hideHair, clay: sample.clay)
+        if sample.filmic {
+            scene = try StudioPortraitFilm.preview(in: scene, portrait: person)
+        }
         if let light = sample.lighting, let take = scene.shownClip {
             scene = try light.preview(in: scene, clipID: take.id)
         }

@@ -1,4 +1,5 @@
 import XCTest
+import simd
 import PolyCore
 @testable import PolyEvaluation
 
@@ -241,5 +242,97 @@ final class PortraitProportionsTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.clips, bare.clips)
         _ = try history.redo().get()
         XCTAssertEqual(history.committedSnapshot.clips, redressed.clips)
+    }
+}
+
+final class StudioPortraitOrbitTests: XCTestCase {
+    private let stage = ObjectID(), front = ObjectID(), quarter = ObjectID(), side = ObjectID()
+    private let clip = AnimationClip(name: "Portrait")
+    private let pivot = SIMD3<Double>(0.12, 0.03, -0.01)
+
+    private func cameras(mounted: Bool = true) -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty(name: "Turn")
+        let base = scene.rootCollectionID
+        if mounted {
+            let mount = Transform(translation: [-0.3, 1.72, 0.52], rotation: Quatd(axis: [1, 2, 0], angleDegrees: 37),
+                                  scale: SIMD3(repeating: 1.153))
+            scene.objects[stage] = SceneObject(id: stage, name: "Portrait stage", collectionID: base,
+                                               transform: mount, kind: .empty)
+            scene.objectOrder.append(stage)
+        }
+        let names = mounted ? ["Front", "Three-quarter", "Profile"] : ["11   Gaze front", "", "13   Gaze profile"]
+        for (i, id) in [front, quarter, side].enumerated() where !names[i].isEmpty {
+            let offset = SIMD3<Double>(0, 0.005, mounted ? 1.23 : 0.62)
+            let eye = pivot + Quatd(axis: [0, 1, 0], angleDegrees: Double(i) * 45).rotate(offset)
+            scene.objects[id] = SceneObject(id: id, name: names[i], collectionID: base, parentID: mounted ? stage : nil,
+                transform: CameraMath.cameraWorldTransform(eye: eye, target: pivot),
+                kind: .camera(CameraData(projection: .perspective(focalLengthMM: 173))))
+            scene.objectOrder.append(id)
+        }
+        scene.clips[clip.id] = clip
+        return scene
+    }
+
+    func testMountedTurnMatchesAuthoredViewsAndWorldAim() throws {
+        let scene = cameras()
+        XCTAssertEqual(try StudioPortraitOrbit().preview(in: scene, camera: front, clipID: clip.id), scene)
+        let mount = try XCTUnwrap(scene.objects[stage]?.transform.matrix)
+        let center = mount.transformPoint(pivot)
+        let radius = simd_distance(center, mount.transformPoint(try XCTUnwrap(scene.objects[front]?.transform.translation)))
+        for params in [(45.0, 0.0, 1.0), (90, 0, 1), (-180, 50, 2.5), (180, -50, 0.65)] {
+            let orbit = StudioPortraitOrbit(yaw: params.0, pitch: params.1, zoom: params.2)
+            var copy = try orbit.preview(in: scene, camera: front, clipID: clip.id)
+            let transform = try XCTUnwrap(copy.objects[front]?.transform)
+            let world = mount * transform.matrix
+            let eye = world.transformPoint(.zero), dir = simd_normalize(world.transformDirection([0, 0, -1]))
+            XCTAssertLessThan(simd_distance(eye + dir * radius / params.2, center), 1e-10)
+            if params.1 == 0 {
+                let known = try XCTUnwrap(scene.objects[params.0 == 45 ? quarter : side]?.transform)
+                XCTAssertLessThan(simd_distance(transform.translation, known.translation), 1e-10)
+                XCTAssertLessThan(simd_distance(transform.rotation.rotate([0,1,0]), known.rotation.rotate([0,1,0])), 1e-10)
+            }
+            copy.objects[front]?.transform = try XCTUnwrap(scene.objects[front]?.transform)
+            XCTAssertEqual(copy, scene)
+        }
+        let legacy = cameras(mounted: false)
+        let turn = try StudioPortraitOrbit(yaw: -32, pitch: 8).preview(in: legacy, camera: front, clipID: clip.id)
+        XCTAssertNil(turn.objects[front]?.parentID)
+        XCTAssertNotEqual(turn.objects[front]?.transform, legacy.objects[front]?.transform)
+    }
+
+    func testRejectsBrokenOrDrivenRigEvenForZeroTurn() {
+        let scene = cameras(), neutral = StudioPortraitOrbit()
+        func refused(_ changed: DocumentSnapshot) {
+            XCTAssertThrowsError(try neutral.preview(in: changed, camera: front, clipID: clip.id))
+        }
+        XCTAssertThrowsError(try neutral.preview(in: scene, camera: side, clipID: clip.id))
+        for id in [front, quarter, side, stage] {
+            var edit = scene
+            edit.objects[id]?.transform.scale.z = 0.9
+            refused(edit)
+            edit = scene
+            edit.objects[id]?.constraints = [.init(kind: .limitLocation(min: nil, max: .zero))]
+            refused(edit)
+            edit = scene
+            edit.clips[clip.id]?.tracks = [.init(target: .objectTranslation(id),
+                                                 keyframes: [.init(tick: 0, value: .vec3(.zero))])]
+            refused(edit)
+            edit = scene
+            let path = AnimatedPath(id.rawValue, .locationX)
+            edit.propertyAnimation = PropertyAnimation(drivers: [PropertyDriver(target: path, expression: "0.25")])
+            refused(edit)
+            edit.propertyAnimation = PropertyAnimation(curves: [PropertyCurve(clipID: clip.id, target: path,
+                keys: [.init(tick: 0, value: .scalar(0.25))])])
+            refused(edit)
+        }
+        var split = scene
+        split.objects[side]?.parentID = nil
+        refused(split)
+        var shifted = scene
+        shifted.objects[quarter]?.transform.translation.y += 0.02
+        refused(shifted)
+        var mismatch = scene
+        mismatch.objects[side]?.kind = .camera(CameraData(projection: .orthographic(width: 1)))
+        refused(mismatch)
     }
 }

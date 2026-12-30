@@ -16961,7 +16961,7 @@
             "type" : "string"
           },
           "portraitCharacter" : {
-            "description" : "Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.",
+            "description" : "Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.",
             "type" : "string"
           },
           "portraitFinish" : {
@@ -16983,11 +16983,12 @@
             "type" : "string"
           },
           "portraitMode" : {
-            "description" : "With portraitCharacter, hide fitted hair, show clay skin and lips, or both.",
+            "description" : "Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.",
             "enum" : [
               "bare",
               "clay",
-              "bareClay"
+              "bareClay",
+              "film"
             ],
             "type" : "string"
           },
@@ -16996,11 +16997,11 @@
             "type" : "number"
           },
           "portraitYaw" : {
-            "description" : "Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.",
+            "description" : "Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.",
             "type" : "number"
           },
           "portraitZoom" : {
-            "description" : "Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.",
+            "description" : "Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.",
             "type" : "number"
           },
           "quality" : {

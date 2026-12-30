@@ -4369,19 +4369,19 @@ export interface RenderFrameTool {
   readonly includeBase64Image?: boolean;
   /** File path for the PNG. */
   readonly outputPath?: string;
-  /** Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only. */
+  /** Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only. */
   readonly portraitCharacter?: string;
   /** Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. */
   readonly portraitFinish?: "oidn" | "agx" | "oidnAgx";
   /** With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. */
   readonly portraitLighting?: "studio" | "sun" | "side";
-  /** With portraitCharacter, hide fitted hair, show clay skin and lips, or both. */
-  readonly portraitMode?: "bare" | "clay" | "bareClay";
+  /** Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. */
+  readonly portraitMode?: "bare" | "clay" | "bareClay" | "film";
   /** Orbit elevation in degrees from –50 to 50. Positive looks down from above. */
   readonly portraitPitch?: number;
-  /** Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
+  /** Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only. */
   readonly portraitYaw?: number;
-  /** Dolly magnification for Gaze front from 0.65 to 2.5. Default 1. */
+  /** Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1. */
   readonly portraitZoom?: number;
   /** Path tracer quality. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";

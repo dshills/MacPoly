@@ -3046,7 +3046,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, portrait_character: str | None = None, portrait_finish: Literal["oidn", "agx", "oidnAgx"] | None = None, portrait_lighting: Literal["studio", "sun", "side"] | None = None, portrait_mode: Literal["bare", "clay", "bareClay"] | None = None, portrait_pitch: float | None = None, portrait_yaw: float | None = None, portrait_zoom: float | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, tame_dots: float | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, portrait_character: str | None = None, portrait_finish: Literal["oidn", "agx", "oidnAgx"] | None = None, portrait_lighting: Literal["studio", "sun", "side"] | None = None, portrait_mode: Literal["bare", "clay", "bareClay", "film"] | None = None, portrait_pitch: float | None = None, portrait_yaw: float | None = None, portrait_zoom: float | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, tame_dots: float | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff.
@@ -3062,13 +3062,13 @@ class Tools:
         height: Pixels, like width.
         include_base64_image: Return the picture itself (default true).
         output_path: File path for the PNG.
-        portrait_character: Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
+        portrait_character: Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
         portrait_finish: Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.
         portrait_lighting: With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.
-        portrait_mode: With portraitCharacter, hide fitted hair, show clay skin and lips, or both.
+        portrait_mode: Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.
         portrait_pitch: Orbit elevation in degrees from –50 to 50. Positive looks down from above.
-        portrait_yaw: Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
-        portrait_zoom: Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+        portrait_yaw: Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+        portrait_zoom: Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
         quality: Path tracer quality. spp, bounces and denoise still win.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For raster: 1 or 4 (default 1).

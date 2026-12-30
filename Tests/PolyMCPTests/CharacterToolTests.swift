@@ -718,6 +718,56 @@ extension CharacterToolTests {
         XCTAssertFalse(history.canUndo)
     }
 
+    func testStudioFilmNeedsSceneLightingAndFittedHeadAcrossHosts() async throws {
+        let live = try XCTUnwrap(MCPToolRegistry.allSchemas.first { $0.name == "render_frame" })
+        let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "render_frame" })
+        let mode = try XCTUnwrap(live.inputSchema["properties"]?["portraitMode"])
+        XCTAssertEqual(mode, copy.inputSchema["properties"]?["portraitMode"])
+        XCTAssertEqual(mode["enum"]?.arrayValue?.compactMap(\.stringValue), ["bare", "clay", "bareClay", "film"])
+
+        // Give the carrier a real camera and take, but no attached Head II.
+        let made = try StudioCharacter.portraitBody.make(animated: true)
+        var scene = made.scene
+        let root = scene.rootCollectionID
+        let camera = SceneObject(name: "Test portrait", collectionID: root, childOrder: scene.objectOrder.count,
+                                 kind: .camera(.init(projection: .perspective(focalLengthMM: 100))))
+        scene.objects[camera.id] = camera
+        scene.objectOrder.append(camera.id)
+        scene.collections[root]?.objectIDs.append(camera.id)
+        let take = try XCTUnwrap(scene.clips.keys.first)
+        try await host.replaceDocument(snapshot: scene, selection: .init(), fileURL: nil)
+        let base: [String: JSONValue] = [
+            "portraitCharacter": .string(made.bodyID.uuidString), "portraitMode": .string("film"),
+            "camera": .string(camera.id.uuidString), "clip": .string(take.uuidString)
+        ]
+        let invalid: [([String: JSONValue], String)] = [
+            (["engine": .string("pathtracer")], "sceneLit"),
+            (["shadingMode": .string("materialPreview")], "sceneLit"),
+            (["viewLight": .string("gallery")], "sceneLit"),
+            (["portraitLighting": .string("studio")], "sceneLit"),
+            (["portraitFinish": .string("oidn")], "sceneLit"),
+            (["camera": .string(made.bodyID.uuidString)], "explicit camera"),
+            (["clip": .string("")], "explicit camera"),
+            ([:], "Head II")
+        ]
+        for (patch, reason) in invalid {
+            let settings = base.merging(patch) { _, value in value }
+            XCTAssertThrowsError(try tools.portraitInspection(settings, in: scene)) { error in
+                XCTAssertTrue((error as? MCPToolError)?.message.contains(reason) == true, String(describing: error))
+            }
+        }
+        let result = await tools.callTool(name: "render_frame", arguments: base)
+        XCTAssertTrue(result.isError)
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let plan = try script.prepare("render_frame", settings: JSONEncoder().encode(base))
+        XCTAssertThrowsError(try script.run("render_frame", settings: plan.settings,
+                                            scene: scene, selection: .init(), cancelled: { false }))
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), scene.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioGroomRequiresFittedHairOnBothHosts() async throws {
         let review = try XCTUnwrap(MCPToolRegistry.studioSchemas.first { $0.name == "character_studio_review" })
         let copy = try XCTUnwrap(MCPScriptTools.schemas.first { $0.name == "character_studio_edit" })

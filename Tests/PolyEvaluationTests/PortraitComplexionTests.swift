@@ -3,6 +3,21 @@ import PolyCore
 import PolyEvaluation
 
 final class PortraitComplexionTests: XCTestCase {
+    func testFilmChangesOnlyPreviewToneMappingAndEdgeSmoothing() throws {
+        var (scene, head, body, _) = try portraitFitFixture()
+        scene.environment.postProcess.vignetteIntensity = 0.2
+        let original = scene.semanticHash()
+        let preview = try StudioPortraitFilm.preview(in: scene, portrait: head)
+        var expected = scene
+        expected.environment.postProcess.toneMapper = .agx
+        expected.environment.postProcess.fxaaEnabled = true
+        XCTAssertEqual(preview.semanticHash(), expected.semanticHash())
+        XCTAssertNotEqual(preview.semanticHash(), original)
+        XCTAssertEqual(try StudioPortraitFilm.preview(in: preview, portrait: head).semanticHash(), expected.semanticHash())
+        XCTAssertThrowsError(try StudioPortraitFilm.preview(in: scene, portrait: body))
+        XCTAssertEqual(scene.semanticHash(), original)
+    }
+
     private let head = ObjectID(), body = ObjectID()
     private let faceID = MaterialID(), bodyID = MaterialID()
 

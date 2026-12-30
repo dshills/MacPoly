@@ -17,6 +17,10 @@ Use `--acting` to include the fitted edits followed by [performance controls](..
 
 Use `--style` to continue through wardrobe, shared hair settings and an editable breeze. This runs [the native panel](Ensemble/StyleCheck.swift) on Kenji, then [MCP and Python](Ensemble/style.py) for each performance. Open the resulting Styled.macpoly and compare its original performance and Portrait breeze at the same frame. The strands move most around frame 23 of the supplied takes.
 
+Use `--look` for the full sequence through [Film preview and Orbit](../../docs/CHARACTER_STUDIO_MCP.md#preview-a-fitted-portrait-in-film). This adds an offscreen control check and four local MCP and Python image comparisons using ffmpeg. For a shorter replay on existing styled projects, run `python3 -B Scripts/Iona/Ensemble/look.py /path/to/macpoly /path/to/styled /new/output/directory`. Use `Name/Styled.macpoly` or `Name/Name.macpoly` for each input.
+
+Build `Ensemble/LookProof.swift` with the same libraries as `Ensemble/Proof.swift`. Pass one styled project and a fresh directory to capture the scene and film previews at frame 30. Add `--orbit` for a 96-frame loop around that pose, numbered from 000.
+
 ## Iona foundation
 
 Iona is a compatibility fixture. To resume an older project, open its saved `.macpoly` file and choose **File → Character Studio… → Scene portrait…**. A legacy kit can also create a copy through MCP or the CLI. The smaller procedural `.mpcharacter` recipes cannot store this sculpt.

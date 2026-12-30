@@ -188,3 +188,17 @@ public extension DocumentSnapshot {
         return nil
     }
 }
+
+/// Quick portrait review on a disposable scene. Keep the artist's lights,
+/// exposure and grade, including when the same command is used for Apply.
+public enum StudioPortraitFilm {
+    public static func preview(in scene: DocumentSnapshot, portrait: ObjectID) throws -> DocumentSnapshot {
+        guard PortraitProportions(in: scene, portrait: portrait) != nil else {
+            throw PolyCoreError.invalidOperation("Choose a fitted portrait on its Studio body for Film preview.")
+        }
+        var copy = scene
+        copy.environment.postProcess.toneMapper = .agx
+        copy.environment.postProcess.fxaaEnabled = true
+        return copy
+    }
+}

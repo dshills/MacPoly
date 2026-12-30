@@ -137,6 +137,38 @@ with macpoly.script("Style portrait", needs=["tools.run"]) as scene:
 
 [The four-character styling replay](../Scripts/Iona/Ensemble/style.py) changes proportions, fits garments with `character_dress` and then styles hair. It compares reviewed and scripted changes after reopening, including the facial performance and breathing keys.
 
+## Preview a fitted portrait in Film
+
+With a Head II portrait fitted to a Studio body, open **File → Character Studio… → Scene portrait…**. Select **Front** and turn off **Path trace**. Turn on **Film preview** for AgX highlight rolloff and FXAA edge smoothing under the scene lights. Choose **Orbit** and drag the picture or adjust **Turn**, **Elevation** and **Zoom**. **Reset** returns to the authored front view. Both effects are temporary. Applying character edits leaves your camera, lights and display settings intact.
+
+For the same frame via MCP, get the body UUID from `character_studio_inspect`, then inspect that body for `state.performanceClipID`. Pass the body UUID and the take UUID to `render_frame`. These are the quick preview settings at frame 23.
+
+```json
+{"tool":"render_frame","settings":{"portraitCharacter":"<body UUID>","portraitMode":"film","camera":"Front","clip":"<take UUID>","frame":23,"engine":"raster","shadingMode":"sceneLit","width":512,"height":640,"samples":4,"portraitYaw":35,"portraitPitch":8,"portraitZoom":1.25}}
+```
+
+- For Film, always specify a camera and clip. Use scene lighting, raster and no active compositor. Omit light overrides and tracing options. The path tracer has separate `portraitFinish` options.
+- For orbit, use the original **Front**, **Three-quarter** and **Profile** cameras together on their static stage and pass **Front** as the camera. Turn ranges from −180° to 180°, elevation from −50° to 50° and zoom from 0.65 to 2.5. To compare the original scene display at the same angle, omit `portraitMode`.
+
+A script with one fitted actor can read the PNG directly.
+
+```python
+import macpoly
+
+with macpoly.script("Inspect fitted portrait", needs=["tools.run"]) as scene:
+    actor, = scene.tools.character_studio_inspect()["characters"]
+    body = actor["characterID"]
+    take = scene.tools.character_studio_inspect(character=body)["state"]["performanceClipID"]
+    view = scene.tools.render_frame(
+        portrait_character=body, portrait_mode="film", camera="Front", clip=take,
+        frame=23, engine="raster", shading_mode="sceneLit", width=512, height=640,
+        samples=4, portrait_yaw=35, portrait_pitch=8, portrait_zoom=1.25,
+        include_base64_image=True)
+    png = view.pictures[0].data
+```
+
+[The preview replay](../Scripts/Iona/Ensemble/look.py) compares MCP and Python pixels on the four styled characters, checks the scene display at the same angle and verifies that the project files stay unchanged.
+
 ## Create, edit and insert
 
 Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.

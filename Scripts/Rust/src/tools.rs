@@ -7404,19 +7404,19 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// File path for the PNG.
     pub output_path: Option<&'a str>,
-    /// Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only.
+    /// Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only.
     pub portrait_character: Option<&'a str>,
     /// Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor. One of: oidn, agx, oidnAgx.
     pub portrait_finish: Option<&'a str>,
     /// With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight. One of: studio, sun, side.
     pub portrait_lighting: Option<&'a str>,
-    /// With portraitCharacter, hide fitted hair, show clay skin and lips, or both. One of: bare, clay, bareClay.
+    /// Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both. One of: bare, clay, bareClay, film.
     pub portrait_mode: Option<&'a str>,
     /// Orbit elevation in degrees from –50 to 50. Positive looks down from above.
     pub portrait_pitch: Option<f64>,
-    /// Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
+    /// Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only.
     pub portrait_yaw: Option<f64>,
-    /// Dolly magnification for Gaze front from 0.65 to 2.5. Default 1.
+    /// Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1.
     pub portrait_zoom: Option<f64>,
     /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,

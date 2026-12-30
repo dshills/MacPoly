@@ -1008,10 +1008,29 @@ extension MCPToolRegistry {
             throw Self.refused("Give portraitCharacter with an inspection, light or orbit setting.")
         }
         let figure = try studioFigure(character, in: scene)
+        let fitted = figure.portraitID.flatMap { head in
+            PortraitProportions(in: scene, portrait: head) != nil ? head : nil
+        }
         var copy = scene
-        if let inspection {
+        if inspection?.stringValue == "film" {
+            guard args["engine"] == nil || args["engine"]?.stringValue?.lowercased() == "raster",
+                  args["shadingMode"] == nil || args["shadingMode"]?.stringValue == "sceneLit",
+                  args["viewLight"] == nil, lighting == nil, args["portraitFinish"] == nil,
+                  args["aovDir"] == nil, Self.tracingProperties.keys.allSatisfy({ args[$0] == nil }),
+                  scene.compositeGraph?.isActive != true else {
+                throw Self.refused("Film uses sceneLit raster with the scene lights. Omit tracing options, light overrides and the compositor.")
+            }
+            guard let view = args["camera"]?.stringValue, !view.isEmpty,
+                  let take = args["clip"]?.stringValue, !take.isEmpty,
+                  try resolveObject(view, in: scene).kind.cameraData != nil else {
+                throw Self.refused("Give an explicit camera and clip for Film.")
+            }
+            _ = try resolveClip(take, in: scene)
+            guard let head = fitted else { throw Self.refused("Film requires a fitted Head II portrait.") }
+            copy = try StudioPortraitFilm.preview(in: scene, portrait: head)
+        } else if let inspection {
             guard let mode = inspection.stringValue, ["bare", "clay", "bareClay"].contains(mode) else {
-                throw Self.refused("Choose bare, clay or bareClay for portraitMode.")
+                throw Self.refused("Choose film, bare, clay or bareClay for portraitMode.")
             }
             copy = try StudioCranialDepth.inspection(in: scene, person: figure.body.id,
                                                      hideHair: mode != "clay", clay: mode != "bare")
@@ -1027,8 +1046,8 @@ extension MCPToolRegistry {
         }
         if orbiting {
             guard let view = args["camera"]?.stringValue, let take = args["clip"]?.stringValue, !take.isEmpty,
-                  inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
-                throw Self.refused("Give a fitted portrait, Gaze front camera and explicit clip.")
+                  fitted != nil || inspection != nil || lighting != nil || StudioCranialDepth(in: scene, person: figure.body.id) != nil else {
+                throw Self.refused("Give a fitted portrait, Front or Gaze front camera and explicit clip.")
             }
             func angle(_ name: String, or fallback: Double) throws -> Double {
                 guard let value = args[name] else { return fallback }

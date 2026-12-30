@@ -25,6 +25,44 @@ enum LiveHair {
         }
     }
 
+    /// The same hairs and point indices at every pose, including calm frames.
+    /// Budget by authored segment counts, never the angle of a moving curl.
+    static func sampled(_ all: [GroomStrand], to limit: Int, wind: SIMD3<Double>) -> [GroomStrand] {
+        guard limit > 0, !all.isEmpty else { return [] }
+        // Reserve up to four pieces per hair to keep a soft arc. If even
+        // those will not fit, sample evenly and compensate for lost coverage.
+        func minimum(_ strand: GroomStrand) -> Int { min(4, strand.points.count - 1) }
+        var reserved = all.reduce(0) { $0 + minimum($1) }
+        let hairs: [GroomStrand]
+        if reserved > limit {
+            let keep = max(1, limit / 4)
+            hairs = (0..<keep).map { all[(2 * $0 + 1) * all.count / (2 * keep)] }
+            reserved = hairs.reduce(0) { $0 + minimum($1) }
+        } else {
+            hairs = all
+        }
+        let wider = pow(Double(all.count) / Double(hairs.count), 0.75)
+        // Integer apportionment keeps the sum bounded even with mixed counts.
+        let available = count(hairs) - reserved
+        let spare = min(available, max(0, limit - reserved))
+        var balance = 0
+        return hairs.map { strand in
+            let path = PortraitBreeze.bent(strand, wind: wind)
+            let last = path.count - 1
+            var pieces = min(limit, minimum(strand))
+            if available > 0 {
+                balance += (last - pieces) * spare
+                pieces += balance / available
+                balance %= available
+            }
+            // Bend the original path first. Both ends and every selected
+            // point then exactly match their full-resolution positions.
+            let points = pieces == last ? path : (0...pieces).map { path[($0 * last + pieces / 2) / pieces] }
+            return GroomStrand(guideID: strand.guideID, childIndex: strand.childIndex,
+                               points: points, radius: strand.radius * wider)
+        }
+    }
+
     /// The same line without the points that lie this close to a straight piece between others.
     static func straightened(_ points: [SIMD3<Double>], within limit: Double) -> [SIMD3<Double>] {
         guard points.count > 2 else { return points }

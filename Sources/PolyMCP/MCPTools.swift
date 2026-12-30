@@ -680,12 +680,12 @@ internal struct MCPToolRegistry: Sendable {
             description: "Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "portraitFinish": MCPSchemaBuilder.string("Optional pathtracer PNG finish using local Blender 5.3 libraries. oidn replaces native denoising, agx replaces tone mapping, oidnAgx does both. Opaque full stills up to 2.5 MP, denoise on, at least 2 spp. No AOVs, motion blur or compositor.", enumValues: PortraitFinish.allCases.map(\.rawValue)),
-                "portraitCharacter": MCPSchemaBuilder.string("Fitted scene portrait name or UUID for portraitMode or portraitLighting. Preview only."),
-                "portraitYaw": MCPSchemaBuilder.number("Orbit Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only."),
+                "portraitCharacter": MCPSchemaBuilder.string("Fitted portrait body name or UUID for portraitMode, portraitLighting or orbit. Preview only."),
+                "portraitYaw": MCPSchemaBuilder.number("Orbit Front or Gaze front around the fitted head, –180 to 180 degrees. Give portraitCharacter, camera and clip. Preview only."),
                 "portraitPitch": MCPSchemaBuilder.number("Orbit elevation in degrees from –50 to 50. Positive looks down from above."),
-                "portraitZoom": MCPSchemaBuilder.number("Dolly magnification for Gaze front from 0.65 to 2.5. Default 1."),
+                "portraitZoom": MCPSchemaBuilder.number("Dolly magnification for Front or Gaze front from 0.65 to 2.5. Default 1."),
                 "portraitLighting": MCPSchemaBuilder.string("With portraitCharacter and clip, audition the fitted rig’s static lamp intensities on the requested take. Preview only. Omit viewLight.", enumValues: ["studio", "sun", "side"]),
-                "portraitMode": MCPSchemaBuilder.string("With portraitCharacter, hide fitted hair, show clay skin and lips, or both.", enumValues: ["bare", "clay", "bareClay"]),
+                "portraitMode": MCPSchemaBuilder.string("Film previews a fitted Head II body with portraitCharacter, camera and clip in sceneLit raster using scene lights. Other fitted portraits support bare, clay or both.", enumValues: ["bare", "clay", "bareClay", "film"]),
                 "width": MCPSchemaBuilder.integer("Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath."),
                 "height": MCPSchemaBuilder.integer("Pixels, like width."),
                 "size": MCPSchemaBuilder.string("Instead of width and height.", enumValues: PictureSize.allCases.map(\.rawValue)),
@@ -7216,6 +7216,7 @@ internal struct MCPToolRegistry: Sendable {
             "sceneBounds": .from(output.sceneBounds),
             "aovPaths": .object([:])
         ]
+        if args["portraitMode"]?.stringValue == "film" { meta["portraitMode"] = .string("film") }
         if let savedPath {
             meta["outputPath"] = .string(savedPath)
         }

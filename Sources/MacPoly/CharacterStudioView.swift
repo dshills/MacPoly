@@ -4260,6 +4260,12 @@ struct StudioScenePortraitView: View {
                         .toggleStyle(.button).accessibilityIdentifier("studio.profile.angles")
                         .help("Compare the front, three-quarter and profile views at this frame. Path trace refines the large view.")
                 }
+                if portrait.initialProportions != nil {
+                    Toggle("Film preview", isOn: $portrait.filmic)
+                        .toggleStyle(.button).accessibilityIdentifier("studio.profile.film")
+                        .disabled(portrait.refined)
+                        .help("Use AgX highlight rolloff and edge smoothing in the quick preview. Turn off to see the scene settings.")
+                }
                 Toggle("Original", isOn: $portrait.comparing)
                     .toggleStyle(.button).accessibilityIdentifier("studio.profile.original")
                 Toggle("Path trace", isOn: $portrait.refined)
@@ -4493,7 +4499,7 @@ struct StudioScenePortraitView: View {
             HStack {
                 Text("VIEW").font(.caption.bold()).foregroundStyle(gold)
                 Spacer()
-                if portrait.supportsPhotos && portrait.canOrbit {
+                if portrait.canOrbit {
                     if portrait.orbit != nil {
                         Button("Reset") { portrait.orbit = StudioPortraitOrbit() }
                             .accessibilityIdentifier("studio.profile.orbitReset")

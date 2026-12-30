@@ -77,6 +77,13 @@ public enum PortraitBreeze {
                                   .setPropertyAnimation(animation)], label: "Add portrait breeze"), clip)
     }
 
+    /// Calm frames still need the same preview sampling as the gust.
+    static func isMarked(_ host: SceneObject, pose: EvaluatedPose) -> Bool {
+        guard let body = host.parentID else { return false }
+        return pose.propertyValues[.init(host.id.rawValue, .custom, key: response)] != nil
+            && pose.propertyValues[.init(body.rawValue, .custom, key: wind)] != nil
+    }
+
     /// The wind blows in world space, regardless of the emitter's transform.
     /// No dependence on previous frames, so reverse and fractional seeks agree.
     static func localWind(on host: SceneObject, pose: EvaluatedPose, world: simd_double4x4) -> SIMD3<Double> {
