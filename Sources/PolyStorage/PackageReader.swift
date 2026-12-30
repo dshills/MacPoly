@@ -172,6 +172,10 @@ public struct PackageReader: Sendable {
         try StoragePipeline.measure("InventoryDecode") {
             try StoragePipeline.process(rawInventory, parallel: !(fileSystem is FaultInjectingFileSystem),
                                         memoryBudget: limits.maxWorkingMemoryBytes, bytes: { $0.bytes },
+                                        canReadAhead: { entry in
+                                            entry.path.hasSuffix(".json") ||
+                                                (entry.path.hasPrefix("meshes/") && entry.path.hasSuffix(".mpmesh"))
+                                        },
                                         work: { try verify($0, in: packageURL) }) { entry, result in
                 switch result {
                 case .mesh(let id, let mesh):

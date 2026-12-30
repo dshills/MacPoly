@@ -351,7 +351,7 @@ public enum GeometryNodeEvaluator {
                         guard set.placements.count <= placementBudget else { throw placementLimit() }
                         placementBudget -= set.placements.count
                         var transformed = try GeometryInstanceSet(prototype: set.prototype, placements: set.placements.map { p in
-                            RenderPlacement(localMatrix: matrix * p.localMatrix, stableID: p.stableID, color: p.color)
+                            p.replacing(matrix: matrix * p.localMatrix)
                         })
                         transformed.depth = set.depth
                         return transformed
@@ -469,13 +469,17 @@ public enum GeometryNodeEvaluator {
                 if shared {
                     var joined: [GeometryInstanceSet] = []
                     var remaining = GeometryInstanceSet.limit
-                    for link in links {
-                        for set in instanceOutputs[link.fromNodeID] ?? [] {
+                    // Instance indices follow the same socket order as mesh and stored values,
+                    // even if B was connected first or A was reconnected later.
+                    for port in ["GeometryA", "GeometryB"] {
+                        for set in sets(port) {
                             guard set.placements.count <= remaining else { throw placementLimit() }
                             remaining -= set.placements.count
                             joined.append(set)
                         }
                     }
+                    try separateJoinedCopies(&joined, firstB: sets("GeometryA").count,
+                                             node: nodeID, budget: &placementBudget, flow: flow)
                     instanceOutputs[nodeID] = joined
                 }
                 let incoming = incomingByNode[nodeID] ?? []
@@ -493,7 +497,8 @@ public enum GeometryNodeEvaluator {
                         }
                     }
                 }
-                let nonEmpty = meshesToJoin.filter { $0.faceCount > 0 && $0.vertexCount > 0 }
+                // A mesh of loose vertices or wire edges is still a component.
+                let nonEmpty = meshesToJoin.filter { $0.vertexCount > 0 }
                 if nonEmpty.isEmpty {
                     meshOutputs[nodeID] = MeshHandle.empty(id: generatedID)
                 } else {
@@ -1536,6 +1541,47 @@ extension GeometryNodeEvaluator {
         return (eligible, first, count, residual)
     }
 
+    /// A single emitter can feed both inputs through different transforms or
+    /// stores. Keep A's IDs and disambiguate only the repeated placements on B.
+    private static func separateJoinedCopies(_ sets: inout [GeometryInstanceSet], firstB: Int,
+                                             node: NodeID, budget: inout Int, flow: StoredValueFlow) throws {
+        guard firstB > 0, firstB < sets.count else { return }
+        var occupied = Set<UInt64>()
+        var replacements = [UInt64: UInt64]()
+        for (i, set) in sets.enumerated() {
+            try Task.checkCancellation()
+            for p in set.placements where !occupied.insert(p.stableID).inserted && i >= firstB {
+                replacements[p.stableID] = p.stableID
+            }
+        }
+        guard !replacements.isEmpty else { return }
+        let namespace = RenderPlacement.namespace(node)
+        for i in firstB..<sets.count {
+            let set = sets[i]
+            guard set.placements.contains(where: { replacements[$0.stableID] != nil }) else { continue }
+            guard set.placements.count <= budget else { throw placementLimit() }
+            budget -= set.placements.count
+            var placements = set.placements
+            for j in placements.indices {
+                if j & 16383 == 0 { try Task.checkCancellation() }
+                let p = placements[j]
+                guard replacements[p.stableID] != nil else { continue }
+                var seed = namespace
+                var id = RenderPlacement.child(p.stableID, of: seed)
+                while !occupied.insert(id).inserted {
+                    seed &+= 1
+                    id = RenderPlacement.child(p.stableID, of: seed)
+                }
+                replacements[p.stableID] = id
+                placements[j] = p.replacing(matrix: p.localMatrix, id: id)
+            }
+            var updated = try GeometryInstanceSet(prototype: set.prototype, placements: placements)
+            updated.depth = set.depth
+            sets[i] = updated
+        }
+        flow.recordJoinedIDs(replacements, for: node)
+    }
+
     private static func makePlacements(points: [EvaluatedPointInstance], instances: [GeometryInstanceSet],
                                        mesh: MeshHandle, fields: GeometryFieldResult?, seed: Int, align: Bool,
                                        minScale: Double?, maxScale: Double?, namespace: UInt64,
@@ -1546,7 +1592,7 @@ extension GeometryNodeEvaluator {
         let axes = fields?.vectors("axes")
         let colors = fields?.color
         let count = selected?.reduce(into: 0) { if $1 { $0 += 1 } } ?? points.count
-        let multiplier = instances.reduce(mesh.faceCount > 0 ? 1 : 0) { $0 + $1.placements.count }
+        let multiplier = instances.reduce(mesh.vertexCount > 0 ? 1 : 0) { $0 + $1.placements.count }
         guard count > 0, multiplier > 0 else { return [] }
         guard count <= min(GeometryInstanceSet.limit, budget) / multiplier else { throw placementLimit() }
         budget -= count * multiplier
@@ -1575,14 +1621,13 @@ extension GeometryNodeEvaluator {
                 stableID: id, color: color * point.color))
         }
         var sets: [GeometryInstanceSet] = []
-        if mesh.faceCount > 0 { sets.append(try .init(prototype: mesh, placements: outer)) }
+        if mesh.vertexCount > 0 { sets.append(try .init(prototype: mesh, placements: outer)) }
         for inner in instances {
             var paths: [RenderPlacement] = []
             paths.reserveCapacity(count * inner.placements.count)
             for parent in outer {
                 for child in inner.placements {
-                    paths.append(RenderPlacement(localMatrix: parent.localMatrix * child.localMatrix,
-                        stableID: RenderPlacement.child(child.stableID, of: parent.stableID), color: parent.color * child.color))
+                    paths.append(child.nested(in: parent))
                 }
             }
             var nested = try GeometryInstanceSet(prototype: inner.prototype, placements: paths)

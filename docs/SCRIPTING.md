@@ -107,6 +107,7 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
     scene.tools.render_frame(output_path="room.png", width=1280, height=720)
 ```
 
+- [Save a Blender scene copy](PARITY_BLEND.md#save-a-new-blender-scene) with `scene.tools.export_blend()` for the report and `scene.tools.export_blend(output_path="Study.blend", accept_losses=True)` after approval. A confined script can only request the report. In CLI preview mode, `export_*` tools refuse an output path, even with folder access.
 - `light_layers` splits a finished picture into matte light, reflections, glow, shadow and more for compositing: `scene.tools.light_layers(output_path="layers.exr", layers=["reflections", "glow"])`.
 - Ask for `tools.run`. It covers every tool, so MacPoly tells the person that the script can change anything in the project.
 - Name objects by their ID or their name.

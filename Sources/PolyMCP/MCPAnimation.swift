@@ -348,9 +348,13 @@ extension MCPToolRegistry {
                 up = value
             }
             edit = .move(try strips(), ticks: try ticks(optionalNumber("frames", args) ?? 0, clip), layers: up)
-        case "trim": edit = .trim(try strip().id, try edge(), to: try ticks(number("frame", args), clip))
+        case "trim":
+            let id = try strip().id
+            edit = .trim(id, try edge(), to: try ticks(number("frame", args), clip, strips: [id]))
         case "fade": edit = .fade(try strip().id, try edge(), length: try ticks(number("frames", args), clip))
-        case "split": edit = .split(try strips(), at: try ticks(number("frame", args), clip))
+        case "split":
+            let ids = try strips()
+            edit = .split(ids, at: try ticks(number("frame", args), clip, strips: ids))
         case "duplicate": edit = .duplicate(try strips(), ticks: try optionalNumber("frames", args).map { try ticks($0, clip) })
         case "delete": edit = .delete(try strips())
         case "mute": edit = .mute(try strips(), on)
@@ -403,7 +407,10 @@ extension MCPToolRegistry {
         guard let source = snapshot.clips[old.clipID] else { throw animationError("The clip this strip plays is missing.") }
         guard args["end"] == nil || args["speed"] == nil else { throw animationError("Give end or speed, not both.") }
         var strip = old
-        func tick(_ key: String, _ timing: AnimationClip) throws -> Int64? { try optionalNumber(key, args).map { try ticks($0, timing) } }
+        func tick(_ key: String, _ timing: AnimationClip) throws -> Int64? {
+            let display = key == "start" || key == "end"
+            return try optionalNumber(key, args).map { try ticks($0, timing, strips: display ? [old.id] : []) }
+        }
         if let start = try tick("start", clip) {
             let end = strip.end.addingReportingOverflow(start - strip.start)
             guard !end.overflow else { throw animationError("A strip cannot move that far.") }
@@ -504,7 +511,9 @@ extension MCPToolRegistry {
         return value
     }
 
-    private func ticks(_ frames: Double, _ clip: AnimationClip) throws -> Int64 { try refusing { try clip.ticks(inFrames: frames) } }
+    private func ticks(_ frames: Double, _ clip: AnimationClip, strips: Set<UUID> = []) throws -> Int64 {
+        try refusing { try clip.ticks(inFrames: frames, forStrips: strips) }
+    }
 
     private func refusing<T>(_ body: () throws -> T) throws -> T {
         do { return try body() } catch let refusal as AnimationRefusal { throw animationError(refusal.message) }

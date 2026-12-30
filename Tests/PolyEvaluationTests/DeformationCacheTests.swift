@@ -265,6 +265,75 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertEqual(uv.displayMesh.vertices[0].uv.x, 0.7, accuracy: 1e-6)
     }
 
+    func testUnweightedJointReusesSkinWhileParentEighthInfluenceAndCorrectivesInvalidate() throws {
+        for dual in [false, true] {
+            let mesh = MeshHandle.cube(size: [2, 2, 2])
+            var (scene, rig, id) = try skinned(mesh, dual: dual)
+            var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+            let evaluator = SceneEvaluator(mode: .differential)
+            let reference = SceneEvaluator(mode: .reference)
+            let root = rig.joints[0].id, tip = rig.joints[2].id
+            func bind(_ influence: VertexSkinInfluence) {
+                data.skinBinding?.vertexWeights = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, influence) })
+            }
+            func solve(hit: Bool, line: UInt = #line) throws -> String {
+                scene.skeletons[rig.id] = rig
+                scene.objects[id]?.kind = .mesh(data)
+                let packet = evaluator.evaluate(snapshot: scene)
+                XCTAssertFalse(packet.hasBlockingErrors, line: line)
+                XCTAssertEqual(packet.stats.replayDifferences, [], line: line)
+                XCTAssertEqual(packet.stats.deformationCacheHits, hit ? 1 : 0, line: line)
+                XCTAssertEqual(packet.stats.deformationEvaluations, hit ? 0 : 1, line: line)
+                func digest(_ p: RenderPacket) throws -> String {
+                    let key = try XCTUnwrap(p.instances.first { $0.objectID == id }?.contentKey)
+                    return try XCTUnwrap(p.meshes[key]?.meshHandle.contentHashHex)
+                }
+                let value = try digest(packet)
+                XCTAssertEqual(value, try digest(reference.evaluate(snapshot: scene)), line: line)
+                return value
+            }
+            let middle = VertexSkinInfluence(jointIndices: [1, 0, 0, 0])
+            bind(middle)
+            let first = try solve(hit: false)
+            let turn = Quatd(axis: [0, 1, 0], angleDegrees: 30)
+            rig.poseOverrides[tip] = Transform(translation: [0, 1, 0], rotation: turn)
+            XCTAssertEqual(try solve(hit: true), first)
+            rig.poseOverrides[root] = Transform(translation: [0, -1, 0], rotation: turn)
+            let bent = try solve(hit: false)
+            XCTAssertNotEqual(bent, first)
+            rig.poseOverrides[tip] = nil
+            XCTAssertEqual(try solve(hit: true), bent)
+
+            // The eighth slot alone introduces a dependency on the tip.
+            bind(VertexSkinInfluence(exactly: [1, 0, 0, 0, 0, 0, 0, 2], weights: [0.75, 0, 0, 0, 0, 0, 0, 0.25]))
+            let weighted = try solve(hit: false)
+            rig.poseOverrides[tip] = Transform(translation: [0, 1, 0], rotation: turn)
+            XCTAssertNotEqual(try solve(hit: false), weighted)
+
+            // A driver reads a joint even when no vertex is bound to it.
+            bind(middle)
+            let key = ShapeKey(name: "Tip bend", weight: 0, vertexDeltas: [mesh.vertices[0].id: [0, 0.1, 0]])
+            data.shapeKeys = [key]
+            rig.rigAuthoring = .init(correctives: [.init(shapeKeyID: key.id, jointID: tip, rotation: turn, falloffDegrees: 15)])
+            let corrected = try solve(hit: false)
+            rig.poseOverrides[tip] = nil
+            XCTAssertNotEqual(try solve(hit: false), corrected)
+
+            // Unknown indices and incomplete bindings keep full-pose checks.
+            rig.rigAuthoring = nil
+            data.shapeKeys = []
+            bind(VertexSkinInfluence(jointIndices: [1, .max, 0, 0], weights: [0.75, 0.25, 0, 0]))
+            let invalid = try solve(hit: false)
+            rig.poseOverrides[tip] = Transform(translation: [0, 1, 0], rotation: turn)
+            XCTAssertEqual(try solve(hit: false), invalid)
+            bind(middle)
+            data.skinBinding?.vertexWeights[mesh.vertices[0].id] = nil
+            let incomplete = try solve(hit: false)
+            rig.poseOverrides[tip] = nil
+            XCTAssertEqual(try solve(hit: false), incomplete)
+        }
+    }
+
     func testJointChangesAndSkinWeightEditsUseFinalPositions() throws {
         var scene = DocumentSnapshot.makeDefault()
         let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)

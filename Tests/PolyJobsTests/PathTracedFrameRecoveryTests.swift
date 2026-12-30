@@ -78,7 +78,9 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         try check("QuickFXAA", previous: "MacPoly-\(product)-raster-v5", current: RenderJobRequest.defaultRendererBuild)
         try check("QuickSheen", previous: "MacPoly-\(product)-raster-v6", current: RenderJobRequest.defaultRendererBuild)
         try check("QuickDepth", previous: "MacPoly-\(product)-raster-v7", current: RenderJobRequest.defaultRendererBuild)
-        try check("QuickHair", previous: "MacPoly-\(product)-raster-v8", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickInk", previous: "MacPoly-\(product)-raster-v8", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickContact", previous: "MacPoly-\(product)-raster-v9", current: RenderJobRequest.defaultRendererBuild)
+        try check("QuickCombined", previous: "MacPoly-\(product)-raster-v10", current: RenderJobRequest.defaultRendererBuild)
         // Reconstruct the previous default independently of the current backend.
         let priorBase = "MacPoly-PathTracer-\(product)"
         let encoder = JSONEncoder()
@@ -88,15 +90,17 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
                 let settings = PathTracerSettings(enableDenoiser: denoise, motionBlurShutter: shutter)
                 let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
                 let suffix = shutter > 0 ? "-shutter-v2" : ""
-                let oldRevision = denoise ? "df" : "vf"
-                let revision = denoise ? "dg" : "vg"
+                let oldRevisions = denoise ? ["df", "dg", "dm", "dn"] : ["vf", "vg", "vl", "vm"]
+                let revision = denoise ? "do" : "vn"
                 let custom = String(repeating: "x", count: 32)
                 for (name, oldBase, base) in [("Default", priorBase, PathTracedFrameRenderBackend.defaultRendererBuild),
                                              ("Custom", custom, custom)] {
-                    let previous = "\(oldBase)-metal-visibility-\(oldRevision)-\(digest)\(suffix)"
                     let current = try PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings)
                     XCTAssertEqual(current, "\(base)-metal-visibility-\(revision)-\(digest)\(suffix)")
-                    try check("\(name)-\(denoise)-\(shutter)", previous: previous, current: current)
+                    for oldRevision in oldRevisions {
+                        let previous = "\(oldBase)-metal-visibility-\(oldRevision)-\(digest)\(suffix)"
+                        try check("\(name)-\(oldRevision)-\(denoise)-\(shutter)", previous: previous, current: current)
+                    }
                 }
             }
         }

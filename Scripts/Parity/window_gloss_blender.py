@@ -70,7 +70,7 @@ def window_room():
     return scene
 
 
-def render(scene, root, label, side, samples, seed=0):
+def render(scene, root, label, side, samples, seed=0, capture=False):
     scene.render.resolution_x = scene.render.resolution_y = side
     scene.cycles.samples = samples
     scene.cycles.seed = seed
@@ -92,7 +92,36 @@ def render(scene, root, label, side, samples, seed=0):
     row = dict(image=path.name, side=side, spp=samples, seed=seed, seconds=elapsed,
                mean=float(rgb.mean()), grain=float(np.sqrt(np.mean(steps ** 2) / 2)))
     print("GLOSS_WINDOW", json.dumps(row), flush=True)
+    if capture:
+        row.update(pixels=rgb.mean(axis=2).ravel().tolist(), glossy=scene.cycles.blur_glossy)
     return row
+
+
+def paired(root, holdout=False):
+    """Keep the historical box-filter benchmark separate from the calibrated camera comparison."""
+    root.mkdir(parents=True)
+    scene = window_room()
+    sky = scene.world.node_tree.nodes["Background"].inputs["Color"]
+    sky.default_value = (204 / 512,) * 3 + (1,)
+    c = scene.cycles
+    c.pixel_filter_type = "BLACKMAN_HARRIS"
+    c.filter_width = 1.5
+    report = dict(blender=bpy.app.version_string, build=bpy.app.build_hash.decode(), device=c.device,
+                  sky=sky.default_value[0], side=48, maxBounces=c.max_bounces, filter=c.pixel_filter_type,
+                  width=c.filter_width, denoise=c.use_denoising, adaptive=c.use_adaptive_sampling, rows=[])
+    # Higher-sample, unfiltered reference. Keep every seed separate and
+    # reserve 0–2 for the original paired comparisons.
+    if holdout:
+        settings, seeds = [(0, 8192)], range(100, 124)
+    else:
+        settings = [(g, s) for g in (1, 0) for s in (64, 768)]
+        seeds = range(3)
+    for glossy, spp in settings:
+        c.blur_glossy = glossy
+        for seed in seeds:
+            label = f"glossy-{glossy}-{spp}-{seed}"
+            report["rows"].append(render(scene, root, label, 48, spp, seed, capture=True))
+    (root / "report.json").write_text(json.dumps(report, allow_nan=False) + "\n")
 
 
 def benchmark(root):
@@ -141,4 +170,14 @@ def benchmark(root):
 
 
 if __name__ == "__main__":
-    benchmark(Path(sys.argv[sys.argv.index("--") + 1]).absolute())
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--holdout", action="store_true", help="capture 24 new 8192-sample unfiltered frames")
+    modes.add_argument("--paired", action="store_true", help="capture matched uniform-sky trials and filter controls")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    if args.paired or args.holdout:
+        paired(args.output.absolute(), holdout=args.holdout)
+    else:
+        benchmark(args.output.absolute())

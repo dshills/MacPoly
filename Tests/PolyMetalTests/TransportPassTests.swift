@@ -1,5 +1,6 @@
 import XCTest
 import Metal
+import os
 import simd
 import PolyCore
 import PolyEvaluation
@@ -11,6 +12,74 @@ final class TransportPassTests: XCTestCase {
             throw XCTSkip("Hardware path tracing is unavailable.")
         }
         return try MetalPathTracer(device: device)
+    }
+
+    func testDenoisedCheckpointMeasuresFilmOnlyForMissingTiles() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 2)
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: true, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: 64, height: 32, tileSize: 32)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let measurements = OSAllocatedUnfairLock(initialState: 0)
+        tracer.simulatedFailure = { buffer in
+            if buffer.label == "MacPoly.PT.Large" { measurements.withLock { $0 += 1 } }
+            return nil
+        }
+        func render(reused: Int) throws -> ([UInt8], Int) {
+            measurements.withLock { $0 = 0 }
+            var image = [UInt8]()
+            let result = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                checkpointDirectory: folder) { image += $0.rgba8 }
+            XCTAssertEqual(result.resumedTiles, reused)
+            XCTAssertEqual(image.count, 64 * 32 * 4)
+            return (image, measurements.withLock { $0 })
+        }
+        let fresh = try render(reused: 0)
+        XCTAssertGreaterThan(fresh.1, 0)
+        let cached = try render(reused: 2)
+        XCTAssertEqual(cached.0, fresh.0)
+        XCTAssertEqual(cached.1, 0, "A complete cache needs no denoiser calibration rays")
+        let dir = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("0-32.mptile"))
+        let partial = try render(reused: 1)
+        XCTAssertEqual(partial.0, fresh.0)
+        XCTAssertEqual(partial.1, fresh.1)
+    }
+
+    func testTransportCropPreservesPlaneBitsAndOwnsOutput() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal is unavailable.") }
+        let packet = ShaderPassFixture.packet(try ShaderPassFixture.scene())
+        let shader = try ShaderPassProgram(packet: packet, enabled: true)
+        let names = PTTransportPasses.names + shader.outputs.map(\.name)
+        let passes = try PTTransportPasses(device: device, width: 13, height: 9, enabled: true,
+                                            calibrated: false, shader: shader)
+        let source = passes.buffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
+        let count = names.count * 13 * 9
+        func sample(_ index: Int) -> SIMD4<Float> {
+            // IDs may be NaN payloads or signed zero. Check exact bits.
+            SIMD4(Float(bitPattern: 0x7fc00000 | UInt32(index)), Float(index), -Float(index), -0.0)
+        }
+        for i in 0..<count { source[i] = sample(i) }
+        let rects = [(0,0,13,9), (0,2,13,4), (3,1,7,5), (12,8,1,1), (0,0,3,9), (5,4,8,5)]
+        let copies = rects.map { passes.readback(region: MTLRegionMake2D($0.0, $0.1, $0.2, $0.3)) }
+        for i in 0..<count { source[i] = .zero }
+        for ((x, y, w, h), copy) in zip(rects, copies) {
+            XCTAssertEqual(Set(copy.keys), Set(names))
+            for (plane, name) in names.enumerated() {
+                let pixels = try XCTUnwrap(copy[name])
+                XCTAssertEqual(pixels.count, w * h)
+                for (j, pixel) in pixels.enumerated() {
+                    let expected = sample((plane * 9 + y + j / w) * 13 + x + j % w)
+                    for k in 0..<4 { XCTAssertEqual(pixel[k].bitPattern, expected[k].bitPattern) }
+                }
+            }
+        }
+        let off = try PTTransportPasses(device: device, width: 13, height: 9, enabled: false, calibrated: false)
+        XCTAssertTrue(off.readback(region: MTLRegionMake2D(0, 0, 13, 9)).isEmpty)
     }
 
     func testSkinSpreadsDiffuseButPreservesGlossy() throws {
@@ -101,6 +170,109 @@ final class TransportPassTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(tile.passes["Position"]?[index].z), 0, accuracy: 0.0001)
         XCTAssertEqual(try XCTUnwrap(tile.passes["Vector"]?[index].x), 0, accuracy: 0.001)
         return tile
+    }
+
+    // A two-meter room with the eye at its center. The quarter-turn pixel looks
+    // at the left wall. A width-eight orthographic near plane would start outside.
+    private func panoramaRoom(_ projection: CameraProjection, near: Double = 0.05) -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.realisticSurfaces = false
+        scene.calibratedLighting = false
+        scene.environment.fullSkyLight = false
+        let root = scene.rootCollectionID, pose = Transform(translation: [2, 3, 4])
+        let mesh = MeshHandle.cube(size: [2, 2, 2])
+        let paint = MaterialResource(emissiveFactor: [1, 0.5, 0.2])
+        let room = SceneObject(name: "Room", collectionID: root, transform: pose,
+                               kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [paint.id])))
+        let eye = SceneObject(name: "Eye", collectionID: root, transform: pose, kind: .camera(.init(projection: projection, nearClip: near)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.materials[paint.id] = paint
+        scene.objects = [room.id: room, eye.id: eye]
+        scene.objectOrder = [room.id, eye.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.renderSettings.activeCameraID = eye.id
+        return scene
+    }
+
+    func testCPUPanoramaStartsAtEyeAndIgnoresLensBlur() throws {
+        let cpu = CPUPathTracer(), evaluator = SceneEvaluator()
+        let ortho = CameraProjection.orthographic(width: 8), lens = CameraProjection.perspective(focalLengthMM: 100)
+        func hit(_ projection: CameraProjection, _ eye: StereoEye = .mono, aperture: Double = 0,
+                 panoramic: Bool = true, near: Double = 0.05) throws -> SIMD4<Float> {
+            let packet = evaluator.evaluate(snapshot: panoramaRoom(projection, near: near), frame: 0, quality: .full, aspectRatio: 2)
+            let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false,
+                                              apertureFStop: aperture, enableAOVExport: true)
+            let plan = PathTraceTilePlan(width: 512, height: 256, cropX: panoramic ? 128 : 288, cropY: 128,
+                                         cropWidth: 1, cropHeight: 1, transparentBackground: true,
+                                         transport: .init(panoramic: panoramic, eye: eye, interocularDistance: 0.2))
+            var tile: PathTraceTile?
+            try cpu.renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+            return try XCTUnwrap(tile?.passes["Position"]?.first)
+        }
+
+        // At most one pixel of jitter in longitude or latitude, 2π/512 radians.
+        let center = try hit(lens)
+        XCTAssertEqual(center.x, 1, accuracy: 0.00001)
+        XCTAssertEqual(center.y, 3, accuracy: 0.013)
+        XCTAssertEqual(center.z, 4, accuracy: 0.013)
+        XCTAssertEqual(try hit(ortho), center)
+        XCTAssertEqual(try hit(lens, aperture: 0.1), center)
+        // Both rays start at the eye, so the same clip distance hides the wall.
+        XCTAssertEqual(try hit(ortho, near: 1.2), .zero)
+        XCTAssertEqual(try hit(lens, near: 1.2), .zero)
+
+        // The baseline turns with longitude. At one meter, 90% of the ±10 cm
+        // eye offset remains for a convergence distance of ten meters.
+        for (eye, offset) in [(StereoEye.left, Float(0.09)), (.right, -0.09)] {
+            let stereo = try hit(lens, eye)
+            XCTAssertEqual(stereo.z, center.z + offset, accuracy: 0.001)
+            XCTAssertEqual(try hit(ortho, eye), stereo)
+            XCTAssertEqual(try hit(lens, eye, aperture: 0.1), stereo)
+        }
+
+        // Ordinary projections retain the near-plane offset and thin lens.
+        let flat = try hit(ortho, panoramic: false)
+        XCTAssertEqual(flat.x, 2.5, accuracy: 0.016)
+        XCTAssertEqual(flat.z, 3, accuracy: 0.00001)
+        XCTAssertEqual(try hit(ortho, .left, panoramic: false).x, flat.x - 0.0905, accuracy: 0.001)
+        XCTAssertEqual(try hit(ortho, .right, panoramic: false).x, flat.x + 0.0905, accuracy: 0.001)
+        XCTAssertNotEqual(try hit(lens, panoramic: false), try hit(lens, aperture: 0.1, panoramic: false))
+    }
+
+    func testCPUPanoramaCheckpointsRetraceOnlyAffectedProjection() throws {
+        let scene = panoramaRoom(.orthographic(width: 8))
+        let evaluator = SceneEvaluator(), cpu = CPUPathTracer()
+        let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 2)
+        let id = try XCTUnwrap(packet.activeCamera.objectID)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for panoramic in [true, false] {
+            let plan = PathTraceTilePlan(width: 512, height: 256, cropX: panoramic ? 128 : 288, cropY: 128,
+                                         cropWidth: 1, cropHeight: 1, sourceIdentity: scene.semanticHash(),
+                                         transport: .init(panoramic: panoramic))
+            for temporal in [true, false] {
+                let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
+                                                  motionBlurShutter: temporal ? 1 : 0)
+                let old = temporal ? "temporal-camera-v1-\(id.uuidString)-v6-cpu-2-false" : "cpu-v6"
+                var sample: PathTraceTile?
+                try cpu.renderTiles(packet: packet, settings: settings, plan: plan) { sample = $0 }
+                let tile = try XCTUnwrap(sample)
+                _ = try plan.render(packet: packet, settings: settings, engine: old,
+                                    checkpointDirectory: folder, consume: { _ in }, trace: { _ in tile })
+                func resume() throws -> Int {
+                    if temporal {
+                        return try TemporalTransport.render(snapshot: scene, frame: 0, settings: settings, plan: plan,
+                            backend: "cpu", evaluator: evaluator, checkpointDirectory: folder, consume: { _ in }) { p, batch, crop, deliver in
+                                try cpu.renderTiles(packet: p, settings: batch, plan: crop, consume: deliver)
+                            }.resumedTiles
+                    }
+                    return try cpu.renderTiles(packet: packet, settings: settings, plan: plan,
+                                               checkpointDirectory: folder, consume: { _ in }).resumedTiles
+                }
+                XCTAssertEqual(try resume(), panoramic ? 0 : 1, "temporal=\(temporal), panoramic=\(panoramic)")
+                XCTAssertEqual(try resume(), 1)
+            }
+        }
     }
 
     func testLinkedLightAndPanorama() throws {
@@ -386,8 +558,159 @@ final class TransportPassTests: XCTestCase {
         XCTAssertThrowsError(try window(renderer, calibrated: false, indirectClamp: 1))
     }
 
+    func testSecondaryMetalPanelRetainsIndirectEnergyAtClampTen() throws {
+        let renderer = try tracer(), profile = try rampFilmProfile()
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        scene.filmColor = profile
+
+        // Camera between parallel conductors. It sees the near mirror at z=0, then the
+        // satin metal at z=2. Only the latter faces the emitting side of the panel.
+        let card = try MeshHandle.buildFromRaw(
+            positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
+        scene.meshes[card.meshID] = card
+        func metal(_ name: String, roughness: Double, pose: Transform) {
+            let material = MaterialResource(baseColorFactor: [1,1,1,1], metallicFactor: 1, roughnessFactor: roughness)
+            let item = SceneObject(name: name, collectionID: scene.rootCollectionID, transform: pose,
+                                   kind: .mesh(.init(meshID: card.meshID, materialSlots: [material.id])))
+            scene.materials[material.id] = material
+            scene.objects[item.id] = item
+            scene.objectOrder.append(item.id)
+        }
+        metal("Mirror", roughness: 0.05, pose: .identity)
+        metal("Satin", roughness: 0.26, pose: CameraMath.cameraWorldTransform(eye: [0,0,2], target: [0,0,3]))
+        let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: [0,0,1], target: [0,0,2]),
+            kind: .light(.init(kind: .area(width: 4, height: 4), intensity: 16 * .pi)))
+        scene.objects[lamp.id] = lamp
+        scene.objectOrder.append(lamp.id)
+        let root = scene.rootCollectionID, objects = scene.objectOrder
+        scene.collections[root]?.objectIDs = objects
+        let camera = CameraOverride.lookAt(eye: [0,0,0.5], target: .zero, projection: .orthographic(width: 0.04), aspectRatio: 1)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
+        var settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 2, enableDenoiser: false,
+                                          enableAOVExport: true, sceneGlow: false, bounceLimit: 10)
+        func tile() throws -> PathTraceTile {
+            var output: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+            return try XCTUnwrap(output)
+        }
+
+        // Radiance = 16π/(π × 16) = 1. At normal incidence the inscribed disk subtends
+        // atan(2). GGX reflects tan²(θ/2)/(tan²(θ/2) + α²) = 98.8% of its draws into
+        // that cone, with α=0.26² and Smith G ≥ 0.995. Allow for the first mirror's
+        // finite width and sampling. A uniform panel draw alone peaks at 16/(4πα²)
+        // ≈ 279, so clamping those draws to ten discards much of this ordinary light.
+        let result = try tile()
+        for key in ["Beauty", "Glossy", "Indirect", "Direct"] {
+            let pixels = try XCTUnwrap(key == "Beauty" ? result.beauty : result.passes[key])
+            let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+            for c in 0..<3 {
+                if key == "Direct" {
+                    XCTAssertEqual(mean[c], 0, accuracy: 0.0001)
+                } else {
+                    XCTAssertGreaterThan(mean[c], 0.94, key)
+                    XCTAssertLessThan(mean[c], 1.03, key)
+                }
+            }
+        }
+        // A frame without pass buffers can use the wavefront path.
+        settings.enableAOVExport = false
+        let frame = try renderer.renderFrame(packet: packet, width: 24, height: 24, settings: settings)
+        let white = profile.displayRGBA8([SIMD4<Float>(repeating: 1)], premultiplied: true)
+        for c in 0..<3 {
+            let sum = stride(from: c, to: frame.rgba8SRGBBytes.count, by: 4).reduce(0) { $0 + Int(frame.rgba8SRGBBytes[$1]) }
+            XCTAssertEqual(Double(sum) / (24 * 24), Double(white[c]), accuracy: 2)
+        }
+        // The cap still applies to both individual estimates, even for this lobe.
+        settings.enableAOVExport = true
+        settings.bounceLimit = 0.1
+        let capped = try tile().beauty
+        let mean = capped.reduce(.zero, +) / Float(capped.count)
+        XCTAssertGreaterThan(mean.x, 0.08)
+        XCTAssertLessThanOrEqual(mean.x, 0.201)
+    }
+
     func testAreaRadianceSeenThroughGlass() throws {
         try checkWindow(tracer())
+    }
+
+    func testEmbeddedAreaPanelAbsorbsOnlyTheGlassBeforeIt() throws {
+        let renderer = try tracer(), profile = try rampFilmProfile()
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        scene.filmColor = profile
+        let slab = MeshHandle.cube(size: [2, 2, 2])
+        var glass = MaterialResource(baseColorFactor: [1, 0.5, 0.25, 1], roughnessFactor: 0.02, transmissionFactor: 1, ior: 1.01)
+        glass.tintDepth = 1
+        scene.meshes[slab.meshID] = slab
+        scene.materials[glass.id] = glass
+        let window = SceneObject(name: "Glass", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 0, -1]),
+                                 kind: .mesh(.init(meshID: slab.meshID, materialSlots: [glass.id])))
+        let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                               kind: .light(.init(kind: .area(width: 0.5, height: 0.5), intensity: .pi / 8, castsShadows: true)))
+        scene.objects = [window.id: window, lamp.id: lamp]
+        scene.objectOrder = [window.id, lamp.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let camera = CameraOverride.lookAt(eye: [0, 0, 3], target: .zero, projection: .orthographic(width: 0.25), aspectRatio: 1)
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: true)
+        // Unit depth halves green and quarters blue. Behind the slab the final metre is air.
+        let cases: [(Double, SIMD3<Float>)] = [(0.5, [1, sqrt(0.5), 0.5]), (1, [1, 0.5, 0.25]), (3, [1, 0.25, 0.0625])]
+        for (distance, tint) in cases {
+            scene.objects[lamp.id]?.transform = CameraMath.cameraWorldTransform(eye: [0, 0, -distance], target: .zero)
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+            // Radiance = (π/8)/(π × 0.25). The exit interface cancels the entry's eta² only for the external panel.
+            let embedded = distance < 2
+            let expected = tint * (embedded ? 0.5 / (1.01 * 1.01) : 0.5)
+            var settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false, enableAOVExport: true, sceneGlow: false)
+            var output: PathTraceTile?
+            _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+            let tile = try XCTUnwrap(output)
+            for key in ["Beauty", "Transmission", embedded ? "Direct" : "Indirect"] {
+                let pixels = try XCTUnwrap(key == "Beauty" ? tile.beauty : tile.passes[key])
+                let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+                for c in 0..<3 {
+                    XCTAssertEqual(mean[c], expected[c], accuracy: 0.002, "\(key), panel at \(distance) m, channel \(c)")
+                }
+            }
+            // A frame without tile auditing or pass buffers can take the wavefront path.
+            settings.enableAOVExport = false
+            let frame = try renderer.renderFrame(packet: packet, width: 24, height: 24, settings: settings)
+            let reference = profile.displayRGBA8([SIMD4(expected, 1)], premultiplied: true)
+            for c in 0..<3 {
+                let sum = stride(from: c, to: frame.rgba8SRGBBytes.count, by: 4).reduce(0) { $0 + Int(frame.rgba8SRGBBytes[$1]) }
+                XCTAssertEqual(Double(sum) / (24 * 24), Double(reference[c]), accuracy: 1.5, "Frame, panel at \(distance) m, channel \(c)")
+            }
+        }
+        // Two panels on the same ray must use their own distances, even
+        // when a panel ignores shadows. Each light group is measured alone.
+        scene.objects[lamp.id] = nil
+        scene.objectOrder = [window.id]
+        for (i, distance) in [0.5, 1.0].enumerated() {
+            var light = LightData(kind: .area(width: 0.5, height: 0.5), intensity: .pi / 8, castsShadows: i == 0)
+            light.shaping.group = i == 0 ? "Near" : "Far"
+            let object = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                                     transform: CameraMath.cameraWorldTransform(eye: [0, 0, -distance], target: .zero),
+                                     kind: .light(light))
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+        }
+        scene.collections[scene.rootCollectionID]?.objectIDs = scene.objectOrder
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 1, enableDenoiser: false, enableAOVExport: true, sceneGlow: false)
+        var output: PathTraceTile?
+        _ = try renderer.renderTiles(packet: packet, settings: settings, plan: plan) { output = $0 }
+        let tile = try XCTUnwrap(output)
+        for (i, key) in ["Combined_Near", "Combined_Far"].enumerated() {
+            let pixels = try XCTUnwrap(tile.passes[key])
+            let mean = pixels.reduce(.zero, +) / Float(pixels.count)
+            let expected = cases[i].1 * (0.5 / (1.01 * 1.01))
+            for c in 0..<3 { XCTAssertEqual(mean[c], expected[c], accuracy: 0.002, key) }
+        }
     }
 
     func testPortableAreaRadianceSeenThroughGlass() throws {

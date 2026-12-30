@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>MacPoly · Blender parity</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10161c;color:#eef5f8;font:15px/1.48 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:40px 4% 72px}
+header,nav,summary,.controls{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between}
+header{font-weight:650;letter-spacing:.12em;font-size:12px;color:#99d6fa}
+code,.meta{font:12px/1.5 ui-monospace,monospace;color:#adbdcc;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.045em;line-height:1.1;margin:26px 0 10px}
+h2{font-size:20px;letter-spacing:-.02em;margin:28px 0 12px}
+h3{font-size:16px}
+p{color:#c0cdd8;max-width:74ch}
+#streams{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+article{background:#1b252f;padding:18px;border:1px solid #2c3a46;border-radius:12px}
+article p{font-size:14px;margin-top:10px}
+article:first-child{border-color:#427e98;background:#192c38}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:12px;background:#353a43;color:#d0dae3;white-space:nowrap}
+.passed,.qualified{background:#153d38;color:#8be5c8}
+.failed{background:#512c32;color:#ffaea2}
+.counts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+button,input,select{font:inherit;background:#172029;padding:9px 12px;border-radius:7px;color:inherit;border:1px solid #364654;min-width:0}
+button,select,summary{cursor:pointer}
+button[aria-pressed=true]{background:#a6dcf9;border-color:#a6dcf9;color:#102332}
+button:hover,select:hover,input:hover{border-color:#a6dcf9}
+nav{margin:32px 0 12px;gap:6px}
+nav button{font-weight:600;font-size:14px}
+.controls{gap:8px;flex-wrap:wrap;margin-bottom:12px}
+input{flex:1;min-width:180px}
+#scope{font-size:14px;margin-bottom:16px}
+details{border-top:1px solid #324150}
+summary{padding:16px 0;list-style:none;line-height:1.3}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";color:#96cbe8;font:18px monospace}
+details[open] summary:before{content:"−"}
+.label{flex:1;min-width:0;overflow-wrap:anywhere}
+.label small{display:block;margin-top:5px;color:#adc0d0}
+.body{margin:0 0 20px 23px;overflow-wrap:anywhere}
+.body p{margin-bottom:10px;white-space:pre-wrap}
+.meta{margin-top:5px}
+#n{display:block;margin:18px 0 8px}
+@media(max-width:650px){
+main{padding:24px 16px 40px}#streams{grid-template-columns:1fr;gap:8px}article{padding:14px}
+nav button{flex:1;padding:10px 5px}summary{gap:8px}input{flex-basis:100%}
+select{flex:1}header{font-size:11px}header code{font-size:11px}
+}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:9px 6px;border-bottom:1px solid #31404e;text-align:right}
+th{color:#a7bdcb;font-size:13px;font-weight:550}
+th:first-child,td:first-child{text-align:left}
+td:not(:first-child){color:#a6dcf9;white-space:nowrap;font-weight:600}
+td small{display:block;color:#a8bac7}
+caption{caption-side:bottom;text-align:left;font-size:13px;color:#afc2cf;padding:9px 0}
+@media(max-width:650px){table{font-size:14px}td:first-child{overflow-wrap:anywhere}td,th{padding:9px 3px}}
+</style>
+<main>
+<header>MACPOLY / PRODUCTION <code id="base"></code></header>
+<h1>Blender parity</h1>
+<p id="intro"></p>
+<section id="times" hidden>
+<h2>Release Metal · full frames</h2>
+<label id="chooseBuild">Rendering revision <select id="build"></select></label>
+<table>
+<caption>Wall seconds including launch and output. Four samples per pixel. Compare matched runs on the same device.</caption>
+<thead><tr><th scope="col">Scene and device</th><th scope="col">First</th><th scope="col">Repeat</th></tr></thead>
+<tbody id="runs"></tbody>
+</table>
+</section>
+<h2>Next across four workstreams</h2>
+<section id="streams" aria-label="Workstreams"></section>
+<nav aria-label="Evidence">
+<button id="focus">Focused checks</button><button id="release">Release gates</button>
+</nav>
+<p id="scope"></p>
+<div class="controls">
+<input type="search" id="query" placeholder="Search scenes, hardware, gates…" aria-label="Search evidence">
+<select id="group" aria-label="Group"></select>
+<select id="state" aria-label="Status"></select>
+</div>
+<code id="n" role="status"></code>
+<section id="rows" aria-label="Evidence details"></section>
+<noscript>Open scorecard.json to read the evidence without JavaScript.</noscript>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("data").textContent);
+const gates = data.gates, checks = data.checks;
+function add(parent, tag, text, style) {
+  const node = document.createElement(tag);
+  if (style) node.className = style;
+  if (text != null) node.textContent = text;
+  parent.append(node);
+  return node;
+}
+function count(rows, state) {
+  return rows.filter(r => (r.status || r.verdict) === state).length;
+}
+el("base").textContent = "BASE " + data.base.slice(0,9);
+el("base").title = data.base;
+el("intro").textContent = checks.length + " focused observations. " +
+  (data.qualificationSupplied ? count(gates,"qualified") + " of " + gates.length + " gates qualified. " +
+    count(gates,"failed") + " failed. " + count(gates,"unverified") + " unverified."
+    : "All " + gates.length + " release gates remain unverified in this snapshot. No independent qualification report was supplied.");
+const pairs = checks.filter(c => c.fullSeconds);
+const revisions = new Set(pairs.map(c => c.revision));
+el("times").hidden = !pairs.length;
+el("chooseBuild").hidden = revisions.size < 2;
+for (const revision of revisions) {
+  const text = revision.slice(0,9) + (revision === data.base ? " · base" : "");
+  el("build").add(new Option(text, revision));
+}
+function timings() {
+  el("runs").replaceChildren();
+  for (const item of pairs.filter(c => c.revision === el("build").value)) {
+    const row = add(el("runs"),"tr");
+    const name = add(row,"td",item.name);
+    add(name,"small",item.machine+" · "+item.revision.slice(0,9));
+    for (const seconds of item.fullSeconds) add(row,"td",seconds.toFixed(2)+" s");
+  }
+}
+el("build").onchange = timings;
+timings();
+for (const [stream, next] of Object.entries(data.next)) {
+  const card = add(el("streams"),"article");
+  add(card,"h3",stream);
+  const totals = add(card,"div",null,"counts");
+  for (const state of ["passed","failed","unverified"]) {
+    const n = count(checks.filter(c => c.stream === stream), state);
+    if (n) add(totals,"span",n+" "+state,"tag "+state);
+  }
+  add(card,"p",next);
+}
+let release = false;
+const group = r => r.stream || ({Q:"Parity",W:"Workloads",T:"Original tests"}[r.id[0]] || "Program");
+function options(id, label, choices) {
+  const select = el(id);
+  select.replaceChildren(new Option(label,""));
+  for (const choice of new Set(choices)) select.add(new Option(choice,choice));
+}
+function show(isRelease) {
+  release = isRelease;
+  el("focus").setAttribute("aria-pressed", !release);
+  el("release").setAttribute("aria-pressed", release);
+  el("scope").textContent = release ?
+    "Each gate requires independent evidence for the same candidate. Expand a row for its requirements and any missing evidence." :
+    "Each result covers one specific check and revision. Expand a row for measurements and provenance. These checks cannot qualify a release gate.";
+  options("group","All groups",(release ? gates : checks).map(group));
+  options("state","All statuses",[release ? "qualified" : "passed","failed","unverified"]);
+  el("query").value = "";
+  render();
+}
+function render() {
+  const list = el("rows"), search = el("query").value.toLowerCase().trim();
+  list.replaceChildren();
+  const all = release ? gates : checks;
+  for (const r of all) {
+    const state = r.status || r.verdict;
+    if ((el("state").value && state !== el("state").value) ||
+        (el("group").value && group(r) !== el("group").value) ||
+        !(Object.values(r).join(" ") + " " + group(r)).toLowerCase().includes(search)) continue;
+    const row = add(list,"details"), summary = add(row,"summary");
+    const label = add(summary,"div",null,"label");
+    add(label,"strong",r.name || r.title);
+    add(label,"small",release ? [r.id,group(r),r.records+" records"].join(" · ") :
+      [r.gate,r.stream,r.machine].join(" · "));
+    add(summary,"span",state,"tag "+state);
+    const body = add(row,"div",null,"body");
+    add(body,"p",r.requirement || r.detail);
+    if (release) {
+      for (const issue of r.failures.concat(r.missing)) add(body,"div",issue,"meta");
+      if (r.missingCount > r.missing.length) add(body,"div",r.missingCount+" missing in total","meta");
+    } else {
+      if (r.fullSeconds) add(body,"div","Wall seconds "+r.fullSeconds.map(t=>t.toFixed(3)).join(" / "),"meta");
+      add(body,"div",r.evidence,"meta");
+      add(body,"div","Revision "+r.revision,"meta");
+      for (const [k,v] of Object.entries(r)) if (k.endsWith("SHA256")) add(body,"div",k+" "+v,"meta");
+    }
+  }
+  el("n").textContent = list.childElementCount+" of "+all.length+" shown";
+}
+el("focus").onclick = () => show(false);
+el("release").onclick = () => show(true);
+for (const id of ["group","state","query"]) el(id).oninput = render;
+show(false);
+</script>
+</html>

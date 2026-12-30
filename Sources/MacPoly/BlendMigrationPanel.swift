@@ -5,6 +5,18 @@ import UniformTypeIdentifiers
 
 extension StudioWindowController {
     @objc public func saveBlenderSceneCopy(_ sender: Any?) {
+        do {
+            try saveBlenderCopy(review: { $0.runModal() }, choose: { name in
+                let panel = NSSavePanel()
+                panel.title = "Save Blender Scene Copy"
+                panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
+                panel.nameFieldStringValue = name
+                return panel.runModal() == .OK ? panel.url : nil
+            })
+        } catch { NSApp.presentError(error) }
+    }
+
+    func saveBlenderCopy(review: (NSAlert) -> NSApplication.ModalResponse, choose: (String) -> URL?) throws {
         let doc = macPolyDocument.editorState.snapshot
         var editable = false
         if doc.skeletons.values.contains(where: { !$0.ikConstraints.isEmpty }) ||
@@ -15,7 +27,7 @@ extension StudioWindowController {
             mode.addButton(withTitle:"Keep Poses")
             mode.addButton(withTitle:"Edit Motion")
             mode.addButton(withTitle:"Cancel")
-            switch mode.runModal() {
+            switch review(mode) {
             case .alertFirstButtonReturn: break
             case .alertSecondButtonReturn: editable = true
             default: return
@@ -38,16 +50,10 @@ extension StudioWindowController {
         notice.accessoryView = scroll
         notice.addButton(withTitle:report.isBlocked ? "OK" : "Accept Losses and Save…")
         if !report.isBlocked { notice.addButton(withTitle:"Cancel") }
-        guard notice.runModal() == .alertFirstButtonReturn, !report.isBlocked else { return }
-        let panel = NSSavePanel()
-        panel.title = "Save Blender Scene Copy"
-        panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
-        panel.nameFieldStringValue = doc.name + ".blend"
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        do {
-            try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true,editableMotion:editable)
-            macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
-        } catch { NSApp.presentError(error) }
+        guard review(notice) == .alertFirstButtonReturn, !report.isBlocked,
+              let destination = choose(doc.name + ".blend") else { return }
+        try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true,editableMotion:editable)
+        macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
     }
 
     @objc public func migrateBlendAction(_ sender: Any?) {
@@ -56,6 +62,37 @@ extension StudioWindowController {
         panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         inspectBlend(url)
+    }
+
+    /// Convert the reviewed archive. Ask for library access only after the
+    /// user has chosen conversion, and keep cancellation distinct from omission.
+    func saveBlendConversion(_ project: BlendProject, from source: URL,
+                             review: (NSAlert) -> NSApplication.ModalResponse,
+                             chooseLibrary: () -> URL?, chooseDestination: (String) -> URL?) throws -> URL? {
+        var library: URL?
+        if project.inventory.resources.contains(where: { $0.type == "Library" }) {
+            let notice = NSAlert()
+            notice.messageText = "Use linked Blender libraries?"
+            notice.informativeText = "Without library access, linked material slots become empty and linked armatures stay in Blender. Choose a folder to copy supported static material values and armature rest data. The copy will not update when the library changes."
+            notice.addButton(withTitle:"Continue Without Libraries")
+            notice.addButton(withTitle:"Cancel")
+            notice.addButton(withTitle:"Choose Library Folder…")
+            switch review(notice) {
+            case .alertFirstButtonReturn: break
+            case .alertThirdButtonReturn:
+                guard let folder = chooseLibrary() else { return nil }
+                library = folder
+            default: return nil
+            }
+        }
+        let name = source.deletingPathExtension().lastPathComponent + ".macpoly"
+        guard let destination = chooseDestination(name) else { return nil }
+        guard destination.pathExtension.lowercased() == "macpoly" else {
+            throw ExchangeError.invalidInput("Choose a new .macpoly destination.")
+        }
+        let doc = try project.convert(acceptLosses:true,libraryRoot:library)
+        try PackageMigration.saveMigratedCopy(snapshot:doc,from:source,to:destination)
+        return destination
     }
 
     func inspectBlend(_ url: URL) {
@@ -86,13 +123,24 @@ extension StudioWindowController {
             summary.addButton(withTitle:"Save Blender Copy…")
             switch summary.runModal() {
             case .alertFirstButtonReturn:
-                let target = NSSavePanel()
-                target.title = "Save Native Conversion"
-                target.nameFieldStringValue = url.deletingPathExtension().lastPathComponent+".macpoly"
-                target.allowedContentTypes = [UTType(filenameExtension:"macpoly") ?? .package]
-                guard target.runModal() == .OK, let destination = target.url else { return }
-                let doc = try project.convert(acceptLosses:true)
-                try PackageMigration.saveMigratedCopy(snapshot:doc,from:url,to:destination)
+                guard let destination = try saveBlendConversion(project,from:url,review:{ $0.runModal() },chooseLibrary:{
+                    let panel = NSOpenPanel()
+                    panel.title = "Choose Blender Library Folder"
+                    panel.message = "Choose a folder containing the project and its linked Blender files. MacPoly reads direct relative links inside this folder for this conversion only."
+                    panel.prompt = "Allow Access"
+                    panel.canChooseDirectories = true
+                    panel.canChooseFiles = false
+                    panel.resolvesAliases = false
+                    panel.directoryURL = url.deletingLastPathComponent()
+                    return panel.runModal() == .OK ? panel.url : nil
+                },chooseDestination:{ name in
+                    let target = NSSavePanel()
+                    target.title = "Save Native Conversion"
+                    if !info.conversionLosses.isEmpty { target.prompt = "Accept Losses and Save" }
+                    target.nameFieldStringValue = name
+                    target.allowedContentTypes = [UTType(filenameExtension:"macpoly") ?? .package]
+                    return target.runModal() == .OK ? target.url : nil
+                }) else { return }
                 NSDocumentController.shared.openDocument(withContentsOf:destination,display:true) { _,_,error in
                     if let error { NSApp.presentError(error) }
                 }

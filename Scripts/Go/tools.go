@@ -4032,6 +4032,34 @@ func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error)
 	return t.scene.Tool("mesh_paint_colors", settings)
 }
 
+// InspectBlendTool holds the settings of Tools.InspectBlend.
+type InspectBlendTool struct {
+	// Path to the local .blend file to inspect.
+	Path string `json:"path"`
+}
+
+// InspectBlend: Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+func (t Tools) InspectBlend(settings InspectBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("inspect_blend", settings)
+}
+
+// ConvertBlendTool holds the settings of Tools.ConvertBlend.
+type ConvertBlendTool struct {
+	// Path for a new .macpoly project. Existing files are refused.
+	Destination string `json:"destination"`
+	// Path to the local .blend file.
+	Path string `json:"path"`
+	// Accept reviewed conversion losses (default false). Required for library access.
+	AcceptLosses *bool `json:"acceptLosses,omitempty"`
+	// Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+	LibraryRoot *string `json:"libraryRoot,omitempty"`
+}
+
+// ConvertBlend: Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+func (t Tools) ConvertBlend(settings ConvertBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("convert_blend", settings)
+}
+
 // ImportSceneTool holds the settings of Tools.ImportScene.
 type ImportSceneTool struct {
 	// Files to read, at most 64.
@@ -6553,6 +6581,21 @@ type RenderMovieTool struct {
 // RenderMovie: Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
 func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 	return t.scene.Tool("render_movie", settings)
+}
+
+// ExportBlendTool holds the settings of Tools.ExportBlend.
+type ExportBlendTool struct {
+	// Approve the reported losses for this copy. Default false. Errors still block saving.
+	AcceptLosses *bool `json:"acceptLosses,omitempty"`
+	// Keep supported IK controls and animation strips editable. Default false for solved poses.
+	EditableMotion *bool `json:"editableMotion,omitempty"`
+	// New local .blend file in an existing folder. Omit for preflight.
+	OutputPath *string `json:"outputPath,omitempty"`
+}
+
+// ExportBlend: Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+func (t Tools) ExportBlend(settings ExportBlendTool) (*ToolReply, error) {
+	return t.scene.Tool("export_blend", settings)
 }
 
 // ExportGlbTool holds the settings of Tools.ExportGlb.

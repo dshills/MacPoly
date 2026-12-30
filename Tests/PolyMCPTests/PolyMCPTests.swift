@@ -5,6 +5,7 @@ import CoreGraphics
 import ImageIO
 import XCTest
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 @testable import PolyMCP
 
@@ -604,6 +605,45 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(openRes.isError, "scene_open failed: \(openRes.parsedText ?? .null)")
         XCTAssertEqual(openRes.parsedText?["semanticHash"]?.stringValue, beforeUndoHash)
+    }
+
+    func testBlenderCopyRequiresLossReviewAndFreshDestination() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeDefault())
+        let server = MacPolyMCPServer(host: host)
+        let folder = try makeTempDir()
+        let url = folder.appendingPathComponent("scene.blend")
+        let review = try await callTool(server: server, name: "export_blend", arguments: [:])
+        XCTAssertFalse(review.isError)
+        XCTAssertEqual(review.parsedText?["blocked"], .bool(false))
+        XCTAssertNil(review.parsedText?["outputPath"])
+        XCTAssertFalse(try XCTUnwrap(review.parsedText?["losses"]?.arrayValue).isEmpty)
+        var args: [String: JSONValue] = ["outputPath": .string(url.path)]
+        for approval in [nil, .string("true"), .bool(false)] as [JSONValue?] {
+            args["acceptLosses"] = approval
+            let refused = try await callTool(server: server, name: "export_blend", arguments: args)
+            XCTAssertTrue(refused.isError)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        }
+        args["acceptLosses"] = .bool(true)
+        let saved = try await callTool(server: server, name: "export_blend", arguments: args)
+        XCTAssertFalse(saved.isError)
+        XCTAssertEqual(saved.parsedText?["losses"], review.parsedText?["losses"])
+        XCTAssertEqual(saved.parsedText?["outputPath"], .string(url.path))
+        let data = try Data(contentsOf: url)
+        XCTAssertTrue(data.starts(with: "BLENDER".utf8))
+        let again = try await callTool(server: server, name: "export_blend", arguments: args)
+        XCTAssertTrue(again.isError)
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        let confined = MCPScriptTools(folder: folder, isConfined: true)
+        let preview = MCPScriptTools(folder: folder, preview: true)
+        XCTAssertNoThrow(try preview.prepare("export_blend", settings: Data("{}".utf8)))
+        for tool in ["export_blend", "export_glb", "export_obj", "export_usdz", "export_stl"] {
+            XCTAssertThrowsError(try preview.prepare(tool, settings: Data(#"{"outputPath":"copy.blend"}"#.utf8))) {
+                XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted)
+            }
+        }
+        XCTAssertNoThrow(try confined.prepare("export_blend", settings: Data("{}".utf8)))
+        XCTAssertThrowsError(try confined.prepare("export_blend", settings: JSONEncoder().encode(args)))
     }
 
     func testGLBMotionPivotsAreOptionalAndReportChangedPaths() async throws {

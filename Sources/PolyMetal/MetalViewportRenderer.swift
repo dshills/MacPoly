@@ -481,7 +481,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         (isGettingReady, awaitsFirstPicture) = (true, true)
         nonisolated(unsafe) let device = device
         DispatchQueue.global(qos: .userInitiated).async {
-            _ = try? SharedShaders.raster(device: device, bundle: bundle)
+            _ = try? SharedShaders.raster(device: device, bundle: bundle, warmStage: true)
             Task { @MainActor [weak self] in self?.finishGettingReady(bundle: bundle) }
         }
     }
@@ -531,7 +531,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             guard let queue = dev.makeCommandQueue(maxCommandBufferCount: Self.maxCommandBuffers) else {
                 throw PolyMetalError.commandQueueCreationFailed
             }
-            let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
+            let catalog = try SharedShaders.raster(device: dev, bundle: bundle, warmStage: true)
             let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
             encoder.clearOrder.whenChanged { [weak self] in

@@ -35,6 +35,174 @@ struct OverlappingSurfaces {
         return search(parts)
     }
 
+    /// Local to one tracer and one ordered set of immutable submesh ranges.
+    /// Retain only the previous pass. The interleaved words share storage with
+    /// the returned masks and the extra input bits are bounded by the work budget.
+    struct Refinements: Sendable {
+        fileprivate struct Result: Sendable {
+            let bits, words: [UInt32]
+            let work, planes: Int
+        }
+        fileprivate var results: [Int: Result] = [:]
+        fileprivate(set) var reused = 0
+    }
+
+    /// Interleave the original overlap word with a conservative mask for crossings
+    /// between marked and unmarked interiors. Either face can win the first hit.
+    static func transportMarks(_ parts: [Part]) -> [[UInt32]] {
+        var none: Refinements?
+        return transportMarks(parts, refinements: &none)
+    }
+
+    /// The caller must clear refinements when the geometry or range order changes.
+    /// Recompute the world-space bits even for stationary parts. A moving neighbour
+    /// may have entered or left their plane. Only crossings() is in object space.
+    static func transportMarks(_ parts: [Part], refinements: inout Refinements?) -> [[UInt32]] {
+        let previous = refinements
+        if previous != nil { refinements = Refinements() }
+        let original = marks(parts)
+        var budget = 8_000_000
+        // Once this optional refinement runs out, keep the broad-phase results.
+        var planeChecks = 100_000
+        return parts.indices.map { index in
+            let bits = original[index]
+            guard !bits.isEmpty else { return [] }
+            if let result = previous?.results[index], result.bits == bits,
+               result.work <= budget, result.planes <= planeChecks {
+                // A hit must leave precisely the same budget for later parts.
+                budget -= result.work
+                planeChecks -= result.planes
+                refinements?.results[index] = result
+                refinements?.reused += 1
+                return result.words
+            }
+            var words = [UInt32](repeating: 0, count: 2 * bits.count)
+            for i in bits.indices { words[2*i] = bits[i] }
+            let part = parts[index], count = part.indices.count / 3
+            let marked = bits.reduce(0) { $0 + $1.nonzeroBitCount }
+            guard marked < count else { return words }
+            // Dense or oversized parts must fall back to querying every hit,
+            // never to a partial mask. Keep padding bits clear.
+            let work = budget, planes = planeChecks
+            if count > 524_288 || budget < count ||
+                !crossings(part, bits, marked, &words, &budget, &planeChecks) {
+                for i in bits.indices { words[2*i+1] = .max }
+                words[words.count-1] >>= (32 - count % 32) % 32
+            } else if planeChecks > 0 {
+                // Never retain a fallback or a partially refined result that
+                // might have omitted plane tests because of an exhausted budget.
+                refinements?.results[index] = .init(bits: bits, words: words,
+                                                    work: work - budget, planes: planes - planeChecks)
+            }
+            return words
+        }
+    }
+
+    private struct Box {
+        let low, high: SIMD3<Float>
+        let triangle: Int
+        let flatAxis: Int
+    }
+
+    /// Large flat walls can share a corner but cover nearly identical boxes.
+    /// Only refine pairs in exactly the same axis-aligned plane. Test their
+    /// padded interiors along the six in-plane edge normals.
+    private static func separated(_ part: Part, _ a: Box, _ b: Box) -> Bool {
+        let axis = a.flatAxis
+        func vertex(_ triangle: Int, _ corner: Int) -> SIMD4<Float> {
+            let i = part.indices.startIndex + 3 * triangle + corner
+            return part.vertices[Int(part.indices[i])].positionAndU
+        }
+        guard vertex(a.triangle, 0)[axis] == vertex(b.triangle, 0)[axis] else { return false }
+        typealias Point = SIMD2<Double>
+        typealias Face = (Point, Point, Point)
+        func face(_ triangle: Int) -> Face {
+            func point(_ corner: Int) -> Point {
+                let p = vertex(triangle, corner)
+                return Point(Double(p[(axis + 1) % 3]), Double(p[(axis + 2) % 3]))
+            }
+            return (point(0), point(1), point(2))
+        }
+        func padding(_ f: Face) -> Point {
+            let extent = simd_max(abs(f.0), simd_max(abs(f.1), abs(f.2)))
+            return extent * (16 * Double(Float.ulpOfOne)) + Point(repeating: 1e-6)
+        }
+        let p = face(a.triangle), q = face(b.triangle)
+        let pad = padding(p) + padding(q)
+        func gap(_ edge: Point) -> Bool {
+            let normal = Point(-edge.y, edge.x)
+            func interval(_ f: Face) -> (low: Double, high: Double) {
+                let values = SIMD3(simd_dot(f.0, normal), simd_dot(f.1, normal), simd_dot(f.2, normal))
+                // Same barycentric inset as the boxes. Each projected vertex
+                // gets 0.00025 of the other two and retains 0.9995 of itself.
+                let shift = values.sum() * 0.00025
+                return (values.min() * 0.99925 + shift, values.max() * 0.99925 + shift)
+            }
+            let x = interval(p), y = interval(q)
+            let margin = simd_dot(pad, abs(normal)) + 0.0005 * simd_length(normal)
+            return x.low - y.high > margin || y.low - x.high > margin
+        }
+        return gap(p.1 - p.0) || gap(p.2 - p.1) || gap(p.0 - p.2) ||
+               gap(q.1 - q.0) || gap(q.2 - q.1) || gap(q.0 - q.2)
+    }
+
+    private static func crossings(_ part: Part, _ bits: [UInt32], _ marked: Int,
+                                  _ words: inout [UInt32], _ budget: inout Int, _ planeChecks: inout Int) -> Bool {
+        let count = part.indices.count / 3
+        budget -= count
+        var on: [Box] = [], off: [Box] = []
+        on.reserveCapacity(marked)
+        off.reserveCapacity(count - marked)
+        var minimum = SIMD3<Float>(repeating: .infinity), maximum = -minimum
+        for t in 0..<count {
+            let start = part.indices.startIndex + 3*t
+            func vertex(_ i: Int) -> SIMD3<Float> {
+                let p = part.vertices[Int(part.indices[start+i])].positionAndU
+                return [p.x, p.y, p.z]
+            }
+            let a = vertex(0), b = vertex(1), c = vertex(2)
+            let lo = simd_min(a, simd_min(b, c)), hi = simd_max(a, simd_max(b, c))
+            // Each extremum moves toward the centroid. Keep weights >= 0.00025
+            // (the shader needs > 0.001), expanding outward for float rounding.
+            let pad = simd_max(abs(lo), abs(hi)) * (16 * Float.ulpOfOne) + SIMD3<Float>(repeating: 1e-6)
+            let low = lo + ((a-lo) + (b-lo) + (c-lo)) * 0.00025 - pad
+            let high = hi - ((hi-a) + (hi-b) + (hi-c)) * 0.00025 + pad
+            guard all(low .<= high), all(abs(low) .<= Float.greatestFiniteMagnitude),
+                  all(abs(high) .<= Float.greatestFiniteMagnitude) else { return false }
+            let flatAxis = lo.x == hi.x ? 0 : lo.y == hi.y ? 1 : lo.z == hi.z ? 2 : -1
+            let box = Box(low: low, high: high, triangle: t, flatAxis: flatAxis)
+            if bits[t >> 5] & (1 << (t & 31)) != 0 { on.append(box) } else { off.append(box) }
+            minimum = simd_min(minimum, low)
+            maximum = simd_max(maximum, high)
+        }
+        let span = maximum - minimum
+        let axis = span.x >= max(span.y, span.z) ? 0 : span.y >= span.z ? 1 : 2
+        on.sort { $0.low[axis] < $1.low[axis] }
+        off.sort { $0.low[axis] < $1.low[axis] }
+        // Visit each opposite-class pair once, from the earlier lower bound.
+        var i = 0, j = 0
+        while i < on.count && j < off.count {
+            let first = on[i].low[axis] <= off[j].low[axis]
+            let a = first ? on[i] : off[j]
+            let others = first ? off[j...] : on[i...]
+            if first { i += 1 } else { j += 1 }
+            for b in others {
+                if b.low[axis] > a.high[axis] { break }
+                guard budget > 0 else { return false }
+                budget -= 1
+                if all(a.low .<= b.high) && all(b.low .<= a.high) {
+                    if a.flatAxis >= 0 && a.flatAxis == b.flatAxis && planeChecks > 0 {
+                        planeChecks -= 1
+                        if separated(part, a, b) { continue }
+                    }
+                    words[2 * (a.triangle >> 5) + 1] |= 1 << (a.triangle & 31)
+                    words[2 * (b.triangle >> 5) + 1] |= 1 << (b.triangle & 31)
+                }
+            }
+        }
+        return true
+    }
+
     private static func search(_ parts: [Part]) -> [[UInt32]] {
         let total = parts.reduce(0) { $0 + $1.indices.count / 3 * $1.placements.count }
         guard total > 1, total <= limit else { return parts.map { _ in [] } }
@@ -59,18 +227,24 @@ struct OverlappingSurfaces {
                 let part = parts[job.part], matrix = part.placements[job.placement]
                 part.vertices.withUnsafeBufferPointer { vertices in part.indices.withUnsafeBufferPointer { indices in
                     for t in job.triangles {
-                        let (a, b, c) = corners(vertices, indices, t, matrix)
-                        var n = simd_cross(b - a, c - a)
+                        // Subtract in object space. Rounding the translated corners
+                        // first can send opposite triangulations of the same small
+                        // face to different plane bins, bypassing Metal's tie rule.
+                        let (a, b, c) = corners(vertices, indices, t, matrix_identity_float4x4)
+                        let u = matrix * SIMD4(b - a, 0), v = matrix * SIMD4(c - a, 0)
+                        let center = matrix * SIMD4((a + b + c) / 3, 1)
+                        var n = simd_cross(SIMD3(u.x, u.y, u.z), SIMD3(v.x, v.y, v.z))
                         let size = simd_length(n)
                         guard size > 1e-20, size.isFinite else { continue }
                         n /= size
                         let m = abs(n), lead = m.x >= m.y && m.x >= m.z ? n.x : m.y >= m.z ? n.y : n.z
                         if lead < 0 { n = -n }
-                        let q = SIMD3<Int32>((n * 64).rounded(.toNearestOrAwayFromZero)), d = simd_dot(n, (a + b + c) / 3) / step
+                        let q = SIMD3<Int32>((n * 64).rounded(.toNearestOrAwayFromZero)), d = simd_dot(n, SIMD3(center.x, center.y, center.z)) / step
                         guard abs(d) < 1e9 else { continue }
                         let facing = UInt64(UInt32(bitPattern: q.x &* 16_641 &+ q.y &* 129 &+ q.z))
                         // Two grids half a step apart, so that neighbours never fall on two sides of a line in both.
-                        for (grid, shift) in [Float(0), 0.5].enumerated() {
+                        for grid in 0..<2 {
+                            let shift: Float = grid == 0 ? 0 : 0.5
                             var key = facing << 32 ^ UInt64(UInt32(bitPattern: Int32((d + shift).rounded(.down)))) << 1 ^ UInt64(grid)
                             key = (key ^ key >> 30) &* 0xBF58476D1CE4E5B9
                             key = (key ^ key >> 27) &* 0x94D049BB133111EB
@@ -144,12 +318,13 @@ struct OverlappingSurfaces {
     /// Neighbours that only share an edge or a corner do not overlap.
     private static func overlap(_ one: Flat, _ two: Flat) -> Bool {
         let p = (one.a, one.b, one.c), q = (two.a, two.b, two.c)
-        for edge in [p.1 - p.0, p.2 - p.1, p.0 - p.2, q.1 - q.0, q.2 - q.1, q.0 - q.2] {
+        func meets(_ edge: SIMD2<Float>) -> Bool {
             let axis = SIMD2(-edge.y, edge.x)
             let u = SIMD3(simd_dot(p.0, axis), simd_dot(p.1, axis), simd_dot(p.2, axis)), v = SIMD3(simd_dot(q.0, axis), simd_dot(q.1, axis), simd_dot(q.2, axis))
             let shared = min(u.max(), v.max()) - max(u.min(), v.min())
-            if shared <= 1e-3 * min(u.max() - u.min(), v.max() - v.min()) { return false }
+            return !(shared <= 1e-3 * min(u.max() - u.min(), v.max() - v.min()))
         }
-        return true
+        return meets(p.1 - p.0) && meets(p.2 - p.1) && meets(p.0 - p.2) &&
+               meets(q.1 - q.0) && meets(q.2 - q.1) && meets(q.0 - q.2)
     }
 }

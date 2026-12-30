@@ -36,6 +36,7 @@ struct GeometryPartRunner {
         }
         var result = each.placed ? try placed(mesh, held, &budget) : try surfaces(mesh, held, &budget)
         // Copies that come along with a surface are not parts of it. They pass through.
+        result.held.rowsMayOmitCopies = held.rowsMayOmitCopies || !result.sets.isEmpty
         result.sets = sets + result.sets
         return result
     }
@@ -119,6 +120,19 @@ struct GeometryPartRunner {
 
     // MARK: Copies
 
+    // Equal settings share one evaluated prototype. Keep consecutive depth
+    // runs separate so partial realization still consumes the original levels.
+    private struct Copies {
+        var runs: [(depth: Int, placements: [RenderPlacement])] = []
+        var count = 0
+
+        mutating func append(_ placement: RenderPlacement, depth: Int) {
+            if runs.last?.depth != depth { runs.append((depth, [])) }
+            runs[runs.count - 1].placements.append(placement)
+            count += 1
+        }
+    }
+
     private func copies(_ mesh: MeshHandle?, _ sets: [GeometryInstanceSet], _ held: StoredValueFlow.Held, _ budget: inout Int) throws -> Outcome {
         guard !sets.isEmpty else {
             guard (mesh?.faceCount ?? 0) == 0 else { throw problem("There are no copies here. Connect Instance on Points, or choose Every Face or Every Separate Piece.") }
@@ -126,7 +140,7 @@ struct GeometryPartRunner {
         }
         let count = sets.reduce(0) { $0 + $1.placements.count }
         let readsValues = graph.partBody(of: node, settings: [:])?.usesStoredValues == true
-        var order: [Key] = [], members: [Key: [RenderPlacement]] = [:], sources: [Key: MeshHandle] = [:], number = 0
+        var order: [Key] = [], members: [Key: Copies] = [:], sources: [Key: MeshHandle] = [:], number = 0
         for set in sets {
             let extent = set.prototype.bounds.extents
             for placement in set.placements {
@@ -146,11 +160,11 @@ struct GeometryPartRunner {
                     sources[key] = set.prototype
                     try limited(order.count)
                 }
-                members[key, default: []].append(placement)
+                members[key, default: Copies()].append(placement, depth: set.depth)
                 number += 1
             }
         }
-        var made: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(mesh: held.mesh, rows: held.rows, shared: held.shared)
+        var made: [GeometryInstanceSet] = [], after = held
         for key in order {
             let source = sources[key]!, own = members[key]!
             var values = held.shared[key.mesh] ?? StoredMeshValues(mesh: source)
@@ -159,22 +173,27 @@ struct GeometryPartRunner {
             if result.mesh.faceCount > 0 {
                 guard own.count <= budget else { throw tooMany() }
                 budget -= own.count
-                made.append(try GeometryInstanceSet(prototype: result.mesh, placements: own))
+                for run in own.runs {
+                    var set = try GeometryInstanceSet(prototype: result.mesh, placements: run.placements)
+                    set.depth = run.depth
+                    made.append(set)
+                }
                 if let values = result.held?.mesh { after.shared[ObjectIdentifier(result.mesh)] = values }
             }
             after.shared.merge(result.held?.shared ?? [:]) { first, _ in first }
             for inner in result.instanceSets where !inner.placements.isEmpty {
                 guard inner.placements.count <= budget / own.count else { throw tooMany() }
                 budget -= own.count * inner.placements.count
-                var set = try GeometryInstanceSet(prototype: inner.prototype, placements: own.flatMap { outer in
-                    inner.placements.map {
-                        RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID),
-                                        color: outer.color * $0.color)
-                    }
-                })
-                set.depth = inner.depth + 1
-                made.append(set)
-                try after.rows.add(outer: own.map(\.stableID), of: held.rows, inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
+                for run in own.runs {
+                    var set = try GeometryInstanceSet(prototype: inner.prototype, placements: run.placements.flatMap { outer in
+                        inner.placements.map { $0.nested(in: outer) }
+                    })
+                    set.depth = inner.depth + run.depth
+                    made.append(set)
+                }
+                after.rowsMayOmitCopies = true
+                try after.rows.add(outer: own.runs.flatMap { $0.placements.map(\.stableID) }, of: held.rows,
+                                   inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
             }
         }
         return Outcome(mesh: mesh ?? .empty(id: id), sets: made, held: after)
@@ -224,7 +243,7 @@ struct GeometryPartRunner {
                 guard inner.placements.count <= budget else { throw tooMany() }
                 budget -= inner.placements.count
                 var set = try GeometryInstanceSet(prototype: inner.prototype, placements: inner.placements.map {
-                    RenderPlacement(localMatrix: $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: part.id), color: $0.color)
+                    $0.replacing(matrix: $0.localMatrix, id: RenderPlacement.child($0.stableID, of: part.id))
                 })
                 set.depth = inner.depth
                 sets.append(set)
@@ -293,7 +312,7 @@ struct GeometryPartRunner {
                     guard inner.count <= budget / own.count else { throw tooMany() }
                     budget -= own.count * inner.count
                     var set = try GeometryInstanceSet(prototype: prototype, placements: outer.flatMap { outer in
-                        inner.map { RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID), color: $0.color) }
+                        inner.map { $0.nested(in: outer) }
                     })
                     set.depth = depth
                     sets.append(set)
@@ -388,13 +407,21 @@ extension StoredRowValues {
         guard !names.isEmpty else { return }
         let ids = outer.flatMap { part in inner.map { RenderPlacement.child($0, of: part) } }
         for name in names {
-            let before = layers[name], type = (before ?? own.layers[name] ?? parts.layers[name])?.column.type ?? .float
+            let before = layers[name], child = own.layers[name], parent = parts.layers[name]
+            let type = [before, child, parent].compactMap { $0?.column.type }.reduce(.bool, StoredValueFlow.joinedType)
             let old = before?.rows.ids ?? [], all = old + ids
-            layers[name] = .init(rows: .init(all), column: try .make(type, count: all.count) { i in
-                if i < old.count { return before!.column[i] }
+            let column = try FieldColumn.make(type, count: all.count) { i in
+                if i < old.count { return StoredValueFlow.joinedValue(before!.column[i], as: type) }
                 let n = i - old.count
-                return (own.layers[name]?.value(inner[n % inner.count]) ?? parts.layers[name]?.value(outer[n / inner.count]))?.converted(to: type) ?? .nothing(type)
-            })
+                guard let value = child?.value(inner[n % inner.count]) ?? parent?.value(outer[n / inner.count]) else {
+                    return type == .color ? .color(.zero) : .nothing(type)
+                }
+                return StoredValueFlow.joinedValue(value, as: type)
+            }
+            // The new IDs are explicit. Keep sharing the original join's
+            // membership so missing siblings retain their typed zero.
+            layers[name] = .init(rows: .init(all), column: column, joinedRows: before?.joinedRows,
+                                 opaqueZeroRows: before?.opaqueZeros(afterJoiningAs: type))
         }
     }
 }

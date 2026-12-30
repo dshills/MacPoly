@@ -19,8 +19,8 @@ public final class MCPScriptTools: ScriptTools {
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
     /// Settings that name a file, and settings that name a folder.
-    static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath", "profilePath", "picturePath"]
-    static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root", "library"]
+    static let fileSettings: Set<String> = ["path", "paths", "destination", "outputPath", "inputPath", "stampPath", "profilePath", "picturePath"]
+    static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root", "library", "libraryRoot"]
     /// Settings that become part of a file name.
     static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename", "version", "filename"]
 
@@ -28,10 +28,12 @@ public final class MCPScriptTools: ScriptTools {
     private let registry: MCPToolRegistry
     private let folder: URL?
     private let isConfined: Bool
+    private let preview: Bool
 
     /// `folder` is where short paths start, usually beside the script. Nil for a script without a file.
     /// A confined script gets no tool that touches files.
-    public init(folder: URL?, isConfined: Bool = false) {
+    public init(folder: URL?, isConfined: Bool = false, preview: Bool = false) {
+        self.preview = preview
         self.folder = folder
         self.isConfined = isConfined
         registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
@@ -49,6 +51,9 @@ public final class MCPScriptTools: ScriptTools {
         }
         given = MCPToolRegistry.inOwnWords(tool, given)
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
+        if preview, tool == "convert_blend" || (tool.hasPrefix("export_") && given["outputPath"] != nil) {
+            throw ScriptError(.notPermitted, "A preview cannot export files. Run with --output to write a copy.")
+        }
         // The script's copy of the project is gone when it ends, and a bake in the background with it.
         if tool == "volume_bake", given["wait"]?.boolValue == false {
             throw ScriptError(.invalidCommand, "A script waits for its bake, so leave out 'wait'.")
@@ -67,7 +72,10 @@ public final class MCPScriptTools: ScriptTools {
                 guard texts.allSatisfy({ !$0.contains("/") && $0 != ".." }) else { throw ScriptError(.invalidCommand, "'\(name)' is a name, so it cannot hold '/'.") }
             } else if Self.fileSettings.contains(name) || Self.folderSettings.contains(name) {
                 guard !isConfined else { throw ScriptError(.notPermitted, "A script in the sandbox cannot use files, so leave out '\(name)'.") }
-                let places = try texts.map(place)
+                let places = try texts.map { text in
+                    let url = try place(text)
+                    return tool == "convert_blend" && name == "destination" ? MCPToolRegistry.blendDestination(url) : url
+                }
                 given[name] = isList ? .array(places.map { .string($0.path) }) : .string(places[0].path)
                 // A link can lead to another folder.
                 folders += places.map { Self.folderSettings.contains(name) ? $0 : $0.resolvingSymlinksInPath().deletingLastPathComponent() }

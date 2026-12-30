@@ -126,10 +126,11 @@ struct KeyboardSmoke {
     }
 
     private struct SplitHost: View {
+        let chrome: StudioChrome
         @Bindable var editor: DocumentEditorState
         var body: some View {
             HStack(spacing: 0) {
-                ViewportContainerView(editorState: editor)
+                ViewportContainerView(editorState: editor, chrome: chrome)
                 if editor.workspaceSplit.edge == .right {
                     WorkspaceArea(editor: editor, edge: .right, size: 342, available: 620)
                 }
@@ -143,7 +144,7 @@ struct KeyboardSmoke {
         editor.executeCommand(id: "view.splitRight")
         try require(editor.workspaceSplit.edge == .right && editor.workspaceSplit.content == .blank,
                     "Area command did not open a blank editor")
-        let panel = try host(SplitHost(editor: editor))
+        let panel = try host(SplitHost(chrome: StudioChrome(editor: editor), editor: editor))
         defer { panel.orderOut(nil) }
         guard let viewport = find(panel.contentView, ViewportMTKView.self) else {
             throw Failure("Missing Metal viewport for area focus smoke")
@@ -420,6 +421,9 @@ struct KeyboardSmoke {
         try require(editor.currentPacket?.activeCamera.aspectRatio == scene.renderSettings.aspectRatio &&
                     editor.currentPacket?.activeCamera.objectID != nil && editor.currentPacket?.clipID == nil,
                     "Render Studio must preview the output camera, aspect ratio and rest pose")
+        try require(editor.displayedShading == .sceneLit && editor.buildOverlayContext().options == .none,
+                    "The raster preview must use scene lights without modeling aids")
+        editor.usesDraftRenderPreview = true
         try require(editor.displayedShading == .materialPreview && editor.buildOverlayContext().options == .none,
                     "The preview retained modeling aids")
         editor.setWorkspace(.model)
@@ -733,8 +737,8 @@ struct KeyboardSmoke {
         let root = scene.rootCollectionID
         scene.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Placed", placements: [root: placement]))
         let editor = DocumentEditorState(initialSnapshot: scene)
-        var local = try InspectorTransformFields(snapshot: scene, object: object, world: false)
-        var world = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+        var local = try TransformFields(snapshot: scene, object: object, world: false)
+        var world = try TransformFields(snapshot: scene, object: object, world: true)
         try require(try !local.commit(to: editor), "Return rewrote abbreviated local values")
         try require(try !world.commit(to: editor), "Return recomposed the world transform")
         try require(!editor.isDirty && !editor.canUndo && editor.snapshot == scene, "No-op changed history")
@@ -775,12 +779,12 @@ struct KeyboardSmoke {
 
         scene.sceneLayout?.updateScene { $0.placements[root] = Transform(scale: [2, 1, 1]) }
         do {
-            _ = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+            _ = try TransformFields(snapshot: scene, object: object, world: true)
             throw Failure("Sheared world transform silently fell back to local")
         } catch TransformError.unrepresentableShear {}
         object.transform = .identity
         scene.objects[id] = object
-        var impossible = try InspectorTransformFields(snapshot: scene, object: object, world: true)
+        var impossible = try TransformFields(snapshot: scene, object: object, world: true)
         impossible.rotation.z = "45"
         do { _ = try impossible.editedTransform(); throw Failure("Accepted world edit requiring local shear") }
         catch TransformError.unrepresentableShear {}

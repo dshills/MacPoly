@@ -105,7 +105,8 @@ final class InkRenderer {
     private var depth: (any MTLTexture)?
     private var edges: (any MTLTexture)?
     private var target: (any MTLTexture)?
-    private var isDrawn = false
+    // Guide offsets address this exact buffer. Another scene can evict its maps before draw.
+    private var guideTiles: (any MTLBuffer)?
 
     static func bytesPerPixel(scale: Int) -> Int { scale * scale * 28 + 16 }
 
@@ -129,8 +130,8 @@ final class InkRenderer {
     /// Contact shading reads it too, to leave drawn surfaces alone.
     func prepare(_ part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder, commandBuffer: any MTLCommandBuffer,
                  forRender: Bool, table: ViewportDrawTable? = nil) throws -> (any MTLTexture)? {
-        isDrawn = false
-        guard let maps = encoder.cache.maps(packet), maps.hasInk, maps.tileTable != nil else {
+        guideTiles = nil
+        guard let maps = encoder.cache.maps(packet), maps.hasInk, let tiles = maps.tileTable else {
             (guide, depth, edges, target) = (nil, nil, nil, nil)
             return nil
         }
@@ -138,16 +139,18 @@ final class InkRenderer {
         let guide = try texture(guide, device, .rgba32Uint, part.width * scale, part.height * scale, [.renderTarget, .shaderRead], "Guide")
         let depth = try texture(depth, device, .depth32Float, part.width * scale, part.height * scale, .renderTarget, "Depth")
         (self.guide, self.depth) = (guide, depth)
-        isDrawn = encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, pipeline: try encoder.pipelines.ink.pipelines().guide,
-                                         marks: try encoder.pipelines.ink.pipelines().marks,
-                                         guide: guide, depth: depth, crop: part.crop, forRender: forRender, viewportTable: table)
-        return isDrawn ? guide : nil
+        let pipelines = try encoder.pipelines.ink.pipelines()
+        guard encoder.encodeInkGuide(commandBuffer: commandBuffer, packet: packet, maps: maps,
+                                     pipeline: pipelines.guide, marks: pipelines.marks, guide: guide, depth: depth,
+                                     crop: part.crop, forRender: forRender, viewportTable: table) else { return nil }
+        guideTiles = tiles
+        return guide
     }
 
     /// The picture with lines, or the same one when `prepare` found nothing to draw.
     func draw(over source: any MTLTexture, part: InkPart, packet: RenderPacket, encoder: SceneRenderEncoder,
               commandBuffer: any MTLCommandBuffer, forRender: Bool) throws -> any MTLTexture {
-        guard isDrawn, let guide, let tiles = encoder.cache.maps(packet)?.tileTable else { return source }
+        guard let guide, let tiles = guideTiles else { return source }
         let device = encoder.cache.device, scale = part.scale(forRender: forRender)
         let edges = try texture(edges, device, .rg32Uint, guide.width, guide.height, [.shaderRead, .shaderWrite], "Edges")
         // The tracer reads its linear picture back for color management.
@@ -160,11 +163,16 @@ final class InkRenderer {
         let p = (part.crop * packet.activeCamera.projMatrixFloat).columns
         // Small pictures get slightly stronger lines, so that a thumbnail still shows them.
         let unit = max(InkUniforms.width / 2 * Float(part.fullHeight) / 1080, 0.55)
-        let reach = min(Int((unit * heaviest * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        func radius(_ weight: Float) -> Int {
+            min(Int((unit * weight * 1.18).rounded(.up)) + 1, InkUniforms.reach) * scale
+        }
+        // A material's outline can widen the edge search, never the contact shading on other surfaces.
+        let reach = radius(heaviest)
+        let contactRadius = radius(1) & ~1
         let air = SceneRenderEncoder.air(packet), view = packet.activeCamera.cameraRelativeViewMatrix
         var uniforms = InkUniforms(view: SIMD4(p.0.x, p.1.y, p.2.x, p.2.y), more: SIMD4(p.3.x, p.3.y, abs(p.2.w) > 0.5 ? 1 : 0, unit * Float(scale)),
                                    size: SIMD4(UInt32(guide.width), UInt32(guide.height), UInt32(scale), UInt32(reach)),
-                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), 0),
+                                   paper: SIMD4(Float(part.left), Float(part.top), 560 / Float(part.fullHeight), Float(contactRadius)),
                                    up: SIMD4(view.columns.1.x, view.columns.1.y, view.columns.1.z, 0), fog: air.color, fogHeight: air.height,
                                    // A view of its own replaces the film curve, so nothing has to be undone there.
                                    film: SIMD4(Float(exp2(packet.environment.exposureStops)),

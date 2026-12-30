@@ -4736,6 +4736,39 @@ impl Fields for MeshPaintColorsTool<'_> {
     }
 }
 
+/// The settings of `Tools::inspect_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct InspectBlendTool<'a> {
+    /// Path to the local .blend file to inspect.
+    pub path: &'a str,
+}
+impl Fields for InspectBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
+/// The settings of `Tools::convert_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct ConvertBlendTool<'a> {
+    /// Path for a new .macpoly project. Existing files are refused.
+    pub destination: &'a str,
+    /// Path to the local .blend file.
+    pub path: &'a str,
+    /// Accept reviewed conversion losses (default false). Required for library access.
+    pub accept_losses: Option<bool>,
+    /// Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+    pub library_root: Option<&'a str>,
+}
+impl Fields for ConvertBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("destination", &self.destination);
+        out.field("path", &self.path);
+        out.optional("acceptLosses", &self.accept_losses);
+        out.optional("libraryRoot", &self.library_root);
+    }
+}
+
 /// The settings of `Tools::import_scene`.
 #[derive(Clone, Copy, Default)]
 pub struct ImportSceneTool<'a> {
@@ -7564,6 +7597,24 @@ impl Fields for RenderMovieTool<'_> {
         out.optional("startFrame", &self.start_frame);
         out.optional("tameDots", &self.tame_dots);
         out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::export_blend`.
+#[derive(Clone, Copy, Default)]
+pub struct ExportBlendTool<'a> {
+    /// Approve the reported losses for this copy. Default false. Errors still block saving.
+    pub accept_losses: Option<bool>,
+    /// Keep supported IK controls and animation strips editable. Default false for solved poses.
+    pub editable_motion: Option<bool>,
+    /// New local .blend file in an existing folder. Omit for preflight.
+    pub output_path: Option<&'a str>,
+}
+impl Fields for ExportBlendTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("acceptLosses", &self.accept_losses);
+        out.optional("editableMotion", &self.editable_motion);
+        out.optional("outputPath", &self.output_path);
     }
 }
 
@@ -15713,6 +15764,16 @@ impl Tools<'_> {
         self.0.tool("mesh_paint_colors", &settings)
     }
 
+    /// Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+    pub fn inspect_blend(&self, settings: InspectBlendTool) -> Result<ToolReply> {
+        self.0.tool("inspect_blend", &settings)
+    }
+
+    /// Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+    pub fn convert_blend(&self, settings: ConvertBlendTool) -> Result<ToolReply> {
+        self.0.tool("convert_blend", &settings)
+    }
+
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
     pub fn import_scene(&self, settings: ImportSceneTool) -> Result<ToolReply> {
         self.0.tool("import_scene", &settings)
@@ -16046,6 +16107,11 @@ impl Tools<'_> {
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     pub fn render_movie(&self, settings: RenderMovieTool) -> Result<ToolReply> {
         self.0.tool("render_movie", &settings)
+    }
+
+    /// Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+    pub fn export_blend(&self, settings: ExportBlendTool) -> Result<ToolReply> {
+        self.0.tool("export_blend", &settings)
     }
 
     /// Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.

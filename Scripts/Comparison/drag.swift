@@ -132,7 +132,12 @@ struct Drag {
         let input = try JSONDecoder().decode(Gesture.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
         let scenePath = args[2] == "scene"
         let dense = input.dense == true
-        precondition(dense ? (input.axis == 0 && [8, 128].contains(input.n)) : (4...64).contains(input.n))
+        precondition((0...1).contains(input.axis))
+        if dense {
+            precondition([8, 32].contains(input.n) || (input.n == 128 && input.axis == 0))
+        } else {
+            precondition((4...64).contains(input.n))
+        }
         let n = UInt32(input.n)
         let base = try dense ? seamedPlane(input.n) : MeshHandle.plane(segX: n, segZ: n)
             .applyTransform(Transform(translation: [2, 0, 0]).matrix).get().mesh

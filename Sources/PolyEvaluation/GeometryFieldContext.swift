@@ -16,6 +16,9 @@ final class GeometryFieldContext {
     var curveSpots: [CurveSpot]?
     var lookups: GeometrySurfaceLookups?
     private var idsByDomain: [Domain: [UInt64]] = [:]
+    /// A wire has endpoints but no incident faces. A loose vertex has neither.
+    /// Cache the IDs with no contributors independently for each incidence relation.
+    private var unsupported: [Domain: [Domain: Set<UInt64>]] = [:]
     private var remaining = 128_000_000
     private var allocated = 0
     private lazy var vertices = Dictionary(uniqueKeysWithValues: (mesh?.vertices ?? UnsafeBufferPointer(start: nil, count: 0)).enumerated().map { ($1.id, $0) })
@@ -120,23 +123,73 @@ final class GeometryFieldContext {
         return result
     }
 
+    private func adaptUniform(_ value: NodeValue, from: Domain, to: Domain, mesh: MeshHandle,
+                              targets: [UInt64]) throws -> FieldColumn {
+        let original = FieldColumn.uniform(value)
+        guard let type = value.fieldType, !targets.isEmpty else { return original }
+        // Match the dense incidence sum with no contributors, including alpha.
+        let zero: NodeValue = type == .color ? .color(.zero) : .nothing(type)
+        guard value != zero else { return original }
+        let source: Domain
+        switch (from, to) {
+        case (.edge, .vertex): source = .edge
+        case (.face, .vertex), (.corner, .vertex), (.face, .edge), (.corner, .edge): source = .face
+        default: return original // Every target necessarily has a contributor.
+        }
+        guard (source == .edge ? mesh.edgeCount : mesh.cornerCount) > 0 else { return .uniform(zero) }
+        let missing: Set<UInt64>
+        if let cached = unsupported[source]?[to] {
+            missing = cached
+        } else {
+            try reserve(targets.count, stride: 32)
+            var ids = Set(targets)
+            if source == .edge {
+                for (i, edge) in mesh.edges.enumerated() {
+                    if i & 16383 == 0 { try Task.checkCancellation() }
+                    ids.remove(edge.v0)
+                    ids.remove(edge.v1)
+                    if ids.isEmpty { break }
+                }
+            } else {
+                for (i, corner) in mesh.corners.enumerated() {
+                    if i & 16383 == 0 { try Task.checkCancellation() }
+                    ids.remove(to == .vertex ? corner.vertexID : corner.edgeID)
+                    if ids.isEmpty { break }
+                }
+            }
+            missing = ids.isEmpty ? [] : ids
+            unsupported[source, default: [:]][to] = missing
+        }
+        guard !missing.isEmpty else { return original }
+        try reserve(targets.count, stride: type == .vec3 || type == .color ? 32 : 8)
+        return try .make(type, count: targets.count) { i in
+            missing.contains(targets[i]) ? zero : value
+        }
+    }
+
     /// Numeric transfers use the arithmetic mean of incident source elements,
-    /// integers round to nearest. Boolean selection requires all endpoints for
+    /// integers round to nearest with ties away from zero. Boolean selection requires all endpoints for
     /// an edge or face, and any incident source when projecting downwards.
     func adapt(_ values: FieldColumn, from: Domain, to: Domain) throws -> FieldColumn {
         if from == to { return values }
-        let n = try ids(to).count
+        let targets = try ids(to)
         guard let mesh else { return values }
-        if values.isUniform { return values }
+        if case .uniform(let value) = values {
+            return try adaptUniform(value, from: from, to: to, mesh: mesh, targets: targets)
+        }
+        let n = targets.count
         guard let type = values.type else { throw PolyCoreError.invalidOperation("Missing field type.") }
-        try reserve(n, stride: 72)
-        var sums = Array(repeating: SIMD4<Double>.zero, count: n)
+        // An Int-sized number of Int values fits in Int128, even at either limit.
+        // Allocate just one kind of accumulator for this transfer.
+        try reserve(n, stride: type == .int ? 32 : 72)
+        var integerSums = Array(repeating: Int128.zero, count: type == .int ? n : 0)
+        var sums = Array(repeating: SIMD4<Double>.zero, count: type == .int ? 0 : n)
         var counts = Array(repeating: 0, count: n)
         func add(_ i: Int, _ j: Int) {
             counts[j] += 1
             switch values[i] {
             case .float(let x): sums[j].x += x
-            case .int(let x): sums[j].x += Double(x)
+            case .int(let x): integerSums[j] += Int128(x)
             case .bool(let x): sums[j].x += x ? 1 : 0
             case .vec3(let x): sums[j] += SIMD4(x, 0)
             case .color(let x): sums[j] += x
@@ -172,19 +225,24 @@ final class GeometryFieldContext {
             }
         }
         return try .make(type, count: n) { i in
-            let mean = sums[i] / Double(max(1, counts[i]))
+            let count = max(1, counts[i])
+            func mean() -> SIMD4<Double> { sums[i] / Double(count) }
             switch type {
-            case .float: return .float(mean.x)
+            case .float: return .float(mean().x)
             case .int:
-                guard let integer = Int(exactly: mean.x.rounded()) else {
-                    throw PolyCoreError.invalidOperation("Integer overflow in domain conversion.")
-                }
-                return .int(integer)
+                let sum = integerSums[i]
+                if count == 1 { return .int(Int(sum)) }
+                let divisor = Int128(count)
+                let (whole, remainder) = sum.quotientAndRemainder(dividingBy: divisor)
+                let adjust = abs(remainder) * 2 >= divisor ? sum.signum() : 0
+                return .int(Int(whole + adjust))
             case .bool:
                 let all = to == .face || to == .edge && from != .face || from == .corner
-                return .bool(all ? mean.x == 1 : mean.x > 0)
-            case .vec3: return .vec3(SIMD3(mean.x, mean.y, mean.z))
-            case .color: return .color(mean)
+                return .bool(all ? mean().x == 1 : mean().x > 0)
+            case .vec3:
+                let v = mean()
+                return .vec3(SIMD3(v.x, v.y, v.z))
+            case .color: return .color(mean())
             }
         }
     }

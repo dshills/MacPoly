@@ -7,6 +7,140 @@ import PolyCore
 final class GeometryFieldTests: XCTestCase {
     private typealias Program = GeometryFieldProgram
 
+    func testUniformFloatsFollowIncidenceAtIsolatedVertices() throws {
+        let loose = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                                faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let triangle = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 2, 0]],
+                                                   faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let constant = FieldColumn.uniform(.float(7))
+        for mesh in [loose, triangle] {
+            let context = GeometryFieldContext(mesh: mesh)
+            let expected: [Double] = mesh === loose ? [0, 0, 0] : [7, 7, 7, 0]
+            for domain in [GeometryFieldDomain.face, .corner, .edge] {
+                let count = try context.ids(domain).count
+                for input in [constant, .floats(Array(repeating: 7, count: count))] {
+                    let output = try context.adapt(input, from: domain, to: .vertex)
+                    XCTAssertEqual(expected.indices.map { output[$0].floatValue }, expected, domain.rawValue)
+                }
+            }
+        }
+        let two = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 2, 0]],
+                                              faceCornerCounts: [3, 3], faceVertexIndices: [0, 1, 2, 2, 1, 3]).get().mesh
+        let context = GeometryFieldContext(mesh: two)
+        XCTAssertEqual(try context.adapt(constant, from: .face, to: .vertex), .floats([7, 7, 7, 7, 0]))
+        XCTAssertEqual(try context.adapt(.floats([7, 8]), from: .face, to: .vertex), .floats([7, 7.5, 7.5, 8, 0]))
+    }
+
+    func testIntegerTransfersRoundExactMeansAwayFromZeroAtTies() throws {
+        let mesh = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 2, 0]],
+                                               faceCornerCounts: [3, 3], faceVertexIndices: [0, 1, 2, 2, 1, 3]).get().mesh
+        let context = GeometryFieldContext(mesh: mesh)
+        // Each input fits a Double exactly, but the sum 2^53 + 1 does not.
+        let m = 1 << 52
+        for sign in [1, -1] {
+            let a = sign * m, b = sign * (m + 1)
+            for pair in [[a, b], [b, a]] {
+                let actual = try context.adapt(.ints(pair), from: .face, to: .vertex)
+                XCTAssertEqual(actual, .ints([pair[0], b, b, pair[1], 0]))
+            }
+            // Two of three contributors favour b on the first face, a on the second.
+            let vertices = FieldColumn.ints([b, a, b, a, Int.max])
+            XCTAssertEqual(try context.adapt(vertices, from: .vertex, to: .face), .ints([b, a]))
+        }
+        let extremes = FieldColumn.ints([Int.min, Int.max])
+        XCTAssertEqual(try context.adapt(extremes, from: .face, to: .vertex), .ints([Int.min, -1, -1, Int.max, 0]))
+        XCTAssertEqual(try context.adapt(extremes, from: .face, to: .corner), .ints([Int.min, Int.min, Int.min, Int.max, Int.max, Int.max]))
+        for bound in [Int.min, Int.max] {
+            let repeated = FieldColumn.ints([bound, bound])
+            XCTAssertEqual(try context.adapt(repeated, from: .face, to: .vertex), .ints([bound, bound, bound, bound, 0]))
+        }
+    }
+
+    func testConstantFieldsMatchDenseAtVerticesWithNoContributors() throws {
+        let loose = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                                faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let triangle = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 2, 0]],
+                                                   faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        let values: [(NodeValue, NodeValue)] = [
+            (.int(-7), .int(0)), (.bool(true), .bool(false)),
+            (.vec3([2, -1, 0.5]), .vec3(.zero)), (.color([2, -1, 0.5, 0.625]), .color(.zero))
+        ]
+        for mesh in [loose, triangle, MeshHandle.cube()] {
+            let context = GeometryFieldContext(mesh: mesh)
+            for source in [GeometryFieldDomain.face, .corner, .edge] {
+                let count = try context.ids(source).count
+                for (value, zero) in values {
+                    let uniform = try context.adapt(.uniform(value), from: source, to: .vertex)
+                    let column = try FieldColumn.make(XCTUnwrap(value.fieldType), count: count) { _ in value }
+                    let dense = try context.adapt(column, from: source, to: .vertex)
+                    let expected = (0..<mesh.vertexCount).map { mesh === loose || (mesh === triangle && $0 == 3) ? zero : value }
+                    XCTAssertEqual(expected.indices.map { dense[$0] }, expected, source.rawValue)
+                    XCTAssertEqual(expected.indices.map { uniform[$0] }, expected, source.rawValue)
+                    XCTAssertEqual(uniform.isUniform, mesh !== triangle)
+                }
+            }
+        }
+    }
+
+    func testFaceAndEdgeSupportAreDistinctOnAWire() throws {
+        // As in ModifierResourceTests, keep a valid wire in a v1 mesh directory.
+        // Leave the third vertex isolated and validate the fixture on decode.
+        let triangle = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                                   faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        var bytes = try triangle.encodeMPMesh().get()
+        for (index, count) in [3, 1, 0, 0].enumerated() {
+            let entry = 40 + 32 * index
+            bytes.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+                let stride = raw.loadUnaligned(fromByteOffset: entry + 4, as: UInt32.self).littleEndian
+                raw.storeBytes(of: UInt64(count).littleEndian, toByteOffset: entry + 16, as: UInt64.self)
+                raw.storeBytes(of: (UInt64(count) * UInt64(stride)).littleEndian, toByteOffset: entry + 24, as: UInt64.self)
+            }
+        }
+        let wire = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+        XCTAssertEqual(wire.vertexCount, 3)
+        XCTAssertEqual(wire.edgeCount, 1)
+        XCTAssertEqual(wire.faceCount, 0)
+        let mixed = try triangle.join(secondary: wire).get().mesh
+        let context = GeometryFieldContext(mesh: mixed)
+        let constant = FieldColumn.uniform(.float(7))
+        for domain in [GeometryFieldDomain.face, .corner] {
+            XCTAssertEqual(try context.adapt(constant, from: domain, to: .vertex), .floats([7, 7, 7, 0, 0, 0]))
+            XCTAssertEqual(try context.adapt(constant, from: domain, to: .edge), .floats([7, 7, 7, 0]))
+        }
+        XCTAssertEqual(try context.adapt(constant, from: .edge, to: .vertex), .floats([7, 7, 7, 7, 7, 0]))
+        XCTAssertEqual(try context.adapt(constant, from: .vertex, to: .edge), constant)
+        let tint = SIMD4<Double>(0.25, 0.5, 0.75, 1)
+        XCTAssertEqual(try context.adapt(.uniform(.color(tint)), from: .corner, to: .edge), .colors([tint, tint, tint, .zero]))
+        XCTAssertEqual(try context.adapt(.uniform(.bool(true)), from: .face, to: .edge), .bools([true, true, true, false]))
+        XCTAssertEqual(try context.adapt(.uniform(.int(-2)), from: .edge, to: .vertex), .ints([-2, -2, -2, -2, -2, 0]))
+        XCTAssertEqual(try context.adapt(.ints([Int.max]), from: .face, to: .edge), .ints([Int.max, Int.max, Int.max, 0]))
+        let endpoints = FieldColumn.ints([0, 0, 0, Int.min, Int.max, Int.max])
+        XCTAssertEqual(try context.adapt(endpoints, from: .vertex, to: .edge), .ints([0, 0, 0, -1]))
+    }
+
+    func testUniformFloatsStayCompactWithCompleteSupport() throws {
+        let context = GeometryFieldContext(mesh: .cube())
+        let constant = FieldColumn.uniform(.float(7))
+        let domains: [GeometryFieldDomain] = [.face, .edge, .vertex, .corner]
+        for source in domains {
+            for target in domains {
+                XCTAssertEqual(try context.adapt(constant, from: source, to: target), constant)
+            }
+        }
+    }
+
+    func testUniformTransfersChargeSupportChecksToTheFieldBudget() throws {
+        let context = GeometryFieldContext(mesh: .cube())
+        let constant = FieldColumn.uniform(.float(7))
+        let idBytes = try context.ids(.edge).count * MemoryLayout<UInt64>.stride
+        // Reserve the remaining 512 MiB budget without allocating a large mesh.
+        try context.reserve(1, stride: 512 * 1024 * 1024 - idBytes)
+        XCTAssertEqual(try context.adapt(constant, from: .vertex, to: .edge), constant)
+        XCTAssertThrowsError(try context.adapt(constant, from: .face, to: .edge)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("budget"))
+        }
+    }
+
     func testLongFieldOnWorkerStackSkipsUnusedBranches() {
         let completed = expectation(description: "Field evaluated on a worker stack")
         let thread = Thread {

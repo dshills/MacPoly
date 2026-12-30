@@ -13,6 +13,44 @@ import XCTest
 /// A pond with ripples, a hut and trees beside it. Set MACPOLY_POND_PICTURES to a folder to keep pictures without and with mirrors.
 /// MACPOLY_POND_SIZE sets their width, 1280 if left out. Traces no rays.
 final class PondMirrorTests: XCTestCase {
+    func testMirrorVariantsFollowOnlyShinyBindings() {
+        var requests = [Bool]()
+        let variants = SolidMirrorVariants<String>(canPaint: true) { painted in
+            requests.append(painted)
+            return painted ? "painted" : "plain"
+        }
+        XCTAssertNil(variants.resolve(isShiny: nil, hasColors: true))
+        XCTAssertNil(variants.resolve(isShiny: false, hasColors: false))
+        XCTAssertTrue(requests.isEmpty)
+        for _ in 0..<2 {
+            XCTAssertEqual(variants.resolve(isShiny: true, hasColors: true), "painted")
+        }
+        XCTAssertEqual(requests, [true])
+        for _ in 0..<2 {
+            XCTAssertEqual(variants.resolve(isShiny: true, hasColors: false), "plain")
+        }
+        XCTAssertEqual(requests, [true, false])
+    }
+
+    func testMirrorVariantFallbackAndRetryNextPass() {
+        var requests = [Bool]()
+        func pass(canPaint: Bool) -> SolidMirrorVariants<String> {
+            SolidMirrorVariants(canPaint: canPaint) { painted in
+                requests.append(painted)
+                return requests.count == 1 ? nil : "ready"
+            }
+        }
+        let first = pass(canPaint: true)
+        XCTAssertNil(first.resolve(isShiny: true, hasColors: false))
+        XCTAssertNil(first.resolve(isShiny: true, hasColors: false))
+        XCTAssertEqual(first.resolve(isShiny: true, hasColors: true), "ready")
+        XCTAssertEqual(requests, [false, true])
+        let next = pass(canPaint: false)
+        XCTAssertEqual(next.resolve(isShiny: true, hasColors: false), "ready")
+        XCTAssertNil(next.resolve(isShiny: true, hasColors: true))
+        XCTAssertEqual(requests, [false, true, false])
+    }
+
     private func pond(eye: SIMD3<Double>, target: SIMD3<Double>, ripples: Double = 0.35, floorRoughness: Double? = nil) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty(name: "Pond")
         func add(_ object: SceneObject) {
@@ -131,6 +169,48 @@ final class PondMirrorTests: XCTestCase {
         let result = try change(measure(false), measure(true))
         print("MIRROR \(name) change \(result)")
         return result
+    }
+
+    func testFlatSidesKeepTriangleOrderAtTiesAndGroupOnlyOneMaterial() throws {
+        // Equal-area triangles on separate planes, a smaller triangle that
+        // extends the first plane and a larger face on a different material.
+        let points: [SIMD3<Double>] = [
+            [0, 0, 1], [2, 0, 1], [0, 1, 1],
+            [0, 0, 0], [2, 0, 0], [0, 1, 0],
+            [3, 1, 1], [4, 1, 1], [3, 2, 1],
+            [8, 0, 1], [12, 0, 1], [8, 4, 1]
+        ]
+        let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3, 3, 3, 3],
+            faceVertexIndices: points.indices.map(UInt32.init), faceMaterialSlots: [0, 0, 0, 1]).get().mesh
+        let display = try mesh.triangulateDisplay().get().displayMesh
+        let sides = FlatMirror.sides(display, slot: 0)
+        XCTAssertEqual(sides.map(\.area), [1.5, 1])
+        let front = try XCTUnwrap(sides.first)
+        XCTAssertEqual(front.normal, [0, 0, 1])
+        XCTAssertEqual(front.corners, [[4, 2, 1], [0, 2, 1], [0, 0, 1], [4, 0, 1]])
+        XCTAssertEqual(FlatMirror.sides(display, slot: 1).map(\.area), [8])
+        XCTAssertTrue(FlatMirror.sides(display, slot: 2).isEmpty)
+    }
+
+    func testMirrorAndOrdinaryVariantsKeepSeparateCachedStates() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let library = try device.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: nil)
+        let cache = PointColorPipelines(library: library)
+        let reflected = try cache.mirrorPipelines(stage: false, colors: false, soft: true)
+        let ordinary = try cache.pipelines(stage: false, colors: false, soft: true)
+        let painted = try cache.mirrorPipelines(stage: false, colors: true, soft: true)
+        XCTAssertFalse(reflected.opaque === ordinary.opaque)
+        XCTAssertFalse(reflected.cutout === ordinary.cutout)
+        XCTAssertFalse(ordinary.cutout === ordinary.blended)
+        XCTAssertFalse(reflected.opaque === reflected.plain)
+        XCTAssertTrue(painted.opaque === painted.plain)
+        XCTAssertFalse(painted.cutout === reflected.cutout)
+        let again = try cache.mirrorPipelines(stage: false, colors: false, soft: true)
+        XCTAssertTrue(again.opaque === reflected.opaque)
+        XCTAssertTrue(again.plain === reflected.plain)
+        XCTAssertTrue(again.cutout === reflected.cutout)
+        let second = try cache.pipelines(stage: false, colors: false, soft: true)
+        XCTAssertTrue(second.blended === ordinary.blended)
     }
 
     func testRipplesAndCalmWaterReflectTheBankAtAGrazingAngle() throws {

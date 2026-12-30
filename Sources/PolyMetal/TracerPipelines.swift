@@ -28,10 +28,14 @@ final class TracingKernel: @unchecked Sendable {
         static let envEffects = Needs(rawValue: 1 << 9)
         /// Primary visibility audit is active.
         static let audit = Needs(rawValue: 1 << 10)
+        /// Verification dispatches only. Transport and masks use the standard kernel.
+        static let replay = Needs(rawValue: 1 << 13)
         /// Parts of the sky are far brighter than the rest.
         static let aimedSky = Needs(rawValue: 1 << 11)
         /// Rain makes the ground wet.
         static let wetGround = Needs(rawValue: 1 << 12)
+        /// Only display color and visibility are needed before adaptive sampling.
+        static let beautyOnly = Needs(rawValue: 1 << 14)
     }
 
     let plain: any MTLComputePipelineState
@@ -66,6 +70,7 @@ final class TracingKernel: @unchecked Sendable {
         var extendedBSDF = needs.contains(.extendedBSDF)
         var envEffects = needs.contains(.envEffects)
         var audit = needs.contains(.audit)
+        var replay = needs.contains(.replay)
         var aimedSky = needs.contains(.aimedSky), wetGround = needs.contains(.wetGround)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
@@ -79,6 +84,9 @@ final class TracingKernel: @unchecked Sendable {
         constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
+        constants.setConstantValue(&replay, type: .bool, index: 21)
+        var beautyOnly = needs.contains(.beautyOnly)
+        constants.setConstantValue(&beautyOnly, type: .bool, index: 22)
         constants.setConstantValue(&patterns, type: .bool, index: 20)
         constants.setConstantValue(&wetGround, type: .bool, index: 12)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
@@ -133,7 +141,7 @@ final class WavefrontPipelines: @unchecked Sendable {
     func specialized(for needs: TracingKernel.Needs) throws -> (
         bounce0: any MTLComputePipelineState,
         intersect: any MTLComputePipelineState,
-        settleTies: (any MTLComputePipelineState)?,
+        settleTies: any MTLComputePipelineState,
         shade: any MTLComputePipelineState,
         shadow: any MTLComputePipelineState
     ) {
@@ -142,7 +150,6 @@ final class WavefrontPipelines: @unchecked Sendable {
         let kTie = needs.intersection([.alphaShadow])
         let kShade = needs.intersection([.shapedLights, .patterns, .extendedBSDF, .envEffects, .aimedSky])
         let kShad = needs.intersection([.settlingTies, .alphaShadow, .patterns])
-        let needTie = needs.contains(.settlingTies)
 
         func start(_ name: String, _ key: TracingKernel.Needs, _ cache: OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>) throws -> ((any MTLComputePipelineState)?, PendingComputePipeline?) {
             if let known = cache.withLockUnchecked({ $0[key] }) { return (known, nil) }
@@ -155,7 +162,8 @@ final class WavefrontPipelines: @unchecked Sendable {
 
         let rB0 = try start("wf_bounce0", kB0, bounce0Cache)
         let rInt = try start("wf_intersect", kInt, intersectCache)
-        let rTie = needTie ? try start("wf_settle_ties", kTie, settleTiesCache) : (nil, nil)
+        // A shared edge can tie even in scenes without overlapping surfaces.
+        let rTie = try start("wf_settle_ties", kTie, settleTiesCache)
         let rShade = try start("wf_shade", kShade, shadeCache)
         let rShad = try start("wf_shadow", kShad, shadowCache)
 
@@ -168,7 +176,7 @@ final class WavefrontPipelines: @unchecked Sendable {
 
         let b0 = try finish(rB0, kB0, bounce0Cache)
         let inter = try finish(rInt, kInt, intersectCache)
-        let tie = needTie ? try finish(rTie, kTie, settleTiesCache) : nil
+        let tie = try finish(rTie, kTie, settleTiesCache)
         let sh = try finish(rShade, kShade, shadeCache)
         let shd = try finish(rShad, kShad, shadowCache)
         return (b0, inter, tie, sh, shd)

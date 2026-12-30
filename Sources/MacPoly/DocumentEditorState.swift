@@ -798,7 +798,8 @@ public final class DocumentEditorState {
         refreshScene(deferred: false, trackingCAD: true)
     }
 
-    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false) {
+    private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false, trackingCAD: Bool = false,
+                              checkPlacement: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
@@ -918,8 +919,92 @@ public final class DocumentEditorState {
         )
         showedPaint = painted != nil || drafted != nil
         showedShapeStage = staged != nil
+        // Rebuild overlays before publishing if a committed edit removed the selected copy.
+        if checkPlacement, !hasActivePreview, !isPlaying, scriptDraft == nil, !packet.hasBlockingErrors,
+           let id = selection.activePlacementID, let host = selection.activeObjectID,
+           placementWasRemoved(id, on: host, in: packet) {
+            var selected = selection
+            selected.activePlacementID = nil
+            history.updateSelection(selected)
+            reevaluateScene()
+            return
+        }
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
+    }
+
+    private func placementWasRemoved(_ id: UInt64, on host: ObjectID, in packet: RenderPacket) -> Bool {
+        let scene = committedSnapshot
+        guard scene.effectiveViewportVisible(objectID: host) else { return false }
+        // A referenced graph can change which copy became mesh even
+        // when the host itself did not change. Prefer a surviving ID.
+        let batches = packet.instanceBatches.filter { $0.prototype.objectID == host }
+        if batches.contains(where: { $0.placements.contains { $0.stableID == id } }) { return false }
+        if packet.realizedSources[host]?.contains(where: { $0.stableID == id }) == true { return true }
+
+        // Inferring a deletion from a missing row needs a host edit or reveal.
+        guard let changes = history.lastChanges, changes.toRevision == scene.revision,
+              let object = scene.objects[host], let mesh = object.kind.meshData else { return false }
+        let graphEdit = PropertyReference(documentID: scene.documentID, kind: .object, entityID: host.rawValue, property: .modifiers)
+        guard changes.properties.contains(graphEdit) || changes.revealedObjects.contains(host) ||
+              changes.revealedCollections.contains(where: { scene.isCollection(object.collectionID, inside: $0) })
+        else { return false }
+
+        guard let graph = mesh.geometryGraph else {
+            return packet.instances.contains { $0.objectID == host && $0.viewportVisible }
+        }
+
+        // A selection field can only omit points here. When the single
+        // visible batch accounts for every authored point, none are hidden.
+        // Branches and nested emitters can still have selectable spreadsheet rows.
+        let emitters = graph.nodes.filter { [.instanceOnPoints, .objectInfo, .collectionInfo, .group].contains($0.kind) }
+        guard emitters.count == 1, let emitter = emitters.first, emitter.kind == .instanceOnPoints,
+              !emitter.muted,
+              batches.count == 1, let batch = batches.first, batch.prototype.viewportVisible,
+              let output = graph.nodes.first(where: { $0.kind == .groupOutput }) else { return false }
+        return authoredPlacementCount(through: emitter.id, to: output.id, in: graph) == batch.placements.count
+    }
+
+    private func authoredPlacementCount(through emitter: NodeID, to output: NodeID, in graph: GeometryNodeGraph) -> Int? {
+        var upstream: [NodeID: NodeID] = [:]
+        for link in graph.links where link.fromSocket == link.toSocket &&
+            (link.toSocket == "Geometry" || link.toSocket == "Points" || link.toSocket == "Curve") {
+            guard upstream.updateValue(link.fromNodeID, forKey: link.toNodeID) == nil else { return nil }
+        }
+        var kinds = Dictionary(graph.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
+
+        // Transforms and stored values leave placement IDs and counts intact.
+        // A store selection limits writes and passes every row through.
+        var current = output
+        while upstream[current] != emitter {
+            guard let source = upstream[current], let kind = kinds.removeValue(forKey: source),
+                  [.transform, .translateInstances, .rotateInstances, .scaleInstances, .storeValue].contains(kind)
+            else { return nil }
+            current = source
+        }
+        current = emitter
+        while let source = upstream[current], kinds[source] == .storeOnPoints {
+            kinds.removeValue(forKey: source)
+            current = source
+        }
+        guard let sampler = upstream[current], kinds[sampler] == .curveToPoints,
+              let points = graph.nodes.first(where: { $0.id == sampler }),
+              !points.muted, points.setting("mode") == .string("count"),
+              // A keyed input can hide a row just for this frame.
+              !graph.inputs.contains(where: { $0.targets.contains(.init(sampler, key: "count")) }),
+              case .int(let count) = points.setting("count"), count > 0 else { return nil }
+
+        // Count applies per spline. Mesh Edges to Curve can temporarily produce
+        // only one spline when a field hides the edges of the others.
+        current = sampler
+        while let source = upstream[current], let kind = kinds.removeValue(forKey: source) {
+            switch kind {
+            case .curveLine, .curveCircle, .objectCurve: return count
+            case .trimCurve, .resampleCurve, .setCurveRadius, .storeOnCurve: current = source
+            default: return nil
+            }
+        }
+        return nil
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem], onlyTurned: Bool = false) {
@@ -1285,9 +1370,7 @@ public final class DocumentEditorState {
             lastAction.remember(joiningPrevious ? nil : action, step: history.newestStep)
             // An agent's step does not open the card in front of the person. The key for the card still does.
             if author != nil { lastAction.closedStep = history.newestStep }
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (
                 snapshot: history.committedSnapshot,
                 selection: history.currentSelection,
@@ -1322,9 +1405,7 @@ public final class DocumentEditorState {
             } else {
                 statusBannerMessage = nil
             }
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return true
 
         case .requiresConfirmation(let warning):
@@ -1364,7 +1445,9 @@ public final class DocumentEditorState {
     }
 
     func showCommittedScene() {
-        reevaluateScene()
+        // Revealing a host can expose a deletion made while it was hidden.
+        let checkPlacement = history.lastChanges?.domains.isDisjoint(with: [.modifiers, .visibility]) == false
+        refreshScene(deferred: false, checkPlacement: checkPlacement)
         onCommittedRevisionChanged?(history.committedSnapshot)
         onDirtyStateChanged?(history.isDirty)
     }
@@ -1459,9 +1542,7 @@ public final class DocumentEditorState {
         if case .success = history.undo() {
             // The message told about a step that may just have gone.
             statusBannerMessage = nil
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
         }
     }
 
@@ -1478,9 +1559,7 @@ public final class DocumentEditorState {
         if case .success = history.redo() {
             // The message told about a step that may just have gone.
             statusBannerMessage = nil
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
         }
     }
 
@@ -1500,9 +1579,7 @@ public final class DocumentEditorState {
         }
         switch history.undo() {
         case .success:
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (snapshot: history.committedSnapshot, selection: history.currentSelection)
         case .failure(let error):
             throw error
@@ -1523,9 +1600,7 @@ public final class DocumentEditorState {
         }
         switch history.redo() {
         case .success:
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            showCommittedScene()
             return (snapshot: history.committedSnapshot, selection: history.currentSelection)
         case .failure(let error):
             throw error
@@ -1538,8 +1613,9 @@ public final class DocumentEditorState {
             cancelGizmoPreview()
             cancelModalSession()
         }
+        // A live agent can restore the user's selection from before a graph edit.
         history.updateSelection(newSelection)
-        reevaluateScene()
+        refreshScene(deferred: false, checkPlacement: true)
     }
 
     private func isGeometryEditingCommand(_ command: DocumentCommand) -> Bool {

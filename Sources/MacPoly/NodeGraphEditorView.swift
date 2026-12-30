@@ -1041,16 +1041,6 @@ public struct NodeGraphEditorView: View {
                 )
             }
 
-        case .primitiveCube:
-            floatSliderRow(
-                label: "Size",
-                value: node.parameters["size"]?.floatValue ?? 1.0,
-                range: 0.1...4.0,
-                format: "%.2f"
-            ) { v in
-                updateGeometryParam(nodeID: node.id, key: "size", value: .float(v), in: graph, objectID: objectID)
-            }
-
         case .primitiveSphere:
             floatSliderRow(
                 label: "Radius",
@@ -1756,8 +1746,6 @@ public struct NodeGraphEditorView: View {
             return GeometryNode(name: "Group Input", kind: kind, canvasPosition: position)
         case .groupOutput:
             return GeometryNode(name: "Group Output", kind: kind, canvasPosition: position)
-        case .primitiveCube:
-            return GeometryNode(name: "Cube", kind: kind, canvasPosition: position, parameters: ["size": .float(1.0)])
         case .primitiveSphere:
             return GeometryNode(name: "Sphere", kind: kind, canvasPosition: position, parameters: ["radius": .float(0.5), "segments": .int(16)])
         case .primitiveCone:

@@ -10,6 +10,50 @@ final class GeometryInstanceTests: XCTestCase {
         .makeForestPreset(seed: 421, count: count, coverage: 1, density: density)
     }
 
+    func testJoiningSharedBoxesUsesSocketOrderWhenBWasWiredFirst() throws {
+        let sketch = GraphSketch(nodes: [
+            ("Line", .curveLine, ["end": .vec3([1, 0, 0])], nil),
+            ("Origin", .curveToPoints, ["count": .int(1)], nil),
+            ("Small", .primitiveCube, ["size": .vec3([1, 2, 4])], nil),
+            ("Big", .primitiveCube, ["size": .vec3([2, 4, 8])], nil),
+            ("One", .instanceOnPoints, [:], nil), ("Two", .instanceOnPoints, [:], nil),
+            ("Join", .joinGeometry, [:], nil), ("First", .realizeInstances, ["count": .int(1)], nil),
+            ("Out", .groupOutput, [:], nil)
+        ], links: [
+            "Line.Curve > Origin.Curve", "Origin.Points > One.Points", "Origin.Points > Two.Points",
+            "Small.Geometry > One.Instance", "Big.Geometry > Two.Instance",
+            "Two.Geometry > Join.GeometryB", "One.Geometry > Join.GeometryA",
+            "Join.Geometry > First.Geometry", "First.Geometry > Out.Geometry"
+        ])
+        var graph = sketch.graph()
+        for _ in 0..<2 {
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+            XCTAssertEqual(result.mesh.volume, 8, accuracy: 1e-10)
+            XCTAssertEqual(result.instanceSets.count, 1)
+            let remaining = try XCTUnwrap(result.instanceSets.first)
+            XCTAssertEqual(remaining.prototype.volume, 64, accuracy: 1e-10)
+            XCTAssertEqual(remaining.placements.count, 1)
+            graph.links.reverse()
+        }
+    }
+
+    func testJoinSocketValidationPreservesLegacyMeshAliases() throws {
+        let sketch = GraphSketch(nodes: [
+            ("Small", .primitiveCube, ["size": .float(1)], nil), ("Big", .primitiveCube, [:], nil),
+            ("Both", .joinGeometry, [:], nil), ("Out", .groupOutput, [:], nil)
+        ], links: ["Big.Geometry > Both.B", "Small.Geometry > Both.A", "Both.Geometry > Out.Geometry"])
+        var graph = sketch.graph()
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get())
+        graph.formatVersion = 1
+        let merged = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get().mesh
+        XCTAssertEqual(merged.volume, 9, accuracy: 1e-10)
+        XCTAssertEqual(merged.faceCount, 12)
+        graph.formatVersion = 2
+        graph.links[0].toSocket = "GeometryA"
+        graph.links[1].toSocket = "GeometryA"
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get())
+    }
+
     func testPointAxesComposeWithSeededScaleAndLocalRotationBeforeFiltering() throws {
         var graph = forest(8)
         let index = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .instanceOnPoints })
@@ -348,6 +392,73 @@ extension GeometryInstanceTests {
                        Set(result.realizedSources.map(\.stableID)))
         XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: saved, inputMesh: terrain,
                                                                 maxTriangles: terrain.faceCount * 2).get())
+    }
+
+    func testTwoRealizationPassesPreserveLooseVerticesAndFaceRanges() throws {
+        let group = CollectionID()
+        var sources = [GeometryNodeScene.Source]()
+        for (index, count) in [6, 7, 7, 8, 8, 8, 8, 7].enumerated() {
+            let vertices = (0..<count).map { SIMD3<Double>(Double($0), 1, -1) }
+            let points = try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: [], faceVertexIndices: []).get().mesh
+            let move = Transform(translation: [Double(index * 10), 2, 3])
+            sources.append(.init(name: "Points \(index)", mesh: points, world: move.matrix))
+        }
+        let solid = try MeshHandle.buildFromRaw(
+            positions: [[1,0,0], [0,1,0], [-1,0,0], [0,-1,0], [0,0,1], [0,0,-1]],
+            faceCornerCounts: Array(repeating: 3, count: 8),
+            faceVertexIndices: [0,1,4, 1,2,4, 2,3,4, 3,0,4, 1,0,5, 2,1,5, 3,2,5, 0,3,5]).get().mesh
+        let step = try XCTUnwrap(GeometryNodeKind.realizeInstances.fieldStarters.first?.program)
+        // The last case realizes the solid first, so later loose vertices
+        // have empty face ranges starting after all eight solid faces.
+        for (includeSolid, solidFirst) in [(false, false), (true, false), (true, true)] {
+            var members = sources
+            if includeSolid { members.append(.init(name: "Solid", mesh: solid, world: matrix_identity_double4x4)) }
+            var scene = GeometryNodeScene()
+            scene.collections[group] = members
+            let settings: [String: NodeValue] = ["collection": .string(group.uuidString), "asInstance": .bool(true)]
+            var graph = GraphSketch(nodes: [("Read", .collectionInfo, settings, nil), ("Out", .groupOutput, [:], nil)],
+                                    links: ["Read.Geometry > Out.Geometry"]).graph()
+            func evaluate(_ graph: GeometryNodeGraph, limit: Int = 8) throws -> GeometryGraphEvaluationResult {
+                try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain, maxTriangles: limit, scene: scene).get()
+            }
+            let placements = try evaluate(graph).instanceSets.flatMap(\.placements)
+            let selected = solidFirst ? [2, 4, 6, 8] : [2, 4, 6]
+            let rest = members.indices.filter { !selected.contains($0) }
+            try graph.insertRealization(start: 1, count: solidFirst ? 8 : 6, fields: step)
+            let first = try evaluate(graph)
+            XCTAssertEqual(first.mesh.vertexCount, solidFirst ? 29 : 23)
+            XCTAssertEqual(first.instanceSets.flatMap(\.placements), rest.map { placements[$0] })
+            try graph.insertRealization()
+            let result = try evaluate(graph)
+            let order = selected + rest
+            let expected = order.flatMap { index in
+                members[index].mesh.places.map { members[index].world.transformPoint($0) }
+            }
+            XCTAssertTrue(result.instanceSets.isEmpty)
+            XCTAssertEqual(result.mesh.vertexCount, includeSolid ? 65 : 59)
+            XCTAssertEqual(result.mesh.places, expected)
+            XCTAssertEqual(result.realizedSources.map(\.stableID), order.map { placements[$0].stableID })
+            var face = 0
+            let ranges = order.map { index -> Range<Int> in
+                let start = face
+                face += members[index].mesh.faceCount
+                return start..<face
+            }
+            XCTAssertEqual(result.realizedSources.map(\.faces), ranges)
+            XCTAssertEqual(result.mesh.faceCount, face)
+            if includeSolid { XCTAssertThrowsError(try evaluate(graph, limit: 7)) }
+        }
+    }
+
+    func testRealizationWithOnlyAPointBaseAndNoCopies() throws {
+        let points = try MeshHandle.buildFromRaw(positions: [[0, 1, 2], [3, 4, 5]],
+                                                 faceCornerCounts: [], faceVertexIndices: []).get().mesh
+        let result = try GeometryInstanceSet.realize([], base: points)
+        XCTAssertTrue(result.mesh === points)
+        XCTAssertTrue(result.sources.isEmpty)
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([], base: .empty()))
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([], base: points, maxTriangles: 0))
+        XCTAssertThrowsError(try GeometryInstanceSet.realize([], base: .cube(), maxTriangles: 11))
     }
 
     func testDepthFieldAdvancesOnlySelectedNestingLevels() throws {

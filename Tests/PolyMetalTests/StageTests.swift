@@ -1,4 +1,5 @@
 import MetalKit
+import os
 import PolyCore
 import PolyEvaluation
 import XCTest
@@ -9,6 +10,143 @@ final class StageTests: XCTestCase {
         var scene = DocumentSnapshot.makeDefault()
         change(&scene)
         return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
+    }
+
+    func testOnlyPackagedCLIInheritsTheAppsRasterResources() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        for id in ["com.macpoly.MacPoly", "example.other"] {
+            let app = root.appendingPathComponent(id + ".app")
+            let contents = app.appendingPathComponent("Contents")
+            let resources = contents.appendingPathComponent("Resources")
+            try files.createDirectory(at: resources, withIntermediateDirectories: true)
+            let info = ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL", "CFBundleExecutable": "MacPoly"]
+            try PropertyListEncoder().encode(info).write(to: contents.appendingPathComponent("Info.plist"))
+            try Data().write(to: resources.appendingPathComponent("MacPolyShaders.metallib"))
+            let helper = contents.appendingPathComponent("Helpers/macpoly")
+            let found = ShaderLibraryLoader.helperResources(executable: helper)
+            XCTAssertEqual(found?.bundleIdentifier, id == "com.macpoly.MacPoly" ? id : nil)
+            XCTAssertNil(ShaderLibraryLoader.helperResources(executable: contents.appendingPathComponent("MacOS/macpoly")))
+            XCTAssertNil(ShaderLibraryLoader.helperResources(executable: contents.appendingPathComponent("Helpers/unrelated")))
+        }
+        XCTAssertNil(ShaderLibraryLoader.helperResources(executable: root.appendingPathComponent("macpoly")))
+    }
+
+    func testPackagedSurfaceArchiveAndFallback() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        guard let path = ProcessInfo.processInfo.environment["MACPOLY_SURFACE_BUNDLE"] else {
+            throw XCTSkip("Set MACPOLY_SURFACE_BUNDLE to a locally staged bundle with a pipeline archive")
+        }
+        let bundle = try XCTUnwrap(Bundle(path: path))
+        let packaged = try PipelineCatalog(device: device, bundle: bundle)
+        XCTAssertEqual(packaged.libraryOrigin, .precompiledMetallib)
+        let archive = try XCTUnwrap(packaged.surfaceArchive)
+        XCTAssertFalse(packaged.stageIsReady)
+        let stage = try packaged.stagePipelines()
+        XCTAssertTrue(packaged.stageIsReady)
+        XCTAssertEqual(stage.opaque.label, "MacPoly.Stage.Opaque")
+        let mesh = try packaged.library.makeFunction(name: "mesh_vertex_instanced",
+                                                     constantValues: SurfacePipeline.meshConstants())
+        for staged in [false, true] {
+            for (mask, plain, blend) in [(false, false, false), (false, true, false),
+                                         (true, false, false), (true, false, true)] {
+                let flags = SurfacePipeline.fragmentConstants(stage: staged, cutout: mask, plain: plain)
+                let frag = try packaged.library.makeFunction(name: "pbr_fragment_instanced", constantValues: flags)
+                let desc = SurfacePipeline.descriptor(vertex: mesh, fragment: frag, blended: blend, archive: archive)
+                _ = try device.makeRenderPipelineState(descriptor: desc, options: .failOnBinaryArchiveMiss, reflection: nil)
+            }
+        }
+        for plain in [false, true] {
+            let glass = SurfacePipeline.Glass(plain: plain, mirrors: true, lamps: true)
+            let desc = try glass.descriptor(library: packaged.library, archive: archive)
+            _ = try device.makeRenderPipelineState(descriptor: desc, options: .failOnBinaryArchiveMiss, reflection: nil)
+            let state = try packaged.glass.surface(stage: false, colors: false, plain: plain, mirrors: true, lamps: true)
+            XCTAssertEqual(state.label, "MacPoly.PBR.Clear")
+        }
+        _ = try packaged.glass.surface(stage: true, colors: true, rippled: true)
+        // The packaging list deliberately omits this combination. Rendering must still work.
+        _ = try packaged.pointColors.pipelines(stage: true, colors: true, wet: true)
+        let scene = packet()
+        func frame(_ catalog: PipelineCatalog) throws -> [UInt8] {
+            try OffscreenRenderer(device: device, pipelines: catalog)
+                .renderRGBA8SRGB(packet: scene, width: 128, height: 128)
+        }
+        let pixels = try frame(packaged)
+        let library = try XCTUnwrap(bundle.url(forResource: "MacPolyShaders", withExtension: "metallib"))
+        for corrupt in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+            let resources = root.appendingPathComponent("Contents/Resources")
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try FileManager.default.copyItem(at: library, to: resources.appendingPathComponent("MacPolyShaders.metallib"))
+            if corrupt {
+                try Data("invalid archive".utf8).write(to: resources.appendingPathComponent("MacPolySurfaces.metallib"))
+            }
+            let fallback = try PipelineCatalog(device: device, bundle: XCTUnwrap(Bundle(url: root)))
+            XCTAssertEqual(fallback.libraryOrigin, .precompiledMetallib)
+            XCTAssertNil(fallback.surfaceArchive)
+            XCTAssertEqual(try frame(fallback), pixels)
+        }
+    }
+
+    func testIncompleteRasterLibraryFallsBackBeforePipelineCreation() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+        let resources = root.appendingPathComponent("Contents/Resources")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let info = ["CFBundleIdentifier": "local.macpoly.stale." + UUID().uuidString, "CFBundlePackageType": "BNDL"]
+        try PropertyListEncoder().encode(info).write(to: root.appendingPathComponent("Contents/Info.plist"))
+        let stale = ShaderSources.macPolyShadersMSL.replacingOccurrences(of: "mirror_flat_kernel", with: "old_flat_kernel")
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        options.languageVersion = .version2_4
+        let old = try device.makeLibrary(source: stale, options: options)
+        XCTAssertTrue(old.functionNames.contains("old_flat_kernel"))
+        try stale.write(to: resources.appendingPathComponent("MacPolyShaders.metal"), atomically: true, encoding: .utf8)
+        let bundle = try XCTUnwrap(Bundle(url: root))
+        XCTAssertNotNil(bundle.url(forResource: "MacPolyShaders", withExtension: "metal"))
+        let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: bundle)
+        XCTAssertNotEqual(loaded.origin, .bundleMetalSource)
+        XCTAssertTrue(loaded.library.functionNames.contains("mirror_flat_kernel"))
+    }
+
+    func testOrdinaryRenderDefersStageUntilFirstSharedRequest() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let catalog = try PipelineCatalog(device: device)
+        let renderer = try OffscreenRenderer(device: device, pipelines: catalog)
+        _ = try renderer.renderFrame(packet: packet(), settings: RenderSettings(width: 128, height: 128))
+        XCTAssertFalse(catalog.stageIsReady)
+
+        let observed = OSAllocatedUnfairLock(initialState: [[ObjectIdentifier]]())
+        DispatchQueue.concurrentPerform(iterations: 4) { _ in
+            do {
+                let stage = try catalog.stagePipelines()
+                let ids = [stage.opaque, stage.plain, stage.cutout, stage.blended].map(ObjectIdentifier.init)
+                observed.withLock { $0.append(ids) }
+            } catch {
+                XCTFail("Stage compilation failed: \(error)")
+            }
+        }
+        XCTAssertTrue(catalog.stageIsReady)
+        let stage = try catalog.stagePipelines()
+        let ids = [stage.opaque, stage.plain, stage.cutout, stage.blended].map(ObjectIdentifier.init)
+        XCTAssertEqual(observed.withLock { $0 }, Array(repeating: ids, count: 4))
+        XCTAssertEqual(stage.opaque.label, "MacPoly.Stage.Opaque")
+        XCTAssertEqual(stage.plain.label, "MacPoly.Stage.Plain")
+        XCTAssertEqual(stage.cutout.label, "MacPoly.Stage.Cutout")
+        XCTAssertEqual(stage.blended.label, "MacPoly.Stage.Blended")
+    }
+
+    func testWarmedCatalogIncludesStageOnReturn() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let catalog = try PipelineCatalog(device: device, warmStage: true)
+        XCTAssertTrue(catalog.stageIsReady)
+        let stage = try catalog.stagePipelines()
+        XCTAssertFalse(stage.opaque === stage.plain)
+        XCTAssertFalse(stage.cutout === stage.blended)
     }
 
     func testEveryLookGivesFiniteLight() {

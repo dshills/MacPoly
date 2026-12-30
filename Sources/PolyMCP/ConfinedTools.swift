@@ -13,6 +13,7 @@ enum ConfinedTools {
         animal_add animal_moves animal_shape building_add character_add character_dress character_face character_gun character_hair character_hands character_moves character_ruffle character_strap clip_action clip_create composite_graph configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake draw_piece environment_set face_slider_edit fcurve_apply_easing fcurve_set_extrapolation force_field
         game_asset_check game_asset_far_picture game_asset_hollow game_asset_palette game_asset_set game_asset_textures game_set_build game_set_check game_set_looks group_edit
+        export_blend
         edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter project_palette surface_edit
         geo_group_create geo_group_edit geo_group_get geo_group_list geo_group_ungroup geo_group_use
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
@@ -74,7 +75,7 @@ enum ConfinedTools {
     static let refused = Set("""
         character_studio_export character_studio_open character_studio_save
         cad_link_load cad_link_refresh cad_link_return
-        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz match_video
+        asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz inspect_blend convert_blend match_video
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html
         scene_export_turntable_frames_manifest uv_layout_image

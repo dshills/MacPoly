@@ -600,16 +600,10 @@ public enum RenderJobRunner {
             diagnostics.append(DiagnosticItem(code: "RENDER_MOTION_BLUR_LEFT_OUT", severity: .warning, message: note))
         }
 
-        func sortedWrittenURLs() -> [URL] {
-            manifestFrames.values
-                .filter { $0.status == "verified" }
-                .sorted { $0.frame < $1.frame }
-                .map { request.target.frameURL(for: $0.frame) }
-        }
-
-        func verifiedCount() -> Int {
-            manifestFrames.values.reduce(0) { $0 + ($1.status == "verified" ? 1 : 0) }
-        }
+        // A frame can emit many progress updates. Keep the verified URLs in
+        // frame order and let progress snapshots share the array until the
+        // next successful publication. Resume may leave gaps anywhere.
+        var writtenFiles = preflight.verifiedFramesToSkip.keys.sorted().map { request.target.frameURL(for: $0) }
 
         func makeProgress(
             state: RenderJobState,
@@ -627,13 +621,13 @@ public enum RenderJobRunner {
                 id: jobID,
                 documentName: request.documentName,
                 state: state,
-                completedFrames: verifiedCount(),
+                completedFrames: writtenFiles.count,
                 totalFrames: totalFrames,
                 skippedVerifiedFrames: skippedCount,
                 currentFrame: currentFrame,
                 elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - startTime),
                 destinationURL: request.target.destinationURL,
-                writtenFiles: sortedWrittenURLs(),
+                writtenFiles: writtenFiles,
                 manifestURL: reportedManifest,
                 diagnostics: diagnostics,
                 errorMessage: errorMessage,
@@ -959,10 +953,13 @@ public enum RenderJobRunner {
                 error: nil
             )
             manifestFrames[frame] = entry
+            // The planner visits missing frames in ascending order. Every
+            // earlier frame has now been verified or successfully written.
+            writtenFiles.insert(frameURL, at: frame - preflight.startFrame)
 
             if let manifestURL {
                 do {
-                    let isLast = verifiedCount() == totalFrames
+                    let isLast = writtenFiles.count == totalFrames
                     try persistSequenceManifest(status: isLast ? "completed" : "in_progress")
                 } catch {
                     let jobError = error as? RenderJobError ?? .ioError(error.localizedDescription)

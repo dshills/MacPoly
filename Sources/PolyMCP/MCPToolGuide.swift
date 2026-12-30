@@ -45,7 +45,7 @@ enum MCPToolGuide {
 
     private static let looks: Set<String> = [
         "session_status", "session_wait", "session_say", "tools_find", "build_commands", "script_wait", "script_guide",
-        "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
+        "inspect_blend", "convert_blend", "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
@@ -60,7 +60,7 @@ enum MCPToolGuide {
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
         "cad_link_status", "cad_link_return", "deliver_shots", "light_layers"
     ]
-    private static let writesFiles: Set<String> = ["character_studio_export", "character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
+    private static let writesFiles: Set<String> = ["convert_blend", "character_studio_export", "character_studio_save", "light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
 
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
@@ -200,6 +200,9 @@ enum MCPToolGuide {
         "mesh_boolean": ["hole", "holes", "subtract", "union"],
         "mesh_bevel": ["edges", "softer", "rounder", "sharp"],
         "scene_reference_picture": ["photo", "guide", "reference", "drawing", "sketch"],
+        "inspect_blend": ["blender", "inventory", "migration"],
+        "convert_blend": ["blender", "migration", "linked", "libraries"],
+        "export_blend": ["blend", "native", "copy", "preflight"],
         "export_glb": ["blender", "web", "website", "send"], "export_usdz": ["iphone", "ipad", "ar", "vision", "quicklook"],
         "mesh_decimate": ["fewer", "lighter", "simpler"]
     ]
@@ -368,7 +371,7 @@ enum MCPToolGuide {
         ("Pictures, movies and looks of the finished picture", ["render_", "composite_", "compositor_", "configure_post", "scene_apply_studio_look", "deliver_shots", "scene_compare", "scene_shader"]),
         ("Matching sets of game pieces from one sentence", ["game_set_"]),
         ("Game assets, web, phone, printing and other exports", ["export_", "scene_export", "game_", "deliver_", "collection_export"]),
-        ("MacCad Live Link", ["cad_"]), ("Bring files in", ["import_"]),
+        ("MacCad Live Link", ["cad_"]), ("Bring files in", ["import_", "inspect_blend", "convert_blend"]),
         ("Whole surroundings at once", ["scene_create_", "scene_add_", "studio_", "building_"]),
         ("Ready things, each made in one step", ["object_add_"]),
         ("Place, copy, scatter and tidy", ["object_", "objects_", "scene_", "selection_", "group_", "visibility_", "clipboard_"]),

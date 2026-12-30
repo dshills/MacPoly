@@ -93,6 +93,10 @@ struct BlendActionStack {
                     strip.start >= (previous ?? 0) && strip.blendIn + strip.blendOut <= strip.end - strip.start &&
                     clip.frame(atTick:strip.end) <= 1_048_574 && clip.frame(atTick:strip.sourceEnd) <= 1_048_574,
                     "Use non-overlapping, full-strength NLA strips with fades. Use Replace for bone location and rotation, or animate an object's location.")
+                if let rate = strip.repeatFrameRate {
+                    try BlendLimits.check(rate == clip.fps,
+                        "Restore the imported repeat frame rate or bake the motion before exporting editable strips.")
+                }
                 previous = strip.end
                 host = owner
                 if assignments[strip.clipID] == nil { assignments[strip.clipID] = 20_000_000 + assignments.count*64 }
@@ -113,11 +117,21 @@ struct BlendActionStack {
         try writer.block("DATA","AnimData",112,["nla_tracks":try writer.list(tracks,tracks+(layers.count-1)*16),
                                                 "act_influence":.f(1)])
         func frame(_ t: Int64) -> Double { clip.frame(atTick:t) }
+        try BlendLimits.check((1...120).contains(clip.fps),"Use 1–120 fps for editable NLA.")
+        let quarters = try RationalRate(4 * clip.fps)
+        func boundary(_ t:Int64, exact:Bool) -> Double {
+            if exact {
+                let index = quarters.nearestIndex(at:t)
+                if quarters.ticks(at:index) == t { return Double(index) / 4 }
+            }
+            return frame(t)
+        }
         for (index,layer) in layers.enumerated() {
             let strips = layer.strips.sorted { $0.start < $1.start }
             var track = writer.links(index,layers.count,first:tracks,stride:16)
             track["name"] = .str(layer.name)
             track["index"] = .i(index)
+            if layer.preferEndingStrip == true { track["flag"] = .i(BlendArchive.compactPreferEndingStrip) }
             track["strips"] = try writer.list(next,next+(strips.count-1)*16)
             try writer.block("DATA","NlaTrack",tracks+index*16,track)
             for (i,strip) in strips.enumerated() {
@@ -125,14 +139,16 @@ struct BlendActionStack {
                 let mix: Int = switch strip.mix { case .replace:0; case .add:1; case .subtract:2; case .multiply:3 }
                 let scale = Double(strip.end-strip.start)/Double(strip.sourceEnd-strip.sourceStart)/Double(strip.repeats)
                 let title = writer.plan.doc.clips[strip.clipID]?.name ?? layer.name
+                let clockFlag = strip.repeatFrameRate == nil ? 0 : BlendArchive.compactRepeatClock
+                let exact = strip.repeatFrameRate != nil || layer.preferEndingStrip == true
                 let fields: [String:BlendWriter.Value] = [
                     "act":.i(address),"action_slot_handle":.i(1),"action_slot_name":.str("OB"+slot),
                     "name":.str(BlendAxes.unique(title,&names)),"influence":.f(1),
-                    "start":.f(frame(strip.start)),"end":.f(frame(strip.end)),
+                    "start":.f(boundary(strip.start,exact:exact)),"end":.f(boundary(strip.end,exact:exact)),
                     "actstart":.f(frame(strip.sourceStart)),"actend":.f(frame(strip.sourceEnd)),
                     "repeat":.f(Double(strip.repeats)),"scale":.f(scale),
                     "blendin":.f(frame(strip.blendIn)),"blendout":.f(frame(strip.blendOut)),
-                    "blendmode":.i(mix),"extendmode":.i(2),"flag":.i(strip.reversed ? 2048 : 0)]
+                    "blendmode":.i(mix),"extendmode":.i(2),"flag":.i((strip.reversed ? 2048 : 0) | clockFlag)]
                 try writer.block("DATA","NlaStrip",next+i*16,
                     writer.links(i,strips.count,first:next,stride:16).merging(fields) { $1 })
             }

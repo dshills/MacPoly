@@ -17,6 +17,219 @@ final class BlendProjectTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:dir.path),["source.blend"])
     }
 
+    func testSplitNormalReviewDistinguishesUVNamesAndWarnsOncePerMesh() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let left = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let data = try XCTUnwrap(left.kind.meshData)
+        let right = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objects = [left.id:left,right.id:right]
+        doc.objectOrder = [left.id,right.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        doc.renderSettings.activeCameraID = nil
+        let mesh = try XCTUnwrap(doc.meshes[data.meshID])
+        doc.meshes[data.meshID] = try mesh.renamingLayer(0,color:false,name:"custom_normal")
+        doc.meshNames[data.meshID] = "Panel"
+        let source = URL(fileURLWithPath:"Panel.blend")
+        let original = try BlendWriter(plan:.init(doc)).encode()
+        let uv = try BlendProject(source:source,data:original)
+        XCTAssertTrue(uv.inventory.conversionLosses.isEmpty)
+        XCTAssertEqual(try uv.convert().meshes.values.first?.uvLayers.first?.name,"custom_normal")
+
+        // Give the descriptor Blender's INT16_2D corner type. Use the existing
+        // four-byte-per-corner payload as a stand-in for the omitted values.
+        let archive = uv.archive
+        let block = try XCTUnwrap(archive.blocks.first { $0.code == "ME" })
+        let table = try archive.record(block).meshAttributes()
+        let entries = try (0..<table.count).map { try archive.record(table,$0) }
+        func attribute(_ name:String) throws -> BlendRecord {
+            try XCTUnwrap(entries.first {
+                let label = try $0.target("name")
+                return try archive.string(label.start,label.length) == name
+            })
+        }
+        let normals = try attribute("custom_normal")
+        var bytes = original
+        bytes[try normals.field("data_type")] = 2
+        let dest = try normals.field("data"), src = try attribute(".corner_vert").field("data")
+        bytes.replaceSubrange(dest..<(dest+8),with:original[src..<(src+8)])
+        let project = try BlendProject(source:source,data:bytes)
+        XCTAssertEqual(project.inventory.conversionLosses.count,1)
+        XCTAssertTrue(project.inventory.conversionLosses.first?.hasPrefix("Mesh Panel has custom split normals.") == true)
+        XCTAssertThrowsError(try project.convert()) { error in
+            guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("Expected loss refusal") }
+            XCTAssertTrue(message.contains("custom split normals"))
+        }
+        let approved = try project.convert(acceptLosses:true)
+        XCTAssertEqual(approved.objects.count,2)
+        XCTAssertEqual(approved.meshes.count,1)
+        XCTAssertEqual(approved.meshes.values.first?.faceCount,mesh.faceCount)
+        bytes[try normals.field("domain")] = 1
+        XCTAssertTrue(try BlendProject(source:source,data:bytes).inventory.conversionLosses.isEmpty)
+    }
+
+    func testLinkedObjectIsOmittedButLinkedMeshBlocksConversion() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        doc.objects = [cube.id:cube]
+        doc.objectOrder = [cube.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [cube.id]
+        doc.renderSettings.activeCameraID = nil
+        let source = URL(fileURLWithPath:"Linked.blend")
+        let plan = BlendSavePlan(doc)
+        let writer = BlendWriter(plan:plan)
+        // ID references deliberately lack a readable library descriptor. They
+        // still tell us the object or mesh name, never the object's subtype.
+        let objectID = 9_200_001, meshID = 9_200_002
+        try writer.block("ID","ID",objectID,["name":.str("OBRemote"),"lib":.i(42)])
+        try writer.block("ID","ID",meshID,["name":.str("MEPanel"),"lib":.i(42)])
+        var bytes = try writer.encode()
+        let linked = try BlendProject(source:source,data:bytes)
+        let losses = linked.inventory.conversionLosses
+        XCTAssertTrue(losses.contains { $0.hasPrefix("Linked object “Remote” stays in Blender") })
+        XCTAssertFalse(losses.contains { $0.contains("linked mesh") || $0.contains("has custom split normals") })
+        XCTAssertThrowsError(try linked.convert())
+        let copy = try linked.convert(acceptLosses:true)
+        XCTAssertEqual(copy.objects.values.map(\.name),[cube.name])
+        XCTAssertEqual(copy.meshes.count,1)
+
+        // A local user directly referencing the mesh stub cannot be converted.
+        let archive = linked.archive
+        let block = try archive.target(UInt64(XCTUnwrap(plan.addresses[cube.id])),scope:-1)
+        let offset = try archive.record(block).field("data",size:8)
+        var address = Data()
+        address.blendInt(meshID,8)
+        bytes.replaceSubrange(offset..<(offset+8),with:address)
+        let unavailable = try BlendProject(source:source,data:bytes)
+        let reason = try XCTUnwrap(unavailable.inventory.conversionLosses.first { $0.contains("linked mesh") })
+        XCTAssertTrue(reason.hasPrefix("Object “\(cube.name)” uses linked mesh “Panel”."))
+        XCTAssertTrue(reason.contains("Make the mesh local in Blender first."))
+        for root in [nil,source.deletingLastPathComponent()] {
+            XCTAssertThrowsError(try unavailable.convert(acceptLosses:true,libraryRoot:root)) { error in
+                guard case ExchangeError.invalidInput(let detail, _) = error else { return XCTFail("Expected missing mesh refusal") }
+                XCTAssertEqual(detail,reason)
+            }
+        }
+    }
+
+    func testObjectDeltaBakeReviewFollowsTheActiveRotationMode() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        doc.objects = [cube.id:cube]
+        doc.objectOrder = [cube.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [cube.id]
+        doc.renderSettings.activeCameraID = nil
+        let original = try BlendWriter(plan:.init(doc)).encode(), archive = try BlendArchive(original)
+        let object = try archive.record(XCTUnwrap(archive.blocks.first { $0.code == "OB" }))
+        func project(_ order:Int, _ key:String, _ values:[Double]) throws -> BlendProject {
+            var data = original, mode = Data(), payload = Data()
+            mode.blendInt(order,2)
+            for value in values { try payload.blendFloat(value) }
+            let start = try object.field(key,size:payload.count), rotation = try object.field("rotmode",size:2)
+            data.replaceSubrange(rotation..<(rotation+2),with:mode)
+            data.replaceSubrange(start..<(start+payload.count),with:payload)
+            return try BlendProject(source:URL(fileURLWithPath:"Delta.blend"),data:data)
+        }
+
+        // A 180-degree turn about Z flips +X even though the base is identity.
+        let halfTurn: [Double] = [0,0,0,1]
+        for control in try [project(1,"dquat",halfTurn), project(0,"dquat",[-1,0,0,0]),
+                            project(0,"dquat",[2,0,0,0]), project(0,"drot",[0,0,.pi])] {
+            XCTAssertEqual(control.inventory.conversionLosses,[])
+            XCTAssertEqual(try control.convert().objects.values.first?.transform,cube.transform)
+        }
+        for blocked in try [project(0,"dquat",halfTurn), project(0,"dquat",[1,0.000001,0,0]),
+                            project(1,"drot",[0,0,.pi]), project(6,"drot",[0,0,.pi]),
+                            project(0,"dloc",[0,1,0]), project(1,"dscale",[1,1,2])] {
+            let losses = blocked.inventory.conversionLosses
+            XCTAssertEqual(losses.count,1)
+            let reason = try XCTUnwrap(losses.first)
+            XCTAssertTrue(reason.contains("Object “\(cube.name)”") && reason.contains("Bake delta transforms"))
+            XCTAssertThrowsError(try blocked.convert()) { error in
+                guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("Expected review") }
+                XCTAssertEqual(message,reason)
+            }
+            XCTAssertThrowsError(try blocked.convert(acceptLosses:true)) { error in
+                guard case ExchangeError.invalidInput(let message, _) = error else { return XCTFail("Expected bake refusal") }
+                XCTAssertEqual(message,reason)
+            }
+        }
+    }
+
+    func testLinkedParentBlocksConversionOnlyForAnActualObjectReference() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let plan = BlendSavePlan(doc), source = URL(fileURLWithPath:"Parent.blend")
+        let writer = BlendWriter(plan:plan)
+        let parent = 9_200_001, mesh = 9_200_002, linkedObject = 9_200_003
+        try writer.block("ID","ID",parent,["name":.str("OBRemote"),"lib":.i(42)])
+        try writer.block("ID","ID",mesh,["name":.str("MERemote"),"lib":.i(42)])
+        let remoteID = try writer.schema.record("ID",["name":.str("OBFull"),"lib":.i(42)])
+        try writer.block("OB","Object",linkedObject,["id":.raw(remoteID)])
+        let original = try writer.encode(), archive = try BlendArchive(original)
+        let block = try archive.target(UInt64(XCTUnwrap(plan.addresses[cube.id])),scope:-1)
+        let offset = try archive.record(block).field("parent",size:8)
+        func project(parentAddress:Int) throws -> BlendProject {
+            var data = original, ref = Data()
+            ref.blendInt(parentAddress,8)
+            data.replaceSubrange(offset..<(offset+8),with:ref)
+            return try BlendProject(source:source,data:data)
+        }
+        for address in [0,42,mesh] {
+            let control = try project(parentAddress:address)
+            XCTAssertFalse(control.inventory.conversionLosses.contains { $0.contains("linked parent") })
+            if address == 0 { XCTAssertNoThrow(try control.convert(acceptLosses:true)) }
+            else { XCTAssertThrowsError(try control.convert(acceptLosses:true)) }
+        }
+        for (address,name) in [(parent,"Remote"),(linkedObject,"Full")] {
+            let blocked = try project(parentAddress:address)
+            let reason = try XCTUnwrap(blocked.inventory.conversionLosses.first { $0.contains("linked parent") })
+            XCTAssertTrue(reason.hasPrefix("Object “\(cube.name)” has linked parent “\(name)”."))
+            XCTAssertThrowsError(try blocked.convert())
+            for root in [nil,source.deletingLastPathComponent()] {
+                XCTAssertThrowsError(try blocked.convert(acceptLosses:true,libraryRoot:root)) { error in
+                    guard case ExchangeError.invalidInput(let detail, _) = error else { return XCTFail("Expected parent refusal") }
+                    XCTAssertEqual(detail,reason)
+                }
+            }
+        }
+    }
+
+    func testLinkedObjectReviewCountsEquivalentAndUnnamedLibraryLabels() throws {
+        let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
+        for (index,name) in ["Pine\u{301}.blend", "Piné.blend", "Other.blend"].enumerated() {
+            let library = 9_200_001 + index
+            try writer.block("LI","Library",library,["id":writer.id("LI" + name)])
+            try writer.block("ID","ID",library+10,["name":.str("OBPanel"),"lib":.i(library)])
+        }
+        for index in 0..<3 {
+            try writer.block("ID","ID",9_200_021+index,["name":.str("OBPanel"),"lib":.i(41+index)])
+        }
+        let project = try BlendProject(source:URL(fileURLWithPath:"Labels.blend"),data:writer.encode())
+        let warnings = project.inventory.conversionLosses.filter { $0.contains("“Panel”") }
+        XCTAssertEqual(project.inventory.resources.filter { $0.id == "OBPanel" }.count,6)
+        XCTAssertEqual(warnings.count,3)
+        XCTAssertTrue(warnings.contains { $0.utf8.starts(with:"2 linked object records share the label “Panel” from “Piné.blend”.".utf8) })
+        XCTAssertTrue(warnings.contains { $0.hasPrefix("3 linked object records share the label “Panel”.") })
+        XCTAssertTrue(warnings.contains("Linked object “Panel” from “Other.blend” stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data."))
+        XCTAssertThrowsError(try project.convert())
+    }
+
+    func testLinkedCollectionReviewRequiresAnActiveInstanceAndCollectionID() throws {
+        let writer = BlendWriter(plan:BlendSavePlan(.makeDefault()))
+        try writer.block("ID","ID",9_200_001,["name":.str("GRPanels"),"lib":.i(42)])
+        try writer.block("ID","ID",9_200_002,["name":.str("OBPanel"),"lib":.i(42)])
+        let archive = try BlendArchive(writer.encode())
+        // A missing library descriptor still allows the source name to be shown.
+        XCTAssertEqual(try archive.linkedCollectionLoss(owner:"Stand",flags:256,collection:9_200_001),
+                       "Object “Stand” uses linked collection “Panels”. Instanced geometry and any custom normals stay in Blender.")
+        for flags in [0,16,512] {
+            XCTAssertNil(try archive.linkedCollectionLoss(owner:"Stand",flags:flags,collection:9_200_001))
+        }
+        for address: UInt64 in [0,42,9_200_002] {
+            XCTAssertNil(try archive.linkedCollectionLoss(owner:"Stand",flags:256,collection:address))
+        }
+    }
+
     func testUnsupportedVersionAndArchitecture() throws {
         try rejected(Data("BLENDER-v410".utf8),contains:"Unsupported Blender version")
         try rejected(Data("BLENDER17-01v0600".utf8),contains:"Unsupported Blender version")

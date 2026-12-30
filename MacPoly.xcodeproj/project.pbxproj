@@ -2536,6 +2536,7 @@
 		FC2F550A14A1E62EA517C824 /* pg_surface_pattern_shader.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 329FEE7BC06B2823A682F71F /* pg_surface_pattern_shader.hpp */; };
 		FC394F4F966FE9E1FC041F6B /* StepNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3E680EC641F5F2F727B7FE7 /* StepNotes.swift */; };
 		FC633F93297F0CC739DF08B7 /* MCPRenderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D83F736400409409CC9C52 /* MCPRenderOptions.swift */; };
+		FC81398783563812B45C544F /* SurfacePipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5073E3D79009810494A9EC /* SurfacePipeline.swift */; };
 		FC99EA565A68441CDCF0189C /* BlendRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F27A7F4B08C83E647A4513 /* BlendRotation.swift */; };
 		FC9AB991D7279784A3A9754C /* pg_gas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 09F9D3F2470358ED714C0D5B /* pg_gas.cpp */; };
 		FCB9CE8DAFA5D82C43AABF44 /* ParticleStarters.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0D59BF3598A2BAB3B38C935 /* ParticleStarters.swift */; };
@@ -5580,6 +5581,7 @@
 		E9764A4A9C10AA648C623EF4 /* BeautifulView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeautifulView.swift; sourceTree = "<group>"; };
 		E999D11A79E40FA2C8AA5005 /* OutfitSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutfitSnapshots.swift; sourceTree = "<group>"; };
 		E9E3C83C6E71BA4B959CB9CF /* SelectionSets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionSets.swift; sourceTree = "<group>"; };
+		EA5073E3D79009810494A9EC /* SurfacePipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfacePipeline.swift; sourceTree = "<group>"; };
 		EA655A2FB8D7ECDEAB284071 /* RecoveryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryManager.swift; sourceTree = "<group>"; };
 		EA6D7F783F861FE882BA73A3 /* PolyJobsBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyJobsBootstrap.swift; sourceTree = "<group>"; };
 		EA72F3172CBEE7EB313C9E2B /* UVDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVDrag.swift; sourceTree = "<group>"; };
@@ -8330,6 +8332,7 @@
 				52079749DFDE01367DD05FD3 /* StudioSoftwarePreview.swift */,
 				DA402633B340BA4F2C632B02 /* SurfaceDataMap.swift */,
 				1959285C56A0544FD708D4B8 /* SurfaceMaps.swift */,
+				EA5073E3D79009810494A9EC /* SurfacePipeline.swift */,
 				126803A9659AF6AC75EA7F8A /* TemporalTransport.swift */,
 				49B683CAB399449A7BB3A066 /* TilePNG.swift */,
 				BFD222CA09CD371B7BAD54FC /* TracedFilm.swift */,
@@ -11390,6 +11393,7 @@
 				7BA1CFD3BBCA986D9C3FC110 /* StudioSoftwarePreview.swift in Sources */,
 				C5C4537D0BF129D56B851F86 /* SurfaceDataMap.swift in Sources */,
 				E440409AFF62355D72D139A0 /* SurfaceMaps.swift in Sources */,
+				FC81398783563812B45C544F /* SurfacePipeline.swift in Sources */,
 				0738E5D1BCFFD70A05E6E4D6 /* TemporalTransport.swift in Sources */,
 				822725C9FD86E374CB2C7205 /* TilePNG.swift in Sources */,
 				AEEE3EC3F3A4699D576BEAF0 /* TraceRecovery.swift in Sources */,
@@ -13044,6 +13048,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -13056,6 +13061,9 @@
 				PRODUCT_MODULE_NAME = MacPolyCLI;
 				PRODUCT_NAME = macpoly;
 				SDKROOT = macosx;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = "non-global";
+				STRIP_SWIFT_SYMBOLS = NO;
 			};
 			name = Release;
 		};

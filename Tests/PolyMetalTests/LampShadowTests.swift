@@ -143,11 +143,21 @@ final class LampShadowTests: XCTestCase {
         let gpu = try device()
         let library = try gpu.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: nil)
         let cache = PointColorPipelines(library: library)
-        let plain = try cache.pipelines(stage: false, soft: true, rippled: true, wet: true, mirrors: true)
-        let lit = try cache.pipelines(stage: false, soft: true, rippled: true, wet: true, mirrors: true, softSun: true, lamps: true)
+        let plain = try cache.mirrorPipelines(stage: false, colors: true, soft: true, rippled: true, wet: true)
+        let lit = try cache.mirrorPipelines(stage: false, colors: true, soft: true, rippled: true, wet: true, softSun: true, lamps: true)
         XCTAssertFalse(plain.opaque === lit.opaque)
         let fragment = lit.opaque.label
         XCTAssertNotNil(fragment)
+    }
+
+    func testMissingSpecializationFailsWithoutCachingAnIncompleteVariant() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let source = "#include <metal_stdlib>\nusing namespace metal; kernel void unrelated() {}"
+        let cache = PointColorPipelines(library: try device.makeLibrary(source: source, options: nil))
+        for _ in 0..<2 {
+            XCTAssertThrowsError(try cache.pipelines(stage: false, colors: false, lamps: true))
+            XCTAssertThrowsError(try cache.mirrorPipelines(stage: false, colors: false, lamps: true))
+        }
     }
 
     func testTheSameLayoutAsTheShaders() {

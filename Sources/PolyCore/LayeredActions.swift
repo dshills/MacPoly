@@ -115,6 +115,9 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
     public var sourceStart: Int64
     public var sourceEnd: Int64
     public var repeats: Int
+    /// Original Blender display clock for repeats whose quarter-frame
+    /// boundaries can fall between native ticks. Native strips omit this.
+    public var repeatFrameRate: Int?
     public var reversed: Bool
     public var mix: ActionMix
     public var influence: Double
@@ -146,7 +149,7 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
     }
 
     /// A repeat boundary starts the next cycle. The strip's very last tick retains
-    /// the authored finish key, unless an adjacent strip starts at that exact tick.
+    /// the authored finish key when the layer selects this strip at a join.
     fileprivate func sample(_ tick: Int64, tweak: Bool) -> ActionSample? {
         guard tick >= start, tick <= end, start < end, sourceStart <= sourceEnd,
               (1...4096).contains(repeats), tweak || !muted else { return nil }
@@ -154,9 +157,7 @@ public struct ActionStrip: Sendable, Hashable, Codable, Identifiable {
         let length = Int128(sourceEnd) - Int128(sourceStart)
         guard duration <= Int128(Int64.max), length <= Int128(Int64.max) else { return nil }
         let local = Int128(tick) - Int128(start)
-        let phase = tick == end ? duration : (local * Int128(repeats)) % duration
-        let delta = roundedQuotient(phase * length, duration)
-        let mapped = reversed ? sourceEnd - delta : sourceStart + delta
+        let mapped = sourceTick(at: tick)
         var weight = influence
         if blendIn > 0 { weight *= min(1, Double(local) / Double(blendIn)) }
         if blendOut > 0 { weight *= min(1, Double(duration - local) / Double(blendOut)) }
@@ -183,6 +184,9 @@ public struct ActionLayer: Sendable, Hashable, Codable, Identifiable {
     public var muted: Bool
     public var solo: Bool
     public var strips: [ActionStrip]
+    /// At a shared tick, Blender NLA gives the ending strip priority.
+    /// Omitted in native and legacy layers, which prefer the starting strip.
+    public var preferEndingStrip: Bool?
     public init(id: UUID = UUID(), name: String, muted: Bool = false, solo: Bool = false, strips: [ActionStrip]) {
         self.id = id
         self.name = name
@@ -380,10 +384,13 @@ public extension AnimationClip {
         for layer in action.layers {
             let tweaking = action.tweakStripID != nil
             guard tweaking || (!layer.muted && (!solo || layer.solo)) else { continue }
-            let adjacent = !tweaking && layer.strips.contains { !$0.muted && $0.start == tick }
+            let preferEnd = layer.preferEndingStrip == true
+            let adjacent = !tweaking && layer.strips.contains {
+                !$0.muted && (preferEnd ? $0.end : $0.start) == tick
+            }
             for strip in layer.strips {
                 if tweaking && action.tweakStripID != strip.id { continue }
-                if adjacent && strip.end == tick { continue }
+                if adjacent && (preferEnd ? strip.start : strip.end) == tick { continue }
                 if let sample = strip.sample(tick, tweak: tweaking) { result.append(sample) }
             }
         }
@@ -413,6 +420,7 @@ public extension AnimationClip {
                       [strip.start, strip.end, strip.sourceStart, strip.sourceEnd].allSatisfy({ $0.magnitude <= maxTick }),
                       strip.start < strip.end, strip.sourceStart <= strip.sourceEnd,
                       (1...4096).contains(strip.repeats), (0...1).contains(strip.influence),
+                      strip.repeatFrameRate.map({ (1...120).contains($0) && !TimeClock.ticksPerSecond.isMultiple(of: Int64($0) * 4) }) ?? true,
                       strip.blendIn >= 0, strip.blendOut >= 0,
                       strip.blendIn <= strip.end - strip.start, strip.blendOut <= strip.end - strip.start,
                       strip.influenceKeys.count <= 4096 else {

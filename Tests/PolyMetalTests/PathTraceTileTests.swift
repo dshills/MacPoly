@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Metal
 import simd
@@ -7,7 +8,131 @@ import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
 
+func rampFilmProfile() throws -> FilmColorConfiguration {
+    // A ramp in each LUT axis retains variation and exercises HDR shaping.
+    var values = [Float]()
+    for b in 0...16 {
+        for g in 0...16 {
+            for r in 0...16 { values += [Float(r)/16, Float(g)/16, Float(b)/16] }
+        }
+    }
+    let cube = values.withUnsafeBytes { Data($0) }
+    let digest = SHA256.hash(data:cube).map { String(format:"%02x",$0) }.joined()
+    let profile = try JSONDecoder().decode(FilmColorConfiguration.self, from:JSONSerialization.data(withJSONObject:[
+        "version":1, "workingSpace":"Linear Rec.709", "display":"sRGB", "view":"Ramp", "look":"",
+        "configDigest":digest, "dependencyDigests":["cube":digest], "dimension":17, "exposure":1,
+        "roles":["scene_linear":"Linear Rec.709", "data":"Non-Color"],
+        "cubeDigest":digest, "cube":cube.base64EncodedString()] as [String:Any]))
+    try profile.validate()
+    return profile
+}
+
 final class PathTraceTileTests: XCTestCase {
+    func testShadowQueueMustFitAWholeWavefrontRow() {
+        func capacity(_ width: Int, lights: Int = 16, shaped: Bool = false) -> Int? {
+            MetalPathTracer.WavefrontBuffers.stripCapacity(
+                width: width, paths: 32_768, shadows: 131_072, lights: lights, shaped: shaped)
+        }
+        XCTAssertEqual(capacity(4096), 4096)
+        XCTAssertNil(capacity(4097))
+        XCTAssertNil(capacity(8192))
+        XCTAssertEqual(capacity(8192, lights: 8), 8192)
+        XCTAssertEqual(capacity(8192, lights: 1, shaped: true), 16_384)
+        XCTAssertNil(capacity(32_769, lights: 1))
+    }
+
+    func testPNGReadbackMatchesCompleteTilesAndRestoresAllPlanes() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plan = PathTraceTilePlan(width: 83, height: 59, tileSize: 31, cropX: 5, cropY: 7,
+                                     cropWidth: 71, cropHeight: 45, sampleStart: 3, transparentBackground: true)
+        var scene = DocumentSnapshot.makeDefault()
+        for profile in [nil, try rampFilmProfile()] {
+            scene.filmColor = profile
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 83.0 / 59)
+            for clean in [false, true] {
+                let settings = PathTracerSettings(samplesPerPixel: 3, maxBounces: 2, enableDenoiser: clean, enableAOVExport: false)
+                func write(_ body: (TilePNG) throws -> Void) throws -> Data {
+                    let file = folder.appendingPathComponent(UUID().uuidString)
+                    let png = try TilePNG(url: file, width: plan.cropWidth, height: plan.cropHeight)
+                    try body(png)
+                    try png.finish()
+                    return try Data(contentsOf: file)
+                }
+                let passes = PathTracerSettings(samplesPerPixel: 3, maxBounces: 2, enableDenoiser: clean, enableAOVExport: true)
+                let invalid = try TilePNG(url: folder.appendingPathComponent(UUID().uuidString),
+                                          width: plan.cropWidth, height: plan.cropHeight)
+                XCTAssertThrowsError(try tracer.renderPNGTiles(packet: packet, settings: passes, plan: plan, to: invalid)) {
+                    guard case PolyCoreError.invalidOperation = $0 else { return XCTFail("Expected PNG pass refusal") }
+                }
+                let expected = try write { png in
+                    _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                        try png.append(tile, rgba: tile.displayRGBA8(using: profile))
+                    }
+                }
+                for checkpoint in [nil, folder.appendingPathComponent(UUID().uuidString)] {
+                    let actual = try write { png in
+                        let result = try tracer.renderPNGTiles(packet: packet, settings: settings, plan: plan, to: png,
+                                                               checkpointDirectory: checkpoint)
+                        XCTAssertEqual(result.completedTiles, 6)
+                        XCTAssertEqual(result.resumedTiles, 0)
+                    }
+                    XCTAssertTrue(actual == expected)
+                    if let checkpoint {
+                        let result = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                            checkpointDirectory: checkpoint) { tile in
+                            let n = tile.width * tile.height
+                            XCTAssertEqual([tile.beauty.count, tile.albedo.count, tile.normal.count, tile.depth.count,
+                                            tile.rgba8.count], [n, n, n, n, n * 4])
+                        }
+                        XCTAssertEqual(result.resumedTiles, 6)
+                    }
+                }
+            }
+        }
+    }
+
+    func testDisplayMatchesFullGuidesAcrossAdaptiveThreshold() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        // A batched tile and one split into rows. Adaptation uses the
+        // local sample index even when the sampling sequence starts later.
+        for side in [87, 256] {
+            let plan = PathTraceTilePlan(width: side, height: side, sampleStart: 37,
+                                         transparentBackground: true, calibrated: side == 256)
+            for count in [15, 16, 17] {
+                let settings = PathTracerSettings(samplesPerPixel: count, maxBounces: 2,
+                                                  enableDenoiser: false, enableAOVExport: false)
+                func capture(full: Bool) throws -> Data {
+                    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: file) }
+                    let png = try TilePNG(url: file, width: side, height: side)
+                    let metrics: PathTraceTileMetrics
+                    if full {
+                        metrics = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                            try png.append(tile, rgba: tile.rgba8)
+                        }
+                    } else {
+                        metrics = try tracer.renderPNGTiles(packet: packet, settings: settings, plan: plan, to: png)
+                    }
+                    XCTAssertEqual(metrics.completedTiles, 1)
+                    XCTAssertEqual(metrics.retriedTiles, 0)
+                    try png.finish()
+                    return try Data(contentsOf: file)
+                }
+                XCTAssertEqual(try capture(full: false), try capture(full: true), "\(side) px, \(count) samples")
+            }
+        }
+    }
+
     func testParallelPassOrderAndEmptyInput() {
         let empty: [Data] = ParallelWork.map(count: 0) { _ in
             XCTFail("An empty map must not invoke the encoder.")
@@ -226,6 +351,48 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertEqual(hit.w, 0)
     }
 
+    func testPrimaryCameraDirectionAtWheelSilhouette() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires Metal ray tracing.")
+        }
+        let source = PathTracerShaderSources.pathTracerMSL
+        XCTAssertEqual(source.components(separatedBy: "ptCameraDirection(pFar - pNear)").count - 1, 3)
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        let library = try device.makeLibrary(source: source + """
+
+        kernel void checkCameraDirection(device float3* rays [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+            rays[i] = ptCameraDirection(rays[i]);
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "checkCameraDirection")))
+        // Supply the captured vector at runtime to avoid constant folding.
+        let rays: [SIMD3<Float>] = [[-622.5999145507812, -211.71287536621094, -758.5481567382812],
+                                    .zero, [0, 1e-8, 0], [0, 3, 4]]
+        let buffer = try XCTUnwrap(device.makeBuffer(bytes: rays, length: rays.count * MemoryLayout<SIMD3<Float>>.stride,
+                                                      options: .storageModeShared))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let command = try XCTUnwrap(queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.dispatchThreads(.init(width: rays.count, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let result = buffer.contents().bindMemory(to: SIMD3<Float>.self, capacity: rays.count)
+        let v = SIMD3<Double>(rays[0])
+        let normSquared = v.x * v.x + v.y * v.y + v.z * v.z
+        let inverse = Float(1 / sqrt(Double(Float(normSquared))))
+        XCTAssertEqual(result[0], rays[0] * inverse)
+        XCTAssertEqual(result[1], [0, 0, -1])
+        XCTAssertEqual(result[2], [0, 0, -1])
+        XCTAssertEqual(result[3].y, 0.6, accuracy: 1e-7)
+        XCTAssertEqual(result[3].z, 0.8, accuracy: 1e-7)
+    }
+
     func testHairDirectionAndLightResponse() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires hardware Metal ray tracing.")
@@ -419,6 +586,43 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testMaterialChangesInvalidateTilesEvenWithSharedSourceIdentity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.materials.keys.first)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, sourceIdentity: scene.semanticHash())
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        func probe(_ edit: (inout MaterialResource) -> Void, _ marker: Float, _ reused: Int) throws {
+            var changed = scene
+            var material = try XCTUnwrap(scene.materials[id])
+            edit(&material)
+            changed.materials[id] = material
+            let packet = SceneEvaluator().evaluate(snapshot: changed, frame: 0, quality: .full, aspectRatio: 1)
+            let tile = checkpointTile(plan, color: [marker, 0, 0, 1])
+            var calls = 0
+            let metrics = try plan.render(packet: packet, settings: settings, engine: "material-test",
+                checkpointDirectory: folder, consume: { XCTAssertTrue($0.beauty == tile.beauty) },
+                trace: { _ in calls += 1; return tile })
+            XCTAssertEqual(metrics.resumedTiles, reused)
+            XCTAssertEqual(calls, 1 - reused)
+        }
+        try probe({ _ in }, 1, 0)
+        try probe({ $0.transmissionFactor = 1 }, 2, 0)
+        try probe({ $0.transmissionFactor = 1 }, 2, 1)
+        try probe({ $0.clearcoatFactor = 1 }, 3, 0)
+        try probe({ $0.clearcoatRoughness = 0.8 }, 4, 0)
+        try probe({ $0.sheenColor = [0.1, 0.2, 0.3] }, 5, 0)
+        try probe({ $0.sheenRoughness = 0.7 }, 6, 0)
+        try probe({ $0.ior = 1.333 }, 7, 0)
+        try probe({ $0.dispersion = 0.5 }, 8, 0)
+        try probe({ $0.iridescenceFactor = 0.25 }, 9, 0)
+        try probe({ $0.iridescenceThicknessNM = 510 }, 10, 0)
+        try probe({ $0.surfacePattern = .checker }, 11, 0)
+        try probe({ $0.patternScale = 5 }, 12, 0)
+        try probe({ $0.subsurfaceFactor = 0.4 }, 13, 0)
+        try probe({ _ in }, 1, 1)
+    }
 
     func testCPULightingCheckpointRevisions() throws {
         let cpu = CPUPathTracer()
@@ -465,24 +669,31 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        // Stationary CPU traces without an HDRI keep their existing keys.
-        let (old, new) = cpu ? ("v5", "v6") : ("v4", "v5")
-        let (oldLit, newLit) = cpu && !temporal ? ("v9", "v10") : ("v10", "v11")
+        // Seed stale Metal tiles from before the coincident shadow and embedded panel corrections.
+        let (old, new) = cpu ? ("v5", "v6") : ("v19", "v20")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v27", "v28")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [
             (false, false, false, old, new),
-            (true, false, false, (temporal ? old : oldLit) + "-surfaces", (temporal ? new : newLit) + "-surfaces"),
+            (true, false, false, oldLit + "-surfaces", newLit + "-surfaces"),
             (true, true, false, oldLit, newLit),
             (true, false, true, oldLit, newLit)
         ]
+        if cpu && temporal {
+            cases.append((true, true, false, newLit, newLit + "-window-v1"))
+        }
         if cpu && !temporal {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
         if !cpu {
             cases.append((false, false, false, new + "-fiber-v3", new + "-fiber-v4"))
+            cases.append((false, false, false, temporal ? new : new + "-film-v1", new + "-film-v3"))
+            cases.append((false, false, false, new + "-film-v2", new + "-film-v3"))
+            cases.append((false, false, false, "v11-tail-v1", new))
+            cases.append((false, false, false, new, new + "-fiber-v4"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
-            let realistic = (temporal ? new : newLit) + "-surfaces"
+            let realistic = newLit + "-surfaces"
             cases.append((false, false, false, new, new + "-panel-v1"))
             cases.append((true, false, false, realistic, realistic + "-panel-v1"))
             cases.append((true, false, false, realistic, realistic + "-sheen-v1"))
@@ -490,6 +701,13 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, true, newLit, newLit + "-sheen-v1"))
         }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
+            var settings = settings
+            if current.hasSuffix("-film-v3") {
+                settings.enableDenoiser = true
+                settings.enableAOVExport = false
+                settings.samplesPerPixel = temporal ? 3 : 2
+            }
+            if previous.hasSuffix("-tail-v1") { settings.samplesPerPixel = temporal ? 33 : 17 }
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
                 let bytes = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: Array(repeating: 1, count: 16 * 8 * 4))
@@ -516,7 +734,7 @@ final class PathTraceTileTests: XCTestCase {
             }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
-            scene.environment.fullSkyLight = false
+            scene.environment.fullSkyLight = current.hasSuffix("-window-v1")
             let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
             let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16, calibrated: planUnits, sourceIdentity: scene.semanticHash())
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -526,7 +744,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-fiber-v2", "-fiber-v3", "-fiber-v4", "-height-fog-v1", "-sheen-v1", "-panel-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-fiber-v2", "-fiber-v3", "-fiber-v4", "-height-fog-v1", "-sheen-v1", "-panel-v1", "-tail-v1", "-film-v1", "-film-v2", "-film-v3"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 
@@ -547,6 +765,174 @@ final class PathTraceTileTests: XCTestCase {
             XCTAssertEqual(repeatRun.resumedTiles, 1, engine(current))
             XCTAssertEqual(try probe(current), 1, engine(current))
         }
+    }
+
+    private func matchedCameras(z: Double, _ cameraA: CameraData, _ cameraB: CameraData) throws
+        -> (RenderPacket, RenderPacket, String) {
+        var scene = DocumentSnapshot.makeDefault()
+        let a = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        let b = ObjectID()
+        for (id, data) in [(a, cameraA), (b, cameraB)] {
+            scene.objects[id] = SceneObject(id: id, name: id == a ? "A" : "B", collectionID: scene.rootCollectionID,
+                childOrder: id == a ? 1 : 3, transform: Transform(translation: [0, 0, z]), kind: .camera(data))
+        }
+        scene.objectOrder.append(b)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(b)
+        let evaluator = SceneEvaluator()
+        func packet(_ camera: ObjectID) -> RenderPacket {
+            evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraObjectID: camera, aspectRatio: 1)
+        }
+        let first = packet(a), second = packet(b)
+        XCTAssertEqual(first.activeCamera.viewMatrix, second.activeCamera.viewMatrix)
+        XCTAssertEqual(first.activeCamera.projMatrix, second.activeCamera.projMatrix)
+        return (first, second, scene.semanticHash())
+    }
+
+    func testCPUCheckpointDistinguishesPhysicalLensesWithEqualFraming() throws {
+        func lens(_ mm: Double) -> CameraData {
+            CameraData(projection: .perspective(focalLengthMM: mm),
+                       optics: CameraOptics(sensorWidthMM: mm, focus: CameraFocus(distance: 1, fStop: 1)))
+        }
+        let (first, second, source) = try matchedCameras(z: 4, lens(36), lens(72))
+        let plan = PathTraceTilePlan(width: 32, height: 32, tileSize: 16, sourceIdentity: source)
+        var settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cpu = CPUPathTracer()
+        func render(_ shot: RenderPacket, cached: Bool, resumed: Int) throws -> [[SIMD4<Float>]] {
+            var tiles = [[SIMD4<Float>]]()
+            let metrics = try cpu.renderTiles(packet: shot, settings: settings, plan: plan,
+                checkpointDirectory: cached ? folder : nil) { tiles.append($0.beauty) }
+            XCTAssertEqual(metrics.resumedTiles, resumed)
+            XCTAssertEqual(tiles.count, 4)
+            return tiles
+        }
+
+        // The cube is behind the plane of focus. Both lenses have the
+        // same field of view, but B's entrance pupil is twice as wide.
+        let freshA = try render(first, cached: false, resumed: 0)
+        let freshB = try render(second, cached: false, resumed: 0)
+        XCTAssertFalse(freshA.first == freshB.first, "The first tile must distinguish the two lenses")
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        XCTAssertThrowsError(try cpu.renderTiles(packet: first, settings: settings, plan: plan,
+            checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+            progress: { if $0.completedTiles == 1 { stop.withLock { $0 = true } } },
+            consume: { _ in })) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertTrue(try render(second, cached: true, resumed: 0) == freshB)
+        XCTAssertTrue(try render(first, cached: true, resumed: 1) == freshA)
+        XCTAssertTrue(try render(second, cached: true, resumed: 4) == freshB)
+
+        // Turning off the lens makes these two pinhole projections interchangeable.
+        settings.overridesCameraFStop = true
+        settings.apertureFStop = 0
+        let sharp = try render(first, cached: true, resumed: 0)
+        XCTAssertTrue(try render(second, cached: false, resumed: 0) == sharp)
+        XCTAssertTrue(try render(second, cached: true, resumed: 4) == sharp)
+    }
+
+    func testCPUCheckpointDistinguishesClippedRaysWithEqualProjections() throws {
+        // The projection clamps both far planes to 1.0001. The cube's front
+        // face is 1.00005 m away, inside the ray interval for B alone.
+        func lens(_ far: Double) -> CameraData {
+            CameraData(projection: .perspective(focalLengthMM: 50), nearClip: 1, farClip: far)
+        }
+        let (first, second, source) = try matchedCameras(z: 2.00005, lens(1.00002), lens(1.00008))
+        let plan = PathTraceTilePlan(width: 256, height: 256, cropX: 128, cropY: 128, cropWidth: 1, cropHeight: 1,
+                                     transparentBackground: true, sourceIdentity: source)
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cpu = CPUPathTracer()
+        func alpha(_ shot: RenderPacket, cached: Bool, resumed: Int) throws -> Float {
+            var pixel: SIMD4<Float>?
+            let metrics = try cpu.renderTiles(packet: shot, settings: settings, plan: plan,
+                checkpointDirectory: cached ? folder : nil) { pixel = $0.beauty.first }
+            XCTAssertEqual(metrics.resumedTiles, resumed)
+            return try XCTUnwrap(pixel).w
+        }
+        XCTAssertEqual(try alpha(first, cached: true, resumed: 0), 0)
+        XCTAssertEqual(try alpha(second, cached: false, resumed: 0), 1)
+        XCTAssertEqual(try alpha(second, cached: true, resumed: 0), 1)
+        XCTAssertEqual(try alpha(second, cached: true, resumed: 1), 1)
+        XCTAssertEqual(try alpha(first, cached: true, resumed: 1), 0)
+    }
+
+    func testCheckpointRestoresAllPassBytesAndRejectsShortPayload() throws {
+        let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault(), frame: 0, quality: .full)
+        let plan = PathTraceTilePlan(width: 17, height: 13, tileSize: 32)
+        let settings = PathTracerSettings(samplesPerPixel: 1024, enableAOVExport: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let n = plan.width * plan.height
+        func plane(_ id: Int) -> [SIMD4<Float>] {
+            (0..<n).map { SIMD4(Float(id), Float($0), -Float($0), 1) }
+        }
+        let passes = Dictionary(uniqueKeysWithValues: (1...12).map { ("pass\($0)", plane($0)) })
+        var expected = PathTraceTile(x: 0, y: 0, width: plan.width, height: plan.height,
+            beauty: plane(13), albedo: plane(14), normal: plane(15), depth: (0..<n).map(Float.init),
+            rgba8: (0..<(4*n)).map { UInt8(truncatingIfNeeded: $0) }, passes: passes)
+        expected.filteredDisplay = plane(16)
+        func restore() throws -> Int {
+            let result = try plan.render(packet: packet, settings: settings, engine: "test",
+                checkpointDirectory: folder, consume: { tile in
+                    XCTAssertEqual(tile.beauty, expected.beauty)
+                    XCTAssertEqual(tile.albedo, expected.albedo)
+                    XCTAssertEqual(tile.normal, expected.normal)
+                    XCTAssertEqual(tile.depth, expected.depth)
+                    XCTAssertEqual(tile.rgba8, expected.rgba8)
+                    XCTAssertEqual(tile.filteredDisplay, expected.filteredDisplay)
+                    XCTAssertEqual(tile.passes, expected.passes)
+                }, trace: { _ in expected })
+            return result.resumedTiles
+        }
+        XCTAssertEqual(try restore(), 0)
+        XCTAssertEqual(try restore(), 1)
+        // The digest matches, but the final pass is short by one byte.
+        let fm = FileManager.default
+        let cache = try XCTUnwrap(fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        let file = cache.appendingPathComponent("0-0.mptile")
+        var payload = try Data(contentsOf: file)
+        payload.removeLast(33)
+        payload.append(contentsOf: SHA256.hash(data: payload))
+        try payload.write(to: file, options: .atomic)
+        XCTAssertEqual(try restore(), 0)
+        XCTAssertEqual(try restore(), 1)
+    }
+
+    func testCancellationAtLastTilePreservesCheckpoint() throws {
+        let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault(), frame: 0, quality: .full)
+        let plan = PathTraceTilePlan(width: 16, height: 16, tileSize: 16)
+        let settings = PathTracerSettings(samplesPerPixel: 2)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let color = SIMD4<Float>(1, 0, 0, 1)
+        var traces = 0
+        func generate(_ work: PathTraceTileWork) -> PathTraceTile {
+            traces += 1
+            return checkpointTile(plan, color: color)
+        }
+
+        // Cancel in the sink on the cold render, then in progress on a warm restart.
+        for inSink in [true, false] {
+            let stop = OSAllocatedUnfairLock(initialState: false)
+            var consumed = 0, reported = 0
+            XCTAssertThrowsError(try plan.render(packet: packet, settings: settings, engine: "test",
+                checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+                progress: { _ in
+                    reported += 1
+                    if !inSink { stop.withLock { $0 = true } }
+                }, consume: { tile in
+                    consumed += 1
+                    XCTAssertEqual(tile.beauty.first, color)
+                    if inSink { stop.withLock { $0 = true } }
+                }, trace: generate)) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(consumed, 1)
+            XCTAssertEqual(reported, inSink ? 0 : 1)
+        }
+        let resumed = try plan.render(packet: packet, settings: settings, engine: "test",
+            checkpointDirectory: folder, consume: { XCTAssertEqual($0.beauty.first, color) }, trace: generate)
+        XCTAssertEqual(resumed.resumedTiles, 1)
+        XCTAssertEqual(traces, 1)
     }
 
     func testRestartVerifiesPayloadAndIdentity() throws {
@@ -652,6 +1038,8 @@ final class PathTraceTileTests: XCTestCase {
             XCTAssertEqual(seen, 145 * 111)
             XCTAssertEqual(restart.resumedTiles, 2)
             XCTAssertEqual(restart.completedTiles, 6)
+            if denoise { XCTAssertGreaterThan(restart.denoiseMilliseconds, 0) }
+            else { XCTAssertEqual(restart.denoiseMilliseconds, 0) }
             XCTAssertEqual(restart.blasBuilds, 0)
             XCTAssertLessThanOrEqual(restart.peakTileBytes, plan.memoryLimitBytes)
         }

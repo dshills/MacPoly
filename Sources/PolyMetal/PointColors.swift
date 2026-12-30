@@ -45,57 +45,87 @@ enum PointColors {
 typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
                               cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
+/// Screen reflections only shade solid and alpha-tested surfaces.
+typealias SolidSurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
+                                      cutout: any MTLRenderPipelineState)
+
 /// The surface shaders compiled with point colors, the anime look, copies that differ, light under water, wet ground, or several of these, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, soft, varied, rippled, wet, mirrors, softSun, lamps: Bool }
+    private typealias Kind = SurfacePipeline.Variant
+    private let archive: (any MTLBinaryArchive)?
     private var made: [Kind: SurfacePipelines] = [:]
+    private var reflected: [Kind: SolidSurfacePipelines] = [:]
 
-    init(library: any MTLLibrary) { self.library = library }
+    init(library: any MTLLibrary, archive: (any MTLBinaryArchive)? = nil) {
+        self.library = library
+        self.archive = archive
+    }
 
-    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, drawn: drawn, soft: soft, varied: varied, rippled: rippled, wet: wet, mirrors: mirrors, softSun: softSun, lamps: lamps)
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn, soft: soft, varied: varied, rippled: rippled, wet: wet, softSun: softSun, lamps: lamps)
         if let ready = made[kind] { return ready }
-        func pipeline(cutout: Bool, blended: Bool = false, plain: Bool = false) throws -> PendingPipeline {
-            let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, soft = soft, varied = varied, rippled = rippled, plain = plain, wet = wet, mirrors = mirrors, softSun = softSun, lamps = lamps
-            constants.setConstantValue(&cutout, type: .bool, index: 0)
-            constants.setConstantValue(&stage, type: .bool, index: 1)
-            constants.setConstantValue(&colors, type: .bool, index: 2)
-            constants.setConstantValue(&plain, type: .bool, index: 4)
-            constants.setConstantValue(&mirrors, type: .bool, index: 5)
-            constants.setConstantValue(&drawn, type: .bool, index: 8)
-            constants.setConstantValue(&varied, type: .bool, index: 11)
-            constants.setConstantValue(&soft, type: .bool, index: 14)
-            constants.setConstantValue(&lamps, type: .bool, index: 15)
-            constants.setConstantValue(&softSun, type: .bool, index: 16)
-            constants.setConstantValue(&rippled, type: .bool, index: 12)
-            constants.setConstantValue(&wet, type: .bool, index: 13)
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.label = drawn ? "MacPoly.PBR.Anime" : varied && !colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
-            descriptor.vertexFunction = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants)
-            descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
-            descriptor.depthAttachmentPixelFormat = .depth32Float
-            let target = descriptor.colorAttachments[0]!
-            target.pixelFormat = .rgba16Float
-            if blended {
-                target.isBlendingEnabled = true
-                target.sourceRGBBlendFactor = .one
-                target.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                target.sourceAlphaBlendFactor = .one
-                target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            }
-            return PendingPipeline(library.device, descriptor)
-        }
-        let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
-        // Everything in a scene with water or soft edges or wet ground takes this path, so plain materials keep their faster shader there.
-        let simple = (soft || rippled || wet || softSun || lamps) && !colors ? try pipeline(cutout: false, plain: true) : nil
-        let opaque = try started.0.value()
-        let ready: SurfacePipelines = (opaque, try simple?.value() ?? opaque, try started.1.value(), try started.2.value())
+        let pending = try start(kind, mirrors: false)
+        // X-ray uses the very same functions as cutout. Only its attachment blends.
+        let blended = pipeline(pending.mask, blended: true)
+        let solid = try pending.value()
+        let ready: SurfacePipelines = (solid.opaque, solid.plain, solid.cutout, try blended.value())
         made[kind] = ready
         return ready
+    }
+
+    func mirrorPipelines(stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false,
+                         wet: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SolidSurfacePipelines {
+        lock.lock()
+        defer { lock.unlock() }
+        let kind = Kind(stage: stage, colors: colors, drawn: false, soft: soft, varied: varied, rippled: rippled,
+                        wet: wet, softSun: softSun, lamps: lamps)
+        if let ready = reflected[kind] { return ready }
+        let ready = try start(kind, mirrors: true).value()
+        reflected[kind] = ready
+        return ready
+    }
+
+    private typealias Functions = (label: String, vertex: any MTLFunction, fragment: any MTLFunction)
+    private struct Pending {
+        let opaque: PendingPipeline
+        let plain: PendingPipeline?
+        let cutout: PendingPipeline
+        let mask: Functions
+
+        func value() throws -> SolidSurfacePipelines {
+            let ready = try opaque.value()
+            return (ready, try plain?.value() ?? ready, try cutout.value())
+        }
+    }
+
+    private func start(_ kind: Kind, mirrors: Bool) throws -> Pending {
+        func functions(cutout: Bool, plain: Bool = false) -> () throws -> Functions {
+            let constants = kind.constants(cutout: cutout, plain: plain, mirrors: mirrors)
+            let label = kind.drawn && !plain ? "MacPoly.PBR.Anime"
+                : kind.varied && !kind.colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
+            let vertex = PendingFunction(library, "mesh_vertex_instanced", constants)
+            let fragment = PendingFunction(library, "pbr_fragment_instanced", constants)
+            return { (label, try vertex.value(), try fragment.value()) }
+        }
+        let base = functions(cutout: false)
+        let masked = functions(cutout: true)
+        let fast = kind.hasPlain ? functions(cutout: false, plain: true) : nil
+
+        let opaque = try pipeline(base())
+        let mask = try masked()
+        let cutout = pipeline(mask)
+        let plain = try fast.map { try pipeline($0()) }
+        return Pending(opaque: opaque, plain: plain, cutout: cutout, mask: mask)
+    }
+
+    private func pipeline(_ functions: Functions, blended: Bool = false) -> PendingPipeline {
+        let descriptor = SurfacePipeline.descriptor(vertex: functions.vertex, fragment: functions.fragment,
+                                                    blended: blended, archive: archive)
+        descriptor.label = functions.label
+        return PendingPipeline(library.device, descriptor)
     }
 }

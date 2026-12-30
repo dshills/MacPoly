@@ -158,6 +158,109 @@ final class GeometryCurveNodeTests: XCTestCase {
         XCTAssertEqual(try path.resampled(count:nil,length:1,mode:"blenderLength").splines[0].points.count,11)
     }
 
+    func testPolySamplesUseBisectorsAndNormalizedLinearTangents() throws {
+        let path = try GeometryCurveSet([CurveSource(points: [
+            CurvePoint([0, 0, 0]), CurvePoint([1, 0, 0], tilt: 0.4), CurvePoint([1, 3, 0])
+        ])])
+        var budget = 100
+        let corners = try path.points(count: nil, length: 1, mode: "evaluated", upright: false,
+                                      namespace: 5, budget: &budget)
+        let bisector = simd_normalize(SIMD3<Double>(1, 1, 0))
+        XCTAssertEqual(corners.count, 3)
+        let middle = try XCTUnwrap(corners[1].curve)
+        XCTAssertEqual(simd_distance(middle.tangent, bisector), 0, accuracy: 1e-9)
+        XCTAssertEqual(simd_dot(corners[1].normal, middle.tangent), 0, accuracy: 1e-9)
+        XCTAssertEqual(simd_length(corners[1].normal), 1, accuracy: 1e-9)
+
+        let byLength = try path.points(count: nil, length: 1, mode: "blenderLength", upright: true,
+                                       namespace: 5, budget: &budget)
+        let expected = simd_normalize(2 * bisector + SIMD3<Double>(0, 1, 0))
+        XCTAssertEqual(byLength.count, 5)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(byLength[2].curve).tangent, expected), 0, accuracy: 1e-7)
+        XCTAssertEqual(byLength[2].normal, [0, 1, 0])
+    }
+
+    func testPolyHairpinPreservesPlanarFrameAtOppositeTangents() throws {
+        // At the middle of the short edge, weighted tangents interpolate to +X
+        // but the two angle bisectors interpolate to -X in either plane.
+        for xy in [true, false] {
+            let bend = xy ? SIMD3<Double>(0, 3, 0) : SIMD3<Double>(0, 0, 3)
+            let left = SIMD3<Double>(4, 0, 0) + bend
+            let right = SIMD3<Double>(4, 0, 0) - bend
+            let a = SIMD3<Double>(1, 0, 0), b = -a
+            // Eight segments keep corner parameters exactly representable.
+            // Rounding in a three-segment version can mask the midpoint flip.
+            let vertices = [a - 3 * left, a - 2 * left, a - left, a, b,
+                            b + right, b + 2 * right, b + 3 * right, b + 4 * right]
+            for tilt in [0.0, 0.4] {
+                let path = try GeometryCurveSet([CurveSource(points: vertices.map { CurvePoint($0, tilt: tilt) })])
+                var budget = 297
+                let points = try path.points(count: nil, length: 0.125, mode: "blenderLength",
+                                             upright: false, namespace: 3, budget: &budget)
+                XCTAssertEqual(points.count, 297)
+                XCTAssertEqual(budget, 0)
+                for (index, point) in points.enumerated() {
+                    let tangent = try XCTUnwrap(point.curve).tangent
+                    let untilted = xy ? SIMD3(-tangent.y, tangent.x, 0) : SIMD3(0, 1, 0)
+                    let expected = simd_quatd(angle: tilt, axis: tangent).act(untilted)
+                    XCTAssertEqual(simd_distance(point.normal, expected), 0, accuracy: 1e-8, "XY=\(xy) at \(index)")
+                    if index == 128 {
+                        XCTAssertEqual(simd_distance(tangent, [-1, 0, 0]), 0, accuracy: 1e-8)
+                    }
+                }
+            }
+        }
+    }
+
+    func testPolyDirectionsAreUnitAndScaleIndependent() throws {
+        func directions(_ scale: Double, _ mode: String) throws -> [SIMD3<Double>] {
+            let path = try GeometryCurveSet([CurveSource(points: [
+                CurvePoint(.zero), CurvePoint([scale, 0, 0]), CurvePoint([scale, 3 * scale, 0])
+            ])])
+            var budget = 5
+            let points = try path.points(count: nil, length: scale, mode: mode, upright: false,
+                                         namespace: 4, budget: &budget)
+            return try points.map { point in
+                let tangent = try XCTUnwrap(point.curve).tangent
+                XCTAssertEqual(simd_length(tangent), 1, accuracy: 1e-9)
+                return tangent
+            }
+        }
+        for mode in ["evaluated", "blenderLength"] {
+            let reference = try directions(1, mode)
+            for scale in [0.125, 100.0] {
+                let scaled = try directions(scale, mode)
+                XCTAssertEqual(reference.count, scaled.count)
+                for (a, b) in zip(reference, scaled) {
+                    XCTAssertEqual(simd_distance(a, b), 0, accuracy: 1e-9)
+                }
+            }
+            let collapsed = try GeometryCurveSet([CurveSource(points: [
+                CurvePoint(.zero), CurvePoint([1, 0, 0]), CurvePoint([1, 0, 0])
+            ])])
+            var budget = 5
+            XCTAssertThrowsError(try collapsed.points(count: nil, length: 1, mode: mode, upright: false,
+                                                       namespace: 4, budget: &budget))
+            XCTAssertEqual(budget, 5)
+        }
+    }
+
+    func testPolySamplesBisectAcrossClosingEdgeOnlyForLoops() throws {
+        let vertices = [CurvePoint([0, 0, 0]), CurvePoint([3, 0, 0]),
+                        CurvePoint([3, 2, 0]), CurvePoint([0, 2, 0])]
+        for cyclic in [true, false] {
+            let path = try GeometryCurveSet([CurveSource(points: vertices, cyclic: cyclic)])
+            var budget = 4
+            let points = try path.points(count: nil, length: 1, mode: "evaluated", upright: false,
+                                         namespace: 5, budget: &budget)
+            XCTAssertEqual(points.count, 4)
+            let first = simd_normalize(SIMD3<Double>(1, cyclic ? -1 : 0, 0))
+            let last = simd_normalize(SIMD3<Double>(-1, cyclic ? -1 : 0, 0))
+            XCTAssertEqual(simd_distance(try XCTUnwrap(points[0].curve).tangent, first), 0, accuracy: 1e-9)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(points[3].curve).tangent, last), 0, accuracy: 1e-9)
+        }
+    }
+
     func testThicknessFollowsAFieldAlongTheCurve() throws {
         let taper = GeometryNodeKind.setCurveRadius.fieldStarters[0].program
         let cone = try run([("Line", .curveLine, line, nil), ("Even", .resampleCurve, ["count": .int(5)], nil), ("Thick", .setCurveRadius, [:], taper),

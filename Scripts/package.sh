@@ -197,6 +197,10 @@ for bin_rel in "Contents/MacOS/MacPoly" "Contents/Helpers/macpoly" "Contents/Hel
     echo "  [OK] $bin_rel archs=$archs"
 done
 
+# Use the verified staged shader for offline compilation before sealing Resources.
+python3 Scripts/compile_shaders.py "$STAGED_APP/Contents/Resources" \
+    "$STAGED_APP/Contents/MacOS/MacPoly" "$STAGED_APP/Contents/Helpers/macpoly"
+
 echo "=== Code Signing Inside-Out ==="
 sign_binary() {
     local target="$1"

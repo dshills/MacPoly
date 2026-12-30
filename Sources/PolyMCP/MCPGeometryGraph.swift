@@ -219,7 +219,12 @@ extension MCPToolRegistry {
                 }
                 // A setting offered on the object is stored there, and the node's own copy is not read.
                 let target = GeometryGraphInput.Target(graph.nodes[i].id, key: key), input = graph.inputs.first { $0.targets.contains(target) }
-                let known = input.map(graph.value(of:)) ?? graph.nodes[i].parameters[key] ?? setting.value
+                // Only an unbound Cube can switch between uniform and separate dimensions.
+                let known: NodeValue
+                if let input { known = graph.value(of: input) }
+                else if graph.nodes[i].kind == .primitiveCube && key == "size" {
+                    known = raw.arrayValue == nil ? setting.value : .vec3(.zero)
+                } else { known = graph.nodes[i].parameters[key] ?? setting.value }
                 let made = try nodeValue(raw, like: known, reference: setting.reference, name: setting.label, in: snapshot)
                 if let input { try checkGraphRange(made, of: input, in: graph) }
                 graph = graph.setting(made, for: target)
@@ -372,11 +377,12 @@ extension MCPToolRegistry {
         let words = search.lowercased().split(separator: " ")
         func fits(_ text: String) -> Bool { let text = text.lowercased(); return words.allSatisfy { text.contains($0) } }
         func sockets(_ items: [String: NodeSocketType]) -> JSONValue { .object(items.mapValues { JSONValue.string($0.rawValue) }) }
-        func describe(_ setting: GeometryNodeParameter) -> JSONValue {
+        func describe(_ setting: GeometryNodeParameter, kind: GeometryNodeKind) -> JSONValue {
             var item: [String: JSONValue] = ["key": .string(setting.key), "label": .string(setting.label), "default": setting.value.fieldJSON]
             if let range = setting.range { item["range"] = .array([.double(range.lowerBound), .double(range.upperBound)]) }
             if !setting.choices.isEmpty { item["choices"] = .array(setting.choices.map { JSONValue.string($0.value) }) }
             if let reference = setting.reference { item["takes"] = .string(reference.rawValue) }
+            if kind == .primitiveCube, setting.key == "size" { item["help"] = .string(setting.help) }
             return .object(item)
         }
         var nodes: [JSONValue] = [], operations: [JSONValue] = []
@@ -388,7 +394,7 @@ extension MCPToolRegistry {
             item["inputs"] = sockets(kind.inputSockets)
             item["outputs"] = sockets(kind.outputSockets)
             item["fields"] = .object(kind.fieldOutputs.mapValues { JSONValue.string($0.rawValue) })
-            item["settings"] = .array(kind.parameterList.map(describe))
+            item["settings"] = .array(kind.parameterList.map { describe($0, kind: kind) })
             // Keep the overview small. Targeted searches can copy the editor's
             // complete program directly into geo_nodes_edit_fields.
             if [.realizeInstances, .instanceOnPoints, .translateInstances, .scaleInstances, .rotateInstances].contains(kind), !words.isEmpty {

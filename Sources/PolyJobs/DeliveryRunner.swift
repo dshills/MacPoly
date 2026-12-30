@@ -42,11 +42,18 @@ private struct DeliveryReceipt: Codable {
 /// the image/movie. An interrupted output with no matching receipt is expendable.
 /// No worker edits a published generation, even on a failed integrity check.
 public enum DeliveryRunner {
-    static func rendererIdentity(_ plan: DeliveryPlan, backend: any FrameRenderBackend, glow: String) -> String {
+    static func rendererIdentity(_ plan: DeliveryPlan, backend: any FrameRenderBackend, glow: String,
+                                 graph: CompositeGraph? = nil) -> String {
         let base = "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow
         // Source EXRs use the tracer even when the PNG backend is Quick.
-        guard plan.shots.contains(where: { $0.image == .exr && $0.graph == nil }) else { return base }
-        return base + "/exr-" + PathTracedFrameRenderBackend.visibilityRevision(plan.traceSettings())
+        if plan.shots.contains(where: { $0.image == .exr && $0.graph == nil }) {
+            return base + "/exr-" + PathTracedFrameRenderBackend.visibilityRevision(plan.traceSettings())
+        }
+        // Traced backends already version visibility in their build. Keep plain Quick resumable.
+        guard backend.engineKind == .raster,
+              let revision = CompositedFrameBackend.maskRevision(graph, width: plan.width, height: plan.height),
+              plan.shots.contains(where: plan.usesProjectGraph) else { return base }
+        return base + "/mask-" + revision
     }
 
     public static func run(_ plan: DeliveryPlan, root: URL, resume: Bool = false,
@@ -91,7 +98,7 @@ public enum DeliveryRunner {
             let look = snapshot.environment.postProcess
             let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
             let frozen = FrozenDelivery(plan: plan,
-                renderer: rendererIdentity(plan, backend: backend, glow: glow),
+                renderer: rendererIdentity(plan, backend: backend, glow: glow, graph: snapshot.compositeGraph),
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage

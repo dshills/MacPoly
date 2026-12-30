@@ -88,7 +88,12 @@ public final class RenderJobManager {
     public private(set) var lastSubmissionError: String?
     private(set) var resetNotices: [RenderJobID: GraphicsResetNotice] = [:]
 
+    // AppDelegate checks synchronously, even while backend setup or queue
+    // preflight is suspended and there is no visible render row yet.
+    private var pendingSubmissions = 0
     private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var finishedIDs = Set<RenderJobID>()
+    @ObservationIgnored private var firstUpdates: [RenderJobID: CheckedContinuation<Void, Never>] = [:]
     private var movieExportTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(queue: RenderJobQueue = RenderJobQueue()) {
@@ -107,12 +112,17 @@ public final class RenderJobManager {
     }
 
     private func applyProgressUpdate(_ progress: RenderJobProgress) {
+        // A terminal event is final, even after Clear Finished removes its row.
+        guard !finishedIDs.contains(progress.id) else { return }
+        if progress.state.isTerminal { finishedIDs.insert(progress.id) }
         noteReset(in: progress)
         if let idx = jobs.firstIndex(where: { $0.id == progress.id }) {
             jobs[idx] = progress
         } else {
             jobs.insert(progress, at: 0)
         }
+
+        firstUpdates.removeValue(forKey: progress.id)?.resume()
 
         if let mIdx = movieExports.firstIndex(where: { $0.renderJobID == progress.id }),
            !movieExports[mIdx].isTerminal {
@@ -140,7 +150,7 @@ public final class RenderJobManager {
     }
 
     public var hasActiveJobs: Bool {
-        deliveries.active || !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
+        pendingSubmissions > 0 || deliveries.active || !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
     }
 
     public var primaryActiveJob: RenderJobProgress? {
@@ -149,7 +159,7 @@ public final class RenderJobManager {
 
     public func hasUnfinishedJobs() async -> Bool {
         let queueActive = await queue.hasUnfinishedJobs()
-        return deliveries.active || queueActive || movieExports.contains(where: { !$0.isTerminal })
+        return pendingSubmissions > 0 || deliveries.active || queueActive || movieExports.contains(where: { !$0.isTerminal })
     }
 
     @discardableResult
@@ -159,6 +169,8 @@ public final class RenderJobManager {
         pathTracerSettings: PathTracerSettings = PathTracerSettings(),
         aovDirectory: URL? = nil
     ) async throws -> RenderJobID {
+        pendingSubmissions += 1
+        defer { pendingSubmissions -= 1 }
         lastSubmissionError = nil
         do {
             let effectiveRequest: RenderJobRequest
@@ -205,8 +217,12 @@ public final class RenderJobManager {
             }
 
             let jobID = try await queue.submit(effectiveRequest, backend: backendOverride)
-            let snapshotList = await queue.allJobs()
-            self.jobs = snapshotList.reversed()
+            // The queue publishes .queued before submit succeeds. Let that ordered
+            // stream install the row before the caller announces it. Replacing the
+            // list with queue history would restore cleared rows and stale states.
+            if !finishedIDs.contains(jobID) && !jobs.contains(where: { $0.id == jobID }) {
+                await withCheckedContinuation { firstUpdates[jobID] = $0 }
+            }
             return jobID
         } catch {
             lastSubmissionError = error.localizedDescription
@@ -222,6 +238,8 @@ public final class RenderJobManager {
 
     public func cancelAll() {
         deliveries.cancelAll()
+        // Encoding can outlive the frame job, even after its row was cleared.
+        for task in movieExportTasks.values { task.cancel() }
         Task {
             await queue.cancelAll()
         }
@@ -355,12 +373,11 @@ public final class RenderJobManager {
     }
 
     public func cancelMovieExport(id: UUID) {
-        if let idx = movieExports.firstIndex(where: { $0.id == id }),
-           let rID = movieExports[idx].renderJobID {
-            cancel(jobID: rID)
-        }
+        guard let export = movieExports.first(where: { $0.id == id }), !export.isTerminal else { return }
+        if let renderJobID = export.renderJobID { cancel(jobID: renderJobID) }
+        // The worker owns the terminal result. Keep the export visible and
+        // the quit guard active until it stops or reports a committed movie.
         movieExportTasks[id]?.cancel()
-        updateMovieExportPhase(id: id, phase: .cancelled)
     }
 
     public func clearFinishedMovieExports() {

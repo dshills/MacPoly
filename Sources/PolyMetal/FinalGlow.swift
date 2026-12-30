@@ -94,7 +94,7 @@ extension MetalPathTracer {
                                      storage: .shared, label: "MacPoly.PT.Light")
         let effects = packet.environment.postProcess
         // A see-through picture has no color fringes, darker corners and grain, so its light has none either.
-        encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
+        try encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: false, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
                           anamorphicGlare: effects.anamorphicGlare, colorLook: effects.colorLook, tileInfo: tileInfo)
         return output

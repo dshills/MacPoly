@@ -36,14 +36,14 @@ struct GeometryCurveSet: Sendable {
     // The display polyline includes the closing vertex. Emit that vertex once.
     // Blender counts whole intervals plus one even on closed splines. Match its
     // single-precision chord sums near integer spacing thresholds.
-    private static func samples<T>(_ vertices: [T], position: (T) -> SIMD3<Double>, cyclic: Bool,
-                                   spacing: Double?, limit: Int, emit: (Int, T, T, Double, Double) -> Void) throws -> Int {
-        guard vertices.count >= 2 else { throw PolyCoreError.invalidOperation("A curve needs two points.") }
+    private static func samples(_ vertexCount: Int, position: (Int) -> SIMD3<Double>, cyclic: Bool,
+                                spacing: Double?, limit: Int, emit: (Int, Int, Int, Double, Double) -> Void) throws -> Int {
+        guard vertexCount >= 2 else { throw PolyCoreError.invalidOperation("A curve needs two points.") }
         var distances: [Float] = [0]
-        distances.reserveCapacity(vertices.count)
-        for i in 1..<vertices.count {
+        distances.reserveCapacity(vertexCount)
+        for i in 1..<vertexCount {
             if i & 4095 == 0 { try Task.checkCancellation() }
-            let span = simd_distance(SIMD3<Float>(position(vertices[i])), SIMD3<Float>(position(vertices[i - 1])))
+            let span = simd_distance(SIMD3<Float>(position(i)), SIMD3<Float>(position(i - 1)))
             let next = distances[i - 1] + span
             guard next.isFinite, next > distances[i - 1] else {
                 throw PolyCoreError.invalidOperation("Two curve samples coincide at this precision. Separate the points or reduce resolution.")
@@ -51,7 +51,7 @@ struct GeometryCurveSet: Sendable {
             distances.append(next)
         }
         let total = distances.last!
-        let count = spacing.map { (total / Float($0)).rounded(.down) + 1 } ?? Float(vertices.count - (cyclic ? 1 : 0))
+        let count = spacing.map { (total / Float($0)).rounded(.down) + 1 } ?? Float(vertexCount - (cyclic ? 1 : 0))
         guard count >= 1, count <= Float(limit) else {
             throw PolyCoreError.geometryFailure(status: .limitExceeded,
                 message: "Too many curve samples. Lower resolution or increase Length.", diagnostics: [])
@@ -62,12 +62,12 @@ struct GeometryCurveSet: Sendable {
         for j in 0..<n {
             if j & 4095 == 0 { try Task.checkCancellation() }
             if spacing == nil {
-                emit(j, vertices[j], vertices[j], 0, Double(distances[j] / total))
+                emit(j, j, j, 0, Double(distances[j] / total))
             } else {
                 let distance = !cyclic && j > 0 && j == n - 1 ? total : min(total, Float(j) * step)
                 while high < distances.count - 1 && distances[high] < distance { high += 1 }
                 let t = (distance - distances[high - 1]) / (distances[high] - distances[high - 1])
-                emit(j, vertices[high - 1], vertices[high], Double(t), Double(distance / total))
+                emit(j, high - 1, high, Double(t), Double(distance / total))
             }
         }
         return n
@@ -80,9 +80,11 @@ struct GeometryCurveSet: Sendable {
             let closed = spline.closed
             if mode == "evaluated" || mode == "blenderLength" {
                 var points = [CurvePoint]()
-                total += try Self.samples(spline.evaluatedVertices(), position: { $0.position }, cyclic: closed,
+                let vertices = try spline.evaluatedVertices()
+                total += try Self.samples(vertices.count, position: { vertices[$0].position }, cyclic: closed,
                                           spacing: mode == "evaluated" ? nil : length,
-                                          limit: min(4096, Self.pointLimit - total)) { _, a, b, t, _ in
+                                          limit: min(4096, Self.pointLimit - total)) { _, lo, hi, t, _ in
+                    let a = vertices[lo], b = vertices[hi]
                     points.append(CurvePoint(a.position + (b.position - a.position) * t,
                                              radius: a.radius + (b.radius - a.radius) * t,
                                              tilt: a.tilt + (b.tilt - a.tilt) * t))
@@ -173,6 +175,19 @@ struct GeometryCurveSet: Sendable {
         })
     }
 
+    // Poly splines bisect the directions at a corner, independent of edge length.
+    // A closed frame list repeats the first vertex at the end.
+    private static func polyTangent(_ frames: [CurveSource.Frame], _ i: Int, closed: Bool) -> SIMD3<Double> {
+        let last = frames.count - 1
+        let here = frames[i].position
+        if !closed && i == 0 { return simd_normalize(frames[1].position - here) }
+        if !closed && i == last { return simd_normalize(here - frames[last - 1].position) }
+        let before = i == 0 ? last - 1 : i - 1
+        let after = i == last ? 1 : i + 1
+        let sum = simd_normalize(here - frames[before].position) + simd_normalize(frames[after].position - here)
+        return simd_length_squared(sum) > 1e-18 ? simd_normalize(sum) : frames[i].tangent
+    }
+
     func points(count: Int?, length: Double, mode: String = "count", upright: Bool, namespace: UInt64, budget: inout Int) throws -> [EvaluatedPointInstance] {
         var result: [EvaluatedPointInstance] = []
         for (i, spline) in splines.enumerated() {
@@ -198,14 +213,40 @@ struct GeometryCurveSet: Sendable {
             }
             if mode == "evaluated" || mode == "blenderLength" {
                 let frames = try spline.frames()
-                let n = try Self.samples(frames, position: { $0.position }, cyclic: spline.closed,
+                let closed = spline.closed
+                let n = try Self.samples(frames.count, position: { frames[$0].position }, cyclic: closed,
                                          spacing: mode == "evaluated" ? nil : length,
-                                         limit: min(budget, GeometryInstanceSet.limit)) { j, a, b, t, fraction in
-                    if t == 0 { append(j, a.position, a.tangent, a.normal, fraction); return }
-                    let left = simd_quatd(simd_double3x3(a.tangent, a.normal, a.binormal))
-                    let right = simd_quatd(simd_double3x3(b.tangent, b.normal, b.binormal))
-                    let turn = simd_slerp(left, right, t)
-                    append(j, a.position + (b.position - a.position) * t, turn.act([1, 0, 0]), turn.act([0, 1, 0]), fraction)
+                                         limit: min(budget, GeometryInstanceSet.limit)) { j, lo, hi, t, fraction in
+                    let a = frames[lo], b = frames[hi]
+                    // Adjust the endpoint frames before interpolation. On a hairpin
+                    // the original interpolated tangent can be opposite the blended
+                    // bisectors, leaving the rotation axis (and roll) undefined.
+                    func axes(_ index: Int) -> (tangent: SIMD3<Double>, normal: SIMD3<Double>) {
+                        let frame = frames[index]
+                        guard spline.basis == .poly else { return (frame.tangent, frame.normal) }
+                        let along = Self.polyTangent(frames, index, closed: closed)
+                        return (along, simd_quatd(from: frame.tangent, to: along).act(frame.normal))
+                    }
+                    let left = axes(lo)
+                    var tangent = left.tangent, normal = left.normal
+                    if t != 0 {
+                        let right = axes(hi)
+                        let start = simd_double3x3(left.tangent, left.normal, simd_cross(left.tangent, left.normal))
+                        let end = simd_double3x3(right.tangent, right.normal, simd_cross(right.tangent, right.normal))
+                        let turn = simd_slerp(simd_quatd(start), simd_quatd(end), t)
+                        tangent = turn.act([1, 0, 0])
+                        normal = turn.act([0, 1, 0])
+                        if spline.basis == .poly {
+                            // Blender blends tangents linearly before normalization.
+                            let direction = left.tangent + (right.tangent - left.tangent) * t
+                            if simd_length_squared(direction) > 1e-18 {
+                                let forward = simd_normalize(direction)
+                                normal = simd_quatd(from: tangent, to: forward).act(normal)
+                                tangent = forward
+                            }
+                        }
+                    }
+                    append(j, a.position + (b.position - a.position) * t, tangent, normal, fraction)
                 }
                 budget -= n
                 continue

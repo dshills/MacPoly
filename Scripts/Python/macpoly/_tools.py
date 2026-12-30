@@ -1968,6 +1968,23 @@ class Tools:
         """
         return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "lineWeight": line_weight, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
+    def inspect_blend(self, *, path: str) -> Any:
+        """Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.
+
+        path: Path to the local .blend file to inspect.
+        """
+        return self._run('inspect_blend', {"path": path})
+
+    def convert_blend(self, *, destination: str, path: str, accept_losses: bool | None = None, library_root: str | None = None) -> Any:
+        """Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.
+
+        destination: Path for a new .macpoly project. Existing files are refused.
+        path: Path to the local .blend file.
+        accept_losses: Accept reviewed conversion losses (default false). Required for library access.
+        library_root: Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.
+        """
+        return self._run('convert_blend', {"destination": destination, "path": path, "acceptLosses": accept_losses, "libraryRoot": library_root})
+
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 
@@ -3112,6 +3129,15 @@ class Tools:
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
         """
         return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "backgroundVideo": background_video, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "foregroundMask": foreground_mask, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shadowCatcher": shadow_catcher, "shadowDirection": shadow_direction, "shadowStrength": shadow_strength, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
+
+    def export_blend(self, *, accept_losses: bool | None = None, editable_motion: bool | None = None, output_path: str | None = None) -> Any:
+        """Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.
+
+        accept_losses: Approve the reported losses for this copy. Default false. Errors still block saving.
+        editable_motion: Keep supported IK controls and animation strips editable. Default false for solved poses.
+        output_path: New local .blend file in an existing folder. Omit for preflight.
+        """
+        return self._run('export_blend', {"acceptLosses": accept_losses, "editableMotion": editable_motion, "outputPath": output_path})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, clip: str | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.

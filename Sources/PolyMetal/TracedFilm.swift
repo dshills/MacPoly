@@ -153,7 +153,7 @@ extension MetalPathTracer {
         // One pass at a time, so that a large picture never holds the graphics processor for long.
         for pass in steps.indices {
             try finish("denoiser") { commands in
-                _ = encodeAtrousDenoiser(commandBuffer: commands, inputBeauty: input, pingTexture: first, pongTexture: second,
+                _ = try encodeAtrousDenoiser(commandBuffer: commands, inputBeauty: input, pingTexture: first, pongTexture: second,
                                          aovAlbedo: albedo, aovNormal: normal, aovDepth: depth, stepSizes: steps, only: pass)
             }
         }
@@ -177,7 +177,7 @@ extension MetalPathTracer {
         var light: (any MTLTexture)?
         try finish("display conversion") { commands in
             if uncovers { light = try encodeLight(of: source, packet: packet, commands: commands) }
-            encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: output, exposureStops: environment.exposureStops,
+            try encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: output, exposureStops: environment.exposureStops,
                               transparentBackground: isTransparent, applyToneMap: true, encodeSRGB: true, toneMapper: fx.toneMapper,
                               anamorphicGlare: fx.anamorphicGlare, chromaticAberration: fx.chromaticAberration, vignetteIntensity: fx.vignetteIntensity,
                               colorLook: fx.colorLook, filmGrain: fx.filmGrain)

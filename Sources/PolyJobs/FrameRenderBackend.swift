@@ -159,10 +159,10 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
-    /// Sequence frames and EXR sources both depend on the strand scattering model.
+    /// Invalidate both pre-merge branches for combined strand scattering and ink visibility.
     /// Keep the tag two characters wide for existing 128-character manifest budgets.
     static func visibilityRevision(_ settings: PathTracerSettings) -> String {
-        settings.enableDenoiser ? "dg" : "vg"
+        settings.enableDenoiser ? "do" : "vn"
     }
 
     /// Sequence manifests already compare rendererBuild. Include the calibrated

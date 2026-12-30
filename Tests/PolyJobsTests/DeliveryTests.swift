@@ -31,18 +31,18 @@ final class DeliveryTests: XCTestCase {
         var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
                                 shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
         let backend = MockFrameRenderBackend()
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v9/\(backend.engineName)/delivery-1"
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v11/\(backend.engineName)/delivery-1"
         func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
         XCTAssertEqual(identity(), previous)
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-vg")
+        XCTAssertEqual(identity(), previous + "/exr-vn")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-dg")
+        XCTAssertEqual(current, previous + "/exr-do")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
@@ -63,16 +63,22 @@ final class DeliveryTests: XCTestCase {
                                 current: RenderJobRequest.defaultRendererBuild)
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v8",
                                 current: RenderJobRequest.defaultRendererBuild)
-        // Traced frames also need the strand scattering model.
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v9",
+                                current: RenderJobRequest.defaultRendererBuild)
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v10",
+                                current: RenderJobRequest.defaultRendererBuild)
+        // Neither parent's lighting results are interchangeable with the combined renderer.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "df" : "vf")-\(digest)"
-            try checkDeliveryResume(previous: previous,
-                                    current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
+            let current = try PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings)
+            for tag in denoise ? ["df", "dg", "dm", "dn"] : ["vf", "vg", "vl", "vm"] {
+                let previous = "\(base)-metal-visibility-\(tag)-\(digest)"
+                try checkDeliveryResume(previous: previous, current: current)
+            }
         }
     }
 
@@ -179,6 +185,60 @@ final class DeliveryTests: XCTestCase {
         XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, backend: retry))
         _ = try PackageWriter().write(snapshot: .makeDefault(name: "Revision"), to: root.appendingPathComponent(initial.package))
         XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, resume: true, backend: retry))
+    }
+
+    func testQuickProjectMaskRevisionsFollowLiveRenderRequirements() throws {
+        var (root, plan) = try fixture(count: 1)
+        var snapshot = DocumentSnapshot.makeDefault()
+        var effect = CompositeEffect(.objectMask, ["offset": .int(1)])
+        effect.targets = [try XCTUnwrap(snapshot.objects.values.first { $0.name == "Cube" }).id.rawValue]
+        let mask = CompositeNode(.effect(effect))
+        var graph = CompositeGraph(canvas: .init(width: 64, height: 64), nodes: [mask], links: [],
+                                   outputs: [.init("Output", node: mask.id)])
+        graph.isActive = true
+        snapshot.compositeGraph = graph
+        plan.package = "Masked.macpoly"
+        _ = try PackageWriter().write(snapshot: snapshot, to: root.appendingPathComponent(plan.package))
+
+        // Interrupt before any rendering. A plain Quick identity here would accept old coverage.
+        let backend = MockFrameRenderBackend()
+        let plain = DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "")
+        let revision = PathTracedFrameRenderBackend.visibilityRevision(.init(enableDenoiser: false))
+        let metadata = DeliveryFiles(root: root, plan: plan).stage.appendingPathComponent("delivery.json")
+        XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, backend: backend, boundary: { point in
+            if point == .afterManifest { throw CancellationError() }
+        })) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        let json = try String(contentsOf: metadata, encoding: .utf8)
+        let live = plain + "/mask-" + revision
+        XCTAssertTrue(json.contains(live))
+        // No receipts yet. Restore just the old identity, leaving the input and shot plan intact.
+        let legacy = Data(json.replacingOccurrences(of: live, with: plain).utf8)
+        try legacy.write(to: metadata)
+        let untouched = CompositeFixture.Untouched()
+        let checked = CompositedFrameBackend(wrapping: backend, films: untouched, resolve: untouched)
+        XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, resume: true, backend: checked)) { error in
+            XCTAssertTrue((error as? DeliveryError)?.errorDescription?.contains("Stale delivery") == true, "\(error)")
+        }
+        XCTAssertEqual(try Data(contentsOf: metadata), legacy)
+
+        func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "", graph: graph) }
+        plan.version = 3
+        plan.tracing = .init(enableDenoiser: true)
+        XCTAssertEqual(identity(), live)
+        plan.compositing = false
+        XCTAssertEqual(identity(), plain)
+        plan.compositing = true
+        plan.shots.append(.init(name: "Grade", start: 0, end: 0, graph: "grade.json", output: "Result",
+                                inputs: ["Plate": "Turn"]))
+        XCTAssertEqual(identity(), plain) // A shot feeding another graph stays raw.
+        plan.shots.removeLast()
+        graph.nodes[0].operation = .effect(CompositeEffect(.objectMask))
+        XCTAssertEqual(identity(), plain)
+        graph.nodes[0] = mask
+        let other = CompositeNode(.input(.init("Render")))
+        graph.nodes.append(other)
+        graph.outputs = [.init("Output", node: other.id)]
+        XCTAssertEqual(identity(), plain)
     }
 
     func testTemporalDependenciesCyclesMissingFramesAndSourceCuts() throws {

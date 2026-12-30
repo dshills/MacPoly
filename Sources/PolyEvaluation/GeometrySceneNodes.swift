@@ -144,7 +144,8 @@ struct GeometrySceneNodes {
             }
             guard let scene, let source = scene.objects[key] else { throw unavailable(node) }
             let matrix = try scene.placement(source.world, relative: relative, single: true)
-            return try bring([(source, matrix)], id: id, shared: flag("asInstance"), namespace: namespace, budget: &placementBudget)
+            return try bring([(source, matrix)], id: id, shared: flag("asInstance"), namespace: namespace,
+                             reflectedObjectInfo: relative && simd_determinant(matrix) < 0, budget: &placementBudget)
         case .collectionInfo:
             guard let key = CollectionID(uuidString: text("collection")) else {
                 throw PolyCoreError.invalidOperation("Choose a collection on “\(node.name)”.")
@@ -215,7 +216,7 @@ struct GeometrySceneNodes {
     }
 
     private func bring(_ sources: [(GeometryNodeScene.Source, simd_double4x4)], id: MeshID, shared: Bool, namespace: UInt64,
-                       budget: inout Int) throws -> Output {
+                       reflectedObjectInfo: Bool = false, budget: inout Int) throws -> Output {
         var sets: [GeometryInstanceSet] = []
         func charge(_ copies: Int, _ name: String) throws {
             guard copies <= budget else {
@@ -226,15 +227,16 @@ struct GeometrySceneNodes {
         }
         for (i, (source, matrix)) in sources.enumerated() {
             let identity = RenderPlacement.child(UInt64(i), of: namespace)
-            let local = simd_float4x4(placement: matrix)
-            if source.mesh.faceCount > 0 {
+            var parent = RenderPlacement(localMatrix: simd_float4x4(placement: matrix), stableID: identity)
+            parent.reflectedObjectInfo = reflectedObjectInfo
+            if source.mesh.vertexCount > 0 {
                 try charge(1, source.name)
-                sets.append(try GeometryInstanceSet(prototype: source.mesh, placements: [.init(localMatrix: local, stableID: identity)]))
+                sets.append(try GeometryInstanceSet(prototype: source.mesh, placements: [parent]))
             }
             for inner in source.instanceSets where !inner.placements.isEmpty {
                 try charge(inner.placements.count, source.name)
                 var set = try GeometryInstanceSet(prototype: inner.prototype, placements: inner.placements.map {
-                    RenderPlacement(localMatrix: local * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: identity), color: $0.color)
+                    $0.nested(in: parent)
                 })
                 set.depth = inner.depth + 1
                 sets.append(set)
@@ -242,8 +244,18 @@ struct GeometrySceneNodes {
         }
         if shared || sets.isEmpty { return Output(mesh: .empty(id: id), sets: sets) }
         if sets.count == 1, sources.count == 1, sources[0].0.instanceSets.isEmpty {
-            // One plain mesh keeps double precision.
-            return Output(mesh: try sources[0].0.mesh.applyTransform(sources[0].1).get().mesh)
+            // One plain mesh keeps double precision. Apply the same limits
+            // as realization, including the byte bound for faceless geometry.
+            let mesh = sources[0].0.mesh
+            let bytes = mesh.estimatedMemoryBytes
+            guard bytes <= GeometryInstanceSet.realizationByteLimit,
+                  ModifierStackEvaluator.derivedTriangleCount(of: mesh) <= min(maxTriangles, MeshBudget.triangles) else {
+                throw PolyCoreError.geometryFailure(status: .limitExceeded,
+                    message: "Realization exceeds the triangle or memory limit. Choose fewer placements.", diagnostics: [])
+            }
+            let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes * 3), priority: .foreground)
+            defer { lease.release() }
+            return Output(mesh: try sets[0].placements[0].realize(mesh, preciseMatrix: sources[0].1))
         }
         return Output(mesh: try GeometryInstanceSet.realize(sets, maxTriangles: maxTriangles).mesh)
     }
@@ -384,7 +396,7 @@ struct GeometrySceneNodes {
                     }
                     new = transformed
                 }
-                return RenderPlacement(localMatrix: simd_float4x4(placement: new), stableID: p.stableID, color: p.color)
+                return p.replacing(matrix: simd_float4x4(placement: new))
             })
             copy.depth = set.depth
             return copy

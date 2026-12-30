@@ -415,8 +415,22 @@ public extension GeometryNodeGraph {
                 else if input.kind == .int, let x = value.floatValue, let whole = Int(exactly: x.rounded()) { .int(whole) } else { value }
             result.inputValues[input.id] = clamped(same, for: input)
         } else if let i = nodes.firstIndex(where: { $0.id == target.nodeID }) {
-            if target.place == .setting { result.nodes[i].parameters[target.key] = value }
-            else if target.place == .field, let j = nodes[i].fields?.sockets.firstIndex(where: { $0.id == target.key }) {
+            if target.place == .setting {
+                // Only normalize new edits. Old cubes may have separate axis
+                // parameters and must keep evaluating as originally authored.
+                if nodes[i].kind == .primitiveCube, target.key == "size",
+                   let range = nodes[i].kind.parameter(target.key)?.range {
+                    func fit(_ x: Double) -> Double { min(range.upperBound, max(range.lowerBound, x)) }
+                    guard value.isFiniteValue else { return self }
+                    if let side = value.floatValue {
+                        result.nodes[i].parameters[target.key] = .float(fit(side))
+                    } else if case .vec3(let v) = value {
+                        result.nodes[i].parameters[target.key] = .vec3([fit(v.x), fit(v.y), fit(v.z)])
+                    } else { return self }
+                } else {
+                    result.nodes[i].parameters[target.key] = value
+                }
+            } else if target.place == .field, let j = nodes[i].fields?.sockets.firstIndex(where: { $0.id == target.key }) {
                 result.nodes[i].fields?.sockets[j].value = value
             }
         }

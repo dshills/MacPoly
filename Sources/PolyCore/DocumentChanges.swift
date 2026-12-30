@@ -106,6 +106,10 @@ public struct DocumentChangeSet: Sendable {
     public private(set) var domains = Set<ChangeDomain>()
     public private(set) var properties = Set<PropertyReference>()
     public private(set) var objects = Set<ObjectID>()
+    // The visibility domain also includes render settings and collection
+    // metadata. Keep actual viewport reveals separate from those edits.
+    public private(set) var revealedObjects = Set<ObjectID>()
+    public private(set) var revealedCollections = Set<CollectionID>()
     public private(set) var meshes: [MeshID: MeshChange] = [:]
 
     init(from old: DocumentSnapshot, to new: DocumentSnapshot, bytes: Int) {
@@ -135,6 +139,12 @@ public struct DocumentChangeSet: Sendable {
             if a?.particles != b?.particles || a?.forceField != b?.forceField { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
+            // Moving out of a hidden collection can reveal an object
+            // without changing its own viewport flag.
+            if let a, let b, b.viewportVisible, !a.viewportVisible || a.collectionID != b.collectionID,
+               !old.effectiveViewportVisible(objectID: id), new.effectiveViewportVisible(objectID: id) {
+                revealedObjects.insert(id)
+            }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
             }
@@ -217,9 +227,24 @@ public struct DocumentChangeSet: Sendable {
             record(.document, documentID.rawValue, .hierarchy, .hierarchy)
             domains.formUnion([.transforms, .visibility, .camera])
             objects.formUnion(old.objects.keys)
-            objects.formUnion(new.objects.keys)
+            // A layer can reveal a branch without changing the collection
+            // itself. Record exact hosts because exiting local view can
+            // also reveal ancestors of objects that stayed visible.
+            for (id, object) in new.objects {
+                objects.insert(id)
+                if object.viewportVisible, old.objects[id] != nil,
+                   !old.effectiveViewportVisible(objectID: id), new.effectiveViewportVisible(objectID: id) {
+                    revealedObjects.insert(id)
+                }
+            }
         }
         for id in changes(old.collections, new.collections) {
+            // Record a moved branch once, without enumerating its descendants.
+            if let a = old.collections[id], let b = new.collections[id], b.viewportVisible,
+               !a.viewportVisible || a.parentID != b.parentID,
+               !old.collectionChainViewportVisible(id), new.collectionChainViewportVisible(id) {
+                revealedCollections.insert(id)
+            }
             record(.collection, id.rawValue, .hierarchy, .hierarchy)
             record(.collection, id.rawValue, .visibility, .visibility)
         }

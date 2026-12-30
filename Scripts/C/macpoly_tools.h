@@ -3430,6 +3430,32 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
 }
 
 typedef struct {
+    const char *path; /* Required. Path to the local .blend file to inspect. */
+} mp_tool_inspect_blend_settings;
+/* Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed. */
+static inline mp_tool_reply mp_tool_inspect_blend(mp_scene *scene, mp_tool_inspect_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "inspect_blend", mp_end(&w));
+}
+
+typedef struct {
+    const char *destination; /* Required. Path for a new .macpoly project. Existing files are refused. */
+    const char *path; /* Required. Path to the local .blend file. */
+    mp_flag accept_losses; /* Accept reviewed conversion losses (default false). Required for library access. */
+    const char *library_root; /* Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed. */
+} mp_tool_convert_blend_settings;
+/* Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert. */
+static inline mp_tool_reply mp_tool_convert_blend(mp_scene *scene, mp_tool_convert_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "destination", settings.destination);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "acceptLosses", settings.accept_losses);
+    mp_set_text(&w, "libraryRoot", settings.library_root);
+    return mp_tool(scene, "convert_blend", mp_end(&w));
+}
+
+typedef struct {
     mp_texts paths; /* Required. Files to read, at most 64. */
     const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
     mp_flag add_new; /* With earlier replace, also add objects that only the file has now (default true). */
@@ -5454,6 +5480,20 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_number(&w, "tameDots", settings.tame_dots);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_movie", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag accept_losses; /* Approve the reported losses for this copy. Default false. Errors still block saving. */
+    mp_flag editable_motion; /* Keep supported IK controls and animation strips editable. Default false for solved poses. */
+    const char *output_path; /* New local .blend file in an existing folder. Omit for preflight. */
+} mp_tool_export_blend_settings;
+/* Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file. */
+static inline mp_tool_reply mp_tool_export_blend(mp_scene *scene, mp_tool_export_blend_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "acceptLosses", settings.accept_losses);
+    mp_set_flag(&w, "editableMotion", settings.editable_motion);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    return mp_tool(scene, "export_blend", mp_end(&w));
 }
 
 typedef struct {

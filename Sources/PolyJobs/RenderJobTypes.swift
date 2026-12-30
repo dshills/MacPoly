@@ -149,8 +149,8 @@ public enum RenderCollisionPolicy: Sendable, Equatable, Hashable {
 /// Immutable, self-contained render job request freezing revision, resources, clip, camera, and settings at submission.
 public struct RenderJobRequest: Sendable {
     // Quick sequences and deliveries share this default, including plans with traced EXR sources.
-    // v9 keeps older raster fiber highlights out of newly rendered sequences.
-    public static let defaultRendererBuild = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v9"
+    // v11 combines strand highlights with the revised ink guide and contact shading.
+    public static let defaultRendererBuild = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v11"
 
     public let snapshot: DocumentSnapshot
     /// Only a camera that the caller chose. Nil leaves each frame to the shot camera: the clip's markers, then the active camera.

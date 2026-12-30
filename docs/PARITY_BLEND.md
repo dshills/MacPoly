@@ -4,6 +4,24 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
+## Linked objects and meshes
+
+[Inspect the Blender project](PARITY_BLEND_INSPECT.md) before converting. The native review, CLI, MCP and Python read link names from the source file without opening the referenced library. A library folder grant covers direct armature rest data and supported static material values. It does not import linked geometry.
+
+| What Blender links | What happens on conversion |
+| --- | --- |
+| An entire object | The review names the object and its library when available. Linked geometry and any custom normals stay in Blender. With other local content, an approved conversion can succeed without the linked object. A linked armature can supply rest data with a folder grant. |
+| A collection instanced by a local object | The review names the object, collection and available library ID. An empty that displays the collection converts to an empty. Its instanced geometry and any custom normals stay in Blender, even with a folder grant. |
+| Mesh data used by a local object | The review names the local user and linked mesh. Conversion stops even with loss approval and a folder grant. Make the mesh local in Blender and inspect the new file before converting again. |
+
+An external object reference can identify the object without revealing its type, mesh name or normal data. A warning about possible omitted geometry does not mean inspection found custom normals inside the library.
+
+## Custom split normals
+
+When Blender 5.3 stores custom split normals on a mesh, the [inspection and conversion routes](PARITY_BLEND_INSPECT.md) now name that mesh once, even if several objects share it. Conversion needs loss approval. MacPoly recalculates shading normals from the geometry, smooth faces and sharp edges. Keep the original Blender file to preserve artist-authored corner directions. A UV layer named `custom_normal` does not trigger the warning.
+
+The [shared-slot probe](#editing-a-shared-material-after-export) also tests an animated two-triangle panel with two linked materials, one local material and explicit empty overrides. It assigns the first triangle the unit direction (0, 0.6, 0.8) and the other (0.6, 0, 0.8). Blender 5.3.0 reopened the source within 0.000033 of those directions. After approved conversion and export, all six corners pointed along (0, 0, 1), a 36.87° difference from the intended directions. Repainting and reopening preserved each object's expected assignment and motion. The largest position error against the specified linear motion was below 0.00000004 m across 25 samples. A separate smooth panel converted without approval. Adding only custom split normals required approval and refusal left no package.
+
 ## Materials and packed images
 
 Every material becomes a Principled node tree, and the same patterns are read back:
@@ -58,6 +76,18 @@ macpoly blend save Study.macpoly Study.blend --accept-losses
 macpoly blend inspect Study.blend
 ```
 
+For MCP, use `export_blend` with `{}` to review the current scene. A Python script with `tools.run` gets the same report from `scene.tools.export_blend().result`. Inspect the errors, losses and notes with the artist before saving. If the scene changes, repeat the review.
+
+| File → Save Blender Scene Copy | MCP arguments for `export_blend` | Python inside a script |
+| --- | --- | --- |
+| Review with Keep Poses | `{}` | `scene.tools.export_blend()` |
+| Review with Edit Motion | `{"editableMotion":true}` | `scene.tools.export_blend(editable_motion=True)` |
+| Accept Losses and Save with Keep Poses | `{"outputPath":"/path/to/Study.blend","acceptLosses":true}` | `scene.tools.export_blend(output_path="Study.blend", accept_losses=True)` |
+
+For Edit Motion, keep the editable option enabled on the save call too. A confined script or a script running with `--preview` can only preflight. Choose a destination outside any MacPoly package. Other scripts need access to the destination folder. The copy is a separate file outside document undo.
+
+After a Debug app build, run `python3 -B Scripts/Parity/blend_surfaces.py`. The probe supplies the native controller's review and filename responses in process. It checks cancellation, loss refusal, the six faces of a cube, identical file bytes through AppKit, stdio MCP and the Python binding, and unchanged package contents. It does not drive the system file picker.
+
 Preflight and save report the same JSON inventory of object, mesh, polygon and material counts, errors, losses and notes. Errors block publication even with `--accept-losses`. Scene settings always differ, so save needs explicit loss acceptance. MacPoly parses the generated stream, rebuilds its meshes and checks correspondence before exclusive publication. Existing destinations are never replaced.
 
 | Authored data | What the new file contains |
@@ -73,6 +103,26 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 New files state Blender 5.3's factory values for render, color, bake, EEVEE and tool settings. Files saved by earlier versions left these at zero: opening them worked, but rendering crashed Cycles (missing motion blur shutter curve) and EEVEE (empty light probe pool), and saving them again in Blender did not help. Save such a scene from MacPoly again. Run `python3 Scripts/Parity/blend_render.py --output .build/parity/render.json` after building the tests. It renders the starter scene and a textured scene in Cycles, EEVEE and Workbench with motion blur, bakes, saves from Blender and repeats every step on the saved copy. A factory Blender scene is the control. Each step is its own process and any nonzero exit fails.
 
 The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh, 500,000 vertices per mesh, 1,000,000 total cage corners and 16 million estimated corners after instancing and subdivision. Object, mesh and material names must be unique within each category and fit 255 UTF-8 bytes. Blender's editable scene retains more data than the current MacPoly import route. Keep the native package for exact archival.
+
+### Editing a shared material after export
+
+A Blender **DATA** slot follows the mesh when you replace its material. An **OBJECT** slot keeps the individual object's assignment, even when it is empty or initially matches the mesh. Within the export limits, converting a Blender file and using **File → Save Blender Scene Copy** or `macpoly blend save` retains these links and the underlying local defaults. The [conversion routes](#inspect-convert-or-edit-an-existing-file) all store the same optional `blendSlotLinksV1` record in the native scene when overrides exist.
+
+Native edits take precedence. Reassigning a slot to a different material from the imported mesh default gives the object its own override. Changes to mesh identity or slot count invalidate that object's stored links and trigger a save warning. A removed default becomes empty. For new scenes and older packages without link records, the first user's assignments supply the mesh defaults and differences on later users become overrides.
+
+Before conversion, `macpoly blend inspect` warns when relative shape keys or imported skin weights can split a shared mesh. After a split, editing one mesh affects only that copy. Inspection lists up to eight unavailable assignments per object with one-based slot numbers, the original DATA or OBJECT link and the material name, then counts any others. An unresolved reference without a name appears as “unknown material”. Deliberately empty slots do not count as unavailable. Without library access the missing assignments become empty and their link flags survive. If every object overrides an unavailable mesh default, inspection lists it once on the mesh. An authorized library folder lets conversion retain that default even while it is hidden. Without the grant, switching an override back to DATA in Blender reveals an empty slot. Review these changes before using `macpoly blend convert` with `--accept-losses`. Without approval a conversion with reported losses leaves no package.
+
+Run `python3 Scripts/Parity/blend_shared_slots.py --output .build/parity/shared-slots.json` after building the Debug CLI, or supply `--cli` for another build. The probe creates a Blender scene with an animated parent, two users of one mesh, three Principled materials and an Array followed by Subdivision on one user. It converts through a saved MacPoly package, rejects a save without approval and reopens the approved copy in Blender. It replaces the first mesh material in both the original and returned scenes, saves separate copies and reopens them. The checks compare both objects' slot links, face assignments, colors and evaluated world positions at 25 times before and after the edit.
+
+With Blender 5.3.0 (`02f0899d78e3`) and the Debug CLI at `1c7252926`, the second object kept Enamel after replacing it with Repaint on the mesh. With per-slot overrides, both users picked up Repaint and the second kept its separate Accent trim. All 1,500 sampled world positions matched exactly before the edit and all 1,500 matched after reopening the edit. Refusing loss approval left no file. This run exercised the CLI and Blender in background mode. The native sheet shares the writer but was not exercised. For current automation coverage see [Save a new Blender scene](#save-a-new-blender-scene).
+
+In the static control on Blender 5.3.0 (`02f0899d78e3`), the earlier writer changed three links. The corrected conversion reported no losses and needed no approval. After repaint and reopen, Left kept its Accent override and took the new Border trim. Right took the new Repaint material and kept its Trim override, which had originally matched the mesh. The probe checks those expected results on the source and returned copy, plus both objects' flags and the two defaults in the saved native package.
+
+The library case uses six faces with distinct slot indices on one mesh. Inspection gave the same three warnings with the library present and offline. It named Left's Green mesh slot 1 and Right's Border and Green object slots 2 and 4. Conversion required approval. Without a library grant, those three assignments became empty. Repainting all six mesh slots changed only Left. Right kept five empty overrides and one local override. The previous writer incorrectly repainted three of those empty slots.
+
+With an explicit `--library-root`, the same test recovered all three missing assignments. The saved package had one shared mesh, twelve correct slots and the exact linear colors for Green (0.125, 0.5, 0.25), Border (0.5, 0.125, 0.75) and Local (0.5, 0.25, 0.125). Both uses of Green shared a single native material. All six Right overrides survived the repaint, including the third slot where the mesh and override were both empty. A separate test kept three different colors for three materials named Green, one local and two from different libraries. Seven refused conversions left no destination, covering missing approval, paths outside the root, absolute paths, a missing file, a symbolic link, a missing material and a procedural shader.
+
+The hidden-default control gives both users OBJECT overrides. Left uses a local Green material and Right has an explicit empty slot. The mesh default is a different Green from a linked library. The probe switches Left to DATA, saves and reopens the edit. On Blender 5.3.0, that edit revealed the library's Green (0.125, 0.5, 0.25) with a folder grant. Without one, the slot stayed empty both with the library present and offline. Right stayed empty in all three cases. Four refusals left no package. They covered an unapproved loss, an authorized but missing library, a missing material and a procedural shader.
 
 ### File format and independent evidence
 
@@ -223,7 +273,23 @@ macpoly blend convert Stage.blend WithRig.macpoly --accept-losses --library-root
 macpoly blend edit Stage.blend changes.json Stage-variation.blend
 ```
 
-Convert to a fresh `.macpoly` package. Omit `--accept-losses` for a conversion that refuses declared losses. Inspection never resolves external links. Explicit `--library-root` allows direct relative Blender libraries within that directory, solely to copy matching armature rest data. The desktop conversion leaves links unresolved. A missing file, symlink, absolute library path or path outside the chosen root aborts the authorized conversion.
+### Convert a linked project
+
+Review the source inventory before accepting losses. In the app use **File → Inspect Blender Project…**. In MCP call `inspect_blend` with the source path. In Python use `scene.tools.inspect_blend(path="Library.blend").result`. These checks leave the project and its libraries untouched.
+
+| Route | Save a separate package with linked material values |
+| --- | --- |
+| Native | Choose **Convert to MacPoly… → Choose Library Folder…**. Select the folder containing the source and libraries, then **Allow Access**. Choose a fresh `Converted.macpoly` and **Accept Losses and Save**. |
+| MCP | Call `convert_blend` with `{"path":"/work/Library.blend","destination":"/work/Converted.macpoly","acceptLosses":true,"libraryRoot":"/work"}`. |
+| Python | Call `scene.tools.convert_blend(path="Library.blend", destination="Converted.macpoly", accept_losses=True, library_root=".").result`. |
+
+A script needs `tools.run`, a folder grant covering these paths and a separate script output. Confined scripts and previews cannot publish a conversion. The app opens the new package after a successful save. Cancelling the library decision, folder picker or destination picker stops conversion. For a copy without library access, select **Continue Without Libraries** or omit the library root in automation. Linked material assignments then become empty slots.
+
+Convert to a fresh `.macpoly` package. Omit `--accept-losses` for a conversion that refuses declared losses. Inspection never resolves external links. With `--library-root`, conversion reads up to eight direct relative Blender libraries inside the chosen directory, each at most 64 MiB. It copies matching armature rest data and the values of assigned static materials into the new package, including retained mesh defaults hidden by object overrides. A missing file, symlink, absolute library path or path outside the chosen root aborts the authorized conversion.
+
+Linked materials must be direct ID references to local material records in that library. The reader matches the library and material name together and assigns a unique local name on collision. It accepts constant material factors or a single Principled surface with constant inputs. Missing materials, animation, additional shader links and unsupported surfaces abort the authorized conversion. The copy has no live link to the library. The returned inventory describes the original source without library access. Its slot warnings predict the result **without** a root.
+
+### Edit a Blender copy
 
 For copy edits, use the exact `sourceSHA256` and control paths returned by inspection. This example corresponds to the Q32 generated project.
 

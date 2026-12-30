@@ -1,5 +1,7 @@
 /// Kernels of `FilmDenoiser`. See that type for the method.
 enum FilmDenoiserSource {
+    // Tile calibration traces a small frame with ordered wavefront shadows.
+    static let checkpointSuffix = "-film-v3"
     static let kernels = """
     #include <metal_stdlib>
     using namespace metal;
@@ -272,39 +274,24 @@ enum FilmDenoiserSource {
         t[9] = offset.x; t[10] = offset.y;
     }
 
-    // Value of both fits at the center, where every term but the first is zero.
-    // The first number of each pair belongs to half A and the second to half B.
-    static void fdSolve(thread float2* m, thread float2x3* r, float ridge) {
-        float2 lift = ridge * m[0];
-        for (int k = 1; k < fdTerms; ++k) m[k * (k + 1) / 2 + k] += lift;
-        for (int k = fdTerms - 1; k > 0; --k) {
-            int kk = k * (k + 1) / 2;
-            float2 inverse = 1.0f / max(m[kk + k], 1e-9f);
-            for (int i = 0; i < k; ++i) {
-                float2 f = m[kk + i] * inverse;
-                int ii = i * (i + 1) / 2;
-                for (int j = 0; j <= i; ++j) m[ii + j] -= f * m[kk + j];
-                r[i][0] -= f.x * r[k][0];
-                r[i][1] -= f.y * r[k][1];
-            }
-        }
-        float2 scale = 1.0f / max(m[0], 1e-9f);
-        r[0][0] *= scale.x;
-        r[0][1] *= scale.y;
-    }
-
-    // Single-half 11x11 solver: halves register/stack footprint vs solving both halves simultaneously,
-    // and skips exact-zero off-diagonal rows (e.g. uniform normals/coverage).
+    // Every fit includes the center with unit weight and zero predictors. Even
+    // after elimination its intercept pivot must be >= 1, and each regularized
+    // predictor pivot must be >= lift. Correlated half-precision guide sums can
+    // violate these bounds. Use the same weights for a constant fit in that
+    // half instead of amplifying the residual by dividing by a tiny pivot.
+    // Track the smallest pivot without branching out of the elimination loop.
     static float3 fdSolveOne(thread const half2* sums, thread const half3* sumC, bool isB, float ridge) {
         float m[fdPairs];
         float3 r[fdTerms];
         for (int i = 0; i < fdPairs; ++i) m[i] = isB ? float(sums[i].y) : float(sums[i].x);
         for (int i = 0; i < fdTerms; ++i) r[i] = float3(sumC[i]);
+        float smallest = INFINITY;
         float lift = ridge * m[0];
         for (int k = 1; k < fdTerms; ++k) m[k * (k + 1) / 2 + k] += lift;
         for (int k = fdTerms - 1; k > 0; --k) {
             int kk = k * (k + 1) / 2;
-            float inverse = 1.0f / max(m[kk + k], 1e-9f);
+            smallest = min(smallest, m[kk + k]);
+            float inverse = 1.0f / max(m[kk + k], lift);
             for (int i = 0; i < k; ++i) {
                 float mki = m[kk + i];
                 if (mki == 0.0f) continue;
@@ -314,7 +301,8 @@ enum FilmDenoiserSource {
                 r[i] -= f * r[k];
             }
         }
-        return r[0] / max(m[0], 1e-9f);
+        if (smallest >= lift && m[0] >= 1.0f) return r[0] / m[0];
+        return float3(sumC[0]) / float(isB ? sums[0].y : sums[0].x);
     }
 
     // Fast 3x3 solve when all feature differences are identically zero across the window (flat/sky regions).
@@ -329,7 +317,9 @@ enum FilmDenoiserSource {
         float2x3 r1 = float2x3(float3(sumA[9]), float3(sumB[9]));
         float2x3 r2 = float2x3(float3(sumA[10]), float3(sumB[10]));
 
-        float2 inv2 = 1.0f / max(m22, 1e-9f);
+        // The two position terms have no other predictors. Check their pivots per half.
+        bool2 stable = m22 >= lift;
+        float2 inv2 = 1.0f / max(m22, lift);
         float2 f02 = m20 * inv2, f12 = m21 * inv2;
         m00 -= f02 * m20;
         m10 -= f12 * m20;
@@ -337,13 +327,16 @@ enum FilmDenoiserSource {
         r0[0] -= f02.x * r2[0]; r0[1] -= f02.y * r2[1];
         r1[0] -= f12.x * r2[0]; r1[1] -= f12.y * r2[1];
 
-        float2 inv1 = 1.0f / max(m11, 1e-9f);
+        stable = stable & (m11 >= lift);
+        float2 inv1 = 1.0f / max(m11, lift);
         float2 f01 = m10 * inv1;
         m00 -= f01 * m10;
         r0[0] -= f01.x * r1[0]; r0[1] -= f01.y * r1[1];
 
-        float2 scale = 1.0f / max(m00, 1e-9f);
-        return float2x3(r0[0] * scale.x, r0[1] * scale.y);
+        stable = stable & (m00 >= 1.0f);
+        float2 scale = 1.0f / max(m00, 1.0f);
+        return float2x3(stable.x ? r0[0] * scale.x : float3(sumA[0]) / float(sums[0].x),
+                        stable.y ? r0[1] * scale.y : float3(sumB[0]) / float(sums[0].y));
     }
 
     // Threadgroup-cooperative separable patch-distance regression kernel for standard R <= 4, P <= 2.
@@ -613,13 +606,10 @@ enum FilmDenoiserSource {
                 sumB[i] += weighted.y * colorB;
             }
         }
-        float2 m[fdPairs];
-        float2x3 r[fdTerms];
-        for (int i = 0; i < fdPairs; ++i) m[i] = float2(sums[i]);
-        for (int i = 0; i < fdTerms; ++i) r[i] = float2x3(float3(sumA[i]), float3(sumB[i]));
-        fdSolve(m, r, u.ridge);
-        outA.write(float4(max(r[0][0], 0.0f) * bright, a.read(uint2(p)).a), uint2(p));
-        outB.write(float4(max(r[0][1], 0.0f) * bright, b.read(uint2(p)).a), uint2(p));
+        float3 resA = fdSolveOne(sums, sumA, false, u.ridge);
+        float3 resB = fdSolveOne(sums, sumB, true, u.ridge);
+        outA.write(float4(max(resA, 0.0f) * bright, a.read(uint2(p)).a), uint2(p));
+        outB.write(float4(max(resB, 0.0f) * bright, b.read(uint2(p)).a), uint2(p));
     }
 
     // A speck stands alone in one half only. A real sparkle is in both, so it stays.

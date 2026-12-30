@@ -602,6 +602,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 inst.selectionTint = .zero
             }
             inst.flags |= InstanceUniforms.flagProcedural
+            // Pick IDs survive the split by winding. Zero means no focused placement.
+            if let index = batch.sharedPlacements?.selectedIndex {
+                inst.pad0 = batch.placements[index].pickID
+            }
             if includeSelectionTint { inst.flags |= InstanceUniforms.flagSelectionTint }
             if outlinesOnly { inst.flags |= InstanceUniforms.flagOutlineOnly }
             if pass == .overlay && !outlinesOnly && inst.selectionTint.w == 0 {
@@ -1017,28 +1021,43 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
-        var surface = stage == nil
-            ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
-                                              cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
-            : smoke?.pipelines.stage ?? pipelines.stagePipelines
-        // The same for soft edges, plain materials included.
+        var surface: SurfacePipelines
+        if let smoke {
+            surface = stage == nil ? smoke.pipelines.surfaces : smoke.pipelines.stage
+        } else if stage == nil {
+            surface = (pipelines.pbrOpaquePipeline, pipelines.pbrPlainPipeline, pipelines.pbrCutoutPipeline, pipelines.pbrXRayPipeline)
+        } else {
+            do {
+                surface = try pipelines.stagePipelines()
+            } catch {
+                cache.recordFailure("Stage surfaces cannot be drawn: \(error.localizedDescription)")
+                encoder.endEncoding()
+                return metrics
+            }
+        }
         let soft = maps.hasSoftEdges && !studio
-        if soft, let softer = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, soft: true) {
-            surface = softer
-        }
-        // Only scenes with the anime look use shaders that know it. Materials without extras keep their fast ones.
-        if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
-            surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
-        }
         let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
         // Lamps throw shadows only in the light of the project itself.
         let castLamps = stage == nil && !studio && frame.diagnosticMode == 0 ? lampShadows : nil
         let lights = castLamps?.mark(lights) ?? lights
-        // The same for sunlight under water and for ground wet with rain. If that fails, the light falls evenly and the ground stays dry.
         let rippled = !studio && frame.waterLight.w > 0
         let wet = !studio && falling?.isWet == true
-        if rippled || wet || softSun || castLamps != nil, let made = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
+        let variants = smoke?.pipelines.pointColors ?? pipelines.pointColors
+        // The combined variant supplies all four surfaces. Avoid compiling
+        // soft edges and ink separately when those results would be discarded.
+        if rippled || wet || softSun || castLamps != nil,
+           let made = try? variants.pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft,
+                                              rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
             surface = made
+        } else {
+            // Also the fallback if the combined shader fails. Ink keeps the
+            // plain material from the soft-edge variant or the original set.
+            if soft, let softer = try? variants.pipelines(stage: stage != nil, colors: false, soft: true) {
+                surface = softer
+            }
+            if maps.hasInk, let drawn = try? variants.pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
+                surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
+            }
         }
         // And for copies that differ. If that fails, they look alike.
         let varied = studio || !maps.hasVariedCopies ? nil
@@ -1086,11 +1105,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.looksForShine = smoke == nil && (look != nil || clearMirrors)
-            if solidMirror != nil, let mirrors = look?.pipelines(stage: stage != nil, painted: false, soft: soft,
-                                                                 varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
-                let colored = painted == nil ? nil : look?.pipelines(stage: stage != nil, painted: true, soft: soft,
-                                                                      varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil)
-                binder.mirrors = ((mirrors.opaque, mirrors.plain, mirrors.cutout), colored.map { ($0.opaque, $0.plain, $0.cutout) })
+            if solidMirror != nil, let look {
+                let onStage = stage != nil, variedCopies = maps.hasVariedCopies, lamps = castLamps != nil
+                binder.mirrors = .init(canPaint: painted != nil) { hasColors in
+                    guard let variant = look.pipelines(stage: onStage, painted: hasColors, soft: soft, varied: variedCopies,
+                                                       rippled: rippled, wet: wet, softSun: softSun, lamps: lamps) else { return nil }
+                    return (variant.opaque, variant.plain, variant.cutout)
+                }
             }
         } else if let painted {
             binder.pipelines = (surface.blended, surface.blended, surface.blended)
@@ -1503,8 +1524,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if opts.showAxes, !axesAreRibbons {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
         }
-        // Selection was recorded while filling the placement buffer. Looking
-        // up its overlay never scans the million-element array on camera moves.
+        // The focused matrix comes from this packet, including when its placement
+        // buffer was reused. Camera moves never scan the placement array.
         var focused: (mesh: EvaluatedRenderMesh, world: simd_double4x4)?
         if (opts.showOrigin || opts.showNormals), overlayContext.selection.activePlacementID != nil {
             for batch in packet.instanceBatches where batch.prototype.isActive && batch.prototype.viewportVisible {
@@ -1858,9 +1879,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     // MARK: - Guide for ink lines
 
     /// Distance, normal, object and look of every pixel. Everything is drawn, because plain objects can hide drawn ones.
-    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, pipeline: any MTLRenderPipelineState, marks: any MTLRenderPipelineState,
+    func encodeInkGuide(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, maps: SurfaceMaps,
+                        pipeline: any MTLRenderPipelineState, marks: any MTLRenderPipelineState,
                         guide: any MTLTexture, depth: any MTLTexture, crop: simd_float4x4, forRender: Bool, viewportTable: ViewportDrawTable? = nil) -> Bool {
-        guard let maps = cache.maps(packet) else { return false }
         let table = !forRender && viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = guide
@@ -1898,7 +1919,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             for part in mesh.gpu.submeshes where part.indexCount > 0 {
                 let surface = binder.surface(instance, slot: part.materialSlot, hash: mesh.hash)
                 binder.bind(surface)
-                encoder.setCullMode(surface.doubleSided ? .none : .back)
+                encoder.setCullMode(showsBacks(surface, mesh.gpu, part.materialSlot) ? .none : .back)
                 encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: indices,
                                               indexBufferOffset: part.indexOffset * MemoryLayout<UInt32>.stride)
                 if let edges = maps.markedEdges, let range = maps.marks[SurfaceKey(hash: mesh.hash, material: surface.material)] {

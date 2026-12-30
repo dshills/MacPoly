@@ -462,7 +462,7 @@ extension AutomationAuthoring {
     private enum Domain { case only(ComponentDomain), any }
 
     static let meshOperations = ["bevel", "bridge", "clearSeam", "clearSharp", "cut", "delete", "dissolve", "dissolveVertices", "extrude", "fill",
-        "flipNormals", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
+        "flipNormals", "gridFill", "inset", "loopCut", "markSeam", "markSharp", "merge", "poke", "recalculateNormals", "rotate", "scale",
         "shadeFlat", "shadeSmooth", "shrinkFatten", "smooth", "sphere", "spin", "split", "subdivide", "translate", "triangulate",
         "uvProject", "uvUnwrap", "weld"] + MeshTool.allCases.map(\.rawValue)
 
@@ -524,6 +524,11 @@ extension AutomationAuthoring {
                 operation = .cutPath(object.id, path)
             } catch { throw AutomationError("\(context): \(error.localizedDescription)") }
         case "fill": domain = .only(.edge); operation = .fill
+        case "gridFill":
+            domain = .only(.edge)
+            let span = try s.integer("span", 0, in: 0...4095)
+            let offset = try s.integer("offset", 0, in: Int(Int32.min)...Int(Int32.max))
+            operation = .gridFill(span: UInt32(span), offset: Int32(offset), simple: try s.flag("simple", true))
         case "bridge":
             domain = .only(.edge)
             let cuts = try s.integer("cuts", 0, in: 0...32)
@@ -594,6 +599,20 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
+        // Grid growth is quadratic in the selected perimeter. For automatic
+        // span a balanced patch bounds every possible fitted rectangle.
+        // Odd perimeters cannot form a grid. Let the shared validator report
+        // the selection error before estimating growth for valid dimensions.
+        if case .gridFill(let span, _, _) = operation, (4...8192).contains(components.ids.count),
+           components.ids.count.isMultiple(of: 2) {
+            let half = components.ids.count / 2
+            let columns = span == 0 ? half / 2 : Int(span)
+            let rows = half - columns
+            if rows > 0 && (mesh.cornerCount + 4 * rows * columns > maxCorners ||
+                            mesh.vertexCount + (rows - 1) * (columns - 1) > AutomationRegistry.maxVertices) {
+                throw AutomationError("\(context): the patch could exceed the mesh budget. Choose a smaller span.", code: .limit)
+            }
+        }
         return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context)
     }
 
@@ -727,10 +746,13 @@ extension AutomationAuthoring {
         m.patternScale = try s.number("patternScale", m.patternScale, in: 0.05...100)
         m.subsurfaceFactor = try s.number("subsurface", m.subsurfaceFactor, in: unit)
         m.subsurfaceColor = try s.vector3("subsurfaceColor", m.subsurfaceColor, in: unit)
-        if let settings, settings["skinRadiusMM"] != nil || settings["skinMask"] != nil || settings["skinDetail"] != nil {
-            let radius = settings["skinRadiusMM"] == nil ? nil : try s.vector3("skinRadiusMM", in: 0...10)
-            let mask = settings["skinMask"] == nil ? nil : try s.flag("skinMask", false)
-            try m.setSkin(radiusMM: radius, mask: mask, detail: s.optionalNumber("skinDetail", in: 0...2))
+        // Read every supported key for diagnostics, but do not create a
+        // profile on materials that have no profile edits.
+        let radius = try s.optionalVector3("skinRadiusMM", in: 0...10)
+        let mask = try s.optionalFlag("skinMask")
+        let detail = try s.optionalNumber("skinDetail", in: 0...2)
+        if radius != nil || mask != nil || detail != nil {
+            try m.setSkin(radiusMM: radius, mask: mask, detail: detail)
         }
         let cutoff = try s.optionalNumber("alphaCutoff", in: unit)
         let mode = try s.optionalText("alphaMode")

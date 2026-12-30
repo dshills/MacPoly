@@ -44,7 +44,7 @@ struct GeometryValueControl: View {
                         var next = v
                         next[i] = fit(number)
                         if next != v { change(.vec3(next), false) }
-                    }), format: .number.precision(.fractionLength(0...4)))
+                    }), format: .number.precision(.fractionLength(0...5)))
                     .textFieldStyle(.roundedBorder).accessibilityLabel("\(title) \(["X", "Y", "Z"][i])")
                 }
             }
@@ -108,7 +108,7 @@ struct GeometryValueControl: View {
             TextField(title, value: Binding(get: { x }, set: { number in
                 let next = make(fit(step == nil ? number : number.rounded()))
                 if next != value { change(next, false) }
-            }), format: .number.precision(.fractionLength(0...4)).grouping(.never))
+            }), format: .number.precision(.fractionLength(0...5)).grouping(.never))
             .textFieldStyle(.roundedBorder).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit()
             .frame(width: 58).accessibilityLabel("\(title) value")
         }
@@ -180,6 +180,18 @@ struct GeometryNodeSettings: View {
                node.parameters["pivot"] == nil, node.fields?.outputs["pivot"] == nil {
                 Button("Use Object Origin as Pivot") { change("pivot", .vec3(.zero), false) }
                     .help("This older node turns each copy in place. Set a pivot to orbit around one point.")
+            }
+            if node.kind == .primitiveCube,
+               graph?.inputs.contains(where: { $0.targets.contains(.init(node.id, key: "size")) }) != true {
+                if let axes = node.setting("size").vec3Value {
+                    Button("Use X for All Axes") { change("size", .float(axes.x), false) }
+                        .help("Set all three sides to the X length and show a single size.")
+                        .accessibilityIdentifier("macpoly.nodeEditor.cube.uniform")
+                } else if let side = node.setting("size").floatValue {
+                    Button("Separate X, Y, Z") { change("size", .vec3(.init(repeating: side)), false) }
+                        .help("Start with the current size on each axis.")
+                        .accessibilityIdentifier("macpoly.nodeEditor.cube.separate")
+                }
             }
             GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
                 if node.kind.storesValue, setting.key == "name" {

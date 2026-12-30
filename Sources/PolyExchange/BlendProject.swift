@@ -61,7 +61,13 @@ public struct BlendProject {
         archive = a
         var resources = [BlendInventory.Resource](), tables = [String:Int]()
         var paths = [String:Binding](), losses = Set<String>()
+        var linkedObjectCounts = [String:Int]()
+        var keyedDeltas = [Int:[Int:String]]()
+        var assignedMotion = false
         var owners = [Int:String]()
+        var meshUsers = [UInt64:[Int]]()
+        var localMaterials = Set<UInt64>(), possibleSkin = Set<Int>()
+        var excludedMaterials = [UInt64:String]()
         var totalPathBytes = 0
         var surfaces = [UInt64:BlendSurfaceRecord]()
         var proceduralNodes = [Int:Set<String>]()
@@ -97,7 +103,17 @@ public struct BlendProject {
                 let overrides = try id.pointer("override_library") != 0
                 resources.append(.init(id:name,type:type,linked:linked,overrides:overrides))
                 if !linked && !overrides { owners[block.scope] = name }
-                if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
+                // A linked material is usually an ID stub. Its name is in the
+                // source file, so identifying the slot needs no library access.
+                if (linked || overrides), (type == "ID" || type == "Material"), name.hasPrefix("MA") {
+                    excludedMaterials[block.address] = String(name.dropFirst(2))
+                }
+                if linked || type == "Library" { losses.insert("Links remain external. Slot warnings assume no library access. An authorized root can copy direct armature rest data and static material values.") }
+                if linked, !overrides, name.hasPrefix("OB"), type == "ID" || type == "Object" {
+                    // An OB stub does not reveal whether the source is a mesh,
+                    // an armature or another object. Never infer its contents.
+                    linkedObjectCounts[id.linkedLabel(name),default:0] += 1
+                }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
                 case "bAction": losses.insert("Object transform actions share one timeline. Animated parent offsets become editable empties. Euler, fixed-axis angle and quaternion curves become sampled shortest-arc keys. A single full-strength Hold strip per object and seamless repeats including partial cycles become timed keys. One actor with Nothing strips keeps its compatible NLA layers. Bake unsupported strips, actions and drivers before conversion. Unassigned actions stay in Blender.")
@@ -106,6 +122,7 @@ public struct BlendProject {
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
                 case "Material":
                     guard !linked && !overrides else { break }
+                    if block.code == "MA" { localMaterials.insert(block.address) }
                     if let surface = try? BlendSurfaceRecord(record) {
                         surfaces[block.address] = surface
                         losses.formUnion(surface.losses)
@@ -131,8 +148,23 @@ public struct BlendProject {
                     try add(prefix+"/scale."+axis,record.field("size",size:12)+4*index,.scale)
                 }
                 if type == "Object" {
-                    if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
+                    if block.code == "OB", let reason = try record.deltaTransformRefusal() {
+                        losses.insert(reason)
+                    }
+                    if block.code == "OB", record.layout.fields["parent"] != nil,
+                       let reason = try a.linkedParentRefusal(owner:String(owner.dropFirst(2)),parent:record.pointer("parent")) {
+                        losses.insert(reason)
+                    } else if record.layout.fields["partype"] != nil, try record.short("partype") & 15 != 0 {
                         losses.insert("Object \(owner.dropFirst(2)): its bone or vertex parent converts as a plain object parent.")
+                    }
+                    if block.code == "OB", record.layout.fields["transflag"] != nil,
+                       record.layout.fields["dup_group"] != nil,
+                       let loss = try a.linkedCollectionLoss(owner:String(owner.dropFirst(2)),
+                            flags:record.short("transflag"), collection:record.pointer("dup_group")) {
+                        losses.insert(loss)
+                    }
+                    if block.code == "OB", try record.short("type") == 1 {
+                        meshUsers[try record.pointer("data"),default:[]].append(block.scope)
                     }
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
@@ -184,11 +216,16 @@ public struct BlendProject {
                     try BlendLimits.check(value.layout.name == "bNodeSocketValueFloat")
                     try add(owner+"/node/"+record.string("name")+"/value",value.field("value",size:4))
                 }
+            case "AnimData" where !assignedMotion && ["OB","KE","CA","LA"].contains(String(owner.prefix(2))):
+                assignedMotion = try record.pointer("action") != 0 || record.nested("nla_tracks").pointer("first") != 0
             case "FCurve" where owner.hasPrefix("AC"):
                 guard try record.pointer("bezt") != 0 else { break }
                 let keys = try record.target("bezt"), label = try record.target("rna_path")
                 try BlendLimits.check(keys.count == record.int("totvert") && a.layouts[keys.schema].name == "BezTriple")
                 let channel = try a.string(label.start,label.length)
+                if BlendRecord.deltaChannels[channel] != nil {
+                    keyedDeltas[block.scope,default:[:]][record.offset] = channel
+                }
                 let axis = try record.int("array_index")
                 if let (bone,property) = BlendAxes.element(channel,"pose.bones") {
                     let plain = ["location","rotation_quaternion","rotation_euler","rotation_axis_angle"].contains(property)
@@ -209,8 +246,41 @@ public struct BlendProject {
                 }
             default:
                 if type == "ArmatureModifierData" {
+                    if try record.mayImportSkin() { possibleSkin.insert(block.scope) }
                     losses.insert("Only basic armature bindings with deform weights convert. Masks and envelope deformation stay in the Blender copy.")
                 } else if type.hasSuffix("ModifierData") { losses.insert("\(type) stays in the Blender copy.") }
+            }
+        }
+        // The material blocks and enabled rig modifiers may follow their users.
+        for (ref,users) in meshUsers {
+            guard let block = try? a.target(ref,scope:-1) else { continue }
+            if block.code == "ID" {
+                let stub = try a.record(block)
+                for scope in users {
+                    if let owner = owners[scope], let reason = try stub.linkedMeshRefusal(owner:String(owner.dropFirst(2))) {
+                        losses.insert(reason)
+                    }
+                }
+                continue
+            }
+            guard block.code == "ME" else { continue }
+            let mesh = try a.record(block)
+            guard mesh.layout.name == "Mesh" else { continue }
+            let name = String(try mesh.nested("id").string("name").dropFirst(2))
+            do {
+                if try mesh.hasCustomSplitNormals() {
+                    losses.insert("Mesh \(name) has custom split normals. Conversion recalculates normals from the mesh. Keep the Blender source for the original shading.")
+                }
+            } catch {
+                losses.insert("Mesh \(name) has unreadable attributes. " + ExchangeError.plainText(error))
+            }
+            do {
+                try mesh.inventoryMaterialLinks(users:users,materials:localMaterials,excluded:excludedMaterials,
+                                                possibleSkin:possibleSkin,losses:&losses)
+            } catch {
+                // Keep the source inspectable. Conversion checks the arrays again.
+                losses.insert("Mesh \(name) has unreadable material links. "
+                              + ExchangeError.plainText(error))
             }
         }
         var ramps = [BlendRampPositions]()
@@ -239,9 +309,20 @@ public struct BlendProject {
                 losses.insert(loss+" Shared controls edit both users in a source copy only.")
             }
         }
+        // Canonically equivalent names and missing library descriptors can
+        // produce identical labels for distinct records. Count before deduplication.
+        for (label,count) in linkedObjectCounts {
+            if count == 1 {
+                losses.insert("Linked object \(label) stays in Blender, including any geometry and custom normals. If it is an armature, library access can copy its rest data.")
+            } else {
+                losses.insert("\(count) linked object records share the label \(label.precomposedStringWithCanonicalMapping). These objects stay in Blender, including any geometry and custom normals. For armatures, library access can copy rest data.")
+            }
+        }
         self.ramps = ramps
         losses.formUnion(try a.uvMapLosses(surfaces))
         losses.formUnion(try a.boneLosses())
+        losses.formUnion(a.keyedDeltaLosses(keyedDeltas,owners:owners))
+        if assignedMotion, let stretch = try? a.timeStretch() { losses.insert(stretch.warning) }
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
         self.solidify = solidify
         self.bindings = paths
@@ -318,6 +399,57 @@ public struct BlendProject {
     }
 }
 
+extension BlendArchive {
+    // A library grant can supply armature rest data but never creates the
+    // linked object needed by the local child's transform hierarchy.
+    func linkedParentRefusal(owner:String, parent:UInt64) throws -> String? {
+        guard parent != 0, let block = try? target(parent,scope:-1) else { return nil }
+        let id: BlendRecord
+        switch block.code {
+        case "ID": id = try record(block)
+        case "OB":
+            id = try record(block).nested("id")
+            guard try id.pointer("lib") != 0 else { return nil }
+        default: return nil
+        }
+        guard id.layout.name == "ID" else { return nil }
+        let name = try id.string("name")
+        guard name.hasPrefix("OB") else { return nil }
+        return "Object “\(owner)” has linked parent \(id.linkedLabel(name)). Conversion cannot import linked parents, even with library access. Make the parent local in Blender first."
+    }
+
+    // Blender 5.3 instance_type COLLECTION sets bit 8 of Object.transflag.
+    // The saved object may retain dup_group even when instancing is off.
+    func linkedCollectionLoss(owner:String, flags:Int, collection:UInt64) throws -> String? {
+        guard flags & 256 != 0, collection != 0,
+              let block = try? target(collection,scope:-1), block.code == "ID" else { return nil }
+        let stub = try record(block)
+        guard stub.layout.name == "ID" else { return nil }
+        let name = try stub.string("name")
+        guard name.hasPrefix("GR") else { return nil }
+        return "Object “\(owner)” uses linked collection \(stub.linkedLabel(name)). Instanced geometry and any custom normals stay in Blender."
+    }
+}
+
+extension BlendRecord {
+    // Use the library ID stored in this archive, never the external path or
+    // file. A missing library descriptor should not prevent source review.
+    fileprivate func linkedLabel(_ id:String) -> String {
+        let label = "“\(id.dropFirst(2))”"
+        guard let block = try? archive.target(pointer("lib"),scope:-1), block.code == "LI",
+              let name = try? archive.record(block).nested("id").string("name"),
+              name.hasPrefix("LI"), name.count > 2 else { return label }
+        return label + " from “\(name.dropFirst(2))”"
+    }
+
+    func linkedMeshRefusal(owner:String) throws -> String? {
+        guard layout.name == "ID" else { return nil }
+        let name = try string("name")
+        guard name.hasPrefix("ME") else { return nil }
+        return "Object “\(owner)” uses linked mesh \(linkedLabel(name)). Conversion cannot import linked meshes, even with library access. Make the mesh local in Blender first."
+    }
+}
+
 private extension BlendRecord {
     /// True when every key of an F-curve has the same value.
     func isLevel(_ keys: BlendBlock) throws -> Bool {
@@ -331,5 +463,110 @@ private extension BlendRecord {
             first = level
         }
         return true
+    }
+}
+
+private extension BlendRecord {
+    // Match the rig importer’s modifier gates without opening an external library or
+    // evaluating the weights a second time during inspection.
+    func mayImportSkin() throws -> Bool {
+        guard try short("deformflag") & 1 != 0, try nested("modifier").int("mode") & 3 != 0,
+              let target = try? archive.target(pointer("object"),scope:-1) else { return false }
+        if target.code == "ID" { return true }
+        guard target.code == "OB", let host = try? archive.record(target),
+              try host.short("type") == 25 else { return false }
+        let id = try host.nested("id")
+        return try id.pointer("lib") == 0 && id.pointer("override_library") == 0
+    }
+
+    // Blender 5.3 stores custom split normals as INT16_2D on the corner
+    // domain. A UV map can have the same name. Inspect only the descriptor.
+    func hasCustomSplitNormals() throws -> Bool {
+        let attributes = try meshAttributes()
+        for index in 0..<attributes.count {
+            let item = try archive.record(attributes,index)
+            guard try item.short("data_type") == 2, try item.byte("domain") == 3 else { continue }
+            let name = try item.target("name")
+            if try archive.string(name.start,name.length) == "custom_normal" { return true }
+        }
+        return false
+    }
+
+    // Splitting a mesh changes which users share subsequent DATA edits,
+    // even when every material and OBJECT link survives.
+    func inventoryMaterialLinks(users:[Int], materials:Set<UInt64>, excluded:[UInt64:String],
+                                possibleSkin:Set<Int>, losses:inout Set<String>) throws {
+        let count = try short("totcol")
+        try BlendLimits.check(count >= 0,"Invalid mesh material slot count.")
+        let name = String(try nested("id").string("name").dropFirst(2))
+        guard count <= BlendSavePlan.maximumMaterialSlots else {
+            losses.insert("Mesh \(name) exceeds the Blender export limit of \(BlendSavePlan.maximumMaterialSlots) material slots.")
+            return
+        }
+        var slots = [UInt64]()
+        if count > 0 {
+            let array = try target("mat")
+            try BlendLimits.check(array.length == count*8)
+            slots = try (0..<count).map { try archive.value(array.start+$0*8,UInt64.self) }
+        }
+        // Only relative non-basis keys become editable shapes. An active rig
+        // can split this mesh if weights match bones, including linked bones
+        // that inspection cannot resolve without opening another file.
+        var split = false, maySplit = false
+        if users.count > 1 && count > 0 {
+            if let key = try shapeKeyBlock(), try key.byte("type") == 1 {
+                let basis = try key.pointer("refkey")
+                split = try key.list("block",expected:"KeyBlock").contains { $0.0 != basis }
+            }
+            if !split, users.contains(where:possibleSkin.contains), layout.fields["vdata"] != nil,
+               try nested("vdata").int("totlayer") > 0, try nested("vertex_group_names").pointer("first") != 0 {
+                maySplit = true
+            }
+        }
+        if split {
+            losses.insert("Mesh \(name) has shape keys. Blender export gives each user a separate mesh copy.")
+        } else if maySplit {
+            losses.insert("Mesh \(name) may need separate mesh copies on Blender export depending on imported skin weights.")
+        }
+        // Report a missing default once per mesh only if no DATA user
+        // already exposes that slot in its assignment warning.
+        var hidden = slots.indices.filter { slots[$0] != 0 && !materials.contains(slots[$0]) }
+        func binding(_ index:Int, _ link:String, _ address:UInt64) -> String {
+            let label = excluded[address].map { "“\($0)”" } ?? "unknown material"
+            return "slot \(index+1) (\(link)) \(label)"
+        }
+        for scope in users {
+            let object = try archive.record(archive.blocks[scope])
+            let owner = String(try object.nested("id").string("name").dropFirst(2))
+            let overrides: [Int:UInt64]
+            do { overrides = try object.materialOverrides(slotCount:count) }
+            catch {
+                losses.insert("Object \(owner) has unreadable material links. "+ExchangeError.plainText(error))
+                return
+            }
+            hidden.removeAll { overrides[$0] == nil }
+            var effective = slots
+            for (index,value) in overrides { effective[index] = value }
+            // Without library access only local materials transfer. All other
+            // references collapse to the same assignment as an empty slot.
+            var missing = [String](), omitted = 0
+            for index in effective.indices where effective[index] != 0 && !materials.contains(effective[index]) {
+                if missing.count < 8 {
+                    let link = overrides[index] == nil ? "DATA" : "OBJECT"
+                    missing.append(binding(index,link,effective[index]))
+                } else { omitted += 1 }
+            }
+            if !missing.isEmpty {
+                let more = omitted > 0 ? " and \(omitted) more" : ""
+                losses.insert("Object \(owner), mesh \(name) — unavailable materials become empty slots. Affected assignments include "
+                    + missing.joined(separator:", ") + more + ".")
+            }
+        }
+        if !hidden.isEmpty {
+            let missing = hidden.prefix(8).map { binding($0,"DATA",slots[$0]) }
+            let more = hidden.count > missing.count ? " and \(hidden.count-missing.count) more" : ""
+            losses.insert("Mesh \(name) — unavailable defaults hidden by object overrides become empty. Affected slots include "
+                + missing.joined(separator:", ") + more + ".")
+        }
     }
 }

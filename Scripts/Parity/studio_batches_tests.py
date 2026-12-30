@@ -8,6 +8,7 @@ try:
     import studio_batches as ref
     import studio_report
     import studio_noise
+    import studio_partition
     import artist_render
 except ModuleNotFoundError as error:
     if error.name not in {"numpy", "OpenEXR", "PyOpenColorIO"}:
@@ -28,6 +29,26 @@ class BatchTests(unittest.TestCase):
         del metrics["regionRMSE"]["glass"]
         with self.assertRaisesRegex(ValueError, "masks"):
             artist_render.checks(metrics)
+
+    def test_arch_overlap_must_stay_lit(self):
+        frame = ref.np.ones(ref.SHAPE, dtype=ref.np.float32)
+        self.assertEqual(studio_partition.arch_check(frame)["overlap"], [1., 1., 1.])
+        frame[135:190, 585:650] = 0
+        with self.assertRaisesRegex(ValueError, "arch overlap"):
+            studio_partition.arch_check(frame)
+        with self.assertRaisesRegex(ValueError, "128 samples"):
+            studio_partition.run(None, None, "metal", 129)
+
+    def test_sample_partition_rejects_wrong_or_invalid_blocks(self):
+        first = ref.np.array([[[0., .25, 32.]]], dtype=ref.np.float32)
+        second = ref.np.array([[[1., .75, 16.]]], dtype=ref.np.float32)
+        whole = ref.np.array([[[.5, .5, 24.]]], dtype=ref.np.float32)
+        self.assertEqual(studio_partition.reconstruct(whole, first, second), 0)
+        with self.assertRaisesRegex(ValueError, "reconstruct"):
+            studio_partition.reconstruct(whole, first, first)
+        for invalid in (first[:, :, :1], first * ref.np.nan):
+            with self.assertRaisesRegex(ValueError, "Invalid sample"):
+                studio_partition.reconstruct(whole, first, invalid)
 
     def test_noise_is_relative_to_reference_and_isolated_by_region(self):
         ref_rgb = ref.np.ones((1, 2, 3))

@@ -279,7 +279,7 @@ extension MetalPathTracer {
                 if glow != nil, transparent, packet.filmColor == nil { light = try encodeLight(of: src, packet: packet, commands: commands) }
                 if let targetSRGB {
                     let effects = packet.environment.postProcess
-                    encodeResolveSRGB(commandBuffer: commands, linearBeauty: src, outputSRGB: targetSRGB,
+                    try encodeResolveSRGB(commandBuffer: commands, linearBeauty: src, outputSRGB: targetSRGB,
                                       exposureStops: packet.environment.exposureStops, transparentBackground: transparent,
                                       applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
                                       anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
@@ -742,7 +742,7 @@ private final class LensStrips {
             source = try tracer.drawInk(ink, over: source, part: inkPart(rows), packet: packet, commands: commands, forRender: forRender)
         }
         let effects = packet.environment.postProcess
-        if packet.filmColor == nil { tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target,
+        if packet.filmColor == nil { try tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target,
             exposureStops: packet.environment.exposureStops, transparentBackground: transparent, applyToneMap: true, encodeSRGB: true,
             toneMapper: effects.toneMapper, anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
             vignetteIntensity: effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: effects.filmGrain,

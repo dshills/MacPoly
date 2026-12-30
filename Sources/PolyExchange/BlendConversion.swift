@@ -3,6 +3,48 @@ import PolyCore
 import PolyGeometry
 import simd
 
+// Native slots describe what an object displays. Preserve Blender's separate
+// mesh defaults and explicit links, including overrides with the same value.
+struct BlendSlotLinks: Codable {
+    static let key = "scene:blendSlotLinksV1"
+
+    struct User: Codable {
+        let id: ObjectID
+        let flags: String
+    }
+
+    let mesh: MeshID
+    let defaults: [MaterialID?]
+    var users = [User]()
+
+    static func encode(_ links:[Self]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(links)
+    }
+
+    static func read(_ fields:[String:Data]) -> [Self]? {
+        if fields.isEmpty { return [] }
+        // Only recognize the precise payload we write. Unknown nested fields
+        // and future versions still require the unsupported-data refusal.
+        guard fields.count == 1, let raw = fields[key], raw.count <= 48 * 1024 * 1024,
+              let links = try? JSONDecoder().decode([Self].self,from:raw),
+              (1...4096).contains(links.count) else { return nil }
+        var meshes = Set<MeshID>(), owners = Set<ObjectID>()
+        for entry in links {
+            guard meshes.insert(entry.mesh).inserted, !entry.users.isEmpty,
+                  (1...BlendSavePlan.maximumMaterialSlots).contains(entry.defaults.count) else { return nil }
+            for user in entry.users {
+                guard owners.insert(user.id).inserted, owners.count <= 4096,
+                      user.flags.utf8.count == entry.defaults.count, user.flags.contains("1"),
+                      user.flags.utf8.allSatisfy({ $0 == 48 || $0 == 49 }) else { return nil }
+            }
+        }
+        guard (try? encode(links)) == raw else { return nil }
+        return links
+    }
+}
+
 extension BlendProject {
     /// Conversion always creates a new document. A caller must review the
     /// losses on this inventory before accepting unsupported Blender data.
@@ -13,6 +55,7 @@ extension BlendProject {
         var doc = DocumentSnapshot.makeEmpty(name:"Blender conversion")
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
+        var slotLinks = [MeshID:BlendSlotLinks]()
         var actionUsers = [(ObjectID,BlendRecord)](), shapeUsers = [(ObjectID,BlendRecord)]()
         var opticalUsers = [BlendOpticalAction]()
         var images = BlendImages()
@@ -39,13 +82,28 @@ extension BlendProject {
         }
         try BlendLimits.check((!objects.isEmpty || !doc.textBlocks.isEmpty) && objects.count <= 100_000,
                               "No editable local objects or texts, or too many objects.")
+        // Reserve IDs only with a folder grant. Filter to retained bindings
+        // before resolving them in the authorized libraries.
+        var linked = [UInt64:MaterialID]()
+        if libraryRoot != nil {
+            for block in a.blocks where block.code == "ID" {
+                let ref = try a.record(block)
+                guard try ref.string("name").hasPrefix("MA"), try ref.pointer("override_library") == 0 else { continue }
+                let id = MaterialID()
+                linked[block.address] = id
+                materials[block.address] = id
+            }
+        }
         var cornersLeft = 12_000_000
         var evaluatedLeft = BlendLimits.evaluatedCorners
         for b in a.blocks where b.code == "OB" {
             guard let id = objects[b.address] else { continue }
             let r = try a.record(b), parent = try r.pointer("parent")
             let label = String(try r.nested("id").string("name").dropFirst(2))
-            try BlendLimits.check(parent == 0 || objects[parent] != nil,"Missing or linked parent of \(label).")
+            if parent != 0, objects[parent] == nil {
+                let reason = try a.linkedParentRefusal(owner:label,parent:parent)
+                throw ExchangeError.invalidInput(reason ?? "Missing or linked parent of \(label).")
+            }
             var kind = ObjectKind.empty
             let optical = opticalAxes.contains(b.address)
             if optical {
@@ -74,6 +132,9 @@ extension BlendProject {
                 let ref = try r.pointer("data")
                 if meshes[ref] == nil {
                     let block = try a.target(ref,scope:-1)
+                    if block.code == "ID", let reason = try a.record(block).linkedMeshRefusal(owner:label) {
+                        throw ExchangeError.invalidInput(reason)
+                    }
                     try BlendLimits.check(block.code == "ME","Missing mesh for \(label).")
                     let source = try a.record(block)
                     let (handle,slots) = try source.mesh(materials:materials,cornersLeft:&cornersLeft)
@@ -84,7 +145,13 @@ extension BlendProject {
                 guard let (meshID,slots) = meshes[ref], let mesh = doc.meshes[meshID] else {
                     throw ExchangeError.invalidInput("Missing mesh.")
                 }
-                let assigned = try r.materialSlots(defaults:slots,materials:materials)
+                var assigned = slots
+                let overrides = try r.materialOverrides(slotCount:slots.count)
+                for (index,link) in overrides { assigned[index] = materials[link] }
+                if !overrides.isEmpty, objects.count <= 4096, slots.count <= BlendSavePlan.maximumMaterialSlots {
+                    let flags = slots.indices.map { overrides[$0] == nil ? "0" : "1" }.joined()
+                    slotLinks[meshID,default:.init(mesh:meshID,defaults:slots)].users.append(.init(id:id,flags:flags))
+                }
                 let modifiers = try r.modifiers(solidify:solidify)
                 guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:modifiers),
                       projected <= evaluatedLeft else {
@@ -146,7 +213,22 @@ extension BlendProject {
         }
         images.resolveMaps(in:&doc)
         try BlendUDIM.restore(in:&doc)
-        let hosts = try importRigs(objects:&objects,document:&doc,libraryRoot:libraryRoot)
+        if !linked.isEmpty {
+            var used = Set<MaterialID>()
+            for object in doc.objects.values {
+                guard let mesh = object.kind.meshData else { continue }
+                for case let id? in mesh.materialSlots where doc.materials[id] == nil { used.insert(id) }
+            }
+            // An OBJECT override can hide a DATA binding on every user. It
+            // becomes visible again when someone switches a slot back to DATA.
+            for entry in slotLinks.values {
+                for case let id? in entry.defaults where doc.materials[id] == nil { used.insert(id) }
+            }
+            linked = linked.filter { used.contains($0.value) }
+        }
+        let hosts = try importRigsAndLibraries(objects:&objects,document:&doc,libraryRoot:libraryRoot,linkedMaterials:linked)
+        try BlendLimits.check(linked.values.allSatisfy { doc.materials[$0] != nil },
+                              "An assigned material is missing from its Blender library.")
         for id in doc.objectOrder {
             var visited = Set<ObjectID>(), current: ObjectID? = id
             while let next = current {
@@ -164,6 +246,10 @@ extension BlendProject {
         }
         doc.foldBlenderHelpers(hosts:Set(hosts.map(\.object)))
         for rig in doc.skeletons.values { try rig.validateRig() }
+        if !slotLinks.isEmpty {
+            let links = slotLinks.values.sorted { $0.mesh < $1.mesh }
+            doc.unknownOptionalJSON[BlendSlotLinks.key] = try BlendSlotLinks.encode(links)
+        }
         return doc
     }
 }
@@ -200,6 +286,30 @@ extension BlendRecord {
         return [scale, Transform(rotation:forward.rotation.inverse)]
     }
 
+    // Blender retains inactive rotation channels when the mode changes.
+    // Only the selected representation contributes to the object matrix.
+    func deltaTransformRefusal() throws -> String? {
+        var channels = [String]()
+        if try vector("dloc") != .zero { channels.append("location") }
+        switch try short("rotmode") {
+        case 0:
+            let base = try field("dquat",size:16)
+            // Blender normalizes the quaternion. Either scalar sign can
+            // represent identity, but any nonzero vector part can turn it.
+            _ = try archive.float(base)
+            let xyz = try SIMD3(archive.float(base+4),archive.float(base+8),archive.float(base+12))
+            if xyz != .zero { channels.append("quaternion rotation") }
+        case -1:
+            if layout.fields["drotAngle"] != nil, try float("drotAngle") != 0 { channels.append("axis-angle rotation") }
+        default:
+            if try vector("drot") != .zero { channels.append("Euler rotation") }
+        }
+        if try vector("dscale") != .one { channels.append("scale") }
+        guard !channels.isEmpty else { return nil }
+        let name = try nested("id").string("name").dropFirst(2)
+        return "Object “\(name)” uses delta \(channels.joined(separator:", ")). Bake delta transforms in Blender before conversion."
+    }
+
     func transform(optical: Bool = false, opticalParent: Bool = false, includeInverse: Bool = true) throws -> Transform {
         let loc = try vector("loc"), sizes = try vector("size")
         let rotation: Quatd
@@ -214,8 +324,7 @@ extension BlendRecord {
             rotation = try Self.angularRotation(order:order, values:values)
         default: throw ExchangeError.unsupportedFeature("Unsupported object rotation mode.")
         }
-        try BlendLimits.check(try vector("dloc") == .zero && vector("drot") == .zero &&
-                              vector("dscale") == SIMD3<Double>(repeating:1),"Delta transforms require an explicit bake.")
+        if let reason = try deltaTransformRefusal() { throw ExchangeError.invalidInput(reason) }
         let local = try Transform(translation:loc,rotation:rotation,scale:sizes).normalized()
         var matrix = local.matrix
         if includeInverse, try pointer("parent") != 0 { matrix = try parentMatrix() * matrix }
@@ -227,19 +336,19 @@ extension BlendRecord {
         return try Transform.decompose(matrix:matrix)
     }
 
-    fileprivate func materialSlots(defaults:[MaterialID?], materials:[UInt64:MaterialID]) throws -> [MaterialID?] {
-        guard try pointer("matbits") != 0 else { return defaults }
+    // Absence means DATA. An explicit zero address means OBJECT with no material.
+    func materialOverrides(slotCount:Int) throws -> [Int:UInt64] {
+        guard try pointer("matbits") != 0 else { return [:] }
         let count = try int("totcol")
         let flags = try target("matbits")
-        try BlendLimits.check(count == defaults.count && count <= flags.length && flags.schema == 0,
+        try BlendLimits.check(count == slotCount && count >= 0 && count <= flags.length && flags.schema == 0,
                               "Inconsistent object material slot flags.")
-        var result = defaults
+        var result = [Int:UInt64]()
         for i in 0..<count {
             guard try archive.value(flags.start+i,UInt8.self) != 0 else { continue }
             let pointers = try target("mat")
             try BlendLimits.check(pointers.schema == 0 && count*8 <= pointers.length)
-            let link = try archive.value(pointers.start+i*8,UInt64.self)
-            result[i] = materials[link]
+            result[i] = try archive.value(pointers.start+i*8,UInt64.self)
         }
         return result
     }
@@ -312,6 +421,14 @@ extension BlendRecord {
         }
     }
 
+    func meshAttributes() throws -> BlendBlock {
+        let storage = try nested("attribute_storage")
+        let attributes = try storage.target("dna_attributes")
+        try BlendLimits.check(attributes.count == storage.int("dna_attributes_num") &&
+                              attributes.count <= 512 && archive.layouts[attributes.schema].name == "Attribute")
+        return attributes
+    }
+
     func mesh(materials:[UInt64:MaterialID],cornersLeft:inout Int) throws -> (MeshHandle,[MaterialID?]) {
         let a = archive
         let vertices = try int("totvert"), faces = try int("totpoly"), loops = try int("totloop")
@@ -328,10 +445,7 @@ extension BlendRecord {
             previous = current
         }
         try BlendLimits.check(previous == loops)
-        let storage = try nested("attribute_storage")
-        let attributes = try storage.target("dna_attributes")
-        try BlendLimits.check(attributes.count == storage.int("dna_attributes_num") &&
-                              attributes.count <= 512 && a.layouts[attributes.schema].name == "Attribute")
+        let attributes = try meshAttributes()
         var positions = [SIMD3<Double>](), indices = [UInt32](), slots: [UInt32]?
         var uvs = [(String,[SIMD2<Float>])]()
         let edges = try int("totedge")
@@ -436,6 +550,7 @@ extension BlendRecord {
         }
         try BlendLimits.check(positions.count == vertices && indices.count == loops)
         let materialCount = try short("totcol")
+        try BlendLimits.check(materialCount >= 0,"Invalid mesh material slot count.")
         var assignments = [MaterialID?]()
         if materialCount > 0 {
             let mat = try target("mat")
@@ -594,8 +709,7 @@ extension BlendRecord {
         guard users[ref] == 1, try owner.pointer("parent") == 0, try owner.pointer("adt") == 0,
               try owner.nested("constraints").pointer("first") == 0,
               try abs(owner.vector("loc")).max() <= 8, try owner.vector("size") == SIMD3(repeating:1),
-              try owner.vector("dloc") == .zero, try owner.vector("drot") == .zero,
-              try owner.vector("dscale") == SIMD3(repeating:1) else { return nil }
+              try owner.deltaTransformRefusal() == nil else { return nil }
         let data = try a.target(ref,scope:-1)
         guard data.code == "ME", data.count == 1 else { return nil }
         let source = try a.record(data)

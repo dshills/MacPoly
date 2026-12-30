@@ -1,3 +1,4 @@
+import Metal
 import PolyCore
 import PolyEvaluation
 @testable import PolyMCP
@@ -30,6 +31,29 @@ final class CameraToolTests: XCTestCase {
         _ = try await host.undo()
         let undone = await host.readSnapshot()
         XCTAssertEqual(undone.objects[camera.id]?.kind.cameraData?.optics, .standard)
+    }
+
+    func testRenderReceiptUsesEvaluatedCameraAndPerFieldOverrides() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal unavailable.") }
+        let (_, tools, camera) = try stage()
+        let edited = await tools.callTool(name: "camera_edit", arguments: [
+            "action": .string("set"), "camera": .string(camera.name), "blur": .bool(true),
+            "fStop": .double(2.8), "focusDistance": .double(4.9)])
+        XCTAssertNotEqual(edited.isError, true)
+        func check(_ overrides: [String: JSONValue], aperture: Double, distance: Double) async throws {
+            let args: [String: JSONValue] = ["camera": .string(camera.name), "engine": .string("pathtracer"),
+                "width": .int(64), "height": .int(48), "spp": .int(1), "bounces": .int(1),
+                "denoise": .bool(false), "includeBase64Image": .bool(false)]
+            let result = await tools.callTool(name: "render_frame", arguments: args.merging(overrides) { $1 })
+            XCTAssertNotEqual(result.isError, true)
+            guard case .text(let text) = result.content.first else { return XCTFail("Missing receipt") }
+            let reply = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            XCTAssertEqual(try XCTUnwrap(reply["apertureFStop"]?.doubleValue), aperture, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(reply["focusDistance"]?.doubleValue), distance, accuracy: 1e-6)
+        }
+        try await check([:], aperture: 2.8, distance: 4.9)
+        try await check(["focusDistance": .double(2)], aperture: 2.8, distance: 2)
+        try await check(["apertureFStop": .double(0)], aperture: 0, distance: 4.9)
     }
 
     func testMistakesSayWhatToDo() async throws {

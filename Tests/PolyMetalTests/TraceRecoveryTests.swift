@@ -64,6 +64,126 @@ final class TraceRecoveryTests: XCTestCase {
                       name, line: line)
     }
 
+    func testMeshUploadDenialDoesNotPoisonPackedGeometryOnRetry() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
+        }
+        let scene = packet()
+        XCTAssertEqual(scene.instances.filter { $0.renderVisible }.count, 1)
+        XCTAssertTrue(scene.instanceBatches.isEmpty)
+        let broker = ResourceBroker()
+        let cache = try GPUResourceCache(device: device, resourceBroker: broker)
+        let renderer = try MetalPathTracer(device: device, resourceCache: cache)
+
+        // Warm the scene maps, then leave room for both instance buffers but
+        // no mesh. Foreground admission uses the full local broker limit.
+        _ = try XCTUnwrap(cache.maps(scene))
+        _ = cache.hdriTexture(for: scene.environment, images: scene.images)
+        let metadata = MemoryLayout<PTInstanceMeta>.stride
+        let descriptor = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
+        func residency(_ bytes: Int) -> Int {
+            max(bytes, device.heapBufferSizeAndAlign(length: bytes, options: .storageModeShared).size)
+        }
+        let free = broker.limits.gpuResidencyBytes - broker.snapshot.usage.gpuResidencyBytes
+        let pressure = try broker.acquire(.init(gpuResidencyBytes: free - residency(metadata) - residency(descriptor)))
+        XCTAssertThrowsError(try renderer.prepareScene(packet: scene, forRender: true, priority: .foreground))
+        pressure.release()
+        let denied = cache.stats()
+        XCTAssertEqual(denied.instanceUploadBytes, UInt64(metadata + descriptor))
+        XCTAssertEqual(denied.meshCacheMisses, 1)
+        XCTAssertEqual(denied.meshUploadBytes, 0)
+        XCTAssertGreaterThan(broker.snapshot.refusals, 0)
+        XCTAssertTrue(denied.lastUploadError?.contains("gpuResidencyBytes") == true)
+
+        // A real BLAS can coexist with stale empty-scene buffers on retry.
+        // Compare shared storage directly without sending rays through it.
+        let retry = try renderer.prepareScene(packet: scene, forRender: true, priority: .foreground)
+        let freshCache = try GPUResourceCache(device: device, resourceBroker: ResourceBroker())
+        let fresh = try MetalPathTracer(device: device, resourceCache: freshCache)
+        let expected = try fresh.prepareScene(packet: scene, forRender: true, priority: .foreground)
+        XCTAssertTrue(retry.hasGeometry && expected.hasGeometry)
+        XCTAssertGreaterThan(cache.stats().meshUploadBytes, 0)
+        XCTAssertGreaterThan(expected.vertexBuffer.length, MemoryLayout<PTVertex>.stride)
+        XCTAssertGreaterThan(expected.indexBuffer.length, 16)
+        for (actual, reference) in [(retry.vertexBuffer, expected.vertexBuffer), (retry.indexBuffer, expected.indexBuffer)] {
+            XCTAssertEqual(actual.length, reference.length, reference.label ?? "Packed geometry")
+            if actual.length == reference.length {
+                XCTAssertEqual(Data(bytes: actual.contents(), count: actual.length),
+                               Data(bytes: reference.contents(), count: reference.length), reference.label ?? "Packed geometry")
+            }
+        }
+    }
+
+    func testDisplayReplaySharesLastSubmissionAndRestartsAfterReset() throws {
+        let scene = packet()
+        func renderPNG(_ faults: Faults, quick: Bool, earlyStop: Bool = false, retries: Int = 0) throws -> Data {
+            let renderer = try tracer(faults)
+            renderer.usesQuickKernels = quick
+            let plan = earlyStop
+                ? PathTraceTilePlan(width: 1024, height: 1024, cropX: 0, cropY: 0,
+                                    cropWidth: 48, cropHeight: 48, transparentBackground: true)
+                : PathTraceTilePlan(width: 256, height: 256)
+            let settings = PathTracerSettings(samplesPerPixel: earlyStop ? 97 : 4, maxBounces: 2,
+                                              enableDenoiser: false, enableAOVExport: false)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let png = try TilePNG(url: file, width: plan.cropWidth, height: plan.cropHeight)
+            let result = try renderer.renderPNGTiles(packet: scene, settings: settings, plan: plan, to: png)
+            XCTAssertEqual(result.retriedTiles, retries)
+            XCTAssertEqual(result.completedTiles, 1)
+            try png.finish()
+            return try Data(contentsOf: file)
+        }
+
+        let reference = Faults(), clean = Faults()
+        let expected = try renderPNG(reference, quick: false)
+        XCTAssertEqual(try renderPNG(clean, quick: true), expected)
+        XCTAssertEqual(reference.seen["DenoiseAndResolve"], 1)
+        XCTAssertNil(clean.seen["DenoiseAndResolve"])
+        let last = try XCTUnwrap(clean.seen["PrimaryVisibility"])
+        let reset = Faults(["PrimaryVisibility": [last: Self.hang]])
+        XCTAssertEqual(try renderPNG(reset, quick: true, retries: 1), expected)
+        XCTAssertEqual(reset.hits, 1)
+
+        // An all-stopped tile never reaches the final replay window.
+        let stopped = Faults(), full = Faults()
+        XCTAssertEqual(try renderPNG(stopped, quick: true, earlyStop: true),
+                       try renderPNG(full, quick: false, earlyStop: true))
+        XCTAssertEqual(stopped.seen["DenoiseAndResolve"], 1)
+        XCTAssertLessThan(try XCTUnwrap(stopped.seen["PrimaryVisibility"]),
+                          try XCTUnwrap(full.seen["PrimaryVisibility"]))
+    }
+
+    func testMissingPostEncoderCannotPublishOrCheckpointUnwrittenPixels() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
+        }
+        let packet = packet()
+        let plan = PathTraceTilePlan(width: 32, height: 24)
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 2, enableDenoiser: true, enableAOVExport: false)
+        for failed in ["MacPoly.PT.AtrousDenoise.Step1", "MacPoly.PT.AtrousDenoise.Step16", "MacPoly.PT.ResolveSRGB"] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let broken = try MetalPathTracer(device: device, library: nil, makePostEncoder: { commands, label in
+                label == failed ? nil : commands.makeComputeCommandEncoder()
+            })
+            XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                        checkpointDirectory: folder) { _ in
+                XCTFail("Delivered an unwritten tile")
+            }) { error in
+                guard case PolyMetalError.commandExecutionFailed(let detail) = error else { return XCTFail("Unexpected error: \(error)") }
+                XCTAssertTrue(detail.contains(failed))
+            }
+            let healthy = try MetalPathTracer(device: device)
+            let result = try healthy.renderTiles(packet: packet, settings: settings, plan: plan,
+                                                 checkpointDirectory: folder) { tile in
+                XCTAssertEqual(tile.rgba8.count, 32 * 24 * 4)
+            }
+            XCTAssertEqual(result.completedTiles, 1)
+            XCTAssertEqual(result.resumedTiles, 0)
+        }
+    }
+
     func testAPictureIsTheSameAfterResetsInEveryStep() throws {
         let clean = Faults(), quiet = try tracer(clean)
         quiet.checkpointInterval = .infinity

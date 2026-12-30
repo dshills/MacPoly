@@ -267,6 +267,89 @@ final class CPUPathTracerTests: XCTestCase {
         XCTAssertEqual(offset.y, 1, accuracy: 0.0001)
     }
 
+    func testFilmProfileUsesDenoisedDisplayAndKeepsLinearBeauty() throws {
+        let profile = try rampFilmProfile()
+        var scene = DocumentSnapshot.makeDefault()
+        scene.filmColor = profile
+        let packet = SceneEvaluator().evaluate(snapshot:scene,quality:.full)
+        XCTAssertEqual(packet.filmColor,profile)
+        let cpu = CPUPathTracer()
+        let plan = PathTraceTilePlan(width:61,height:41,tileSize:64,transparentBackground:true)
+        func render(_ denoise:Bool) throws -> PathTraceTile {
+            var tile: PathTraceTile?
+            let settings = PathTracerSettings(samplesPerPixel:3,maxBounces:3,enableDenoiser:denoise,enableAOVExport:true)
+            try cpu.renderTiles(packet:packet,settings:settings,plan:plan) { tile = $0 }
+            return try XCTUnwrap(tile)
+        }
+        let raw = try render(false), clean = try render(true)
+        XCTAssertEqual(raw.beauty,clean.beauty)
+        XCTAssertTrue(raw.film().channels == clean.film().channels, "Denoising changed an EXR channel")
+        XCTAssertTrue(clean.beauty.contains { $0.w > 0 && $0.w < 1 })
+        XCTAssertEqual(clean.displayRGBA8(using:nil),clean.rgba8)
+        let reference = clean.displayRGBA8(using:packet.filmColor)
+        let plain = raw.displayRGBA8(using:profile)
+        XCTAssertTrue(reference != plain, "The display profile discarded the denoiser")
+        XCTAssertTrue(clean.rgba8 != raw.rgba8, "Fixture needs visible filtering")
+        // Independently reconstruct the cross filter from the raw guide passes.
+        // Its input must still be premultiplied and free of display exposure.
+        let ids = try XCTUnwrap(raw.passes["ObjectID"])
+        let display = try XCTUnwrap(clean.filteredDisplay)
+        XCTAssertNil(raw.filteredDisplay)
+        XCTAssertEqual(display.map(\.w),raw.beauty.map(\.w))
+        for i in raw.beauty.indices where ids[i].x.bitPattern != 0 {
+            let x = i % raw.width, y = i / raw.width
+            guard x > 0, x+1 < raw.width, y > 0, y+1 < raw.height else { continue }
+            var weighted = raw.beauty[i] * 4
+            var total: Float = 4
+            for j in [i-raw.width,i-1,i+1,i+raw.width] {
+                guard ids[i].x.bitPattern == ids[j].x.bitPattern, raw.beauty[i].w == raw.beauty[j].w else { continue }
+                let a = raw.normal[i], b = raw.normal[j]
+                let cosine = max(0,a.x*b.x + a.y*b.y + a.z*b.z)
+                let weight = powf(cosine,16) / (1 + 8*abs(raw.depth[j]-raw.depth[i]))
+                weighted += raw.beauty[j] * weight
+                total += weight
+            }
+            XCTAssertLessThan(simd_distance(display[i],weighted / total),1e-5)
+        }
+        let dither = FineDither(width:raw.width)
+        XCTAssertTrue(reference == profile.displayRGBA8(display,premultiplied:true,dither:dither))
+        XCTAssertTrue(plain == profile.displayRGBA8(raw.beauty,premultiplied:true,dither:dither))
+        let crop = PathTraceTilePlan(width:61,height:41,tileSize:17,cropX:5,cropY:3,cropWidth:47,cropHeight:31,
+                                     transparentBackground:true,sourceIdentity:"same-scene")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let settings = PathTracerSettings(samplesPerPixel:3,maxBounces:3,enableDenoiser:true,enableAOVExport:false)
+        // Seed the same source identity with ordinary denoised sRGB tiles.
+        // Their checkpoints cannot supply the premultiplied profile input.
+        scene.filmColor = nil
+        let ordinary = SceneEvaluator().evaluate(snapshot:scene,quality:.full)
+        try cpu.renderTiles(packet:ordinary,settings:settings,plan:crop,checkpointDirectory:folder) {
+            XCTAssertNil($0.filteredDisplay)
+        }
+        for resumed in [0,6] {
+            var mismatches = 0
+            let metrics = try cpu.renderTiles(packet:packet,settings:settings,plan:crop,checkpointDirectory:folder) { tile in
+                let bytes = tile.displayRGBA8(using:profile)
+                for i in tile.beauty.indices {
+                    let j = (tile.y+3+i/tile.width)*61 + tile.x+5+i%tile.width
+                    if tile.beauty[i] != raw.beauty[j] || bytes[4*i..<(4*i+4)] != reference[4*j..<(4*j+4)] {
+                        mismatches += 1
+                    }
+                }
+            }
+            XCTAssertEqual(mismatches,0)
+            XCTAssertEqual(metrics.resumedTiles,resumed)
+        }
+
+        // 18x18 padded samples plus 16x16 output pixels fit in 80 KiB.
+        // Retaining a further 16 bytes per pixel exceeds that limit.
+        let limited = PathTraceTilePlan(width:16,height:16,tileSize:16,memoryLimitBytes:80*1024)
+        try cpu.renderTiles(packet:ordinary,settings:settings,plan:limited) { XCTAssertNil($0.filteredDisplay) }
+        XCTAssertThrowsError(try cpu.renderTiles(packet:packet,settings:settings,plan:limited) { _ in
+            XCTFail("Published an over-budget tile")
+        }) { XCTAssertTrue($0.localizedDescription.contains("memory budget")) }
+    }
+
     func testPortableCropDeterminismAndAOVs() throws {
         let packet = SceneEvaluator().evaluate(snapshot:.makeDefault(),quality:.full)
         let config = PathTracerSettings(samplesPerPixel:3,maxBounces:3,enableDenoiser:true,enableAOVExport:true)

@@ -165,6 +165,25 @@ extension MapRole {
     var samplerSlot: Int { self == .light ? 7 : textureSlot }
 }
 
+/// Used by a single encoder for one solid pass. Lazy optionals remember failed lookups too,
+/// so each variant needs at most one trip through the shared pipeline cache.
+final class SolidMirrorVariants<Value> {
+    private let canPaint: Bool
+    private let make: (Bool) -> Value?
+    private lazy var plain = make(false)
+    private lazy var painted = canPaint ? make(true) : nil
+
+    init(canPaint: Bool, make: @escaping (Bool) -> Value?) {
+        self.canPaint = canPaint
+        self.make = make
+    }
+
+    func resolve(isShiny: Bool?, hasColors: Bool) -> Value? {
+        guard isShiny == true else { return nil }
+        return hasColors ? painted : plain
+    }
+}
+
 /// Binds scene-wide textures when a pass begins, then only what differs between consecutive materials.
 final class MaterialBinder {
     private let encoder: any MTLRenderCommandEncoder
@@ -182,7 +201,7 @@ final class MaterialBinder {
     /// The same for materials that give each copy a look of its own.
     var varied: Choice?
     /// Shiny surfaces use these instead when they are set, so that all others keep their fast shaders.
-    var mirrors: (plain: Choice, painted: Choice?)?
+    var mirrors: SolidMirrorVariants<Choice>?
     /// Whether the pass had shiny surfaces, and whether the pictures of some are still being read.
     private(set) var foundShine = false, awaitsShine = false
     /// Set for passes that want to know.
@@ -240,7 +259,7 @@ final class MaterialBinder {
         let isShiny = looksForShine ? surface.isShiny : false
         if isShiny == true { foundShine = true } else if isShiny == nil { awaitsShine = true }
         let hasColors = surface.layout.pointColor.x != .max || surface.layout.pointColor.z != 0
-        let mirror = isShiny == true ? mirrors.flatMap { hasColors ? $0.painted : $0.plain } : nil
+        let mirror = mirrors?.resolve(isShiny: isShiny, hasColors: hasColors)
         if let pipelines = mirror ?? (hasColors ? painted ?? ordinary : ordinary) {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)

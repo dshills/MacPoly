@@ -404,16 +404,29 @@ public enum PickService {
             let origin = inverse.transformPoint(ray.origin)
             let direction = inverse.transformDirection(ray.direction)
             let bounds = mesh.localBounds
-            for placement in batch.placements {
+            var bestInBatch: Int?
+            for index in batch.placements.indices {
+                let placement = batch.placements[index]
                 let local = placement.localMatrix.placementMatrix
                 guard intersects(bounds: bounds, transform: local, origin: origin, direction: direction,
                                  limit: bestHit.map { $0.distance + 1e-6 } ?? .infinity) else { continue }
                 guard let hit = raycastPlacement(placement, host: host, mesh: mesh.meshHandle,
                                                   world: host.worldMatrix * local, origin: ray.origin,
                                                   direction: ray.direction) else { continue }
-                if let previous = bestHit, hit.distance >= previous.distance - 1e-6,
-                   abs(hit.distance - previous.distance) > 1e-6 || hit.pickID >= previous.pickID { continue }
+                if let previous = bestHit, hit.distance >= previous.distance - 1e-6 {
+                    guard abs(hit.distance - previous.distance) <= 1e-6 else { continue }
+                    var winsTie = hit.pickID < previous.pickID
+                    // The strict less-depth ID pass draws positive local determinants
+                    // first within each batch. Keep the usual tolerance for distinct depths.
+                    if hit.distance == previous.distance, let bestInBatch {
+                        let mirrored = simd_determinant(placement.localMatrix) < 0
+                        let priorMirrored = simd_determinant(batch.placements[bestInBatch].localMatrix) < 0
+                        if mirrored != priorMirrored { winsTie = !mirrored }
+                    }
+                    guard winsTie else { continue }
+                }
                 bestHit = hit
+                bestInBatch = index
             }
         }
         return bestHit.map { .hit($0) } ?? .empty

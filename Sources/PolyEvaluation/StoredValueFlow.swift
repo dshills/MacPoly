@@ -10,6 +10,9 @@ final class StoredValueFlow {
         var mesh: StoredMeshValues?
         /// On scattered points or on copies.
         var rows = StoredRowValues()
+        /// A per-part group can add placements without a row for every name.
+        /// Then a stale row can hide behind a missing one even at equal counts.
+        var rowsMayOmitCopies = false
         /// Along curves.
         var curve = StoredCurveValues()
         /// On the meshes that copies share.
@@ -80,10 +83,14 @@ final class StoredValueFlow {
         let old = try values.layers[name].map { try context.adapt($0.column, from: $0.domain, to: domain) }
         let column = try Self.value(of: node, result, StoredMeshValues.count(domain, source), old: old)
         values.layers[name] = .init(domain: domain, column: column)
-        var output = source
+        let output: MeshHandle
         if node.setting("pointColors") == .bool(true) {
             let corners = try context.adapt(column, from: domain, to: .corner)
             output = try source.showing((0..<source.cornerCount).map { SIMD4<Float>(corners[$0].pointColor) }, inColorLayer: name)
+        } else {
+            // Copies and adapted columns use handle identity to find their layers.
+            // Give each Store Value branch its own identity while sharing mesh storage.
+            output = MeshHandle(retaining: source.rawRef)
         }
         held.mesh = StoredMeshValues(mesh: output, layers: values.layers)
         known[node.id] = held
@@ -201,14 +208,44 @@ final class StoredValueFlow {
 
     typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
-    /// The values of several meshes one after the other. A name that is on different kinds of parts ends up on the first kind.
+    // Pick the domain and type independently to preserve detail from either input.
+    private static let domainPriority: [GeometryFieldDomain: Int] = [.face: 1, .edge: 2, .vertex: 3, .corner: 4]
+
+    static func joinedType(_ a: GeometryFieldType, _ b: GeometryFieldType) -> GeometryFieldType {
+        if a == .color || b == .color { return .color }
+        if a == .vec3 || b == .vec3 { return .vec3 }
+        if a == .float || b == .float { return .float }
+        if a == .int || b == .int { return .int }
+        return .bool
+    }
+
+    // Widen only while combining layers. Typed field reads still require a compatible source.
+    static func joinedValue(_ value: NodeValue, as type: GeometryFieldType) -> NodeValue {
+        if value.fieldType == type { return value }
+        if type == .color { return .color(value.pointColor) }
+        if type == .vec3, let scalar = value.converted(to: .float)?.floatValue {
+            return .vec3(SIMD3(repeating: scalar))
+        }
+        return value.converted(to: type) ?? .nothing(type)
+    }
+
+    /// Append mesh values in geometry order.
     static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
-        var kinds: [String: (GeometryFieldDomain, GeometryFieldType)] = [:]
-        for part in parts {
-            for (name, layer) in part.values?.layers ?? [:] where kinds[name] == nil { kinds[name] = (layer.domain, layer.column.type ?? .float) }
+        var kinds: [String: (domain: GeometryFieldDomain, type: GeometryFieldType)] = [:]
+        func include(_ name: String, _ domain: GeometryFieldDomain, _ type: GeometryFieldType) {
+            let target = domain == .instance ? GeometryFieldDomain.vertex : domain
+            guard let first = kinds[name] else {
+                kinds[name] = (target, type)
+                return
+            }
+            let promote = domainPriority[target, default: 0] > domainPriority[first.domain, default: 0]
+            kinds[name] = (promote ? target : first.domain, joinedType(first.type, type))
         }
         for part in parts {
-            for (name, value) in part.whole where kinds[name] == nil { kinds[name] = (.face, value.fieldType ?? .float) }
+            for (name, layer) in part.values?.layers ?? [:] { include(name, layer.domain, layer.column.type ?? .float) }
+        }
+        for part in parts {
+            for (name, value) in part.whole { include(name, .instance, value.fieldType ?? .float) }
         }
         var result: [String: StoredMeshValues.Layer] = [:]
         for (name, (domain, type)) in kinds {
@@ -229,7 +266,7 @@ final class StoredValueFlow {
             var part = 0
             result[name] = .init(domain: domain, column: try .make(type, count: total) { i in
                 while i >= ends[part] { part += 1 }
-                return columns[part][i - (part > 0 ? ends[part - 1] : 0)].converted(to: type) ?? .nothing(type)
+                return joinedValue(columns[part][i - (part > 0 ? ends[part - 1] : 0)], as: type)
             })
         }
         return result
@@ -239,6 +276,12 @@ final class StoredValueFlow {
         parts.reduce(0) { $0 + $1.mesh.faceCount } == target.faceCount && parts.reduce(0) { $0 + $1.mesh.vertexCount } == target.vertexCount
     }
 
+    private var joinedIDs: [NodeID: [UInt64: UInt64]] = [:]
+
+    func recordJoinedIDs(_ replacements: [UInt64: UInt64], for node: NodeID) {
+        if active { joinedIDs[node] = replacements }
+    }
+
     private func join(_ node: GeometryNode) throws -> Held {
         let incoming = links[node.id] ?? []
         let ordered = ["GeometryA", "GeometryB"].compactMap { port in incoming.first { $0.toSocket == port } }
@@ -246,14 +289,71 @@ final class StoredValueFlow {
         for link in ordered {
             let one = try held(link.fromNodeID)
             result.shared.merge(one.shared) { first, _ in first }
-            for (name, layer) in one.rows.layers {
-                guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
-                let type = first.column.type ?? .float, ids = first.rows.ids + layer.rows.ids
-                result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
-                    i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count].converted(to: type) ?? .nothing(type)
-                })
+            let replacements = link.toSocket == "GeometryB" ? joinedIDs[node.id] : nil
+            // A filtered-out branch can still describe its empty columns for
+            // inspection. Only an actual instance component contributes names.
+            let copies = sets(link.fromNodeID)
+            let count = copies.reduce(0) { $0 + $1.placements.count }
+            var rows = one.rows
+            // A sibling branch may still own an ID this branch realized or
+            // deleted. Drop stale rows before remapping the live collisions.
+            if count > 0, !rows.layers.isEmpty,
+               one.rowsMayOmitCopies || rows.layers.values.contains(where: { ($0.joinedRows ?? $0.rows).ids.count > count }) {
+                var live = Set<UInt64>()
+                live.reserveCapacity(count)
+                for set in copies { live.formUnion(set.placements.lazy.map(\.stableID)) }
+                try Self.compact(&rows, keeping: live)
             }
-            if let mesh = mesh(link.fromNodeID), mesh.faceCount > 0, mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
+            // Several sparse layers can share the same membership. Remap
+            // and combine each list only once, without expanding zero rows.
+            typealias Rows = StoredRowValues.Rows
+            var renamed: [ObjectIdentifier: Rows] = [:]
+            func remap(_ rows: Rows) -> Rows {
+                guard let replacements else { return rows }
+                let key = ObjectIdentifier(rows)
+                if let found = renamed[key] { return found }
+                let updated = Rows(rows.ids.map { replacements[$0] ?? $0 })
+                renamed[key] = updated
+                return updated
+            }
+            struct Pair: Hashable { let a, b: ObjectIdentifier }
+            var combined: [Pair: Rows] = [:]
+            func append(_ a: Rows?, _ b: Rows?) -> Rows? {
+                guard let a, let b else { return a ?? b }
+                let key = Pair(a: ObjectIdentifier(a), b: ObjectIdentifier(b))
+                if let found = combined[key] { return found }
+                let both = Rows(a.ids + b.ids)
+                combined[key] = both
+                return both
+            }
+            for (name, original) in rows.layers where count > 0 {
+                var layer = original
+                if let replacements {
+                    layer = .init(rows: .init(original.rows.ids.map { replacements[$0] ?? $0 }), column: original.column,
+                                  opaqueZeroRows: original.opaqueZeroRows.map(remap))
+                }
+                guard let first = result.rows.layers[name] else { result.rows.layers[name] = layer; continue }
+                let initial = first.column.type ?? .float
+                let type = Self.joinedType(initial, layer.column.type ?? .float)
+                let ids = first.rows.ids + layer.rows.ids
+                let opaque = append(first.opaqueZeros(afterJoiningAs: type), original.opaqueZeros(afterJoiningAs: type).map(remap))
+                result.rows.layers[name] = .init(rows: .init(ids), column: try .make(type, count: ids.count) { i in
+                    let value = i < first.rows.ids.count ? first.column[i] : layer.column[i - first.rows.ids.count]
+                    return Self.joinedValue(value, as: type)
+                }, opaqueZeroRows: opaque)
+            }
+            if let mesh = mesh(link.fromNodeID), mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
+        }
+        // Missing rows have a typed default on the joined component. Otherwise
+        // an outer point can overwrite them when the result is instanced again.
+        if !result.rows.layers.isEmpty {
+            let copies = sets(node.id)
+            let count = copies.reduce(0) { $0 + $1.placements.count }
+            let sparse = result.rows.layers.compactMap { $1.rows.ids.count < count ? $0 : nil }
+            if !sparse.isEmpty {
+                let joined = StoredRowValues.Rows(copies.flatMap { $0.placements.map(\.stableID) })
+                for name in sparse { result.rows.layers[name]?.joinedRows = joined }
+            }
         }
         if let target = mesh(node.id), matches(parts, target) { result.mesh = StoredMeshValues(mesh: target, layers: try Self.combine(parts)) }
         return result
@@ -266,35 +366,70 @@ final class StoredValueFlow {
         guard let link = links[node.id]?.first(where: { $0.toSocket == "Points" }) else { return result }
         if let source = links[node.id]?.first(where: { $0.toSocket == "Instance" }) {
             if let values = inner.mesh, let mesh = mesh(source.fromNodeID) { result.shared[ObjectIdentifier(mesh)] = values }
-            let namespace = RenderPlacement.namespace(node.id), nested = sets(source.fromNodeID).flatMap { $0.placements.map(\.stableID) }
+            let names = Set(onPoints.layers.keys).union(inner.rows.layers.keys)
+            guard !names.isEmpty else { return result }
+
             var ids: [UInt64] = [], outer: [UInt64] = [], within: [UInt64?] = []
             let made = Set(sets(node.id).flatMap { $0.placements.map(\.stableID) })
-            for point in points(link.fromNodeID) {
-                let copy = RenderPlacement.child(point.stableID, of: namespace)
-                for (id, old) in [(copy, nil)] + nested.map({ (RenderPlacement.child($0, of: copy), Optional($0)) }) where made.contains(id) {
-                    ids.append(id)
-                    outer.append(point.stableID)
-                    within.append(old)
+            if !made.isEmpty {
+                let namespace = RenderPlacement.namespace(node.id)
+                let nested = sets(source.fromNodeID).flatMap { $0.placements.map(\.stableID) }
+                ids.reserveCapacity(made.count)
+                outer.reserveCapacity(made.count)
+                within.reserveCapacity(made.count)
+                for (i, point) in points(link.fromNodeID).enumerated() {
+                    if i & 4095 == 0 { try Task.checkCancellation() }
+                    let copy = RenderPlacement.child(point.stableID, of: namespace)
+                    if made.contains(copy) {
+                        ids.append(copy)
+                        outer.append(point.stableID)
+                        within.append(nil)
+                    }
+                    // makePlacements selects whole points before expanding their
+                    // children. One child identifies a selected point even if
+                    // the prototype contains only nested copies and no mesh.
+                    guard let first = nested.first, made.contains(RenderPlacement.child(first, of: copy)) else { continue }
+                    for old in nested {
+                        if ids.count & 4095 == 0 { try Task.checkCancellation() }
+                        ids.append(RenderPlacement.child(old, of: copy))
+                        outer.append(point.stableID)
+                        within.append(old)
+                    }
                 }
             }
+            // Preserve typed zero-row columns when selection removed every point.
             let rows = StoredRowValues.Rows(ids)
-            for name in Set(onPoints.layers.keys).union(inner.rows.layers.keys) {
-                let a = inner.rows.layers[name], b = onPoints.layers[name], type = (a ?? b)?.column.type ?? .float
+            for name in names {
+                let a = inner.rows.layers[name], b = onPoints.layers[name]
+                // The inner value wins on nested copies, but both layers determine
+                // the type. Direct mesh copies still need the outer point's value.
+                let type: GeometryFieldType
+                if let innerType = a?.column.type, let outerType = b?.column.type {
+                    type = Self.joinedType(innerType, outerType)
+                } else {
+                    type = (a ?? b)?.column.type ?? .float
+                }
                 result.rows.layers[name] = .init(rows: rows, column: try .make(type, count: ids.count) { i in
-                    (within[i].flatMap { a?.value($0) } ?? b?.value(outer[i]))?.converted(to: type) ?? .nothing(type)
+                    guard let value = within[i].flatMap({ a?.value($0) }) ?? b?.value(outer[i]) else {
+                        // A direct copy beside tagged nested copies has a missing
+                        // instance row. Zero-fill alpha too, as in Join Geometry.
+                        return type == .color ? .color(.zero) : .nothing(type)
+                    }
+                    return Self.joinedValue(value, as: type)
                 })
             }
         }
         return result
     }
 
-    /// The value of a copy goes to all its faces, unless the shared mesh had a value of that name itself.
+    /// A copy supplies a value only where the prototype has no layer of that name.
     private func realize(_ node: GeometryNode) throws -> Held {
         var result = try upstream(node, ["Geometry"])
         guard let link = links[node.id]?.first(where: { $0.toSocket == "Geometry" }), let target = mesh(node.id) else { return result }
         let left = Set(sets(node.id).flatMap { $0.placements.map(\.stableID) })
         var parts: [Part] = []
-        if let base = mesh(link.fromNodeID), base.faceCount > 0 { parts.append((base, result.mesh, [:])) }
+        if let base = mesh(link.fromNodeID), base.vertexCount > 0 { parts.append((base, result.mesh, [:])) }
+        let baseCount = parts.count
         for set in sets(link.fromNodeID) {
             let values = result.shared[ObjectIdentifier(set.prototype)]
             for placement in set.placements where !left.contains(placement.stableID) {
@@ -303,7 +438,34 @@ final class StoredValueFlow {
             }
         }
         result.mesh = matches(parts, target) ? StoredMeshValues(mesh: target, layers: try Self.combine(parts)) : nil
+        if parts.count > baseCount {
+            // A series of small realizations can keep sharing its columns
+            // until at least half the rows are stale.
+            try Self.compact(&result.rows, keeping: left, minimumCount: 2 * left.count)
+        }
         return result
+    }
+
+    // Preserve sparse defaults and empty types when pruning old IDs.
+    private static func compact(_ values: inout StoredRowValues, keeping left: Set<UInt64>, minimumCount: Int = 0) throws {
+        var filtered: [ObjectIdentifier: StoredRowValues.Rows] = [:]
+        func remaining(_ rows: StoredRowValues.Rows) -> StoredRowValues.Rows {
+            let key = ObjectIdentifier(rows)
+            if let known = filtered[key] { return known }
+            let ids = left.isEmpty ? [] : rows.ids.filter { left.contains($0) }
+            let kept = ids.count == rows.ids.count ? rows : StoredRowValues.Rows(ids)
+            filtered[key] = kept
+            return kept
+        }
+        for (name, layer) in values.layers {
+            // A part can append explicit IDs outside the original sparse join.
+            let count = max(layer.rows.ids.count, layer.joinedRows?.ids.count ?? 0)
+            guard count > 0, count >= minimumCount else { continue }
+            let rows = remaining(layer.rows)
+            let column = rows === layer.rows || layer.column.isUniform ? layer.column : try layer.column(for: rows.ids)
+            values.layers[name] = .init(rows: rows, column: column, joinedRows: layer.joinedRows.map(remaining),
+                                        opaqueZeroRows: layer.opaqueZeroRows.map(remaining))
+        }
     }
 }
 

@@ -9,6 +9,9 @@ public struct RenderPlacement: Sendable, Equatable {
     public let color: SIMD4<Float>
     public internal(set) var isSelected: Bool
     public internal(set) var pickID: UInt32
+    /// Parity of reflected Relative Object Info boundaries only. Other
+    /// reflections keep the ordinary mesh transform's winding correction.
+    var reflectedObjectInfo = false
 
     public init(localMatrix: simd_float4x4, stableID: UInt64, color: SIMD4<Float> = .one,
                 isSelected: Bool = false, pickID: UInt32 = 0) {
@@ -17,6 +20,27 @@ public struct RenderPlacement: Sendable, Equatable {
         self.color = color
         self.isSelected = isSelected
         self.pickID = pickID
+    }
+
+    func replacing(matrix: simd_float4x4, id: UInt64? = nil) -> Self {
+        var result = Self(localMatrix: matrix, stableID: id ?? stableID, color: color)
+        result.reflectedObjectInfo = reflectedObjectInfo
+        return result
+    }
+
+    func nested(in parent: Self) -> Self {
+        var result = Self(localMatrix: parent.localMatrix * localMatrix,
+                          stableID: Self.child(stableID, of: parent.stableID), color: parent.color * color)
+        result.reflectedObjectInfo = parent.reflectedObjectInfo != reflectedObjectInfo
+        return result
+    }
+
+    func realize(_ prototype: MeshHandle, preciseMatrix: simd_double4x4? = nil) throws -> MeshHandle {
+        let mesh = try prototype.applyTransform(preciseMatrix ?? localMatrix.placementMatrix).get().mesh
+        guard reflectedObjectInfo, mesh.faceCount > 0 else { return mesh }
+        // Restore the authored loops after the validated kernel transform.
+        // Flip also carries corner layers and reorients transformed split normals.
+        return try mesh.flipNormals().get().mesh
     }
 
     /// SplitMix finalizer. The namespace includes the owning socket and the
@@ -37,6 +61,7 @@ public struct RenderPlacement: Sendable, Equatable {
 
 public struct GeometryInstanceSet: Sendable {
     public static let limit = 1_000_000
+    static let realizationByteLimit = 1_073_741_824
     public let prototype: MeshHandle
     public let placements: [RenderPlacement]
     /// Number of Instance on Points boundaries remaining above this prototype.
@@ -73,6 +98,7 @@ public struct GeometryInstanceSet: Sendable {
             low = simd_min(low, SIMD3(a.x,a.y,a.z))
             high = simd_max(high, SIMD3(b.x,b.y,b.z))
             content.combine(placement.stableID)
+            if placement.reflectedObjectInfo { content.combine(true) }
             content.combine(placement.color)
             content.combine(m.columns.0)
             content.combine(m.columns.1)
@@ -95,6 +121,9 @@ public struct GeometryInstanceSet: Sendable {
         }
         let stop = start + (count ?? total - start)
         let limit = min(maxTriangles, MeshBudget.triangles)
+        // A previous pass may have realized only loose vertices or edges.
+        // Keep the same nonempty base for budgeting and for the actual join.
+        let base = base.flatMap { $0.vertexCount > 0 ? $0 : nil }
         var triangles = base.map(ModifierStackEvaluator.derivedTriangleCount(of:)) ?? 0
         var bytes = base?.estimatedMemoryBytes ?? 0
         var slices: [(Self, Range<Int>)] = []
@@ -107,7 +136,7 @@ public struct GeometryInstanceSet: Sendable {
             let n = upper - lower
             let tris = ModifierStackEvaluator.derivedTriangleCount(of: set.prototype)
             guard triangles <= limit, tris <= (limit - triangles) / n,
-                  set.prototype.estimatedMemoryBytes <= (1_073_741_824 - bytes) / n else {
+                  set.prototype.estimatedMemoryBytes <= (Self.realizationByteLimit - bytes) / n else {
                 throw PolyCoreError.geometryFailure(status: .limitExceeded,
                     message: "Realization exceeds the triangle or memory limit. Choose fewer placements.", diagnostics: [])
             }
@@ -115,7 +144,12 @@ public struct GeometryInstanceSet: Sendable {
             bytes += n * set.prototype.estimatedMemoryBytes
             slices.append((set, (lower-offset)..<(upper-offset)))
         }
-        guard triangles > 0, triangles <= limit else { throw PolyCoreError.invalidOperation("Invalid realized mesh size.") }
+        // A mesh can contain only loose vertices or edges. The byte budget
+        // above still charges each copy even when it contributes no triangles.
+        guard limit > 0, triangles <= limit, bytes <= Self.realizationByteLimit,
+              base != nil || !slices.isEmpty else {
+            throw PolyCoreError.invalidOperation("Invalid realized mesh size.")
+        }
         let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes * 3), priority: .foreground)
         defer { lease.release() }
         var mapping: [RealizedGeometry.Source] = []
@@ -133,11 +167,11 @@ public struct GeometryInstanceSet: Sendable {
             }
             if level == levels.count { levels.append(pending) } else { levels[level] = pending }
         }
-        if let base, base.faceCount > 0 { try append(base); faceOffset = base.faceCount }
+        if let base { try append(base); faceOffset = base.faceCount }
         for (set, range) in slices {
             for p in set.placements[range] {
                 try Task.checkCancellation()
-                let transformed = try set.prototype.applyTransform(p.localMatrix.placementMatrix).get().mesh
+                let transformed = try p.realize(set.prototype)
                 try append(transformed)
                 mapping.append(.init(stableID: p.stableID, faces: faceOffset..<(faceOffset + transformed.faceCount), color: p.color))
                 faceOffset += transformed.faceCount
@@ -167,6 +201,14 @@ public struct RenderInstanceBatch: Sendable, Equatable {
     public let prototype: RenderInstance
     public let placements: [RenderPlacement]
     public let generation: UInt64
+    /// Only evaluated sets with contiguous pick IDs and at most one focused copy
+    /// can separate selection from the immutable placement records.
+    public struct SharedPlacements: Sendable, Equatable {
+        public let generation: UInt64
+        public let selectedIndex: Int?
+    }
+    public internal(set) var sharedPlacements: SharedPlacements?
+
     /// Placed by a particle emitter, so there can be very many that touch by chance.
     public let isParticles: Bool
 

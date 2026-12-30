@@ -293,10 +293,14 @@ final class StripCanvasNSView: NSView {
         guard let clip else { return }
         let one = Double(clip.tick(atFrame: 1)), shift = Int64(clamping: Int128(Double(p.x - from.x) * axis.framesPerPoint * one))
         func frames(_ ticks: Int64) -> String {
-            let value = Double(ticks) / one
-            return abs(value - value.rounded()) < 0.01 ? "\(Int(value.rounded()))" : String(format: "%.1f", value)
+            // Dividing by the rounded length of one frame drifts at rates like 29 fps.
+            let value = clip.frame(atTick: ticks)
+            return abs(value) < 0.0005 ? "0" : value.formatted(.number.precision(.fractionLength(0...3)).grouping(.never))
         }
-        func count(_ ticks: Int64) -> String { frames(ticks) + (frames(ticks) == "1" ? " frame" : " frames") }
+        func count(_ ticks: Int64) -> String {
+            let value = frames(ticks)
+            return value + (value == "1" ? " frame" : " frames")
+        }
         switch part {
         case .body:
             let ids = copies ? [strip.id] : tool.selection.isEmpty ? [strip.id] : tool.selection

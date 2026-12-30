@@ -126,6 +126,7 @@ final class QuickRenderSession {
     private var pending: QuickRenderRequest?
     private var draftTask: Task<Void, Never>?
     private var fullTask: Task<Void, Never>?
+    private var nextDraft: ContinuousClock.Instant?
     var live = true
     var useCamera: Bool
     var actualSize = false
@@ -143,6 +144,7 @@ final class QuickRenderSession {
 
     func stop() {
         pending = nil
+        nextDraft = nil
         draftTask?.cancel()
         draftTask = nil
         fullTask?.cancel()
@@ -152,6 +154,9 @@ final class QuickRenderSession {
     }
 
     func update(_ request: QuickRenderRequest) {
+        // Allow a short window for a second input. Once a gesture is in
+        // flight, keep the longer debounce so refinement doesn't starve drafts.
+        let settle: Duration = rendering ? .milliseconds(350) : .milliseconds(100)
         fullTask?.cancel()
         let listener = resetNotice.begin()
         result = nil
@@ -163,19 +168,25 @@ final class QuickRenderSession {
         pending = request
         if draftTask == nil {
             draftTask = Task {
-                while let next = pending, !Task.isCancelled {
+                while pending != nil, !Task.isCancelled {
+                    // Throttle the next submission, not completion of the last
+                    // draft. Keep coalescing input while we wait.
+                    if let deadline = nextDraft, deadline > .now {
+                        try? await Task.sleep(until: deadline, clock: .continuous)
+                    }
+                    guard !Task.isCancelled, let next = pending else { return }
                     pending = nil
                     let data = try? await worker.render(next, draft: true)
                     guard !Task.isCancelled else { return }
                     if let data, let preview = NSImage(data: data) { image = preview }
-                    try? await Task.sleep(for: .milliseconds(85))
+                    nextDraft = .now.advanced(by: .milliseconds(85))
                 }
                 if !Task.isCancelled { draftTask = nil }
             }
         }
         fullTask = Task {
             do {
-                try await Task.sleep(for: .milliseconds(350))
+                try await Task.sleep(for: settle)
                 // A cold Metal pipeline can take longer than the debounce.
                 // Let the first image land before spending time on refinement.
                 await draftTask?.value

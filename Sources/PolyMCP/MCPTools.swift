@@ -750,6 +750,18 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
         MCPToolSchema(
+            name: "export_blend",
+            description: "Review or save a Blender scene copy. Omit outputPath to inspect errors, losses and notes. Only accept reviewed losses. Never overwrites a file.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("New local .blend file in an existing folder. Omit for preflight."),
+                    "acceptLosses": MCPSchemaBuilder.boolean("Approve the reported losses for this copy. Default false. Errors still block saving."),
+                    "editableMotion": MCPSchemaBuilder.boolean("Keep supported IK controls and animation strips editable. Default false for solved poses.")
+                ],
+                required: []
+            )
+        ),
+        MCPToolSchema(
             name: "export_glb",
             description: "Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.",
             inputSchema: MCPSchemaBuilder.object(
@@ -4718,6 +4730,7 @@ internal struct MCPToolRegistry: Sendable {
             case "render_frame": return try await handleRenderFrame(arguments)
             case "render_multiview_contact_sheet": return try await handleRenderMultiviewContactSheet(arguments)
             case "render_movie": return try await handleRenderMovie(arguments)
+            case "export_blend": return try await handleExportBlend(arguments)
             case "export_glb": return try await handleExportGLB(arguments)
             case "export_obj": return try await handleExportOBJ(arguments)
             case "export_usdz": return try await handleExportUSDZ(arguments)
@@ -4835,6 +4848,8 @@ internal struct MCPToolRegistry: Sendable {
             case "cad_link_load", "cad_link_refresh", "cad_link_status", "cad_link_finish", "cad_link_sculpt", "cad_link_studio", "cad_link_return":
                 return try await handleCADLink(name, arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
+            case "inspect_blend": return try handleInspectBlend(arguments)
+            case "convert_blend": return try handleConvertBlend(arguments)
             case "import_scene": return try await handleImportScene(arguments)
             case "motion_cache": return try await handleMotionCache(arguments)
             case "import_fbx": return try await importFile(arguments, formats: [.fbx], replaces: false)
@@ -7087,6 +7102,8 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(code: "INVALID_ESTIMATE", message: "An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
             }
 
+            // Resolve the receipt against the same evaluated camera (including cuts and focus targets).
+            var lens = ptSettings
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
                 clipID: clipID,
@@ -7097,7 +7114,8 @@ internal struct MCPToolRegistry: Sendable {
                 pathTracerSettings: ptSettings,
                 transparent: transparent,
                 portraitFinish: finish,
-                region: region
+                region: region,
+                capture: { lens = ptSettings.focused(by: $0.activeCamera) }
             )
 
             var savedPath: String? = nil
@@ -7128,8 +7146,8 @@ internal struct MCPToolRegistry: Sendable {
                 "denoise": .bool(ptSettings.enableDenoiser),
                 "sceneGlow": .bool(ptSettings.sceneGlow),
                 "tameDots": .double(ptSettings.bounceLimit),
-                "apertureFStop": .double(ptSettings.apertureFStop),
-                "focusDistance": .double(ptSettings.focusDistance),
+                "apertureFStop": .double(lens.apertureFStop),
+                "focusDistance": .double(lens.focusDistance),
                 "frame": .int(Int64(frame)),
                 "shadingMode": .string(ShadingMode.pathTraced.rawValue),
                 "transparent": .bool(output.transparent),
@@ -7366,6 +7384,30 @@ internal struct MCPToolRegistry: Sendable {
             "bytes": .int(result.bytes),
             "sha256": .string(result.sha256)
         ]))
+    }
+
+    private func handleExportBlend(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        for key in ["editableMotion", "acceptLosses"] {
+            if let value = args[key], value.boolValue == nil {
+                throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
+            }
+        }
+        let snapshot = await host.readSnapshot()
+        let editable = args["editableMotion"]?.boolValue ?? false
+        let destination = try args["outputPath"].map { _ in resolvePathURL(try requireString("outputPath", in: args)) }
+        let report: BlendSaveReport
+        if let destination {
+            report = try BlendSave.write(snapshot: snapshot, to: destination,
+                                         acceptLosses: args["acceptLosses"]?.boolValue ?? false, editableMotion: editable)
+        } else {
+            report = BlendSave.preflight(snapshot: snapshot, editableMotion: editable)
+        }
+        let data = try JSONEncoder().encode(report)
+        var result = try JSONDecoder().decode(JSONValue.self, from: data).objectValue ?? [:]
+        result["blocked"] = .bool(report.isBlocked)
+        result["editableMotion"] = .bool(editable)
+        if let destination { result["outputPath"] = .string(destination.path) }
+        return .json(.object(result))
     }
 
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

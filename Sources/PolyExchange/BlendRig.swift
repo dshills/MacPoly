@@ -346,7 +346,8 @@ extension JointNode {
 
 extension BlendProject {
     /// Returns the local armatures, which later receive pose keys.
-    func importRigs(objects:inout [UInt64:ObjectID],document:inout DocumentSnapshot,libraryRoot:URL?) throws -> [BlendRigHost] {
+    func importRigsAndLibraries(objects:inout [UInt64:ObjectID],document:inout DocumentSnapshot,
+                                libraryRoot:URL?,linkedMaterials:[UInt64:MaterialID]) throws -> [BlendRigHost] {
         var hosts = [BlendRigHost]()
         var owners = [UInt64:SkeletonID]()
         let a = archive
@@ -372,11 +373,12 @@ extension BlendProject {
             }
         }
         if let libraryRoot {
-            // A caller-selected root unlocks direct linked armatures only.
+            // Read each direct library once for both armatures and materials.
             // Nested references remain inert and absolute/network paths fail.
             let root = try ExchangeRoot(libraryRoot)
             let libraries = a.blocks.filter { $0.code == "LI" }
             try BlendLimits.check(libraries.count <= 8)
+            var materialNames = Set(document.materials.values.map(\.name))
             for library in libraries {
                 let name = try a.record(library).string("name")
                 try BlendLimits.check(name.hasPrefix("//") && name.lowercased().hasSuffix(".blend") &&
@@ -384,6 +386,16 @@ extension BlendProject {
                 let bytes = try root.read(BlendRelativeRemap.referenceToken(name),relativeTo:source,maximumBytes:64 << 20)
                 let linked = try BlendArchive(bytes)
                 var available = [String:BlendRecord]()
+                var palette = [String:BlendRecord]()
+                if !linkedMaterials.isEmpty {
+                    for b in linked.blocks where b.code == "MA" {
+                        let record = try linked.record(b), id = try record.nested("id")
+                        guard try id.pointer("lib") == 0, try id.pointer("override_library") == 0 else { continue }
+                        let key = try id.string("name")
+                        try BlendLimits.check(palette[key] == nil,"Ambiguous Blender library material.")
+                        palette[key] = record
+                    }
+                }
                 for b in linked.blocks where b.code == "OB" {
                     let obj = try linked.record(b)
                     if try obj.short("type") == 25 {
@@ -396,6 +408,15 @@ extension BlendProject {
                     let ref = try a.record(b)
                     guard try ref.pointer("lib") == library.address else { continue }
                     let key = try ref.string("name")
+                    if let id = linkedMaterials[b.address] {
+                        guard let record = palette[key] else {
+                            throw ExchangeError.invalidInput("Missing local material \(key.dropFirst(2)) in \(name).")
+                        }
+                        let material = try record.linkedMaterial()
+                        let label = BlendAxes.unique(material.name,&materialNames,limit:255)
+                        document.materials[id] = material.copy(id:id,name:label)
+                        continue
+                    }
                     guard let object = available[key] else { continue }
                     try attach(object,address:b.address,world:object.transform().matrix)
                     let host = try SceneObject(id:ObjectID(),name:String(key.dropFirst(2)),

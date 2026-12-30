@@ -414,11 +414,22 @@ struct Solstice {
         let name: String
         var studio = Solstice()
         switch mode {
+        case "saved":
+            let package = URL(fileURLWithPath: "docs/milestones/P10-Solstice.macpoly")
+            let saved = try PackageReader().read(at: package).snapshot
+            struct Baseline: Decodable { let documentHash: String }
+            let url = URL(fileURLWithPath: "docs/milestones/Calibrated.json")
+            let baseline = try JSONDecoder().decode(Baseline.self, from: Data(contentsOf: url))
+            guard saved.calibratedLighting, saved.semanticHash() == baseline.documentHash else {
+                throw Failure("Solstice no longer matches the calibrated document")
+            }
+            try Solstice.export(saved, to: folder.appendingPathComponent("Solstice.json"))
+            return
         case "room": name = "Dayroom"; try studio.dayroom()
         case "studio": name = "Solstice"; try studio.studio()
         case "swatches": name = "Swatches"; try studio.swatches()
         case "transit": name = "Transit"; try studio.transit()
-        default: throw Failure("Select studio, swatches, room or transit")
+        default: throw Failure("Select studio, swatches, room, transit or saved")
         }
         let file = folder.appendingPathComponent(name + ".macpoly")
         studio.scene.filmColor = try FilmColorConfiguration.load(from:folder.appendingPathComponent("agx.json"))

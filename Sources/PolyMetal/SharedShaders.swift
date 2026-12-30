@@ -13,7 +13,8 @@ public enum SharedShaders {
         private let lock = OSAllocatedUnfairLock<Value?>(uncheckedState: nil)
 
         /// False while it compiles, without waiting for it.
-        var isReady: Bool { lock.withLockIfAvailableUnchecked { $0 != nil } ?? false }
+        var readyValue: Value? { lock.withLockIfAvailableUnchecked { $0 } ?? nil }
+        var isReady: Bool { readyValue != nil }
 
         func value(_ make: () throws -> Value) rethrows -> Value {
             try lock.withLockUnchecked { stored in
@@ -39,7 +40,7 @@ public enum SharedShaders {
     }
     private static let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    static func raster(device: any MTLDevice, bundle: Bundle) throws -> PipelineCatalog {
+    static func raster(device: any MTLDevice, bundle: Bundle, warmStage: Bool = false) throws -> PipelineCatalog {
         let key = "\(device.registryID):\(bundle.bundlePath)"
         let slot = state.withLockUnchecked { state in
             if let slot = state.raster[key] { return slot }
@@ -47,18 +48,27 @@ public enum SharedShaders {
             state.raster[key] = slot
             return slot
         }
-        return try slot.value {
+        let catalog = try slot.value {
             #if DEBUG
             // Lets a check see the first start after an update again and again.
             if let wait = ProcessInfo.processInfo.environment["MACPOLY_SLOW_SHADERS"].flatMap(Double.init) { Thread.sleep(forTimeInterval: wait) }
             #endif
-            return try PipelineCatalog(device: device, bundle: bundle)
+            return try PipelineCatalog(device: device, bundle: bundle, warmStage: warmStage)
         }
+        // A thumbnail or export may have won the race and prepared only the scene shaders.
+        // Warm the same catalog outside the slot lock so exports need not wait for the stage.
+        if warmStage { _ = try catalog.stagePipelines() }
+        return catalog
+    }
+
+    /// The ordinary catalog used by Quick Render. This excludes stage and scene-specific variants.
+    static func offscreenIsReady(device: any MTLDevice, bundle: Bundle = .main) -> Bool {
+        state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.isReady == true }
     }
 
     /// Whether the shaders of the window are there now, without waiting for them.
     static func rasterIsReady(device: any MTLDevice, bundle: Bundle) -> Bool {
-        state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.isReady == true }
+        state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.readyValue?.stageIsReady == true }
     }
 
     static func tracer(device: any MTLDevice) throws -> TracerPipelines {

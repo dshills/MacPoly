@@ -2,12 +2,26 @@ import Foundation
 import PolyCore
 import PolyEvaluation
 import PolyExchange
+import PolyStorage
 
 /// What the import window and the Recorded Motion section do, for agents.
 extension MCPToolRegistry {
     static let sceneFileSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         return [
+            MCPToolSchema(name: "inspect_blend",
+                description: "Inspect a local Blender project. Returns its sourceSHA256, resources, editable controls and conversionLosses. Leaves the open scene unchanged. Embedded code stays inert and linked libraries stay closed.",
+                inputSchema: S.object(properties: [
+                    "path": S.string("Path to the local .blend file to inspect.")
+                ], required: ["path"])),
+            MCPToolSchema(name: "convert_blend",
+                description: "Convert a local Blender project to a new .macpoly copy. Review conversionLosses with inspect_blend first. Returns the source inventory and leaves the open scene unchanged. Embedded code stays inert.",
+                inputSchema: S.object(properties: [
+                    "path": S.string("Path to the local .blend file."),
+                    "destination": S.string("Path for a new .macpoly project. Existing files are refused."),
+                    "acceptLosses": S.boolean("Accept reviewed conversion losses (default false). Required for library access."),
+                    "libraryRoot": S.string("Optional authorized folder containing the project and direct linked Blender libraries. Omit to leave libraries closed.")
+                ], required: ["path", "destination"])),
             MCPToolSchema(name: "import_scene",
                 description: "Import one or more scene files of any supported kind (" + SceneImportPlan.extensions.map { "." + $0 }.joined(separator: ", ") + ") the way the app's import window does: " +
                     "characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. " +
@@ -44,6 +58,58 @@ extension MCPToolRegistry {
     }()
 
     private static func location(_ path: String) -> URL { URL(fileURLWithPath: (path as NSString).expandingTildeInPath) }
+
+    func handleInspectBlend(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let source = Self.location(try requireString("path", in: args))
+        return try Self.blendInventory(BlendProject(from: source).inventory)
+    }
+
+    // A missing destination may have a missing parent too. Resolve the
+    // existing prefix for both the script folder grant and publication.
+    // Never follow the leaf, which must be unused even by a dangling link.
+    static func blendDestination(_ target: URL) -> URL {
+        var parent = target.standardizedFileURL.deletingLastPathComponent()
+        var names = [target.lastPathComponent]
+        while parent.path != "/", !LocalFileSystem().itemExists(at: parent) {
+            names.append(parent.lastPathComponent)
+            parent.deleteLastPathComponent()
+        }
+        return names.reversed().reduce(parent.resolvingSymlinksInPath()) { $0.appendingPathComponent($1) }
+    }
+
+    func handleConvertBlend(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let source = Self.location(try requireString("path", in: args))
+        let destination = Self.blendDestination(Self.location(try requireString("destination", in: args)))
+        guard destination.pathExtension.lowercased() == "macpoly",
+              !destination.pathComponents.dropLast().contains(where: { $0.lowercased().hasSuffix(".macpoly") }) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Choose a new .macpoly destination outside other projects.")
+        }
+        guard !LocalFileSystem().itemExists(at: destination) else {
+            throw MCPToolError(code: "FILE_EXISTS", message: "Choose an unused .macpoly destination.")
+        }
+        if let approval = args["acceptLosses"], !approval.isNull, approval.boolValue == nil {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Use true or false for acceptLosses.")
+        }
+        let approved = args["acceptLosses"]?.boolValue ?? false
+        var root: URL?
+        if args["libraryRoot"]?.isNull == false {
+            guard approved else {
+                throw MCPToolError(code: "NEEDS_DECISION", message: "Review inspect_blend and set acceptLosses to true before authorizing libraryRoot.")
+            }
+            root = Self.location(try requireString("libraryRoot", in: args))
+        }
+        let project = try BlendProject(from: source)
+        let snapshot = try project.convert(acceptLosses: approved, libraryRoot: root)
+        let reply = try Self.blendInventory(project.inventory)
+        try PackageMigration.saveMigratedCopy(snapshot: snapshot, from: source, to: destination)
+        return reply
+    }
+
+    private static func blendInventory(_ inventory: BlendInventory) throws -> MCPToolCallResult {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return .init(content: [.text(String(decoding: try encoder.encode(inventory), as: UTF8.self))])
+    }
 
     func handleImportScene(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let paths = args["paths"]?.arrayValue?.compactMap(\.stringValue) ?? []

@@ -1878,6 +1878,16 @@ void mp_flip_normals(mp_object object, mp_parts parts) {
     edit(object, parts, "flipNormals", NULL);
 }
 
+void mp_grid_fill(mp_object object, mp_parts parts, mp_grid_fill_settings settings) {
+    mp_scene *scene = object.scene;
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (settings.span.set) mp_put_long(&w, "span", settings.span.value);
+    if (settings.offset.set) mp_put_long(&w, "offset", settings.offset.value);
+    if (settings.simple.set) mp_put_bool(&w, "simple", settings.simple.value);
+    edit(object, parts, "gridFill", mp_end(&w));
+}
+
 void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings) {
     mp_scene *scene = object.scene;
     if (mp_failed(scene)) return;

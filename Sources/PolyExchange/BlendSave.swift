@@ -28,6 +28,10 @@ public enum BlendSave {
         guard url.isFileURL && url.pathExtension.lowercased() == "blend" else {
             throw ExchangeError.invalidInput("Choose a new local .blend file.")
         }
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard !parent.pathComponents.contains(where: { $0.lowercased().hasSuffix(".macpoly") }) else {
+            throw ExchangeError.invalidInput("Save the Blender copy outside MacPoly project packages.")
+        }
         let plan = BlendSavePlan(snapshot, editableMotion:editableMotion)
         let report = plan.report
         guard !report.isBlocked else { throw ExchangeError.unsupportedFeature(report.errors.joined(separator:" ")) }
@@ -123,6 +127,8 @@ extension BlendLimits {
 }
 
 struct BlendSavePlan {
+    static let maximumMaterialSlots = 256
+
     /// The projected document. The caller's snapshot stays unchanged.
     private(set) var doc: DocumentSnapshot
     var objects = [SceneObject]()
@@ -131,7 +137,7 @@ struct BlendSavePlan {
     var addresses = [ObjectID:Int]()
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
-    var slotOverrides = Set<ObjectID>()
+    var slotOverrides = [ObjectID:Data]()
     /// Named maps and image blocks per material slot. See BlendSurfacePlan.
     var surfaceMaps = [MaterialID:[BlendSurface.Slot:SurfaceMap]]()
     var packedImages = [PackedImage]()
@@ -169,7 +175,8 @@ struct BlendSavePlan {
         var source = original
         do { source = try original.withoutCompanions().settlingRigs() } catch { errors.insert(error.localizedDescription) }
         doc = source
-        guard !doc.isReadOnly, doc.repairIssues.isEmpty, doc.unknownOptionalJSON.isEmpty else {
+        guard !doc.isReadOnly, doc.repairIssues.isEmpty,
+              let slotLinks = BlendSlotLinks.read(doc.unknownOptionalJSON) else {
             errors.insert("Resolve repair issues and unsupported document data before saving.")
             return
         }
@@ -234,6 +241,25 @@ struct BlendSavePlan {
         }
         var used = Set<String>(), meshNames = Set<String>()
         var restoresQuads = [MeshID:Bool]()
+        // Validate ownership before projection. Animated users can receive
+        // distinct projected meshes even when their source still shares one.
+        var defaults = [MeshID:[MaterialID?]](), explicit = [ObjectID:Data]()
+        for entry in slotLinks {
+            let available = entry.defaults.map { $0.flatMap { doc.materials[$0] == nil ? nil : $0 } }
+            for user in entry.users {
+                guard let object = source.objects[user.id] else { continue }
+                guard object.kind.meshData?.meshID == entry.mesh, let data = doc.objects[user.id]?.kind.meshData,
+                      data.materialSlots.count == entry.defaults.count else {
+                    losses.insert("The mesh or slot count on “\(object.name)” changed. Blender links will follow its current assignments.")
+                    continue
+                }
+                if available != entry.defaults {
+                    losses.insert("A material used as a Blender mesh default was removed. Its old binding is omitted.")
+                }
+                defaults[data.meshID] = available
+                explicit[user.id] = Data(user.flags.utf8.map { $0 - 48 })
+            }
+        }
         var slotsByMesh = [MeshID:[MaterialID?]](), corners = 0, instances = 0
         let stationary = original.clips.isEmpty && original.propertyAnimation == nil && motion == nil &&
             projection?.stack == nil && original.meshCaches.isEmpty && original.skeletons.isEmpty &&
@@ -383,15 +409,18 @@ struct BlendSavePlan {
                             + "or explicitly triangulate the mesh to keep the triangles.")
                     }
                 }
-                if let existing = slotsByMesh[data.meshID] {
-                    if existing.count != data.materialSlots.count ||
-                       !data.materialSlots.compactMap({ $0 }).allSatisfy({ doc.materials[$0] != nil }) {
-                        errors.insert("Shared meshes require the same slot count and existing materials.")
-                    } else if existing != data.materialSlots {
-                        slotOverrides.insert(id)
-                    }
+                let baseline = slotsByMesh[data.meshID] ?? defaults[data.meshID] ?? data.materialSlots
+                guard baseline.count == data.materialSlots.count,
+                      data.materialSlots.compactMap({ $0 }).allSatisfy({ doc.materials[$0] != nil }) else {
+                    errors.insert("Shared meshes require the same slot count and existing materials.")
                     continue
                 }
+                // An explicit OBJECT assignment remains independent even when
+                // empty or equal to DATA. Native edits always take precedence.
+                var flags = explicit[id] ?? Data(count:baseline.count)
+                for i in baseline.indices where baseline[i] != data.materialSlots[i] { flags[i] = 1 }
+                if flags.contains(1) { slotOverrides[id] = flags }
+                if slotsByMesh[data.meshID] != nil { continue }
                 let name = doc.meshNames[mesh.meshID] ?? object.name
                 guard validName(name),meshNames.insert(name).inserted else {
                     errors.insert("Use distinct mesh names of 1–255 UTF-8 bytes.")
@@ -404,7 +433,7 @@ struct BlendSavePlan {
                     errors.insert("Use valid polygon meshes within one million total corners and 500,000 vertices per mesh.")
                     return
                 }
-                guard data.materialSlots.count <= 256, data.materialSlots.compactMap({$0}).allSatisfy({doc.materials[$0] != nil}),
+                guard data.materialSlots.count <= Self.maximumMaterialSlots,
                       mesh.faces.allSatisfy({ $0.cornerCount <= 4096 && $0.materialSlot < max(1,data.materialSlots.count) }) else {
                     errors.insert("Check face sizes, material references and slot counts.")
                     continue
@@ -425,9 +454,9 @@ struct BlendSavePlan {
                 }
                 if mesh.hasFaceSets { losses.insert("Sculpt face sets stay in MacPoly. Hidden faces are saved with the rest.") }
                 polygons += mesh.faceCount
-                slotsByMesh[data.meshID] = data.materialSlots
+                slotsByMesh[data.meshID] = baseline
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64
-                meshes.append((mesh,name,data.materialSlots))
+                meshes.append((mesh,name,baseline))
                 if data.skinBinding != nil || !data.shapeKeys.isEmpty {
                     let rig = data.skinBinding.flatMap { skin in armatures.first { $0.rig.skeleton.id == skin.skeletonID }?.rig }
                     characters[mesh.meshID] = .init(skin:data.skinBinding,armature:rig,shapes:data.shapeKeys,

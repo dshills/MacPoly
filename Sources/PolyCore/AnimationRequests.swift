@@ -19,6 +19,26 @@ extension AnimationClip {
         return Int(exactly: frames).map(tick(atFrame:)) ?? Int64(ticks)
     }
 
+    /// Absolute strip positioning only. Offsets, source keys and unselected
+    /// strips keep the usual frame conversion, including its rounding rule.
+    public func ticks(inFrames frames: Double, forStrips ids: Set<UUID>) throws -> Int64 {
+        let usual = try ticks(inFrames: frames)
+        guard let action, action.frameRate == nil, (1...120).contains(fps),
+              !ids.isEmpty, Int(exactly: frames) == nil,
+              let eighth = Int64(exactly: frames * 8) else { return usual }
+        let exact = try RationalRate(8 * fps).ticks(at: eighth)
+        guard usual != exact else { return usual }
+        for layer in action.layers {
+            for strip in layer.strips where strip.repeatFrameRate == fps && ids.contains(strip.id) {
+                // A half-cycle can also land on a half-tick. Preserve that
+                // tie before a Trim or Split sees an adjacent tick instead.
+                if strip.isRepeatMidpoint(atEighthFrame: eighth) ||
+                    (eighth.isMultiple(of: 2) && strip.isRepeatBoundary(at: exact)) { return exact }
+            }
+        }
+        return usual
+    }
+
     fileprivate func ticks(_ name: String, _ frames: Double?) throws -> Int64 {
         guard let frames else { throw AnimationRefusal("Give a number for \(name).") }
         return try ticks(inFrames: frames)

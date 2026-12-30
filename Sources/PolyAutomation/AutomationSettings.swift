@@ -81,8 +81,12 @@ struct AutomationSettings {
     }
 
     mutating func flag(_ key: String, _ fallback: Bool) throws -> Bool {
+        try optionalFlag(key) ?? fallback
+    }
+
+    mutating func optionalFlag(_ key: String) throws -> Bool? {
         known.insert(key)
-        guard let value = values[key] else { return fallback }
+        guard let value = values[key] else { return nil }
         guard case .flag(let flag) = value else { throw invalid(key, "true or false") }
         return flag
     }
@@ -113,10 +117,13 @@ struct AutomationSettings {
     }
 
     mutating func vector3(_ key: String, _ fallback: SIMD3<Double>? = nil, in range: ClosedRange<Double> = -1e9...1e9) throws -> SIMD3<Double> {
-        guard let v = try vector(key, count: 3, in: range) else {
-            guard let fallback else { throw AutomationError("\(context): '\(key)' is required.") }
-            return fallback
-        }
+        if let value = try optionalVector3(key, in: range) { return value }
+        guard let fallback else { throw AutomationError("\(context): '\(key)' is required.") }
+        return fallback
+    }
+
+    mutating func optionalVector3(_ key: String, in range: ClosedRange<Double>) throws -> SIMD3<Double>? {
+        guard let v = try vector(key, count: 3, in: range) else { return nil }
         return SIMD3(v[0], v[1], v[2])
     }
 

@@ -1846,6 +1846,48 @@ extension PolyJobsTests {
         }
     }
 
+    func testResumeProgressFillsHolesInOrderAndKeepsEarlierSnapshots() throws {
+        let scene = sequenceSources().a
+        let folder = try makeTempDirectory()
+        let target = RenderOutputTarget.sequence(startFrame: 7, endFrame: 13, outputDirectory: folder, filenamePrefix: "Take")
+        let request = RenderJobRequest(snapshot: scene, target: target)
+        let seed = RenderJobRunner.execute(jobID: RenderJobID(), request: request,
+            preflight: try RenderJobRunner.preflight(request: request), backend: MockFrameRenderBackend())
+        XCTAssertEqual(seed.state, .completed)
+        for frame in [7, 9, 12] {
+            try FileManager.default.removeItem(at: target.frameURL(for: frame))
+        }
+
+        let resume = RenderJobRequest(snapshot: scene, target: target, collisionPolicy: .resume)
+        let plan = try RenderJobRunner.preflight(request: resume)
+        XCTAssertEqual(plan.framesToRender, [7, 9, 12])
+        let updates = OSAllocatedUnfairLock(initialState: [RenderJobProgress]())
+        let token = RenderCancellationToken()
+        let stopped = RenderJobRunner.execute(jobID: RenderJobID(), request: resume,
+            preflight: plan, backend: MockFrameRenderBackend(), cancellationToken: token) { update in
+            updates.withLock { $0.append(update) }
+            if update.completedFrames == 6 { token.cancel() }
+        }
+        XCTAssertEqual(stopped.state, .cancelled)
+        XCTAssertEqual(stopped.writtenFiles, [7, 8, 9, 10, 11, 13].map { target.frameURL(for: $0) })
+        let backend = MockFrameRenderBackend()
+        let final = RenderJobRunner.execute(jobID: RenderJobID(), request: resume, preflight: plan, backend: backend)
+        XCTAssertEqual(final.state, .completed)
+        XCTAssertEqual(final.writtenFiles, seed.writtenFiles)
+        XCTAssertEqual(final.skippedVerifiedFrames, 6)
+        XCTAssertEqual(backend.renderedFrames, [12])
+
+        // Retain all snapshots until the second job finishes. They must keep
+        // the files that were verified at the time of each callback.
+        let history = updates.withLock { $0 }
+        XCTAssertEqual(Set(history.map(\.completedFrames)), [4, 5, 6])
+        for update in history {
+            let completed = [8, 10, 11, 13] + [7, 9].prefix(max(0, update.completedFrames - 4))
+            XCTAssertEqual(update.writtenFiles, completed.sorted().map { target.frameURL(for: $0) })
+            XCTAssertEqual(update.skippedVerifiedFrames, 4)
+        }
+    }
+
     func testDirectResumeRechecksFilesAndManifest() throws {
         let (a, b) = sequenceSources(), folder = try makeTempDirectory()
         try seedSequence(a, in: folder, frames: 2)

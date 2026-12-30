@@ -17,7 +17,7 @@ def build(s):
     s.material("TailLED", (1, .05, .03), .3, emissive=[7, .25, .12], doubleSided=True)
     s.material("PerformanceTire", (.018, .018, .019), .72)
     s.material("TyreLettering", (.30, .30, .30), .7)
-    s.material("ForgedBrushedRim", (.62, .63, .66), .2, 1.0)
+    s.material("ForgedBrushedRim", (.62, .63, .66), .2, 1.0, doubleSided=True)
     s.material("DarkMetal", (.05, .05, .055), .4, .9)
     s.material("BrakeSteel", (.50, .50, .52), .3, 1.0)
     s.material("GoldBrakeCaliper", (.92, .56, .10), .3, .5, clearcoat=.8, clearcoatRoughness=.06)
@@ -67,14 +67,16 @@ def build(s):
     s.mesh("NoseBadge", cylinder(.026, .004, 40, bevel=.0015).join(lettering("M", .024, .16, .001), (0, .004, 0), slot=1), ["LampGlass", "WhitePaint"], add(at, badge[0]), (atan2(badge[1][2], badge[1][1]) * 180 / pi, 0, 0))
 
     tyre = ["PerformanceTire", "ForgedBrushedRim", "DarkMetal", "GoldBrakeCaliper", "TyreLettering"]
-    s.mesh("Wheel_FL", wheel_parts(.355, .27), tyre, (.845, DECK + .355, FRONT[0]), (18, 0, -90))
-    s.instance("Wheel_FL", "Wheel_FR", (-.845, DECK + .355, FRONT[0]), (40, 0, 90))
-    s.instance("Wheel_FL", "Wheel_RL", (.850, DECK + .370, REAR[0]), (-9, 0, -90), (1.042, 1.18, 1.042))
-    s.instance("Wheel_FL", "Wheel_RR", (-.850, DECK + .370, REAR[0]), (62, 0, 90), (1.042, 1.18, 1.042))
-    s.mesh("Brake_FL", brake(.355), ["BrakeSteel", "GoldBrakeCaliper", "DarkMetal", "WhitePaint"], (.80, DECK + .355, FRONT[0]), (90, 0, -90))
-    s.instance("Brake_FL", "Brake_FR", (-.80, DECK + .355, FRONT[0]), (-90, 0, 90))
-    s.instance("Brake_FL", "Brake_RL", (.805, DECK + .370, REAR[0]), (-90, 0, -90))
-    s.instance("Brake_FL", "Brake_RR", (-.805, DECK + .370, REAR[0]), (90, 0, 90))
+    # Both meshes revolve around local Y. Spin first, then turn the axle out along ±X.
+    # Place each front caliper toward the rear and each rear caliper toward the front.
+    s.mesh("Wheel_FL", wheel_parts(.355, .27), tyre, (.845, DECK + .355, FRONT[0]), (0, 18, -90))
+    s.instance("Wheel_FL", "Wheel_FR", (-.845, DECK + .355, FRONT[0]), (0, 40, 90))
+    s.instance("Wheel_FL", "Wheel_RL", (.850, DECK + .370, REAR[0]), (0, -9, -90), (1.042, 1.18, 1.042))
+    s.instance("Wheel_FL", "Wheel_RR", (-.850, DECK + .370, REAR[0]), (0, 62, 90), (1.042, 1.18, 1.042))
+    s.mesh("Brake_FL", brake(.355), ["BrakeSteel", "GoldBrakeCaliper", "DarkMetal", "WhitePaint"], (.80, DECK + .355, FRONT[0]), (0, 90, -90))
+    s.instance("Brake_FL", "Brake_FR", (-.80, DECK + .355, FRONT[0]), (0, 90, 90))
+    s.instance("Brake_FL", "Brake_RL", (.805, DECK + .370, REAR[0]), (0, -90, -90))
+    s.instance("Brake_FL", "Brake_RR", (-.805, DECK + .370, REAR[0]), (0, -90, 90))
 
     # Light ribbons and lighting.
     for name, x, y, w, d, turn in (("LightRibbon_Center", 0, 3.75, .42, 7.0, 0), ("LightRibbon_SideL", 2.3, 3.3, .26, 6.4, -20), ("LightRibbon_SideR", -2.3, 3.3, .26, 6.4, 20)):
