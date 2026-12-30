@@ -1,6 +1,7 @@
 // Offline surface-1 interchange diagnostic. Deliberately unlit so UV, color and
 // transform errors can be isolated from any particular integrator.
 #include "Scene.hpp"
+#include "NvidiaProbe.hpp"
 #include <iostream>
 
 namespace portable {
@@ -125,8 +126,14 @@ std::vector<float> project(const Scene& scene) {
 
 int main(int argc, char** argv) {
     using namespace portable;
-    if (argc != 3) {
-        std::cerr << "Usage: macpoly-portable <scene-directory> <output.rgba>\n";
+    if (argc == 2 && std::string_view(argv[1]) == "--probe-nvidia") {
+        Document report(json_object_new_object(), json_object_put);
+        bool passed = nvidia::probe(report.get());
+        std::cout << json_object_to_json_string_ext(report.get(), JSON_C_TO_STRING_PLAIN) << '\n';
+        return passed ? 0 : 1;
+    }
+    if (argc != 3 || std::string_view(argv[1]) == "--probe-nvidia") {
+        std::cerr << "Usage: macpoly-portable <scene-directory> <output.rgba> | --probe-nvidia\n";
         return 2;
     }
     try {

@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import platform
 from pathlib import Path
 import struct
 import subprocess
@@ -15,6 +16,24 @@ IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+class NvidiaProbe(unittest.TestCase):
+    def test_no_driver_overrides(self):
+        call = subprocess.run([BINARY, "--probe-nvidia", "driver.so"], capture_output=True, timeout=10)
+        self.assertEqual(call.returncode, 2)
+        self.assertFalse(call.stdout)
+
+    @unittest.skipIf(sys.platform == "linux" and platform.machine() == "x86_64",
+                     "Do not touch actual CUDA devices during CI")
+    def test_unsupported_platform(self):
+        call = subprocess.run([BINARY, "--probe-nvidia"], capture_output=True, timeout=10)
+        self.assertEqual(call.returncode, 1)
+        report = json.loads(call.stdout)
+        self.assertEqual(report["status"], "UNSUPPORTED_PLATFORM")
+        self.assertIs(report["enabled"], False)
+        self.assertIs(report["qualified"], False)
+        self.assertIn("Linux", report["reason"])
 
 
 class Diagnostic(unittest.TestCase):

@@ -27,3 +27,11 @@ The 4K transfer took roughly as long as tracing this low-sample image. Larger sa
 - A separate M4 Pro loopback test uses a real SwiftUI panel with a supplied file choice, the native service, MCP over stdio and generated Python. It compares four PNGs per delivery, exercises owner review and rejects unavailable backends, changed reviews and unauthorized requests. The native service and automation clients pause, cancel, resume and retry the same job. The test uses a pre-paired device for the panel. Full editor navigation, the system file chooser and the complete owner-administration matrix remain open.
 - The M1 run establishes functional offload with the Debug pilot. Controlled Release trials, thermal and power logs, complete same-device direct reference and region gates, interactive editor latency, a physical disconnect and same-shot failover are outstanding. Do not qualify alternating devices within one shot from these samples. No Windows, cloud, tile or sample distribution is enabled.
 - Linux RTX rendering remains blocked. Metal and CPU results do not establish CUDA or OptiX compatibility.
+
+## NVIDIA preflight
+
+On the Ubuntu 24.04.4 x86-64 test machine, the [portable probe](../Workers/Portable/README.md) found the OptiX query symbol. CUDA initialization returned error 100 (`CUDA_ERROR_NO_DEVICE`). The process exited 1 with status `BLOCKED`, `enabled=false` and `qualified=false`. PCI showed NVIDIA device `10de:2c05`, with no graphics driver bound. The running kernel was `6.17.0-23-generic`. The installed 580-open module targeted `6.17.0-22-generic`, and `modinfo nvidia` found no module for the active kernel.
+
+An installation simulation for the matching module reported a dependency on `nvidia-kernel-common-580` version 580.142 or later. The host had 580.126.09. No driver or system packages were installed. The CUDA compiler and OptiX SDK were also unavailable.
+
+The portable diagnostic and simulated driver cases built and ran on Linux with GCC and on macOS with CMake. Hardware qualification still requires a working driver, SDK negotiation, an actual ray launch, matching diagnostics and beauty renders, interruption and a full delivery. The probe never advertises a worker.
