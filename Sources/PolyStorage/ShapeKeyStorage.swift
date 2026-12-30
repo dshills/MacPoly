@@ -133,6 +133,13 @@ enum IndexedShapeDeltas {
     private static let minimum = 16_384
     private static let stride = 14  // UInt64 vertex ID, then three UInt16 indices
 
+    static func hasStandaloneCandidate(in snapshot: DocumentSnapshot) -> Bool {
+        snapshot.objects.values.contains { object in
+            guard let mesh = object.kind.meshData, mesh.skinBinding == nil else { return false }
+            return mesh.shapeKeys.contains { eligible($0.vertexDeltas) }
+        }
+    }
+
     static func eligible(_ values: Values) -> Bool {
         guard values.count >= minimum else { return false }
         let limit = min(65_536, values.count / 2)

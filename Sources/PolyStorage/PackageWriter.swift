@@ -45,7 +45,7 @@ public struct PackageWriter: Sendable {
             )
         }
 
-        let requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
+        var requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
 
         // 2. Determine target document identity & generation
         let targetDocumentID: DocumentID
@@ -115,7 +115,7 @@ public struct PackageWriter: Sendable {
         var members: [String: Data] = [:]
 
         // 4a. scene.json
-        let sceneData = try PackageCodec.encodeScene(from: snapshot, limits: limits)
+        let sceneData = try PackageCodec.encodeScene(from: snapshot, limits: limits, requirements: &requirements)
         members["scene.json"] = sceneData
 
         // 4b. render.json
