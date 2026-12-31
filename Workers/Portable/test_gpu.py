@@ -92,13 +92,16 @@ def check_shared_edge(scene):
     transform[0] = .5
     red, blue = dict(color=[1, 0, 0]), dict(color=[0, 0, 1])
 
-    def pair(name, split, colors):
-        data["materials"] = colors
-        data["instances"] = [dict(mesh=0, material=i, transform=transform[:12] + [split + i - .5, 0, -2, 1])
-                             for i in range(2)]
+    def sample(name, instances, colors):
+        data.update(instances=instances, materials=colors)
         source.write_text(json.dumps(data, sort_keys=True, separators=(",", ":")))
         film = replay(name)
         return struct.unpack_from("<4f", film, 16 * (64 * y + x))
+
+    def pair(name, split, colors):
+        instances = [dict(mesh=0, material=i, transform=transform[:12] + [split + i - .5, 0, -2, 1])
+                     for i in range(2)]
+        return sample(name, instances, colors)
 
     left = pair("red", edge, [red, red])
     right = pair("blue", edge, [blue, blue])
@@ -112,6 +115,25 @@ def check_shared_edge(scene):
         if any(abs(v - e) > 1e-5 for v, e in zip(actual, expected)):
             raise RuntimeError(f"Unexpected filtering away from the edge: {actual} vs {expected}")
 
+    # The center clears the red card by half the probe radius. Only the
+    # two -X corners hit it. Place the blue card well behind it, with the
+    # center deep inside the same triangle index on a different instance.
+    front = dict(mesh=0, material=0, transform=transform[:12] + [edge - 2**-23 - .0625, 0, -2, 1])
+    front["transform"][0] = .0625
+    back = dict(mesh=0, material=0, transform=transform[:12] + [-.5, 0, -4, 1])
+    back["transform"][0] = 1
+    background = sample("background", [back], [blue])
+    mixed = sample("silhouette", [front, dict(back, material=1)], [red, blue])
+    expected = tuple(.25 * r + .75 * b for r, b in zip(left, background))
+    if mixed[3] != 1 or not all(math.isclose(v, e, rel_tol=0, abs_tol=1e-5) for v, e in zip(mixed, expected)):
+        raise RuntimeError(f"Foreground silhouette missed inside background primitive: {mixed} vs {expected}")
+
+    # Removing the back card leaves a transparent center. The same two
+    # foreground probes must not add radiance or coverage to that miss.
+    data["transparent"] = True
+    miss = sample("silhouette-miss", [front], [red])
+    if miss != (0, 0, 0, 0):
+        raise RuntimeError(f"Foreground silhouette leaked into a transparent miss: {miss}")
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -148,4 +170,4 @@ with tempfile.TemporaryDirectory() as temp:
     check_srgb(replay("ramp", mode="albedo"), pixels)
     print("PASS: 256 sRGB levels, 12-bit linear texels, bilinear filtering and repeat")
     check_shared_edge(scene)
-    print("PASS: opaque shared edge and off-edge material isolation")
+    print("PASS: opaque shared edge, off-edge isolation, foreground silhouette and transparent center miss")
