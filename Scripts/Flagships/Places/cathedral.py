@@ -2,7 +2,7 @@
 from math import cos, sin, tau, atan2, pi
 from random import Random
 
-from kit import Mesh, add, arch, box, cylinder, heightfield, lathe, mul, rock, sphere, torus, tube
+from kit import Mesh, add, arch, frame, unit, box, cylinder, heightfield, lathe, mul, rock, sphere, torus, tube
 from scenes.parts_studio import camera
 
 
@@ -132,8 +132,7 @@ def rose(s):
 
 def seabed(s):
     r = Random(42)
-    floor = heightfield(50, 52, lambda x, z: -.17 + .18*sin(.65*x+.3*z)*sin(z*.95)
-                        + .04*sin(7*x+1.6*z) + .8*min(abs(x)*.1, 1)**2, 120, 105)
+    floor = heightfield(50, 52, silt, 120, 105)
     s.mesh("Silt", floor, "Sand")
     ruins = Mesh()
     for i in range(280):
@@ -202,7 +201,7 @@ def diver(s):
     m.join(tube([(-.72, .03, .22), (-.81, .07, .22)], .052, 9), slot=2)
     m.join(tube([(-.41, 0, .11), (-.31, -.06, .23), (-.2, .092, .26), (-.16, .239, .04)], .017, 6))
     at = (4.16, 4.04, 3.32)
-    s.mesh("The surveyor", m, ["Neoprene", "Safety orange", "Torch"], at, (0, -14, -26))
+    s.mesh("The surveyor", m, ["Neoprene", "Safety orange", "Torch"], at, (0, -14, 29))
     bubbles = Mesh()
     r = Random(71)
     for j in range(65):
@@ -213,8 +212,8 @@ def diver(s):
     s.tool("object_add_light", name="Edge of the beam", kind="spot", position=[5.2, 10.72, 2.24],
            target=[4.52, 3.88, 3.51], innerConeDegrees=6, outerConeDegrees=14, range=15,
            color=[.68, .93, 1], intensity=340, castsShadows=True)
-    s.tool("object_add_light", name="Dive light", kind="spot", position=[3.34, 4.52, 3.37],
-           target=[-1, 7.6, -.5], innerConeDegrees=3, outerConeDegrees=10, range=10, color=[1, .73, .37], intensity=223)
+    s.tool("object_add_light", name="Dive light", kind="spot", position=[3.41, 3.73, 3.38],
+           target=[-.4, 1.14, 2.68], innerConeDegrees=9, outerConeDegrees=19, range=8, color=[1, .78, .43], intensity=151)
 
 
 def marine_garden(s):
@@ -319,6 +318,8 @@ def compose(s):
     seabed(s)
     silversides(s)
     diver(s)
+    shrine(s)
+    moray(s)
     s.tool("environment_set", preset="tropicalLagoon", ambientIntensity=.043, hdriVisibleInBackground=False,
            backgroundColor=[.012, .185, .281])
     s.tool("object_add_light", name="Surface", kind="directional", position=[8, 19, -6], target=[0, 0, 0],
@@ -339,4 +340,202 @@ def compose(s):
            fogHeightFalloff=0, fogStartDistance=1, fogMaxOpacity=.81)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomEnabled=True, bloomIntensity=.31,
            bloomThreshold=1.2, vignetteIntensity=.34)
+    s.tool("object_add_camera", name="The find", position=[1.39,2.88,8.48],
+           target=[-.59,1.01,2.78],focalLengthMM=32,setActive=False)
     camera(s, "Down in the choir", (2.8, 2.68, 14), (1.29, 7.3, -7), 19)
+
+
+def shrine(s):
+    """A fallen enamel chasse. Keep the roof and the scattered pieces separately editable."""
+    r = Random(552)
+    s.material("Salt worn gilt", (.74, .37, .08), .44, .79, surfacePattern="brushedMetal", patternScale=11)
+    s.material("Fire gold", (.967, .56, .109), .23, .69, emissive=[.21, .074, .007])
+    s.material("Marine bronze", (.016, .061, .044), .63, .58, surfacePattern="venetianPlaster", patternScale=9)
+    s.material("Cobalt enamel", (.006, .05, .18), .19, .23, clearcoat=.61)
+    s.material("Cabochon", (.62, .012, .016), .19, .31, clearcoat=.85, emissive=[.24,.006,.004])
+    palette = ["Salt worn gilt","Marine bronze","Fire gold","Cobalt enamel","Cabochon","Nacre"]
+    origin = (-.35,-.045,2.48)
+    tilt = (-6,-18,-6)
+    casket = Mesh()
+    casket.join(box(2.63,1.07,1.24,.05,2),(0,0,0),slot=1)
+    for y,w,h,d,mat in [(.012,2.82,.16,1.39,0),(.204,2.71,.057,1.32,2),
+                        (.944,2.77,.053,1.32,2),(1.022,2.84,.116,1.42,0)]:
+        casket.join(box(w,h,d,.019,1),(0,y,0),slot=mat)
+    # Arcades framing enamel quatrefoils, with a red stone at the centre of each.
+    for face,count,d in [(0,5,.636),(90,2,1.313),(180,5,.636),(-90,2,1.313)]:
+        wall = Mesh()
+        for j in range(count):
+            x = .504*(j-(count-1)/2)
+            wall.join(box(.46,.648,.029,.014,1),(x,.271,0),slot=3)
+            wall.join(arch(.371,.566,.046,.068,11,.75),(x,.28,.025))
+            for a in range(4):
+                wall.join(torus(.062,.012,16,5),(x+.069*cos(a*pi/2),.542+.069*sin(a*pi/2),.068),
+                          (90,0,0),slot=2)
+            wall.join(sphere(.061,12,8),(x,.542,.087),scale=(1,1.14,.65),slot=4)
+            for k in (-1,1):
+                wall.join(cylinder(.029,.415,9),(x+k*.211,.26,.078),slot=2)
+                wall.join(sphere(.037,9,6),(x+k*.21,.874,.03),slot=5)
+        casket.join(wall,(d*sin(face*pi/180),0,d*cos(face*pi/180)),(0,face,0))
+    s.mesh("Shrine of the drowned choir",casket,palette,origin,tilt)
+    lid = Mesh()
+    for side in (-1,1):
+        lid.join(box(2.84,.075,.983,.018,1),(0,1.4,side*.34),(side*40,0,0),slot=1)
+        for j in range(11):
+            x = (j-5)*.266
+            lid.join(tube([(x,1.117,side*.734),(x,1.778,0)],.025 if j%2 else .04,8),slot=0)
+            if j != 5:
+                lid.join(sphere(.044,9,6),(x,1.818,0),slot=2)
+        for x in (-1.335,1.335):
+            lid.join(tube([(x,1.109,side*.73),(x,1.793,0)],.05,9),slot=2)
+    for x in (-1.32,1.32):
+        lid.join(cylinder(.58,.064,3),(x,1.407,0),(0,0,90),slot=1)
+    lid.join(box(2.83,.068,.108,.012,1),(0,1.736,0))
+    for j in range(14):
+        lid.join(torus(.079,.018,14,5),(-1.25+j*.192,1.843,0),(90,0,0))
+    # Echo the larger rose window with the wheel of the reliquary's finial.
+    lid.join(box(.057,.49,.057,.009,1),(0,1.84,0),slot=2)
+    lid.join(box(.374,.053,.057,.009,1),(0,2.095,0),slot=2)
+    lid.join(torus(.128,.022,24,7),(0,2.125,0),(90,0,0))
+    s.mesh("Champlevé roof and crest",lid,palette,origin,tilt)
+    # Small serpulid colonies spread in streaks from the joints of the copper roof.
+    reef = Mesh()
+    for i in range(48):
+        x = r.uniform(-1.31,1.31)
+        z = r.uniform(.09,.68)
+        for j in range(r.randrange(6,31)):
+            a,b = x+r.gauss(0,.074),z+r.gauss(0,.043)
+            if not (-1.37<a<1.37 and .04<b<.7): continue
+            h = 1.783-.838*b
+            w = r.uniform(.012,.046)
+            reef.join(sphere(w,7,5),(a,h,b),slot=r.choice([0,0,0,1,2]))
+            if j%4==0:
+                reef.join(torus(.019,.007,8,4),(a,h+.02,b+.012),(36,0,0),slot=3)
+    for j in range(32):
+        x = r.uniform(-1.33,1.33)
+        drop = r.uniform(.02,.19) if x>-.89 else r.uniform(.14,.62)
+        reef.join(tube([(x+.021*sin(5*t+j),1.15-(.16+drop)*t,.685+.078*sin(2*t)+.032*t)
+                        for t in [i/8 for i in range(9)]],[.026-.024*i/8 for i in range(9)],6),slot=j%3)
+    for k in range(5):
+        x = (k-2)*.504
+        for n in range(8):
+            for side in (-1,1):
+                reef.join(sphere(.012,7,4),(x+side*.174,.297+.039*n,.692),slot=3)
+    s.mesh("Reef on the shrine",reef,["Sea lettuce","Ochre kelp","Tide marks","Lichen"],origin,tilt)
+    s.instance("Fan 0","Red polyps",(-1.38,1.36,2.22),(0,12,11),.233)
+    s.instance("Fan 1","Old gold polyps",(.76,.35,3.26),(0,18,-17),.21)
+
+    coins, crust = Mesh(),Mesh()
+    for k in range(143):
+        t = r.random()
+        x = 1.05+.92*t+.514*sin(5*t)+r.gauss(0,.345)
+        z = 2.63+2.13*t+r.gauss(0,.228)
+        y = silt(x,z)+r.uniform(-.016,.013)
+        coins.join(cylinder(r.uniform(.045,.082),.018,12),(x,y,z),
+                   (r.uniform(-18,17),k*11,r.uniform(-16,14)),slot=r.choice([0,0,1,2]))
+    s.mesh("Scattered pilgrimage tokens",coins,palette)
+    gravel = Mesh()
+    for i in range(264):
+        x = r.uniform(-2.21,1.1)
+        z = 3.18+.23*x+abs(r.gauss(0,.25))
+        size = .023+.23*r.random()**4
+        gravel.join(rock(size,119+i,4),(x,silt(x,z)+.023,z),slot=r.randrange(4))
+    # Drifted gravel supports the uphill side of the tilted shrine.
+    for i in range(38):
+        x = r.uniform(-1.88,-.63)
+        z = 3.05+.17*x+r.uniform(-.52,.22)
+        gravel.join(rock(r.uniform(.16,.29),571+i,5),(x,.01,z),slot=r.randrange(3))
+    s.mesh("Scree at the altar",gravel,["Tide marks","Lichen","Sand","Drowned limestone"])
+    for k in range(77):
+        x,z = r.choice([(-1.32,.67),(-1.06,.65),(.91,.63),(1.29,-.55),(-1.24,-.37)])
+        x = max(-1.29,min(1.29,x+r.gauss(0,.15)))
+        z = .63 if z>0 else -.63
+        y = r.random()*.47
+        crust.join(sphere(r.uniform(.024,.105),7,4),(x,y,z),slot=k%3)
+    s.mesh("Barnacles",crust,["Lichen","Sea lettuce","Tide marks"],origin,tilt)
+    # Small tube sponges and ochre sea stars at the edge of the deposit.
+    colony = Mesh()
+    for x,z,h in [(-1.81,3.06,.34),(.65,3.39,.21),(-2.14,2.68,.32)]:
+        gravel_base = rock(.26, int(65+12*x), 6)
+        s.mesh("Sponge bed "+str(x),gravel_base,"Lichen",(x,-.172,z))
+        for i in range(12):
+            a = i*tau/12
+            height = h*r.uniform(.61,1.28)
+            radius = r.uniform(.027,.068)
+            colony.join(lathe([(.024,0),(radius,height*.7),(radius*.91,height),
+                               (radius*.66,height+.004),(radius*.31,height*.53),(0,height*.42)],10),
+                        (x+.134*cos(a),-.018,z+.17*sin(a)),(14*sin(a),0,-18*cos(a)),slot=i%3)
+    for x,z,rad in [(-1.24,3.66,.21),(-.93,3.92,.15),(.73,3.94,.126)]:
+        y = silt(x,z)+.086
+        colony.join(sphere(rad*.39,12,7),(x,y,z),scale=(1,.54,1),slot=1)
+        for j in range(5):
+            a = j*tau/5+x
+            colony.join(tube([(x+rad*t*cos(a+.21*t),y-.061*t,z+rad*t*sin(a+.21*t)) for t in (0,.36,.72,1)],
+                             [rad*.225,rad*.184,rad*.112,.007],8),slot=1)
+    s.mesh("Sea stars and tube sponges",colony,["Ochre kelp","Oxide","Gold coral"])
+    s.tool("object_add_light", name="Faint light through silt", kind="area", position=[-.65,2.5,5.64],
+           target=[0,.6,2.9],color=[1,.68,.32],width=1.96,height=.88,intensity=5.5,castsShadows=True)
+
+
+def silt(x,z):
+    return (-.17 + .18*sin(.65*x+.3*z)*sin(z*.95) + .04*sin(7*x+1.6*z)
+            + .8*min(abs(x)*.1, 1)**2)
+
+
+def moray(s):
+    from scenes.parts_product import spline
+    # The eel peers out of the shadow under a fallen arch just to the left of the altar.
+    rng = Random(614)
+    s.material("Honeycomb scales",(.096,.103,.029),.48,clearcoat=.27,surfacePattern="venetianPlaster",patternScale=19)
+    s.material("Flank spots",(.027,.037,.017),.52)
+    s.material("Eel iris",(.37,.29,.071),.27,emissive=[.144,.075,.005])
+    skin = ["Honeycomb scales","Flank spots","Eel iris","Neoprene","Nacre"]
+    eel = Mesh()
+    curve = spline([(-2.8,-.56,-.2),(-1.38,-.44,-.773),(-.76,-.4,-.368),
+                   (-.57,-.144,.06),(-.38,.234,.061),(0,.33,0)],8)
+    eel.join(tube(curve,[.085+.115*sin(i*pi/60) for i in range(len(curve))],18))
+    eel.join(sphere(1,32,18),(.088,.334,0),(0,0,-3),(.34,.158,.173))
+    eel.join(sphere(1,28,14),(.322,.336,0),(0,0,-6),(.226,.098,.125))
+    eel.join(sphere(1,22,12),(.281,.194,0),(0,0,-17),(.258,.037,.111))
+    for side in (-1,1):
+        eel.join(sphere(.034,19,11),(.227,.377,side*.15),slot=2)
+        eel.join(sphere(.023,18,11),(.245,.381,side*.166),slot=3)
+        eel.join(sphere(.0054,9,6),(.259,.394,side*.18),slot=4)
+        eel.join(tube([(.428,.391,side*.062),(.492,.426,side*.074)],.012,6))
+        for j in range(6):
+            eel.join(cylinder(.011,.035,5,top=.001),(.296+.033*j,.268,side*.06),(180,0,0),slot=4)
+    def spot(point, normal, size):
+        # Flatten the pigment along the skin tangent, away from the eye and mouth.
+        u,v = frame(unit(normal))
+        patch = sphere(1,9,5).bend(lambda a,b,c: add(add(mul(u,a*size),mul(v,b*.67*size)),
+                                                   mul(unit(normal),.0027*c)))
+        eel.join(patch,point,slot=1)
+    for _ in range(140):
+        i = rng.randrange(17,40)
+        a = rng.uniform(.34,2.78)
+        rad=.085+.115*sin(i*pi/60)
+        dx,dy,_ = (curve[i+1][k]-curve[i-1][k] for k in range(3))
+        theta = atan2(dy,dx)
+        off = (-sin(theta)*cos(a)*rad,cos(theta)*cos(a)*rad,sin(a)*rad)
+        spot(add(curve[i],off),off,rng.uniform(.008,.029))
+    for _ in range(104):
+        a, b = rng.uniform(.22,2.95),rng.uniform(-.94,.98)
+        point = (.088+.34*sin(b),.334+.158*cos(b)*cos(a),.173*cos(b)*sin(a))
+        size = rng.uniform(.007,.021)
+        if point[0] < .175 or point[1] < .31 or point[1] > .439:
+            spot(point,(sin(b)*.5,cos(b)*cos(a),cos(b)*sin(a)),size)
+    eel.join(tube([(.136,.226,0),(.224,.218,0),(.34,.191,0),(.436,.166,0)],
+                  [.061,.048,.033,.021],10),slot=1)
+    s.mesh("Honeycomb moray",eel,skin,(-2.54,1.027,3.53),(0,-22,12),1.43)
+    stones = Mesh()
+    for j in range(15):
+        stones.join(rock(rng.uniform(.2,.58),123+j,6),(-3.76+rng.uniform(-.84,.88),rng.uniform(0,.47),3.5+rng.uniform(-.9,.55)),slot=j%3)
+    stones.join(arch(1.27,1.45,.32,.95,16,.55),(-3.86,-.32,2.38),(15,-18,25))
+    for j in range(42):
+        x = rng.uniform(-4.7,-3.06)
+        stones.join(rock(rng.uniform(.083,.43),j+173,6),(x,rng.uniform(.19,.91),rng.uniform(3.45,4.1)),slot=j%3)
+    for j in range(7):
+        stones.join(rock(.31,221+j,6),(-3.33+rng.uniform(-.16,.21),.79+j*.036,3.63+rng.uniform(-.4,.09)),slot=j%3)
+    s.mesh("Fallen chantry",stones,["Lichen","Tide marks","Sea lettuce"])
+    s.instance("Fan 0","Moray den",(-3.65,.6,3.85),(0,21,0),.39)
+    s.tool("object_add_light", name="Light on the moray",kind="area",position=[-1.7,3.52,4.62],
+           target=[-2.58,1,3.35],color=[.47,.96,1],width=.86,height=.71,intensity=12,castsShadows=True)
