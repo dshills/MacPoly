@@ -126,6 +126,30 @@ All timed films matched the qualified revision 2 hashes for their respective sce
 
 Both optimized UHD films returned over pinned mutual TLS with the same hashes as the corresponding revision 2 films above. Single-run render and polling times were 0.896 s at 64 samples and 0.417 s at four. The raw film returns took 6.168 s and 3.941 s respectively. Transfer remains the dominant cost on this LAN.
 
+### Lossless film return over the LAN
+
+The [transfer benchmark](../Scripts/Distributed/benchmark-transfer.py) compared the two download paths on the same ready film from each worker. The M4 Pro timed one host at a time over pinned mutual TLS. Each trial warmed both paths once, then alternated which went first over four measured pairs. Timings include the coordinator's reconstruction, SHA-256, write and sync to temporary storage. Independent byte comparisons, upload and rendering were outside the timer.
+
+| Worker | UHD samples | Pairs | Original median | Stream median | Time saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| M1 Pro | 4 | 8 | 12.890 s | 2.630 s | 79.6% |
+| M1 mini | 4 | 4 | 4.766 s | 2.501 s | 47.5% |
+| RTX 5070 Ti | 4 | 4 | 2.778 s | 1.086 s | 60.9% |
+| RTX 5070 Ti | 64 | 4 | 2.754 s | 1.150 s | 58.3% |
+
+The M1 Pro row pools both trials. Two streamed returns took over 16 seconds in the first trial. The other six took 2.44–2.69 seconds. The mini used Wi-Fi while its RC2 sanitizer run continued. The timings describe these LAN sessions. Throughput can vary substantially.
+
+Each 3840 × 2160 film had exactly opaque alpha. One response carried 99,532,800 payload bytes in place of 32 requests for 132,710,400 bytes, saving 25% before HTTP and TLS overhead. All 50 downloads including warmups matched their renderer's saved film hash. Both M1s matched each other. No rendering code or acceptance thresholds changed.
+
+| Samples | Scene SHA-256 | Metal film SHA-256 | CUDA/OptiX film SHA-256 |
+| ---: | --- | --- | --- |
+| 4 | `86608bb8a91207473aff9d45a3f8692b8840933af455de13f87374f1abf5eb98` | `ea8fa84b130461e37d1069180f99aa468491f25aeaabbd98b0acdcc7749f4e97` | `e0d7bb1d5ecb519bc75992b79855928d91657ca9c823f4899800c1a87b6f6b91` |
+| 64 | `1cea46c7b45b45eb25ddb7d8d97d182195e809daf41f9280f7109e92b3093779` | saved M1 Pro reference above | `4aedbb2c5c5b0332a5d1179fef878197df602955500b9a9fb0bc47c4901cfa0e` |
+
+An additional RTX test started a fresh coordinator helper and rerendered at 64 samples for each transfer to T9. It alternated the original helper from `4e3a0718a` and the built helper from `87ed7491e` against the same updated worker. After one warmup each, four measured pairs with cached scene assets took **4.116 s → 2.155 s** median wall time (47.6% saved). This includes launch, preparation, tracing, polling, download, disk sync and release. It excludes final image processing and publication. All ten films matched the saved RTX output byte for byte. A separate cold submission with 26,504 asset bytes took 2.881 s for the return alone.
+
+Against the saved M1 Pro film, the streamed 64-sample RTX frame had 0.01175% frame RMS and 0.21600% worst regional RMS. All 2,040 regions passed with exact alpha. The isolated SwiftUI panel, native service, MCP and generated Python published matching PNGs for four small frames from the RTX worker. The service and automation runs checked stale reviews, unsupported requests, cancellation and resume.
+
 ### Reproduction and limits
 
 Run the [hardware tests](../Workers/Portable/README.md) and [studio checks](DISTRIBUTED_RENDERING.md). Compare sealed proof directories with `python3 Scripts/Distributed/check-sequence.py "$M1" "$RTX" --report metrics.json`. Use `python3 Scripts/Distributed/compare.py reference.rgba candidate.rgba 3840 2160 --gate cross` for a matched UHD pair. For beauty, invoke `macpoly-portable distributed replay SCENE OUTPUT.rgba`. The two-argument form produces an albedo diagnostic. At 8,294,400 pixels or more, dispatch requires at least four samples for revision 2 and 64 for legacy workers.
