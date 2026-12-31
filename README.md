@@ -1,7 +1,7 @@
 <h1 align="center">MacPoly · Make Beautiful Things Move</h1>
 
 <p align="center">
-  <a href="https://dshills.github.io/MacPoly/motion/NightShift.mp4">
+  <a href="https://macpoly.org/night-shift">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/night-shift/Poster.webp">
       <img width="100%" src="docs/assets/night-shift/Preview.webp" alt="Watch Night Shift. Pip, a little orange robot, sends a spark from an open palm toward a closed flower.">
@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong><a href="https://macpoly.org/">macpoly.org</a></strong> &nbsp; · &nbsp;
-  <strong><a href="https://dshills.github.io/MacPoly/motion/NightShift.mp4">Watch Night Shift with sound</a></strong> &nbsp; · &nbsp; 32 seconds &nbsp; · &nbsp; <a href="#night-shift">Open the project</a>
+  <strong><a href="https://macpoly.org/night-shift">Watch Night Shift with sound</a></strong> &nbsp; · &nbsp; 32 seconds &nbsp; · &nbsp; <a href="#night-shift">Open the project</a>
 </p>
 
 <p align="center">
