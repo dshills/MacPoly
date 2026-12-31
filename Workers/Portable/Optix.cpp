@@ -8,6 +8,7 @@
 
 #include "Scene.hpp"
 #include "OpenSurface.hpp"
+#include "Visibility.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -401,6 +402,15 @@ std::vector<float> renderGPU(const Scene& scene, unsigned mode, std::string_view
     const size_t available = (storage.budget.limit - storage.budget.live) / sizeof(params);
     const unsigned batch = unsigned(std::clamp<size_t>(available, 1, std::min<size_t>(args.size(), launches)));
     Buffer arguments(storage.budget, sizeof(params) * batch);
+    // Build once per beauty frame. A missing mask means full traversal.
+    if (!mode && samples >= 4) {
+        auto mask = visibilityTiles(scene, eye, params.invVP);
+        auto uniform = std::count(mask.begin(), mask.end(), 1);
+        if (uniform && mask.size() <= storage.budget.limit - storage.budget.live) {
+            params.uniformTiles = storage.table(mask);
+            std::cerr << "Uniform tiles=" << uniform << "/" << mask.size() << '\n';
+        }
+    }
     std::vector<float> result;
     for (unsigned base = 0; base < launches; base += batch) {
         const unsigned count = std::min(batch, launches - base);

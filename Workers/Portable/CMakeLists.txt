@@ -18,6 +18,12 @@ if(BUILD_TESTING)
     set_target_properties(nvidia-probe-test PROPERTIES ENABLE_EXPORTS ON)
     add_test(NAME nvidia-preflight COMMAND nvidia-probe-test)
 
+    add_executable(visibility-test VisibilityTest.cpp)
+    target_compile_features(visibility-test PRIVATE cxx_std_20)
+    target_compile_options(visibility-test PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(visibility-test PRIVATE PkgConfig::JSONC PkgConfig::CRYPTO)
+    add_test(NAME portable-visibility COMMAND visibility-test "${CMAKE_CURRENT_SOURCE_DIR}/../../Fixtures/Distributed/Chart")
+
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME portable-scene
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test.py $<TARGET_FILE:macpoly-portable>)

@@ -15,6 +15,7 @@ struct Params {
     const float4 *dome; // 256 x 128 top-down
     float4 *film;
     const float* linear;
+    const unsigned char* uniformTiles; // optional, one byte per 16x16 tile
     float invVP[16]; // column-major inverse of projection * camera-relative view
     float3 eye, environment; // eye at zero, geometry and lights camera-relative
     float nearClip, farClip;

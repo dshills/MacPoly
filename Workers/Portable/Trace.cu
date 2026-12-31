@@ -360,6 +360,9 @@ __device__ float4 cameraSample(unsigned x, unsigned y, float2 offset, unsigned r
     uint2 primary;
     float4 center = beauty(camera(x, y, offset), rng, primary);
     if (primary.x == ~0u) return center;
+    // The center is always fully traced. Skip only the identity checks
+    // when the same triangle covers the entire expanded 16x16 tile.
+    if (params.uniformTiles && params.uniformTiles[(y/16)*((params.width+15)/16) + x/16]) return center;
 
     float3 color = rgb(center);
     constexpr float extent = 0x1p-22f;
