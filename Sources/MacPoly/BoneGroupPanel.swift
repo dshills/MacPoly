@@ -88,9 +88,11 @@ struct BoneGroupPanel: View {
                 .accessibilityLabel("\(group.name), \(group.joints.count) \(group.joints.count == 1 ? "bone" : "bones")")
             }
             Button { edit(group, group.isHidden ? "Show Bone Group" : "Hide Bone Group") { $0.isHidden.toggle() } } label: {
-                Image(systemName: group.isHidden ? "eye.slash" : "eye").foregroundStyle(group.isHidden ? .secondary : .primary).frame(width: 18)
+                Image(systemName: group.isHidden ? "eye.slash" : "eye").foregroundStyle(group.isHidden ? .secondary : .primary)
+                    .frame(width: 20, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(group.isHidden ? "Show these bones" : "Hide these bones. They keep working")
+            .accessibilityIdentifier("macpoly.rig.groups.visibility.\(group.id.uuidString)")
             .accessibilityLabel(group.isHidden ? "Show \(group.name)" : "Hide \(group.name)")
             Menu {
                 Button("Rename…") { draft = group.name; renaming = group.id; isTyping = true }

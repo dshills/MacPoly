@@ -20,7 +20,18 @@ enum MCPToolGuide {
         "export_glb", "export_usdz"
     ]
 
-    static var everydaySchemas: [MCPToolSchema] { everyday.compactMap { byName[$0] } }
+    static var everydaySchemas: [MCPToolSchema] {
+        everyday.compactMap { name in
+            guard let schema = byName[name] else { return nil }
+            guard name == "build_steps" else { return schema }
+            // Keep the worked example in tools_find and the complete registry.
+            return MCPToolSchema(name: name, description:
+                "Run steps in order as one undo. A refusal changes nothing. Use names as IDs, including new parts. "
+                + "Meters, Y up. See build_commands for fields. Search tools_find for build_steps for a full example. "
+                + #"Example steps [{"op":"object.add","name":"Top","primitive":"cube"}]"#,
+                inputSchema: schema.inputSchema)
+        }
+    }
     static let byName = Dictionary(MCPToolRegistry.allSchemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
     static let schemas: [MCPToolSchema] = [

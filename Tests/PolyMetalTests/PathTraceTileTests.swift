@@ -318,6 +318,9 @@ final class PathTraceTileTests: XCTestCase {
                                device float4* values [[buffer(1)]]) {
             ray r(float3(values[0].x,1,values[0].z),float3(0,-1,0),0.f,2.f);
             intersector<triangle_data,curve_data> tracer;
+            // curve_data exposes attributes. Enable curve traversal as the renderer does.
+            tracer.assume_geometry_type(geometry_type::triangle | geometry_type::curve);
+            tracer.force_opacity(forced_opacity::opaque);
             auto h = tracer.intersect(r,scene);
             *values = h.type == intersection_type::curve
                 ? float4(h.curve_parameter,h.distance,h.geometry_id,h.primitive_id) : float4(-1);
@@ -568,6 +571,7 @@ final class PathTraceTileTests: XCTestCase {
         strand.hairRoughness = 0.25
         let wall = MaterialResource(name: "Opaque")
         let hole = MaterialResource(name: "Cutout", baseColorFactor: [1,1,1,0], alphaMode: .mask(cutoff: 0.5))
+        let closed = MaterialResource(name: "Closed mask", baseColorFactor: [1,1,1,0.5], alphaMode: .mask(cutoff: 0.5))
         let open = try light([])
         XCTAssertGreaterThan(open.min(), 0.1)
         let one = try light([strand]) / open
@@ -576,12 +580,14 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertLessThan(simd_abs(one - expected).max(), 0.002)
         XCTAssertLessThan(simd_abs(two - expected * expected).max(), 0.002)
         for order in [[strand, hole], [hole, strand]] {
-            let filtered = try light(order) / open
-            XCTAssertLessThan(simd_abs(filtered - expected).max(), 0.002)
-        }
-        for order in [[strand, wall], [wall, strand], [hole, strand, wall]] {
             for spacing in [0.0, 0.00002, 0.25] {
-                XCTAssertEqual(try light(order, step: spacing), .zero)
+                let filtered = try light(order, step: spacing) / open
+                XCTAssertLessThan(simd_abs(filtered - expected).max(), 0.002, "\(order.map(\.name)) at \(spacing)")
+            }
+        }
+        for order in [[strand, wall], [wall, strand], [hole, strand, wall], [hole, strand, closed], [hole, wall]] {
+            for spacing in [0.0, 0.00002, 0.25] {
+                XCTAssertEqual(try light(order, step: spacing), .zero, "\(order.map(\.name)) at \(spacing)")
             }
         }
     }
@@ -669,9 +675,9 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        // Seed stale Metal tiles from before the coincident shadow and embedded panel corrections.
-        let (old, new) = cpu ? ("v5", "v6") : ("v19", "v20")
-        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v27", "v28")
+        // Seed stale Metal tiles from before the cutout shadow correction.
+        let (old, new) = cpu ? ("v5", "v6") : ("v20", "v21")
+        let (oldLit, newLit) = cpu ? (temporal ? ("v12", "v13") : ("v11", "v12")) : ("v28", "v29")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
         var cases = [

@@ -76,9 +76,16 @@ public extension DocumentSnapshot {
             let into = world.inverse * matrix(of: id, asSeenBy: rig)
             if redrawn.contains(id), let head = skulls?.after, let style = objects[id]?.hair {
                 // Drawn hair lies flat under the hat, which then fits closer.
-                return try style.make(on: head, meshID: MeshID()).mesh.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }
+                // The vertex buffer borrows its storage from this temporary mesh.
+                let flat = try style.make(on: head, meshID: MeshID()).mesh
+                return withExtendedLifetime(flat) {
+                    flat.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }
+                }
             }
-            return (objects[id]?.kind.meshData).flatMap { meshes[$0.meshID] }?.vertices.map { ($0.id, into.transformPoint(SIMD3(pgVec3d: $0.position))) } ?? []
+            guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID] else { return [] }
+            return withExtendedLifetime(mesh) {
+                mesh.vertices.map { ($0.id, into.transformPoint(SIMD3(pgVec3d: $0.position))) }
+            }
         }
         let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) }, slots: body.faces.map(\.materialSlot))
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }

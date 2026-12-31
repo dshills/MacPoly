@@ -13,16 +13,16 @@ struct RigHUD: View {
 
     private var tool: RigTool { editor.rig }
     /// The name of the space that `barFrame` is measured in.
-    static let canvas = "macpoly.canvas"
+    nonisolated static let canvas = "macpoly.canvas"
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             content(narrow: false)
-            if tool.stage == .pose, hiddenGroups > 0 { content(narrow: false, short: true) }
+            if tool.stage == .pose { content(narrow: false, short: true) }
             if tool.stage == .pose { content(narrow: false, split: true) }
             content(narrow: true)
             if tool.stage == .pose {
-                if hiddenGroups > 0 { content(narrow: true, short: true) }
+                content(narrow: true, short: true)
                 content(narrow: true, short: true, split: true, dense: true)
                 content(narrow: true, short: true, split: true)
             }
@@ -31,25 +31,9 @@ struct RigHUD: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.canvas)) } action: { tool.barFrame = $0; tool.makeRoomForHead(editor) }
         .onDisappear { tool.barFrame = .zero }
         .frame(width: max(room, 1), alignment: .topLeading)
-        .overlayPreferenceValue(GroupsButtonPlace.self) { place in
-            // Hiding a group changes the button, and with it the arrangement that fits. A list on the button itself would close.
-            GeometryReader { geo in
-                if let place, tool.stage == .pose {
-                    let button = geo[place]
-                    Color.clear.frame(width: button.width, height: button.height).allowsHitTesting(false)
-                        // To the side, so that the figure stays in view while its bones come and go.
-                        .popover(isPresented: Binding(get: { panel == .groups }, set: { if !$0, panel == .groups { panel = nil } }), arrowEdge: .trailing) {
-                            RigPanel(kind: .groups, editor: editor).lineLimit(nil)
-                        }
-                        .position(x: button.midX, y: button.midY)
-                }
-            }
-        }
         // Also after undo, or when an agent hides a group.
         .onChange(of: tool.rig(editor)?.hiddenBones ?? []) { if tool.stage == .pose { tool.letGoOfHiddenBones(editor: editor) } }
     }
-
-    private var hiddenGroups: Int { tool.rig(editor)?.hiddenGroupCount ?? 0 }
 
     /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons, or the switches of the wide bar, their own row,
     /// `dense` puts the switches beside the title.
@@ -166,13 +150,29 @@ struct RigHUD: View {
 
     @ViewBuilder private func morePanels(_ short: Bool) -> some View {
         opens("Trails", .trails, "Show the path of the selection and nearby poses", id: "trails")
-        let hidden = hiddenGroups
+        let rig = tool.rig(editor)
+        let hidden = rig?.hiddenGroupCount ?? 0
+        let total = rig?.rigAuthoring?.collections.count ?? 0
         Button { panel = panel == .groups ? nil : .groups } label: {
-            if hidden == 0 { Text("Groups") } else { Label(short ? "\(hidden)" : "Groups, \(hidden) hidden", systemImage: "eye.slash.fill").labelStyle(.titleAndIcon) }
+            // Reserve the larger of the title and the maximum count. Otherwise
+            // ViewThatFits can replace the button while its popover is in use.
+            ZStack {
+                Text("Groups").opacity(hidden == 0 ? 1 : 0)
+                groupCount(total, short: short).hidden().accessibilityHidden(true)
+                if hidden > 0 { groupCount(hidden, short: short) }
+            }
         }
         .help(hidden == 0 ? "Color, hide and select bones by group" : "Bone groups, \(hidden) hidden")
         .accessibilityLabel(hidden == 0 ? "Bone groups" : "Bone groups, \(hidden) hidden").accessibilityIdentifier("macpoly.rig.groups")
-        .anchorPreference(key: GroupsButtonPlace.self, value: .bounds) { $0 }
+        .popover(isPresented: Binding(get: { panel == .groups }, set: { if !$0, panel == .groups { panel = nil } }),
+                 arrowEdge: .trailing) {
+            RigPanel(kind: .groups, editor: editor).lineLimit(nil)
+        }
+    }
+
+    private func groupCount(_ count: Int, short: Bool) -> some View {
+        Label(short ? "\(count)" : "Groups, \(count) hidden", systemImage: "eye.slash.fill")
+            .labelStyle(.titleAndIcon).monospacedDigit()
     }
 
     // MARK: Weights
@@ -289,11 +289,6 @@ struct RigHUD: View {
             } else { HStack(spacing: 10) { heading; state; actions } }
         }
     }
-}
-
-private struct GroupsButtonPlace: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
 /// What the buttons of the HUD open.
