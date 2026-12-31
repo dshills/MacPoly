@@ -215,7 +215,11 @@ final class SculptSurfaceTests: XCTestCase {
         for (p, v) in zip(positions(mesh), through.vertices) { XCTAssertEqual(v.mask, hypot(p.x, p.y) < 0.5 ? 1 : 0, accuracy: hypot(p.x, p.y) > 0.48 && hypot(p.x, p.y) < 0.51 ? 1 : 0) }
         XCTAssertTrue(front.vertices.contains { $0.mask == 1 && $0.position.z > 0 })
         XCTAssertFalse(front.vertices.contains { $0.mask == 1 && $0.position.z < 0 })
-        XCTAssertFalse(try through.masking(outline, frontOnly: false, erase: true).vertices.contains { $0.mask > 0 })
+        let erased = try through.masking(outline, frontOnly: false, erase: true)
+        XCTAssertEqual(erased.vertexCount, through.vertexCount)
+        withExtendedLifetime(erased) {
+            XCTAssertFalse(erased.vertices.contains { $0.mask > 0 })
+        }
         let both = try mesh.masking(flatView(circle(SIMD2(0.5, 0), 0.2), symmetry: true), frontOnly: true, erase: false)
         XCTAssertTrue(both.vertices.contains { $0.mask == 1 && $0.position.x > 0 } && both.vertices.contains { $0.mask == 1 && $0.position.x < 0 })
         XCTAssertThrowsError(try mesh.masking(flatView([.zero]), frontOnly: false, erase: false))
@@ -223,7 +227,9 @@ final class SculptSurfaceTests: XCTestCase {
 
     func testMaskEdits() throws {
         let mesh = try ball().masking(flatView(circle(.zero, 0.5)), frontOnly: true, erase: false)
-        func total(_ m: MeshHandle) -> Float { m.vertices.reduce(0) { $0 + $1.mask } }
+        func total(_ m: MeshHandle) -> Float {
+            withExtendedLifetime(m) { m.vertices.reduce(0) { $0 + $1.mask } }
+        }
         XCTAssertGreaterThan(total(try mesh.editingMask(.grow)), total(mesh))
         XCTAssertLessThan(total(try mesh.editingMask(.shrink)), total(mesh))
         let blurred = try mesh.editingMask(.blur, steps: 3)
@@ -237,7 +243,11 @@ final class SculptSurfaceTests: XCTestCase {
         let hollow = try grooved.editingMask(.cavities)
         for (p, v) in zip(positions(grooved), hollow.vertices) where abs(p.y) > 0.4 && abs(p.y) < 0.9 { XCTAssertLessThan(v.mask, 0.05) }
         XCTAssertTrue(zip(positions(grooved), hollow.vertices).filter { abs($0.0.y) < 0.02 }.allSatisfy { $0.1.mask > 0.9 })
-        XCTAssertFalse(try ball.editingMask(.cavities).vertices.contains { $0.mask > 0.01 && abs($0.position.y) < 0.95 })
+        let smooth = try ball.editingMask(.cavities)
+        XCTAssertEqual(smooth.vertexCount, ball.vertexCount)
+        withExtendedLifetime(smooth) {
+            XCTAssertFalse(smooth.vertices.contains { $0.mask > 0.01 && abs($0.position.y) < 0.95 })
+        }
     }
 
     func testMaskedPartBecomesAClosedObject() throws {

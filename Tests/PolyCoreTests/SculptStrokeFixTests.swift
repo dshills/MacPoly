@@ -78,7 +78,9 @@ final class SculptStrokeFixTests: XCTestCase {
             func masks(_ sizes: [Double]) throws -> [Float] {
                 let stroke = try SculptStroke(surface, brush: brush)
                 for size in sizes { try stroke.place(sample, radius: size, up: V(1, 0, 0), view: V(0, -1, 0)) }
-                return try stroke.finish().mesh.vertices.map(\.mask)
+                // The vertex view borrows storage from the finished mesh.
+                let mesh = try stroke.finish().mesh
+                return withExtendedLifetime(mesh) { mesh.vertices.map(\.mask) }
             }
             let once = try masks([0.4])
             XCTAssertGreaterThan(once.max()!, 0, name)
