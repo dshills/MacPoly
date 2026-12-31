@@ -18,6 +18,7 @@
   <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
   <a href="https://dshills.github.io/MacPoly/">Studio guide</a> &nbsp; · &nbsp;
   <a href="https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf">Printable book</a> &nbsp; · &nbsp;
+  <a href="#six-studies-in-light">Render studies</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">24 gallery projects</a> &nbsp; · &nbsp;
   <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
   <a href="docs/MCP.md#2-connect-an-agent">Connect your AI</a>
@@ -44,6 +45,49 @@ Open **Library → Examples → Hummingbird at a Flower**. In **Animate**, step 
 Now try the shot from the flower’s point of view. Orbit into position, choose **Add → Camera** and use **Set Focus** on the bird’s eye. Choose **Render → Movie** and **Realistic** to see the garden fall out of focus.
 
 [Open the project](Examples/Hummingbird.macpoly) · [See how the wings move](Scripts/examples/scenes/Hummingbird.py) · [Pull focus during a shot](docs/HELP.md#frame-a-shot-with-a-camera)
+
+## Six studies in light
+
+Follow the reflection along the watchmaker’s tweezers, then look at the sunlight filtering through the glasshouse roof. MacPoly’s path tracer rendered both scenes. Select any image to see it at full resolution or [browse the six studies together](https://macpoly.org/#studies).
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/watchmaker.webp"><img width="100%" src="docs/assets/studies/watchmaker.webp" alt="Steel tweezers hold a blue screw above the gears of an open pocket watch."></a>
+      <br><strong>The Watchmaker</strong><br>
+      A blue screw hangs just above its seat in the movement.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/glasshouse.webp"><img width="100%" src="docs/assets/studies/glasshouse.webp" alt="A red maple shades a fountain and lily pond beneath a vaulted glass roof."></a>
+      <br><strong>The Glasshouse</strong><br>
+      Find three butterflies in the light around the fountain.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/cathedral-below.webp"><img width="100%" src="docs/assets/studies/cathedral-below.webp" alt="A diver shines a light on a gilded chest beneath a submerged rose window."></a>
+      <br><strong>The Cathedral Below</strong><br>
+      Follow the diver’s light to the chest. A moray is already there.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/dragons-library.webp"><img width="100%" src="docs/assets/studies/dragons-library.webp" alt="A reader sits by candlelight inside the curve of a sleeping dragon’s tail."></a>
+      <br><strong>The Dragon’s Library</strong><br>
+      Candlelight catches the scales just below the closed eye.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/last-bee.webp"><img width="100%" src="docs/assets/studies/last-bee.webp" alt="A pollen-covered bee braces on a leaf beside a crown of spray."></a>
+      <br><strong>The Last Bee</strong><br>
+      Look for the drops clinging to the tips of the antennae.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://macpoly.org/hero/observatory.webp"><img width="100%" src="docs/assets/studies/observatory.webp" alt="A red-cloaked astronomer stands under a solar eclipse framed by brass rings."></a>
+      <br><strong>The Observatory</strong><br>
+      The figure on the steps gives the brass rings their scale.
+    </td>
+  </tr>
+</table>
 
 ## Kai in motion
 
