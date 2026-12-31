@@ -193,3 +193,17 @@ Each mode published 312 PNGs and 30 movies across ten runs. The checker verified
 All 302 transitions passed the 1-code RMS motion gate in each format. Individual differences reached 38 codes on the 16-sample Slide frame 27. Its worst linear region had 0.278% relative RGB RMS.
 
 A separate local fixed-budget Metal replay checked each of the 84 scene and frame combinations once. The checker matched all repeated film hashes and scene digests to these comparisons. All 10,440 regions passed with exact alpha. Worst frame and regional relative linear RGB RMS were 0.03473% and 0.37675% against 0.5% and 1% limits. These raw comparisons isolate cross-device rendering before display processing. The decoded comparisons above use the actual local delivery, including local adaptive sampling.
+
+### After GPU recovery changes
+
+The M4 Pro repeated the ten pairs with the Release CLI from `14f17e2cb` (SHA-256 `42944135bb91088d3d28c94f162dd81d676d4603ece9d1e6de8de6830c8a1854`). This kept the changed Metal code on the coordinator. Both M1 Macs still used the original Debug CLI, and RTX used the same optimized CUDA/OptiX worker. The patched coordinator handled both local rendering and pooled delivery. The same CPU regression run was now in Exchange. The build type and CPU workload changed, so these timings do not isolate the cost of the [GPU command limits](GPU_HANG_NOTES.md).
+
+| Resolution | Samples | Frames | Pairs | Local | Pool incl. check | Pool run only | Pool / local |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 640 × 360 | 16 | 36 | 4 | 4.96 s | 26.87 s | 26.22 s | 5.41× |
+| 1920 × 1080 | 16 | 12 | 2 | 12.48 s | 44.31 s | 43.64 s | 3.55× |
+| 640 × 360 | 64 | 36 | 4 | 14.71 s | 50.73 s | 49.96 s | 3.45× |
+
+Local delivery won every pair. For the 64-sample job, the mini spent a median 41.59 s rendering and polling for its 12 frames and 1.84 s returning them. The corresponding times were 25.88 s and 3.05 s for the M1 Pro, 3.68 s and 1.04 s for RTX. The worker timings overlap. An equal share of the frames left the much faster RTX device idle while the two Metal workers finished. The results favor local delivery for this fixture. A performance-oriented scheduling experiment should vary the assigned workload before pursuing another wire format.
+
+The ten new pairs again produced 312 frames and 30 movies per mode. Every pooled linear film and every PNG in each mode matched its corresponding pre-fix hash. All decoded motion checks passed. The 84 independent local replays matched the earlier local film hashes and passed the 10,440 regional comparisons. There were no recovered resets in the ten local delivery summaries or the 84 replay reports. A search of the coordinator's macpoly and kernel logs from 07:21:43 through 07:32:09 CST on December 31 found no matching GPU hang or restart entries. This run did not reproduce the intermittent failure.
