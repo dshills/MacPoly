@@ -30,14 +30,20 @@ def check(trial, cli):
             export = subprocess.check_output([cli, "distributed", "export", job, shot, str(frame), scene])
             if json.loads(export)["scene"] != lease["scene"]:
                 raise ValueError(f"Scene changed at {shot} {frame}")
-            subprocess.run([cli, "distributed", "replay", scene, reference],
-                           stdout=subprocess.DEVNULL, check=True)
+            with subprocess.Popen([cli, "distributed", "replay", scene, reference],
+                                  stdout=subprocess.DEVNULL) as replay:
+                # Correlate an OS GPU event with a frame even if the process
+                # recovers, exits successfully and returns a valid film.
+                print(shot, frame, "replay PID", replay.pid, flush=True)
+                if replay.wait():
+                    raise subprocess.CalledProcessError(replay.returncode, replay.args)
             result = compare([reference, film], w, h, "cross", 64, [])
         for entry in result["inputs"].values():
             del entry["path"]
         if result["inputs"]["test"]["sha256"] != lease["film"]:
             raise ValueError(f"Returned film changed at {shot} {frame}")
-        rows.append(dict(shot=shot, number=frame, scene=lease["scene"], worker=lease["worker"], **result))
+        rows.append(dict(shot=shot, number=frame, replayPID=replay.pid, scene=lease["scene"],
+                         worker=lease["worker"], **result))
         print(shot, frame, result["numeric_pass"], flush=True)
     return rows
 

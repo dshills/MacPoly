@@ -174,6 +174,12 @@ The source was the existing synthetic ProofScene with semantic hash `2ed0614e476
 
 Every pooled run had at least 142 observations with three outstanding leases. Each lease matched its assigned worker, scene, transport receipt and film SHA-256. No frame was reused or retried. For the four frames per worker at 1080p, median total render and polling time per worker was 34.88 s on the mini, 22.18 s on the Pro and 1.80 s on RTX. Median film return times were 2.42 s, 3.11 s and 1.68 s respectively. These concurrent worker times cannot be added as wall time. The next useful experiment is assigning more work to the faster device while keeping shots intact.
 
+### Recovered GPU hangs
+
+Three local command buffers timed out. The timed local 640 × 360, 64-sample delivery reported `RENDER_GRAPHICS_RESET` just before Side 45 finished. Its 17.64 s includes the retry. Retaining all four local timings gives the 8.41 s median above. The other three runs had an 8.04 s median. The recovered run's PNGs matched those three runs byte for byte.
+
+Two further resets occurred **outside the timers** during linear validation. Correlating 84 consecutive export/replay process pairs with the macOS GPU reports and render logs identifies Slide 24 at 1920 × 1080 (16 samples) and Side 43 at 640 × 360 (64 samples). Both replays retried and passed the numerical gates. These events establish a stability problem even though the output checks passed. The benchmark alone cannot identify the underlying driver or renderer fault.
+
 ### Output checks
 
 Each mode published 312 PNGs and 30 movies across ten runs. The checker verified both source inventories, every published digest and receipt, all 312 returned films and all movie timings. Within each mode, per-frame PNG hashes repeated exactly across trials. Between modes the images differed slightly. RMS values below are on the decoded 0–255 scale. Motion measures the change in the local-versus-pool difference between adjacent frames, including cuts.

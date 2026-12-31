@@ -126,7 +126,7 @@ The benchmark splits the moving shot at its camera change so each worker receive
 
 Use `--hd --frames 4 --runs 2` for 1080p or `--samples 64 --runs 2` for a higher sample budget. The default 16 samples avoid a difference in adaptive sampling above 16. See [hardware results](DISTRIBUTED_PROOF.md) before extrapolating to a different job.
 
-The independent checker requires FFmpeg and FFprobe. It verifies input bytes, job and film receipts, PNGs, movie timing and published hashes. It measures decoded RGB differences and rejects a frame-to-frame change in the difference above one 8-bit code value RMS, including across cuts. These display measurements complement the separate linear film comparisons.
+The independent checker requires FFmpeg and FFprobe. It verifies input bytes, job and film receipts, PNGs, movie timing and published hashes. It measures decoded RGB differences and rejects a frame-to-frame change in the difference above one 8-bit code value RMS, including across cuts. These display measurements complement the separate linear film comparisons. Inspect `local.resetTrials` in `timings.json` and the individual `local/run.json` warnings. Successful publication can include a GPU retry. The linear comparison below also records local replay process IDs for correlation with system logs.
 
 For the independent linear comparison, run the following after the delivery checker. The script re-exports each verified scene and uses local fixed-budget Metal replay. It checks the scene digest and compares the returned pre-display film with this separate control using the existing cross-device frame and region gates. The extra renders are outside the benchmark.
 

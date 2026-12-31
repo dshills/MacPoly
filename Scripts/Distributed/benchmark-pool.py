@@ -129,6 +129,10 @@ def delivery(args, plan, peers, folder, mode):
     else:
         wall, envelope = run(root, "run", [args.cli, "deliver", root / "job.json", "--json"])
         result = envelope["result"]
+        # A graphics reset can be recovered without changing the exit code.
+        timings["warnings"] = [w["code"] for w in envelope["warnings"]]
+        if timings["warnings"]:
+            print(folder.name, "local warnings", timings["warnings"], file=sys.stderr)
     require(result["frames"] == count and result["movies"] == 3 and result["reused"] == 0
             and read(root / "Proof/delivery.json")["complete"], "Incomplete or reused generation")
     timings.update(seconds=wall, totalSeconds=wall + timings.get("reviewSeconds", 0), source=result["sourceHash"])
@@ -176,6 +180,9 @@ def main():
         median = statistics.median(totals)
         report[mode] = dict(medianSeconds=median, fps=report["frames"] / median)
     report["speedup"] = report["local"]["medianSeconds"] / report["pool"]["medianSeconds"]
+    report["local"]["resetTrials"] = [
+        i for i, r in enumerate(report["rounds"], 1) if "RENDER_GRAPHICS_RESET" in r["local"]["warnings"]
+    ]
     write(args.output / "timings.json", report)
     print("Local / pool wall time", report["speedup"])
 
