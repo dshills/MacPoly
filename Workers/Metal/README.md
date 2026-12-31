@@ -48,12 +48,34 @@ seconds without renewal. Progress reports frame completion only. Cached
 inputs and files for the current task have separate space constraints.
 The cache option does not limit GPU memory.
 
+## Film downloads
+
+An authenticated ready status includes the original RGBA Float32 byte count,
+SHA-256 and an optional `filmStream`. With that field, request `GET film` under
+the same job, epoch and attempt. The reply is one fixed-length binary body.
+The worker renews the lease while sending blocks of up to 512 KiB of source
+pixels. There is no whole-film compression buffer.
+
+* `rgba32f` carries the original little-endian film unchanged.
+* `rgb32f-opaque` omits every fourth word only if **every** alpha word is
+  exactly `00 00 80 3f`. Restore those four bytes after each 12 RGB bytes.
+  No channel goes through a floating-point conversion.
+
+If the field is absent, use the original `GET film/<offset>` in 4 MiB chunks.
+New workers still support those requests. Reject unknown encodings, malformed
+streams and digest mismatches. Only publish the reconstructed film after
+validating its original length and digest. In the Python receipt, `returned`
+counts decoded bytes and `wireBytes` counts film payload excluding headers
+and TLS overhead.
+
 ## CPU-only checks
 
 From the checkout, run `mkdir -p .build`, then
 `(cd .build && python3 -B ../Workers/Metal/test_worker.py -v)`.
 The tests use short-lived certificates, a loopback socket and a fake CLI.
 They do not establish Metal rendering quality or performance.
+Run `python3 -B Scripts/Distributed/test_transfer.py` for client validation,
+legacy fallback and interrupted downloads.
 
 ## Optional system Python worker on macOS
 

@@ -59,6 +59,20 @@ with macpoly.script("Render the reviewed list", needs=["tools.run"]) as scene:
     print(scene.tools.render_jobs(action="status", job_id=result["jobID"], path=path).result)
 ```
 
+## Film transfer
+
+Update the worker script and rebuild the app or CLI to use [streamed film returns](../Workers/Metal/README.md#film-downloads). The panel, MCP and scripts use the same coordinator. Streaming is automatic. Each opaque frame sends 12 bytes per pixel and restores the original 16 bytes before verification. Frames with any other alpha value send all 16 bytes. Either older endpoint keeps the original chunked path.
+
+To measure a trusted worker, choose an approved synthetic package containing `scene.json` and `blobs/`. This command sends the package, renders once and downloads that same film repeatedly. Use a known RGBA SHA-256 from that renderer when available. Run one worker at a time.
+
+```sh
+python3 -B Scripts/Distributed/benchmark-transfer.py --config "$PAIR" \
+  --cli .build/DistributedDD/Build/Products/Debug/macpoly --package "$PACKAGE" \
+  --runs 4 --expected-sha256 "$FILM_SHA256"
+```
+
+The benchmark warms each path once, alternates which goes first and reports JSON. Timing includes TLS, reconstruction, SHA-256, disk write and sync. It excludes upload, tracing, ready-state inspection and the independent byte comparison. See the [hardware report](DISTRIBUTED_PROOF.md) for measured results.
+
 ## Recovery and limits
 
 Pause drains current frames. Cancel stops new work and retains accepted films. Resume verifies the frozen input and receipts. If a worker disappears, the job may wait or exhaust three attempts. Restore the same worker, then resume. If GPU memory runs out, free memory on that device, check any configured allocation limit and explicitly resume. Changing the renderer build requires a new review and generation. If a helper stops unexpectedly, reopen the queue and resume. A reused process ID can delay detection. A completed generation contains the images, optional movies, matching receipt files and `delivery.json`. The sibling hidden `.<generation>.distributed` journal holds raw films and attempts. Budget 16 bytes per pixel per frame for those films in addition to final files. Keep both folders during recovery.
