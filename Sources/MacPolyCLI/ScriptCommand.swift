@@ -93,10 +93,12 @@ struct ScriptOptions: Sendable, Equatable {
                 throw usage("Choose one of --example, --project and --template.")
             }
             let matches = ExampleDescriptions.names(for: title)
-            guard matches.count == 1, let entry = ExampleGallery.entries().first(where: { $0.id == matches[0] }) else {
+            guard matches.count == 1,
+                  let package = ExampleGallery.localPackage(named: matches[0])
+                    ?? ExampleGallery.entries().first(where: { $0.id == matches[0] })?.packageURL else {
                 throw usage("Use the full title of an installed gallery project.")
             }
-            project = entry.packageURL
+            project = package
         }
         if let template = values["--template"] {
             guard project == nil, let starter = StudioStarter(rawValue: template.lowercased()) else {

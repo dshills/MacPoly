@@ -17,11 +17,11 @@ extension MCPToolRegistry {
                                suggestedAction: found.isEmpty ? "Give a project path or use scene_examples to browse the gallery." : "Use the whole name of one.")
         }
         if ExampleGallery.localDetails[found[0]] != nil {
-            guard let match = ExampleGallery.entries(folders: []).first(where: { $0.id == found[0] }) else {
+            guard let match = ExampleGallery.localPackage(named: found[0]) else {
                 throw MCPToolError(code: "NO_EXAMPLES", message: "This optional project is not installed.",
                                    suggestedAction: "Use scene_examples to find an installed project.")
             }
-            return match.packageURL
+            return match
         }
         guard let folder = Self.exampleFolders().first(where: { FileManager.default.fileExists(atPath: $0.appending(path: found[0] + ".macpoly").path) }) else {
             throw MCPToolError(code: "NO_EXAMPLES", message: "The examples are not beside this copy of MacPoly.", suggestedAction: "Open a project by its path.")

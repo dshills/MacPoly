@@ -1,4 +1,4 @@
-"""Run python3 Scripts/Flagships/Machines/build.py velocity observatory.
+"""Run python3 Scripts/Flagships/Machines/build.py dragon observatory.
 
 Generate editable packages under .build/Flagships and render a preview from
 each saved camera. Use --lock to share a render queue across worktrees.
@@ -15,21 +15,28 @@ OUT = ROOT / ".build" / "Flagships"
 sys.path.insert(0, str(ROOT / "Scripts" / "examples"))
 
 from core import BINARY, Scene
-import velocity
+import dragon
 import observatory
+import velocity
 
 
 def main():
-    projects = {"velocity": ("Velocity", velocity), "observatory": ("The Observatory", observatory)}
+    projects = {
+        "dragon": ("The Dragon's Library", dragon),
+        "observatory": ("The Observatory", observatory),
+        "velocity": ("Velocity", velocity),
+    }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("projects", choices=projects, nargs="+")
-    parser.add_argument("--lock", type=Path, default=OUT.parent / "Gallery-render.lock")
-    parser.add_argument("--spp", type=int, default=16)
+    shared = ROOT.parent if ROOT.parent.name == ".build" else OUT.parent
+    parser.add_argument("--lock", type=Path, default=shared / "Gallery-render.lock")
+    parser.add_argument("--spp", type=int, help="Override the sample count for all renders")
     parser.add_argument("--replace", action="store_true", help="Overwrite previously generated packages and previews")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     for key in args.projects:
         name, module = projects[key]
+        samples = args.spp if args.spp is not None else {"dragon": 64, "observatory": 48, "velocity": 16}[key]
         package = OUT / (name + ".macpoly")
         picture = OUT / (name + ".png")
         if not args.replace and (package.exists() or picture.exists()):
@@ -46,7 +53,7 @@ def main():
         with args.lock.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             subprocess.run([BINARY, "render", package, "--frame", "0", "--engine", "pathtracer",
-                            "--width", str(s.width), "--height", str(s.height), "--spp", str(args.spp),
+                            "--width", str(s.width), "--height", str(s.height), "--spp", str(samples),
                             "--bounces", "4", "--output", picture, "--overwrite"], check=True)
 
 

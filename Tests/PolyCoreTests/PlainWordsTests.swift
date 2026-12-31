@@ -136,16 +136,25 @@ extension PlainWordsTests {
         defer { try? fm.removeItem(at: folder) }
         let keys = ExampleGallery.Shelf.allCases.flatMap(\.names)
         XCTAssertEqual(Set(keys).count, 34)
-        XCTAssertEqual(Set(keys).subtracting(ExampleDescriptions.all.keys), Set(ExampleGallery.localDetails.keys))
+        let retired: Set<String> = ["After the Storm", "Midnight Express", "Velocity"]
+        XCTAssertEqual(Set(ExampleGallery.localDetails.keys).subtracting(keys), retired)
+        XCTAssertEqual(ExampleGallery.studies, ["The Watchmaker", "The Glasshouse", "The Observatory",
+                                                "The Last Bee", "The Cathedral Below", "The Dragon's Library"])
+        XCTAssertEqual(ExampleDescriptions.names(for: "The Dragon’s Library"), ["The Dragon's Library"])
         for name in ExampleGallery.localDetails.keys {
             XCTAssertEqual(ExampleDescriptions.names(for: name), [name])
         }
-        for name in ["Last Train", "The Observatory", "Windmill", "Unrelated"] {
+        for name in ["Last Train", "The Observatory", "Windmill", "Unrelated"] + retired.sorted() {
             let project = folder.appending(path: name + ".macpoly")
             try fm.createDirectory(at: project, withIntermediateDirectories: true)
             try Data().write(to: project.appending(path: "manifest.json"))
             if name != "The Observatory" { try Data().write(to: project.appending(path: "scene.json")) }
         }
+        for name in retired {
+            XCTAssertEqual(ExampleGallery.localPackage(named: name, in: folder)?.lastPathComponent, name + ".macpoly")
+        }
+        XCTAssertNil(ExampleGallery.localPackage(named: "The Observatory", in: folder))
+        XCTAssertNil(ExampleGallery.localPackage(named: "Unrelated", in: folder))
         let visible = ExampleGallery.entries(folders: [], local: folder)
         XCTAssertEqual(visible.map(\.id), ["Last Train"])
         XCTAssertEqual(visible.first?.shelf, .featured)

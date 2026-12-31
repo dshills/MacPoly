@@ -139,19 +139,23 @@ public enum ExampleGallery {
         "NonDestructiveModifierAtelier", "PhysicsDominoDrop", "CrystalDungeonKit", "MoonlitDuel"
     ]
     public static let studies = [
-        "The Watchmaker", "After the Storm", "The Glasshouse",
-        "Velocity", "The Observatory", "Midnight Express"
+        "The Watchmaker", "The Glasshouse", "The Observatory",
+        "The Last Bee", "The Cathedral Below", "The Dragon's Library"
     ]
     public static let localDetails = [
         "Last Train": "A red umbrella under neon signs in a rain-soaked street at night",
         "Tidal Mechanics": "Two clockwork koi circle a pearl in blue enamel and gold",
         "The Red Thread": "Two dancers woven from red and ivory fibers",
         "The Last Crossing": "A traveler carries a lantern across a misty gorge",
-        "The Watchmaker": "Watch repair under a warm bench light",
+        "The Watchmaker": "Fingertips guide a tiny fastener into a pocket watch under repair",
+        "The Glasshouse": "A red maple, butterflies and a fountain in an overgrown Victorian conservatory",
+        "The Observatory": "A lone astronomer watches a solar eclipse inside a monumental brass instrument",
+        "The Last Bee": "A honeybee shelters under a flower in the rain",
+        "The Cathedral Below": "A diver follows a school of fish past a submerged stained glass window",
+        "The Dragon's Library": "A reader keeps a sleeping dragon company among the books",
+        // Retired studies still open by name and retain their Save As protection.
         "After the Storm": "Sunlight breaks through over a Scandinavian fishing village",
-        "The Glasshouse": "A Victorian conservatory reclaimed by plants",
         "Velocity": "A racing motorcycle with exposed mechanical details",
-        "The Observatory": "An astronomical instrument above the clouds",
         "Midnight Express": "A railway carriage at night"
     ]
 
@@ -183,6 +187,19 @@ public enum ExampleGallery {
         return places + [URL(fileURLWithPath: folder).appending(path: "Examples")]
     }
 
+    private static func package(_ name: String, in folder: URL) -> URL? {
+        let package = folder.appending(path: name + ".macpoly", directoryHint: .isDirectory)
+        guard FileManager.default.isReadableFile(atPath: package.appending(path: "manifest.json").path),
+              FileManager.default.isReadableFile(atPath: package.appending(path: "scene.json").path) else { return nil }
+        return package
+    }
+
+    /// Older scripts may still refer to a study after it leaves the curated shelves.
+    public static func localPackage(named name: String, in folder: URL = localFolder) -> URL? {
+        guard localDetails[name] != nil else { return nil }
+        return package(name, in: folder)
+    }
+
     /// A local pack never shadows a bundled example or exposes unrelated files.
     public static func entries(folders: [URL] = folders(), local: URL = localFolder) -> [Entry] {
         let fm = FileManager.default
@@ -191,9 +208,7 @@ public enum ExampleGallery {
                 let detail = localDetails[name]
                 let roots = detail == nil ? folders : [local]
                 for folder in roots {
-                    let package = folder.appending(path: name + ".macpoly", directoryHint: .isDirectory)
-                    guard fm.isReadableFile(atPath: package.appending(path: "manifest.json").path),
-                          fm.isReadableFile(atPath: package.appending(path: "scene.json").path) else { continue }
+                    guard let package = package(name, in: folder) else { continue }
                     let preview = ["jpg", "png"].map { folder.appending(path: name + "." + $0) }
                         .first { fm.isReadableFile(atPath: $0.path) }
                     let info = ExampleDescriptions.entry(for: name)

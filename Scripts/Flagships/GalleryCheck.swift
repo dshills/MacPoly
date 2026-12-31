@@ -28,21 +28,31 @@ import PolyStorage
             }
             return nil
         }
-        let deadline = Date().addingTimeInterval(10)
-        while find("Windmill") == nil {
-            precondition(Date() < deadline, "Missing Windmill card")
-            try await Task.sleep(for: .milliseconds(100))
+        func select(_ name: String) async throws {
+            selected = nil
+            view.rootView = ExampleGalleryView(search: name) { selected = $0 }
+            let deadline = Date().addingTimeInterval(10)
+            while find(name) == nil {
+                precondition(Date() < deadline, "Missing card for " + name)
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            precondition(find(name)?.accessibilityPerformPress?() == true)
+            try await Task.sleep(for: .milliseconds(200))
+            guard let url = selected, url.lastPathComponent == name + ".macpoly" else {
+                fatalError("Wrong gallery selection")
+            }
+            let project = try PackageReader().read(at: url)
+            print(name, project.snapshot.comparisonHash())
         }
-        precondition(find("Windmill")?.accessibilityPerformPress?() == true)
-        try await Task.sleep(for: .milliseconds(200))
-        guard let url = selected, url.lastPathComponent == "Windmill.macpoly" else {
-            fatalError("Wrong gallery selection")
+        try await select("Windmill")
+        if let study = ProcessInfo.processInfo.environment["MACPOLY_CHECK_STUDY"] {
+            try await select(study)
         }
-        let project = try PackageReader().read(at: url)
-        print("Windmill", project.snapshot.comparisonHash())
-        view.rootView = ExampleGalleryView(search: "GrandChessAtelier") { _ in fatalError("Unexpected open") }
-        try await Task.sleep(for: .milliseconds(300))
-        precondition(find("Windmill") == nil && find("GrandChessAtelier") == nil)
+        for name in ["Velocity", "GrandChessAtelier"] {
+            view.rootView = ExampleGalleryView(search: name) { _ in fatalError("Unexpected open") }
+            try await Task.sleep(for: .milliseconds(300))
+            precondition(find("Windmill") == nil && find(name) == nil)
+        }
         print("Retired project hidden")
     }
 }
