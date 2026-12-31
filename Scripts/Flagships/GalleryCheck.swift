@@ -42,11 +42,14 @@ import PolyStorage
                 fatalError("Wrong gallery selection")
             }
             let project = try PackageReader().read(at: url)
-            print(name, project.snapshot.comparisonHash())
+            // The CLI envelope preserves the original hash. MCP also fingerprints appearance.
+            print(name, project.snapshot.semanticHash(), project.snapshot.comparisonHash(), separator: "\t")
         }
         try await select("Windmill")
         if let study = ProcessInfo.processInfo.environment["MACPOLY_CHECK_STUDY"] {
-            try await select(study)
+            for name in study == "all" ? ExampleGallery.studies : [study] {
+                try await select(name)
+            }
         }
         for name in ["Velocity", "GrandChessAtelier"] {
             view.rootView = ExampleGalleryView(search: name) { _ in fatalError("Unexpected open") }

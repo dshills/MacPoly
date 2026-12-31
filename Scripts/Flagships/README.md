@@ -43,3 +43,10 @@ Start a script on one with `macpoly script run my_script.py --example "The Last 
 Run `Scripts/Flagships/check-gallery.sh` after a Debug build-for-testing to
 exercise the native gallery offscreen. Pass the absolute Debug products
 directory if you used a different DerivedData path.
+
+For local QA with all six projects staged, run
+`MACPOLY_CHECK_STUDY=all Scripts/Flagships/check-gallery.sh`. Each line lists
+the title, the project hash used by CLI validation and scripting, then the
+appearance comparison hash used by MCP. Use the corresponding column for
+each check. Without the environment variable only the bundled example and
+retired search checks are required.
