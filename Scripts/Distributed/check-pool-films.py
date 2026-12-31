@@ -5,9 +5,28 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from compare import compare
+
+
+def replay_film(command, shot, frame):
+    """Drain stderr as the process runs, preserving diagnostics and the receipt format."""
+    resets = 0
+    with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as replay:
+        print(shot, frame, "replay PID", replay.pid, flush=True)
+        for line in replay.stderr:
+            if line.startswith(b"RENDER_GRAPHICS_RESET "):
+                resets += 1
+            sys.stderr.write(line.decode(errors="replace"))
+        if replay.wait():
+            raise subprocess.CalledProcessError(replay.returncode, replay.args)
+        return replay.pid, resets
+
+
+def qualified(rows):
+    return bool(rows) and all(row["numeric_pass"] and row["replayResets"] == 0 for row in rows)
 
 
 def check(trial, cli):
@@ -30,21 +49,16 @@ def check(trial, cli):
             export = subprocess.check_output([cli, "distributed", "export", job, shot, str(frame), scene])
             if json.loads(export)["scene"] != lease["scene"]:
                 raise ValueError(f"Scene changed at {shot} {frame}")
-            with subprocess.Popen([cli, "distributed", "replay", scene, reference],
-                                  stdout=subprocess.DEVNULL) as replay:
-                # Correlate an OS GPU event with a frame even if the process
-                # recovers, exits successfully and returns a valid film.
-                print(shot, frame, "replay PID", replay.pid, flush=True)
-                if replay.wait():
-                    raise subprocess.CalledProcessError(replay.returncode, replay.args)
+            pid, resets = replay_film([cli, "distributed", "replay", scene, reference], shot, frame)
             result = compare([reference, film], w, h, "cross", 64, [])
         for entry in result["inputs"].values():
             del entry["path"]
         if result["inputs"]["test"]["sha256"] != lease["film"]:
             raise ValueError(f"Returned film changed at {shot} {frame}")
-        rows.append(dict(shot=shot, number=frame, replayPID=replay.pid, scene=lease["scene"],
+        rows.append(dict(shot=shot, number=frame, replayPID=pid, replayResets=resets,
+                         scene=lease["scene"],
                          worker=lease["worker"], **result))
-        print(shot, frame, result["numeric_pass"], flush=True)
+        print(shot, frame, "numeric", result["numeric_pass"], "resets", resets, flush=True)
     return rows
 
 
@@ -58,4 +72,4 @@ if __name__ == "__main__":
     with args.report.open("x") as output:
         json.dump(rows, output, allow_nan=False, indent=2)
         output.write("\n")
-    raise SystemExit(0 if all(row["numeric_pass"] for row in rows) else 1)
+    raise SystemExit(0 if qualified(rows) else 1)

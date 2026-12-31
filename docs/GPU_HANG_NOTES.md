@@ -26,3 +26,66 @@ One process renders ArticulatedRobot and CoastalLighthouseStorm at 1920x1080 wit
 
 | Variant | Clean seconds | Hangs | Notes |
 | --- | --- | --- | --- |
+
+## M4 Pro delivery and replay investigation, 2026-12-31
+
+All three original events were on the local Mac. The OS reports say
+`CDM Kill timeout` with signature 659 and no register dump. Metal marked the
+path tracer as the cause. The simultaneous Watchmaker denoiser and the window
+server were victims of the first reset. Both later replays ran independently
+of that render. See [distributed proof](DISTRIBUTED_PROOF.md).
+
+| Time CST | Operation and frame | Affected region | Samples in the command | Pixel-samples |
+| --- | --- | --- | --- | --- |
+| 06:35:30 | 640 × 360 delivery, Side 45 | 640 × 96 | 16 through 23 | 491,520 |
+| 06:42:05 | 1920 × 1080 replay, Slide 24 | 256 × 256 | 0 and 1 | 131,072 |
+| 06:43:38 | 640 × 360 replay, Side 43 | 128 × 256 | 4 through 7 | 131,072 |
+
+The replay numbers are relative to a 16-sample block. The original command
+labels did not identify the tile origin or absolute block. A separate local
+Slide 24 run with Metal API validation reproduced the timeout at 06:53:42,
+on samples 4 and 5. Restricting traversal to triangles in triangle-only
+scenes also produced a reset at 06:56:26. That experiment was discarded.
+
+### Changes and limits
+
+Fast background strips could increase the next full-frame command many
+times over its initial size. Tile recovery recreated the same schedule on
+each attempt. The transport scheduler now limits geometry batches on Apple
+GPU family 9 and newer to 65,536 pixel-samples or one whole row when wider.
+This is a conservative operational limit, half the smaller failed batch.
+It is not a hardware specification. Both multi-sample kernels and separate
+encoders in one command count against the budget. Dense geometry, skin and
+volume budgets still apply. Sample grouping and RNG coordinates stay fixed.
+
+A lost tile starts over with half as many rows per command, down to one
+quarter after two resets. The visibility check also reduces rows on retry.
+A failed tile command now identifies its film position and sample block.
+The [local replay checker](DISTRIBUTED_RENDERING.md) fails a recovered run
+independently of image differences. Use a fresh report and record the CLI
+revision. A successful image or exit status alone cannot establish GPU health.
+
+The failure was intermittent. The reports identify the offending command,
+but neither the failing GPU instruction nor a proven driver cause. Retain
+the system logs and the exact frame inputs if a smaller command fails.
+Do not intentionally provoke a graphics reset in a regression test.
+
+### Local verification on the M4 Pro
+
+The combined patch on top of `2890d656b` passed 53 focused Metal tests
+(including the opt-in checkpoint comparison at 2560 × 1600 and 3840 × 2160)
+and 12 distributed Python tests. The regression tests cover the three
+command shapes, consecutive injected losses, exact film and guide recovery,
+and a numerically correct replay that nevertheless reported a reset.
+
+Debug and Release each reproduced all 36 direct PNGs and the archived
+local raw film hashes for 12 HD and 36 smaller replays. All 48 worker film
+comparisons passed in each build. The checker recorded zero resets. The
+kernel log contained no GPU restart from 06:58:10 through 07:18:33 CST.
+These checks reused archived inputs locally without running remote workers.
+
+The three 640 × 360, 64-sample Release deliveries took 17.542, 15.211 and
+14.814 seconds. The historical Debug median was 8.41 seconds. The change in
+build and background workload prevents a controlled estimate of overhead.
+Treat the slowdown as a performance concern before release. Preserve the
+reset gate and pixel checks when tuning command size or submission cost.

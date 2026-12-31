@@ -1261,10 +1261,17 @@ public final class MetalPathTracer: @unchecked Sendable {
         // samples showed the sky. Writes to the shared pass textures and the
         // visibility replay require this ordering too.
         let serial = prepared.hasGeometry || pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
-        let work = TraceWork(start: pixelBudget, fixed: skin || !multiSampleAllowed || tile != nil)
+        let work = TraceWork(start: pixelBudget, fixed: skin || !multiSampleAllowed || tile != nil,
+                             hardwareRays: prepared.hasGeometry && device.supportsFamily(.apple9))
+        let tileResets = tile == nil ? 0 : recovery.total
         var amounts: [ObjectIdentifier: Int] = [:]
         var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { [self] buffer in
-            try finish(buffer) { "\(buffer.label ?? "Trace") at \(width)×\(height): \($0)" }
+            try finish(buffer) { error in
+                let location = tile.map {
+                    " tile (\($0.left),\($0.top)) in \($0.plan.width)×\($0.plan.height), start \($0.plan.sampleStart), stride \($0.sampleStride)"
+                } ?? ""
+                return "\(buffer.label ?? "Trace") at \(width)×\(height)\(location): \(error)"
+            }
             if let amount = amounts.removeValue(forKey: ObjectIdentifier(buffer)) {
                 work.measured(seconds: buffer.gpuEndTime - buffer.gpuStartTime, amount: amount)
             }
@@ -1346,7 +1353,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                     guard let cmdBuf = commandQueue.makeCommandBuffer() else {
                         throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
                     }
-                    let end = row + (multiSampleAllowed ? work.rows(width: width, samples: batchEnd - sampleIdx, left: height - row) : min(rows, max(1, work.size / width), height - row))
+                    // A command containing multiple single-sample encoders must
+                    // charge for all of them, just like a batched dispatch.
+                    let end = row + work.rows(width: width, samples: batchEnd - sampleIdx,
+                                              left: height - row, height: height, resets: tileResets)
                     if multiSampleAllowed && tile == nil { amounts[ObjectIdentifier(cmdBuf)] = (end - row) * width * (batchEnd - sampleIdx) }
                     cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
                     if multiSampleAllowed && batchEnd - sampleIdx > 1 {
@@ -1399,7 +1409,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                     // Keep the original pixel-sample limit for each dispatch.
                     let layers = batchColor && pixelCount <= pixelBudget / 8 ? 32 : 8
                     let step = dense || (tile?.sampleStride ?? 1) > 1 ? 1 : max(1, min(layers, pixelBudget * 4 / (width * rows)))
-                    let rowsPerBuffer = dense ? rows : max(1, pixelBudget * 8 / (step * width))
+                    let replayRows = dense ? rows : min(height, pixelBudget * 8 / (step * width))
+                    let rowsPerBuffer = TraceWork.retryRows(replayRows, after: tileResets)
                     var expected = 0
                     for sample in stride(from: first, to: batchEnd, by: step) {
                         var uniforms = frameUniforms

@@ -48,7 +48,15 @@ enum DistributedCommand {
                 let token = RenderCancellationToken()
                 let signals = RenderCommand.SignalController(token: token)
                 defer { signals.stop() }
-                let bytes = try DistributedMetal.render(package, isCancelled: { token.isCancelled })
+                // A recovered replay may be byte-perfect. Keep the receipt stable
+                // and signal each lost command to the local benchmark on stderr.
+                let bytes = try GraphicsResetReport.listening({ event in
+                    if let line = GraphicsResetReport.line(for: event) {
+                        CLIIO.writeStderr("RENDER_GRAPHICS_RESET " + line + "\n")
+                    }
+                }) {
+                    try DistributedMetal.render(package, isCancelled: { token.isCancelled })
+                }
                 let receipt = try DistributedFilmReceipt(package: package, data: bytes)
                 guard !token.isCancelled else { return .interrupted }
                 try bytes.write(to: url(2), options: .withoutOverwriting)

@@ -8,6 +8,11 @@ final class TraceWork {
     /// Seconds. Two refreshes of a 60 Hz screen are about 33 ms.
     static let short = 0.012, long = 0.030
     static let most = 1920 * 1080 * 8
+    // On hardware ray tracing, even a very cheap strip of background can
+    // precede a reset. Keep the command below the 131,072 pixel-sample
+    // batches seen on the M4 Pro. Never split a pixel's sample group.
+    static let rayLimit = 64 * 1024
+
     /// Tests set this to cut a picture into pieces of one size, and compare.
     @TaskLocal static var onlySize: Int?
 
@@ -17,12 +22,14 @@ final class TraceWork {
     private(set) var size: Int
 
     /// `fixed` work never grows, for smoke, whose time jumps from one part of the picture to the next.
-    init(start: Int, fixed: Bool = false) {
-        let fixed = fixed || Self.onlySize != nil, start = max(1, Self.onlySize ?? start)
+    init(start: Int, fixed: Bool = false, hardwareRays: Bool = false) {
+        let fixed = fixed || Self.onlySize != nil
+        let ceiling = hardwareRays ? Self.rayLimit : max(start, Self.most)
+        let start = max(1, Self.onlySize ?? min(start, ceiling))
         size = start
         initial = start
         least = max(1, start / 4)
-        limit = fixed ? start : max(start, Self.most)
+        limit = fixed ? start : ceiling
     }
 
     /// `amount` is what the finished command really had to do. The last strip of a picture is often much smaller.
@@ -43,7 +50,16 @@ final class TraceWork {
         size = limit
     }
 
-    func rows(width: Int, samples: Int, left: Int) -> Int {
-        min(left, max(1, size / max(1, width * samples)))
+    static func retryRows(_ count: Int, after resets: Int) -> Int {
+        // Like backOffAfterReset, stop at one quarter of the initial work.
+        max(1, count >> min(2, resets))
+    }
+
+    /// A tile retry starts with a fresh scheduler. Reduce the actual band,
+    /// even if the entire tile fitted comfortably in the original budget.
+    /// Use the full height for the cut so the final rows don't shrink again.
+    func rows(width: Int, samples: Int, left: Int, height: Int? = nil, resets: Int = 0) -> Int {
+        let band = min(height ?? left, size / max(1, width * samples))
+        return min(left, Self.retryRows(band, after: resets))
     }
 }

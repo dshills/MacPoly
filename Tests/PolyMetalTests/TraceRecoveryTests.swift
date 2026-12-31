@@ -221,6 +221,92 @@ final class TraceRecoveryTests: XCTestCase {
         XCTAssertEqual(faults.hits, 3)
     }
 
+    func testHardwareRayCommandsStayBoundedAfterCheapRows() {
+        // Side 45 (adaptive full frame), Slide 24 (two encoders per
+        // command) and Side 43 (four samples in a single dispatch).
+        for (width, height, samples, fixed) in [(640, 360, 8, false), (256, 256, 2, true), (128, 256, 4, true)] {
+            let work = TraceWork(start: 384 * 384, fixed: fixed, hardwareRays: true)
+            for _ in 0..<16 {
+                work.measured(seconds: 0.001, amount: work.size)
+            }
+            var row = 0
+            while row < height {
+                let count = work.rows(width: width, samples: samples, left: height - row)
+                XCTAssertGreaterThan(count, 0)
+                guard count > 0 else { break }
+                XCTAssertLessThanOrEqual(count * width * samples, 65_536)
+                row += count
+            }
+            XCTAssertEqual(row, height)
+            work.backOffAfterReset()
+            work.measured(seconds: 0.001, amount: work.size)
+            XCTAssertLessThanOrEqual(work.size, 32_768)
+            XCTAssertEqual(work.rows(width: 16_384, samples: 8, left: 3), 1)
+        }
+        XCTAssertEqual(TraceWork(start: 4096, fixed: true, hardwareRays: true).size, 4096)
+        XCTAssertEqual(TraceWork(start: 384 * 384).size, 384 * 384)
+    }
+
+    func testFullFrameAdaptiveBatchesKeepTheHardwareLimit() throws {
+        let faults = Faults()
+        let renderer = try tracer(faults)
+        let labels = OSAllocatedUnfairLock(initialState: [String]())
+        faults.watch = { kind, buffer in
+            XCTAssertEqual(buffer.status, .completed, buffer.label ?? kind)
+            if kind == "Batch", let label = buffer.label { labels.withLock { $0.append(label) } }
+        }
+        let settings = PathTracerSettings(samplesPerPixel: 24, maxBounces: 4, enableDenoiser: false, enableAOVExport: false)
+        let picture = try renderer.renderFrame(packet: packet(), width: 640, height: 360, settings: settings)
+        XCTAssertEqual(picture.rgba8SRGBBytes.count, 640 * 360 * 4)
+        let prefix = "MacPoly.PT.Batch.16..24.Rows."
+        let last = labels.withLock { $0.filter { $0.hasPrefix(prefix) } }
+        XCTAssertFalse(last.isEmpty)
+        if renderer.device.supportsFamily(.apple9) {
+            var row = 0
+            for label in last {
+                let range = label.dropFirst(prefix.count).split(separator: ".").compactMap { Int($0) }
+                guard range.count == 2 else { return XCTFail(label) }
+                XCTAssertEqual(range[0], row)
+                XCTAssertGreaterThan(range[1], row)
+                XCTAssertLessThanOrEqual((range[1] - row) * 640 * 8, 65_536)
+                row = range[1]
+            }
+            XCTAssertEqual(row, 360)
+        }
+    }
+
+    func testTileResetCutsRowsWithoutChangingSampleGroupsOrFilm() throws {
+        let scene = packet()
+        let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 4, enableDenoiser: false, enableAOVExport: false)
+        for (width, samples) in [(256, 2), (128, 4)] {
+            let plan = PathTraceTilePlan(width: width, height: 256)
+            func draw(_ faults: Faults, retries: Int) throws -> PathTraceTile {
+                var tiles = [PathTraceTile]()
+                let metrics = try tracer(faults).renderTiles(packet: scene, settings: settings, plan: plan) { tiles.append($0) }
+                XCTAssertEqual(metrics.retriedTiles, retries)
+                XCTAssertEqual(tiles.count, 1)
+                return try XCTUnwrap(tiles.first)
+            }
+            let reference = try draw(Faults(), retries: 0)
+            let failures = Faults(["Batch": [1: Self.hang, 2: Self.hang]])
+            let labels = OSAllocatedUnfairLock(initialState: [String]())
+            failures.watch = { kind, buffer in
+                if kind == "Batch", let label = buffer.label { labels.withLock { $0.append(label) } }
+            }
+            let resets = GraphicsResetCount()
+            let actual = try GraphicsResetReport.listening({ resets.hear($0) }) {
+                try draw(failures, retries: 1)
+            }
+            XCTAssertEqual(resets.resets, 2)
+            XCTAssertEqual(failures.hits, 2)
+            let rows = MTLCreateSystemDefaultDevice()?.supportsFamily(.apple9) == true ? 128 : 256
+            let prefix = "MacPoly.PT.Batch.0..\(samples).Rows.0.."
+            XCTAssertEqual(Array(labels.withLock { $0 }.prefix(3)), [rows, rows / 2, rows / 4].map { prefix + String($0) })
+            XCTAssertTrue(reference.beauty == actual.beauty && reference.rgba8 == actual.rgba8 &&
+                          reference.albedo == actual.albedo && reference.normal == actual.normal && reference.depth == actual.depth)
+        }
+    }
+
     func testLostBatchReplaysTheSameSamplesWithHalfAsManyRows() throws {
         func draw(_ faults: Faults) throws -> Data {
             let picture = try tracer(faults).renderRows(packet: packet(), width: 97, height: 73,

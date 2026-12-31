@@ -535,8 +535,8 @@ private struct HalfTracer {
         let base = dense ? 64 * 64 : packet.calibratedLighting ? 192 * 192 : 384 * 384
         // Smoke takes many more steps per ray, so each command covers fewer pixels.
         let budget = prepared.volumes.map { max(min(1024, base), base / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? base
-        let rows = width * height <= budget ? height : max(1, budget / width)
-        let work = TraceWork(start: base)
+        let work = TraceWork(start: budget, fixed: prepared.volumes != nil,
+                             hardwareRays: prepared.hasGeometry && tracer.device.supportsFamily(.apple9))
         var amounts: [ObjectIdentifier: Int] = [:]
         // With two commands in flight, one now and then finds no surface and still reports success. See `traceRegion`.
         var flight = TraceFlight<any MTLCommandBuffer>(serial: prepared.hasGeometry || dense, commit: { $0.commit() }) { [tracer] buffer in
@@ -562,7 +562,8 @@ private struct HalfTracer {
                             throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for a part of a picture.")
                         }
                         commands.label = "MacPoly.PT.Large"
-                        let end = row + work.rows(width: width, samples: count, left: height - row)
+                        let end = row + work.rows(width: width, samples: count, left: height - row,
+                                                  height: height, resets: recovery.total)
                         uniforms.sampleIndex = UInt32(first)
                         uniforms.passInfo.z = UInt32(halfIndex)
                         try tracer.encodePathTraceSample(commandBuffer: commands, prepared: prepared, frameUniforms: uniforms,
@@ -576,6 +577,7 @@ private struct HalfTracer {
             }
         } else {
             let batch = max(1, min(4, budget / (width * height)))
+            let rows = work.rows(width: width, samples: batch, left: height, resets: recovery.total)
             for first in stride(from: 0, to: samples, by: batch) {
                 for row in stride(from: 0, to: height, by: rows) {
                     guard !isCancelled() else { throw CancellationError() }

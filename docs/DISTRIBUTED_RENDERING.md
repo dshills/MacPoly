@@ -135,3 +135,10 @@ trial="$work/results/trial-1"
 python3 -B Scripts/Distributed/check-pool-films.py "$trial" \
   --cli "$products/macpoly" --report "$trial/linear.json"
 ```
+
+Use the current local CLI for this check. On a graphics reset during
+`distributed replay`, it prints `RENDER_GRAPHICS_RESET` on stderr and keeps
+the film receipt on stdout. The report records the local process in
+`replayPID` and counts its reset notices in `replayResets`. Even if every
+`numeric_pass` is true, the checker writes the report and exits 1 if a
+replay needed recovery. Older CLIs can recover silently.
