@@ -1,0 +1,125 @@
+"""The Watchmaker, movement study. One scene unit is a pocket watch radius."""
+from math import cos, sin, tau
+from kit import Mesh, sphere, torus, cylinder, lathe, tube, box
+from scenes.parts_product import (
+    wheel, meshing, arm, plate, circle, knurl, screw, light, camera, round_text
+)
+
+TITLE = "The Watchmaker"
+
+
+def compose(s):
+    gold = s.material("Honey gold", (.93, .49, .135), .18, .96)
+    satin = s.material("Satin brass", (.78, .415, .108), .33, .87,
+                       surfacePattern="brushedMetal", patternScale=28)
+    steel = s.material("Nickel", (.64, .72, .79), .18, .97)
+    blue = s.material("Heat blued", (.022, .115, .42), .16, .85)
+    slate = s.material("Black rhodium", (.042, .06, .085), .3, .76,
+                       surfacePattern="brushedMetal", patternScale=16)
+    red = s.material("Corundum", (.71, .001, .025), .075, .25, clearcoat=1,
+                     emissive=[.135, .001, .009])
+    pad = s.material("Bottle green wool", (.019, .074, .061), .83,
+                     surfacePattern="knittedFabric", patternScale=29)
+    s.mesh("Bench mat", box(12, .08, 12), pad, (0, -.08, 0))
+    driver = Mesh().join(knurl(.084, 1.21, 46, .008, .018), (0, .519, 0))
+    driver.join(cylinder(.022, .414, 36, top=.033), slot=1)
+    driver.join(cylinder(.055, .153, bevel=.01), (0, .382, 0))
+    for y in (.566, .597, .633, 1.66):
+        driver.join(torus(.083, .005, 48, 8), (0, y, 0), slot=2)
+    s.mesh("Turnscrew", driver, [satin, steel, slate], (.324, .089, -1.225), (90, 69, 0))
+    for i, (x, z) in enumerate(((1.14,-.167),(1.245,-.199),(1.206,-.308),(-.904,.65))):
+        s.mesh(f"Loose fastener {i}", screw(.041,.032,turn=42*i,dark=1), [steel, slate], (x,0,z))
+    s.mesh("Coin edge", knurl(1, .187, 220, .011, .017), gold)
+    s.mesh("Recessed ebauche", cylinder(.94, .015, 144), slate, (0, .187, 0))
+    milling = Mesh()
+    for r in range(1, 9):
+        for j in range(6*r):
+            a = tau*(j+.5*(r%2))/(6*r)
+            milling.join(torus(.051, .00145, 20, 5), (.098*r*sin(a),0,.098*r*cos(a)))
+    s.mesh("Engine turning", milling, slate, (0, .202, 0))
+    s.mesh("Rolled case", lathe([(.91, .178), (1, .178), (1.013, .19), (1, .211),
+                                (.986, .216), (.982, .232), (.967, .24), (.91, .24), (.91, .178)], 180), gold)
+    for i, r in enumerate((.859, .907, .982)):
+        s.mesh(f"Bezel ridge {i}", torus(r, .009, 156, 10), steel, (0, .239, 0))
+    s.mesh("Chapter ring", plate(circle(.965, 156), .035, .003, circle(.857, 156)), slate, (0, .21, 0))
+    marks = Mesh()
+    for i in range(120):
+        a = i*tau/120
+        marks.join(box(.013 if i%5 == 0 else .006, .005, .037 if i%5 == 0 else .017),
+                   (.936*sin(a), 0, -.936*cos(a)), (0, -3*i, 0))
+    marks.join(round_text("ATELIER  /  1894", .882, .037, 180, inward=True))
+    marks.join(round_text("N. 0246", .882, .034))
+    s.mesh("Applied markings", marks, gold, (0, .246, 0))
+    pendant = Mesh().join(cylinder(.069, .28), (0, .89, 0))
+    pendant.join(knurl(.128, .126, 48, .016, .034), (0, 1.126, 0))
+    pendant.join(torus(.244, .026), (0, 1.352, 0), (0, 0, 90))
+    s.mesh("Winding crown and bow", pendant, gold, (0, .132, 0), (0, 0, 90))
+
+    # A common pitch gives the three upper gears matching tooth spacing.
+    pitch = .015
+    angles = [7, meshing(54, 7, 32, 0)]
+    angles.append(meshing(32, angles[1], 25, -90))
+    for i, (x, z, n) in enumerate(((-.29, -.12, 54), (.355, -.12, 32), (.355, .3075, 25))):
+        s.mesh(f"Wheel {i+1}", wheel(n, pitch, .034, .027, 6, curve=13),
+               [gold, steel, gold][i], (x, .236, z), (0, angles[i], 0))
+    s.mesh("Lower barrel", wheel(52, .014, .018, .024, 8), satin, (.065, .207, .36))
+    for i, (x, z, dx, dz) in enumerate(((-.29, -.12, -.606, -.446), (.355, -.12, .289, -.688),
+                                        (.355, .3075, .69, .258), (-.145, .435, -.578, .514))):
+        bridge = plate(arm([(dx, -dz), ((x+dx)/2+.024, -(z+dz)/2+.053), (x, -z)],
+                           [.098, .051, .086]), .036, .009)
+        bridge.join(cylinder(.078, .142, 36), (dx, -.14, dz))
+        s.mesh(f"Bridge {i+1}", bridge, satin, (0, .342, 0))
+        s.mesh(f"Anchor {i+1}", screw(.057, .018, turn=43*i+12, dark=1), [blue, slate], (dx, .378, dz))
+        if i == 1:
+            seat = lathe([(.018,0), (.061,0), (.061,.058), (.052,.065), (.018,.065), (.018,0)], 48)
+            seat.join(cylinder(.018, .021, 24), slot=1)
+            s.mesh("Threaded socket", seat, [steel, slate], (x,.378,z))
+            continue
+        bearing = Mesh().join(cylinder(.026, .194, 36), slot=0)
+        bearing.join(torus(.053, .013, 48, 10), (0, .182, 0), slot=0)
+        bearing.join(sphere(.039, 32, 16), (0, .188, 0), scale=(1, .55, 1), slot=1)
+        s.mesh(f"Jewel {i+1}", bearing, [steel, red], (x, .201, z))
+
+    spring = [(.039+.000405*k, .313, k*tau/56) for k in range(500)]
+    s.mesh("Nine turn hairspring", tube([(r*cos(a), h, r*sin(a)) for r,h,a in spring], .005, 8),
+           blue, (-.145, 0, .435))
+    balance = Mesh().join(plate(circle(.298, 108), .031, .004, circle(.266, 108)))
+    for i in range(12):
+        a = tau*i/12
+        balance.join(cylinder(.012, .015, 16, bevel=.003), (.281*sin(a), .03, .281*cos(a)), slot=1)
+        if i%4 == 0:
+            balance.join(box(.022, .014, .28, .003), (.14*sin(a), 0, .14*cos(a)), (0, i*30, 0))
+    s.mesh("Balance", balance, [gold, steel], (-.145, .284, .435))
+
+    # A screw held just clear of its seat in a pair of long, tapered jaws.
+    for sign in (-1, 1):
+        points = [(sign*.044, 0), (sign*.084, .27), (sign*.138, .64), (sign*.17, 2.6)]
+        jaw = plate(arm(points, [.009, .024, .048, .089]), .038, .005)
+        jaw.bend(lambda x, y, z: (x, y-.5*z, z))
+        s.mesh(f"Forceps {sign}", jaw, steel, (.355, .554, -.12), (0, -62, 0))
+    s.mesh("Suspended fastener", screw(.037, .026, dark=1), [blue, slate], (.355, .558, -.12))
+    s.mesh("Thread", knurl(.016, .042, 18, .003, .002), steel, (.355, .516, -.12))
+    for i, (x,z,r) in enumerate(((1.33, .285, 1), (1.185, .72, .71), (-1.165, .614, .85))):
+        s.mesh(f"Spare train {i}", wheel(38, .014, .026, .025, 5), satin, (x, .005, z), scale=r)
+    loupe = lathe([(.34, 0), (.46, 0), (.46, .055), (.306, .53), (.31, .61), (.24, .61),
+                   (.241, .49), (.34, 0)], 96)
+    loupe.join(torus(.298, .012), (0, .521, 0), slot=1)
+    loupe.join(sphere(.26), (0, .55, 0), scale=(1, .18, 1), slot=2)
+    s.mesh("Eyeglass", loupe, [slate, gold, blue], (-1.29, 0, -.905))
+
+    s.tool("clip_create", name="First beat", startFrame=0, endFrame=48, fps=24)
+    for obj, height in (("Forceps -1",.554), ("Forceps 1",.554), ("Suspended fastener",.558), ("Thread",.516)):
+        for frame, drop in ((0, 0), (10,.023), (34,.115), (48,.115)):
+            retreat = .186 if frame == 48 and obj.startswith("Forceps") else 0
+            s.tool("keyframe_insert", clip="First beat", object=obj, channel="translation",
+                   frame=frame, value=[.355+retreat, height-drop+retreat, -.12-retreat*.5],
+                   interpolation="linear")
+    for k in range(49):
+        s.tool("keyframe_insert", clip="First beat", object="Balance", channel="rotation",
+               frame=k, value=[0, 95*sin(k*tau/12), 0], interpolation="linear")
+    s.tool("animation_clip", clip="First beat", activate=True)
+    s.tool("environment_set", preset="studio", ambientIntensity=.08, exposureStops=-.8)
+    light(s, "Bench lamp", (-1.5, 2.6, -1.6), (0, 0, 0), (1.96, .87), (1, .65, .325), 18)
+    light(s, "Blue window", (2.8, 1.4, -.4), (0, .2, 0), (.56, 2.2), (.38, .66, 1), 9)
+    light(s, "Reflector", (.35, 2.1, 2.2), (0, 0, 0), (2.8, .52), (1, .87, .72), 4)
+    camera(s, "The last screw", (.53, 3.28, 3.4), (0, .245, .02), 49, 1.4)
