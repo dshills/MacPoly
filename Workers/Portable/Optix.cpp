@@ -78,7 +78,7 @@ struct Renderer {
         compiler.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
         OptixPipelineCompileOptions config{};
         config.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
-        config.numPayloadValues = 2;
+        config.numPayloadValues = 0;
         config.numAttributeValues = 2;
         config.pipelineLaunchParamsVariableName = "params";
         config.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
@@ -89,12 +89,10 @@ struct Renderer {
         desc[0].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
         desc[0].raygen.module = module;
         desc[0].raygen.entryFunctionName = "__raygen__trace";
+        // optixTraverse reads hit objects directly in raygen. Keep empty
+        // SBT records for the single ray type without miss or hit shaders.
         desc[1].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
-        desc[1].miss.module = module;
-        desc[1].miss.entryFunctionName = "__miss__trace";
         desc[2].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
-        desc[2].hitgroup.moduleCH = module;
-        desc[2].hitgroup.entryFunctionNameCH = "__closesthit__trace";
         OptixProgramGroupOptions groupOptions{};
         optixCheck(optixProgramGroupCreate(context, desc, 3, &groupOptions, nullptr, nullptr, groups),
                    "optixProgramGroupCreate");
@@ -282,6 +280,17 @@ void uploadScene(const Scene& scene, mp::Params& params, Storage& storage, Optix
         materials.push_back(dst);
     }
     params.materials = storage.table(materials);
+    if (std::any_of(materials.begin(), materials.end(), [](const auto& m) { return m.pixels; })) {
+        // Decode once per scene instead of evaluating up to twelve powers
+        // at every bilinear fetch. Preserve the Apple 12-bit linear grid.
+        std::vector<float> linear(256);
+        for (unsigned i = 0; i < linear.size(); ++i) {
+            double c = i / 255.0;
+            double value = c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
+            linear[i] = float(std::round(value * 4095)) * (1.f / 4095.f);
+        }
+        params.linear = storage.table(linear);
+    }
     std::vector<mp::Lamp> lights;
     // As in Metal, subtract the eye in double precision before uploading floats.
     for (const auto& src : scene.lights) {

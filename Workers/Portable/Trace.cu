@@ -76,7 +76,7 @@ __device__ float3 camera(unsigned x, unsigned y, float2 offset, float dx = 0, fl
     float3 v = unproject(nx, ny, 1.f) - unproject(nx, ny, 0.f);
     float d = dot(v, v);
     // Round the reciprocal square root once, as in Metal precise::rsqrt.
-    return d > 1.e-12f && isfinite(d) ? v * float(1.0 / sqrt(double(d))) : float3{0,0,-1};
+    return d > 1.e-12f && isfinite(d) ? v * __frsqrt_rn(d) : float3{0,0,-1};
 }
 
 // Bilinear filtering at texel centers. Color maps repeat on both axes,
@@ -93,9 +93,7 @@ __device__ Axis axis(float uv, unsigned size, bool repeat) {
 __device__ float linear(unsigned char value) {
     // Apple rgba8Unorm_srgb returns 12-bit linear texels. Match that grid
     // before filtering: a small shift in luminance can flip the sampled lobe.
-    float s = float(value) / 255.f;
-    float decoded = s <= .04045f ? s / 12.92f : powf((s+.055f)/1.055f, 2.4f);
-    return rintf(decoded * 4095.f) * (1.f / 4095.f);
+    return params.linear[value];
 }
 __device__ float3 decode(uchar4 c) { return {linear(c.x), linear(c.y), linear(c.z)}; }
 __device__ float3 decode(float4 c) { return rgb(c); }
@@ -120,74 +118,76 @@ __device__ float3 dome(float3 d) {
 }
 
 struct Hit {
-    bool found, exterior, identify;
+    bool exterior;
     unsigned instance, primitive;
     float2 bary;
     float distance;
     float3 position, geometric, normal, color;
 };
-__device__ Hit& payload() {
-    auto p = (static_cast<unsigned long long>(optixGetPayload_1()) << 32) | optixGetPayload_0();
-    return *reinterpret_cast<Hit*>(p);
-}
 
-// All traces originate in raygen. For opaque shadows assume a hit
-// unless the miss program clears the flag; no shading program runs on a blocker.
-__device__ __forceinline__ bool trace(Hit& hit, float3 origin, float3 direction,
-                                      float nearT, float farT, bool shadow, bool identify = false) {
-    auto pointer = reinterpret_cast<unsigned long long>(&hit);
-    unsigned lo = unsigned(pointer), hi = unsigned(pointer >> 32);
+// Visibility queries need neither a Hit in local memory nor a shader call.
+// Only opaque shadows can stop early. Probes must find the closest primitive.
+__device__ __forceinline__ bool intersect(float3 origin, float3 direction,
+                                          float nearT, float farT, bool shadow) {
     unsigned flags = OPTIX_RAY_FLAG_DISABLE_ANYHIT;
-    if (shadow) flags |= OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT | OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT;
-    hit.identify = identify;
-    hit.found = shadow;
-    optixTrace(params.world, origin, direction, nearT, farT, 0.f, OptixVisibilityMask(255),
-               flags, 0, 1, 0, lo, hi);
-    return hit.found;
-}
-} // namespace
-
-extern "C" __global__ void __miss__trace() {
-    payload().found = false;
+    if (shadow) flags |= OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT;
+    optixTraverse(params.world, origin, direction, nearT, farT, 0.f, OptixVisibilityMask(255),
+                  flags, 0, 1, 0);
+    return optixHitObjectIsHit();
 }
 
-extern "C" __global__ void __closesthit__trace() {
-    Hit& hit = payload();
-    hit.found = true;
-    hit.instance = optixGetInstanceId();
-    hit.primitive = optixGetPrimitiveIndex();
-    if (hit.identify) return;
-    hit.bary = optixGetTriangleBarycentrics();
-    if (params.mode == 2) return;
+// All geometry is triangle GAS under exactly one static instance transform.
+__device__ float3 transformVector(const float4* m, float3 v) {
+    return {dot(rgb(m[0]), v), dot(rgb(m[1]), v), dot(rgb(m[2]), v)};
+}
+__device__ float3 transformNormal(const float4* inv, float3 n) {
+    return rgb(inv[0])*n.x + rgb(inv[1])*n.y + rgb(inv[2])*n.z;
+}
+
+__device__ __forceinline__ bool trace(Hit& hit, float3 origin, float3 direction,
+                                      float nearT, float farT) {
+    if (!intersect(origin, direction, nearT, farT, false)) return false;
+    hit.instance = optixHitObjectGetInstanceId();
+    hit.primitive = optixHitObjectGetPrimitiveIndex();
+    // Triangle attributes 0 and 1 carry the two Float32 barycentrics.
+    hit.bary = {__uint_as_float(optixHitObjectGetAttribute_0()),
+                __uint_as_float(optixHitObjectGetAttribute_1())};
+    if (params.mode == 2) return true;
 
     const auto& instance = params.instances[hit.instance];
     const auto& mesh = params.meshes[instance.mesh];
     uint3 tri = mesh.indices[hit.primitive];
     float u = hit.bary.x, v = hit.bary.y, w = fmaxf(0.f, 1.f-u-v);
-    float2 a = mesh.uvs[tri.x], b = mesh.uvs[tri.y], c = mesh.uvs[tri.z];
-    hit.color = albedo(params.materials[instance.material], {a.x*w+b.x*u+c.x*v, a.y*w+b.y*u+c.y*v});
-    if (params.mode == 1) return;
+    const auto& material = params.materials[instance.material];
+    float2 uv{};
+    if (material.pixels) {
+        float2 a = mesh.uvs[tri.x], b = mesh.uvs[tri.y], c = mesh.uvs[tri.z];
+        uv = {a.x*w+b.x*u+c.x*v, a.y*w+b.y*u+c.y*v};
+    }
+    hit.color = albedo(material, uv);
+    if (params.mode == 1) return true;
 
     float3 p = mesh.positions[tri.x], q = mesh.positions[tri.y], r = mesh.positions[tri.z];
-    hit.position = optixTransformPointFromObjectToWorldSpace(p*w + q*u + r*v);
-    hit.distance = optixGetRayTmax();
+    auto handle = optixHitObjectGetTransformListHandle(0);
+    const float4* m = optixGetInstanceTransformFromHandle(handle);
+    hit.position = transformVector(m, p*w + q*u + r*v) + float3{m[0].w, m[1].w, m[2].w};
+    hit.distance = optixHitObjectGetRayTmax();
     // Subtract locally, then normalize at unit scale to preserve small triangles.
-    float3 face = cross(optixTransformVectorFromObjectToWorldSpace(q-p),
-                        optixTransformVectorFromObjectToWorldSpace(r-p));
+    float3 face = cross(transformVector(m, q-p), transformVector(m, r-p));
     float major = peak({fabsf(face.x), fabsf(face.y), fabsf(face.z)});
     float3 ng = unit(face / fmaxf(major, 1.e-30f), {0,1,0});
     if (instance.parity < 0) ng = -ng;
-    float3 view = -optixGetWorldRayDirection();
+    float3 view = -direction;
     bool front = dot(view, ng) > 0.f;
     hit.exterior = front || mesh.open;
     hit.geometric = front ? ng : -ng;
     float3 n = mesh.normals[tri.x]*w + mesh.normals[tri.y]*u + mesh.normals[tri.z]*v;
-    n = unit(optixTransformNormalFromObjectToWorldSpace(n), ng);
+    n = unit(transformNormal(optixGetInstanceInverseTransformFromHandle(handle), n), ng);
     if (dot(n, hit.geometric) < 0) n = -n;
     hit.normal = dot(n, view) < 1.e-4f ? hit.geometric : n;
+    return true;
 }
 
-namespace {
 __device__ float fresnel(float cosine) {
     float x = __saturatef(1.f-cosine), xx = x*x;
     return .04f + .96f*(xx*xx*x);
@@ -250,8 +250,7 @@ __device__ void direct(const Hit& hit, float3 view, float3 origin, float3 weight
         float3 light = delta / distance;
         float nl = dot(hit.normal, light);
         if (attenuation <= 1.e-6f || nl <= 1.e-4f) continue;
-        Hit shadow;
-        if (trace(shadow, origin, light, epsilon, fmaxf(distance - 2*epsilon, epsilon), true)) continue;
+        if (intersect(origin, light, epsilon, fmaxf(distance - 2*epsilon, epsilon), true)) continue;
         float3 response = brdf(hit, view, light, nl) * nl;
         radiance = radiance + weight * response * (lamp.color * share) * (lamp.intensity * attenuation);
     }
@@ -317,7 +316,7 @@ __device__ bool scatter(const Hit& hit, unsigned bounce, unsigned& rng,
 
 __device__ float4 diagnostic(float3 direction) {
     Hit hit;
-    if (!trace(hit, params.eye, direction, params.nearClip, params.farClip, false)) {
+    if (!trace(hit, params.eye, direction, params.nearClip, params.farClip)) {
         if (params.mode == 1 && !params.transparent) return rgba(params.environment, 1.f);
         return {};
     }
@@ -332,7 +331,7 @@ __device__ float4 beauty(float3 direction, unsigned rng, uint2& primary) {
     for (unsigned bounce = 0; bounce < params.bounces; ++bounce) {
         Hit hit;
         if (!trace(hit, origin, direction, bounce ? epsilon : params.nearClip,
-                   bounce ? 1.e6f : params.farClip, false)) {
+                   bounce ? 1.e6f : params.farClip)) {
             if (bounce) radiance = radiance + weight*(dome(direction)*.25f);
             else if (params.transparent) return {};
             else radiance = params.environment;
@@ -367,9 +366,9 @@ __device__ float4 cameraSample(unsigned x, unsigned y, float2 offset, unsigned r
     for (unsigned corner = 0; corner < 4; ++corner) {
         float3 ray = camera(x, y, offset, (corner & 1) ? extent : -extent,
                             (corner & 2) ? extent : -extent);
-        Hit probe;
-        if (!trace(probe, params.eye, ray, params.nearClip, params.farClip, false, true)
-            || (probe.instance == primary.x && probe.primitive == primary.y)) continue;
+        if (!intersect(params.eye, ray, params.nearClip, params.farClip, false)
+            || (optixHitObjectGetInstanceId() == primary.x &&
+                optixHitObjectGetPrimitiveIndex() == primary.y)) continue;
         uint2 unused;
         float4 other = beauty(ray, rng, unused);
         color = color + (rgb(other) - rgb(center)) * .125f;
