@@ -1,4 +1,4 @@
-"""Run python3 Scripts/Flagships/Craft/build.py [watch|train] to build local studies."""
+"""Run python3 Scripts/Flagships/Craft/build.py [watch|bee] to build local studies."""
 from pathlib import Path
 import argparse
 import fcntl
@@ -20,12 +20,15 @@ def build(study, width, samples, replace):
     scene = Scene(module.TITLE)
     scene.tool("scene_new", template="empty", name=scene.name)
     module.compose(scene)
+    if scene.fstop > 0:
+        scene.tool("camera_edit", action="set", camera=scene.camera, blur=True,
+                   fStop=scene.fstop, focusDistance=scene.focus)
     scene.tool("configure_post_process", preset="cinema", toneMapper="agx",
                bloomIntensity=.16, vignetteIntensity=.26, filmGrain=.02)
     scene.tool("scene_save", path=str(package))
     scene._run(scene.calls, 240)
     scene._temp.rmdir()
-    subprocess.run([BINARY, "inspect", package], check=True)
+    subprocess.run([BINARY, "validate", package], check=True)
     # Parallel nested gallery worktrees share one Metal render slot.
     shared = ROOT.parent if ROOT.parent.name == ".build" else ROOT / ".build"
     lock = Path(os.environ.get("GALLERY_LOCK", shared / "Gallery-render.lock"))
@@ -39,10 +42,10 @@ def build(study, width, samples, replace):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", nargs="?", choices=("watch", "train"))
-    parser.add_argument("--width", type=int, default=960)
-    parser.add_argument("--spp", type=int, default=24)
+    parser.add_argument("study", nargs="?", choices=("watch", "bee", "train"))
+    parser.add_argument("--width", type=int, default=1600)
+    parser.add_argument("--spp", type=int, default=64)
     parser.add_argument("--replace", action="store_true", help="Replace existing packages and previews")
     args = parser.parse_args()
-    for name in ([args.study] if args.study else ["watch", "train"]):
+    for name in ([args.study] if args.study else ["watch", "bee"]):
         build(name, args.width, args.spp, args.replace)

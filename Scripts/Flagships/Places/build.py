@@ -1,7 +1,8 @@
-"""Run python3 Scripts/Flagships/Places/build.py [coast|glass] [--preview].
+"""Run python3 Scripts/Flagships/Places/build.py [cathedral|glass|coast] [--preview].
 
 Writes editable packages under .build/Flagships. Each rebuild keeps the previous
-package and preview in a numbered backup folder.
+package and preview in a numbered backup folder. The retired coast study
+is available by explicit request only.
 """
 import argparse
 import fcntl
@@ -20,7 +21,8 @@ OUT = ROOT / ".build/Flagships"
 # All local worktrees queue for the same Metal device.
 GIT_DIR = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True)
 LOCK = Path(GIT_DIR.strip()).parent / ".build/Gallery-render.lock"
-NAMES = {"coast": "After the Storm", "glass": "The Glasshouse"}
+STUDIES = {"cathedral": "The Cathedral Below", "glass": "The Glasshouse"}
+NAMES = {**STUDIES, "coast": "After the Storm"}
 
 
 def build(key, preview):
@@ -54,7 +56,7 @@ def build(key, preview):
         with LOCK.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             subprocess.run([BINARY, "render", package, "--frame", "1", "--output", package.with_suffix(".png"),
-                            "--width", "960", "--height", "540", "--spp", "18", "--bounces", "4",
+                            "--width", "1280", "--height", "720", "--spp", "32", "--bounces", "4",
                             "--engine", "pathtracer", "--overwrite"], check=True)
 
 
@@ -63,5 +65,5 @@ if __name__ == "__main__":
     parser.add_argument("scene", nargs="?", choices=NAMES)
     parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
-    for choice in [args.scene] if args.scene else NAMES:
+    for choice in [args.scene] if args.scene else STUDIES:
         build(choice, args.preview)
