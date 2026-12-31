@@ -100,3 +100,38 @@ macpoly distributed run "$JOB" "$(command -v python3)" "$PWD/Scripts/Distributed
 ```
 
 See the [hardware report](DISTRIBUTED_PROOF.md) for measured results and open qualification gates.
+
+### Compare local delivery with three workers
+
+Use the default two-shot synthetic fixture produced by [ProofScene.swift](../Scripts/Distributed/ProofScene.swift). The benchmark sends the synthetic scene to the paired machines. Run with two available Metal workers and one CUDA/OptiX worker. Supply their private pairing files on the coordinator. Choose a fresh output directory on a disk with a few GiB free. The example assumes the Debug CLI from the preceding build.
+
+```sh
+products="$PWD/.build/DistributedDD/Build/Products/Debug"
+work="$(mktemp -d "$PWD/.build/pool.XXXXXXXX")"
+swiftc -swift-version 6 -target arm64-apple-macos15.0 \
+  -module-cache-path "$work/cache" -I "$products" -I Sources/PolyGeometry/include \
+  -L "$products" -lPolyJobs -lPolyStorage -lPolyExchange -lPolyMetal \
+  -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
+  Scripts/Distributed/ProofScene.swift -o "$work/fixture"
+job="$("$work/fixture" "$work")"
+python3 -IB Scripts/Distributed/benchmark-pool.py --fixture "$(dirname "$job")" \
+  --cli "$products/macpoly" --pairs "$MINI" "$PRO" "$RTX" --output "$work/results"
+for trial in "$work/results"/trial-*; do
+  python3 -IB Scripts/Distributed/check-pool-delivery.py "$trial/local" "$trial/pool" \
+    --report "$trial/metrics.json" || exit 1
+done
+```
+
+The benchmark splits the moving shot at its camera change so each worker receives a separate shot. Each pair gets identical input copies and fresh output folders. Four pairs alternate running local or pool first. The pool timer includes the separate assignment review. The run also samples the coordinator journal every 50 ms for overlapping attempts on all three workers. This demonstrates concurrent assignments without measuring GPU kernel overlap.
+
+Use `--hd --frames 4 --runs 2` for 1080p or `--samples 64 --runs 2` for a higher sample budget. The default 16 samples avoid a difference in adaptive sampling above 16. See [hardware results](DISTRIBUTED_PROOF.md) before extrapolating to a different job.
+
+The independent checker requires FFmpeg and FFprobe. It verifies input bytes, job and film receipts, PNGs, movie timing and published hashes. It measures decoded RGB differences and rejects a frame-to-frame change in the difference above one 8-bit code value RMS, including across cuts. These display measurements complement the separate linear film comparisons.
+
+For the independent linear comparison, run the following after the delivery checker. The script re-exports each verified scene and uses local fixed-budget Metal replay. It checks the scene digest and compares the returned pre-display film with this separate control using the existing cross-device frame and region gates. The extra renders are outside the benchmark.
+
+```sh
+trial="$work/results/trial-1"
+python3 -B Scripts/Distributed/check-pool-films.py "$trial" \
+  --cli "$products/macpoly" --report "$trial/linear.json"
+```

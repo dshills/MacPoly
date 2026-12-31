@@ -155,3 +155,35 @@ Against the saved M1 Pro film, the streamed 64-sample RTX frame had 0.01175% fra
 Run the [hardware tests](../Workers/Portable/README.md) and [studio checks](DISTRIBUTED_RENDERING.md). Compare sealed proof directories with `python3 Scripts/Distributed/check-sequence.py "$M1" "$RTX" --report metrics.json`. Use `python3 Scripts/Distributed/compare.py reference.rgba candidate.rgba 3840 2160 --gate cross` for a matched UHD pair. For beauty, invoke `macpoly-portable distributed replay SCENE OUTPUT.rgba`. The two-argument form produces an albedo diagnostic. At 8,294,400 pixels or more, dispatch requires at least four samples for revision 2 and 64 for legacy workers.
 
 The pilot supports the documented surface-1 subset with a worker pinned per shot. Startup checks a small chart and does not certify an arbitrary GPU, scene or future driver. A real power loss, device removal, driver reset and full-device OOM remain untested. Separate Apple and Linux builds, timing conditions and coordinator revisions preclude a controlled acceleration claim.
+
+## Local and three-worker delivery
+
+**On this animated chart, the M4 Pro finished sooner locally in all ten pairs.** The equal shot assignment kept the slowest worker on the critical path. For short jobs like this one, use local Metal for the fastest finish. Offloading can still free the workstation's GPU. These measurements do not cover interactive performance or an RTX-only delivery.
+
+| Resolution | Samples | Frames | Pairs | Local | Pool incl. check | Pool run only | Pool / local |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 640 × 360 | 16 | 36 | 4 | 3.25 s | 27.29 s | 26.49 s | 8.39× |
+| 1920 × 1080 | 16 | 12 | 2 | 6.80 s | 54.57 s | 53.91 s | 8.03× |
+| 640 × 360 | 64 | 36 | 4 | 8.41 s | 55.64 s | 54.88 s | 6.62× |
+
+Times are median wall seconds for a fresh CLI delivery to T9. Each local run used `deliver`. Each remote run used `distributed check` followed by `distributed run` on the same coordinator. Pool totals include both calls. Timing covers process startup, scene preparation, network traffic where applicable, rendering, saving every PNG, encoding three ProRes 422 movies at 24 fps, receipts and final publication. It excludes building, provisioning, pairing, copying the fixture before each run and independent checks afterward. The 50 ms sampling interval can add up to about 0.05 s to the pool timer.
+
+The [benchmark and verification commands](DISTRIBUTED_RENDERING.md#compare-local-delivery-with-three-workers) alternate which mode goes first. A six-frame pilot exercised both modes before timing. All measured trials were retained. The first local 64-sample run took 17.64 s, the other three 7.42–8.78 s. Local Metal can stop quiet pixels after 16 samples. Distributed replay processes the entire budget in blocks of at most 16. The 64-sample row compares the same requested settings. The 16-sample rows hold sample work equal. The coordinator's CPU regression suite was active during timing. No regression GPU suite ran concurrently. These are Debug measurements on this LAN.
+
+The source was the existing synthetic ProofScene with semantic hash `2ed0614e47621b10845b87a896528b7740e23d22dccd1810596630783ee83d56`. Splitting the camera cut made three equal-length shots. The mini rendered Hold, the M1 Pro rendered Slide and the RTX 5070 Ti rendered Side. The M4 Pro coordinated the pool without contributing a local render worker. All Macs used the same Debug executable (SHA-256 `84a2c25522a711279e7c0a876edb3e54bbe81d9300d3d8983183d60ac74e4289`). RTX used optimized revision 2 (`a3bc4a30` above) on driver 580.126.09. The pinned TLS worker adapter matched `87ed7491e`.
+
+Every pooled run had at least 142 observations with three outstanding leases. Each lease matched its assigned worker, scene, transport receipt and film SHA-256. No frame was reused or retried. For the four frames per worker at 1080p, median total render and polling time per worker was 34.88 s on the mini, 22.18 s on the Pro and 1.80 s on RTX. Median film return times were 2.42 s, 3.11 s and 1.68 s respectively. These concurrent worker times cannot be added as wall time. The next useful experiment is assigning more work to the faster device while keeping shots intact.
+
+### Output checks
+
+Each mode published 312 PNGs and 30 movies across ten runs. The checker verified both source inventories, every published digest and receipt, all 312 returned films and all movie timings. Within each mode, per-frame PNG hashes repeated exactly across trials. Between modes the images differed slightly. RMS values below are on the decoded 0–255 scale. Motion measures the change in the local-versus-pool difference between adjacent frames, including cuts.
+
+| Case | PNG RMS | ProRes RMS | Worst PNG motion RMS | Worst ProRes motion RMS |
+| --- | ---: | ---: | ---: | ---: |
+| 360p, 16 samples | 0.030 | 0.279 | 0.059 | 0.648 |
+| 1080p, 16 samples | 0.035 | 0.276 | 0.057 | 0.650 |
+| 360p, 64 samples | 0.096 | 0.250 | 0.145 | 0.494 |
+
+All 302 transitions passed the 1-code RMS motion gate in each format. Individual differences reached 38 codes on the 16-sample Slide frame 27. Its worst linear region had 0.278% relative RGB RMS.
+
+A separate local fixed-budget Metal replay checked each of the 84 scene and frame combinations once. The checker matched all repeated film hashes and scene digests to these comparisons. All 10,440 regions passed with exact alpha. Worst frame and regional relative linear RGB RMS were 0.03473% and 0.37675% against 0.5% and 1% limits. These raw comparisons isolate cross-device rendering before display processing. The decoded comparisons above use the actual local delivery, including local adaptive sampling.
