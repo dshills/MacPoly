@@ -4614,6 +4614,18 @@ static inline mp_tool_reply mp_tool_collection_export_all(mp_scene *scene, mp_to
 }
 
 typedef struct {
+    const char *collection; /* Limit results to one collection. One of: featured, learn, studies. */
+    const char *query; /* Words in a title or description. */
+} mp_tool_scene_examples_settings;
+/* Browse installed gallery projects. Open a title with scene_open. */
+static inline mp_tool_reply mp_tool_scene_examples(mp_scene *scene, mp_tool_scene_examples_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "collection", settings.collection);
+    mp_set_text(&w, "query", settings.query);
+    return mp_tool(scene, "scene_examples", mp_end(&w));
+}
+
+typedef struct {
     mp_integer limit; /* Most objects to return (1-200, default 40). */
     const char *match; /* Only objects with this text in their name, or this id or kind (mesh, light, camera, empty). */
     mp_integer offset; /* Objects to skip, to read on (default 0). */

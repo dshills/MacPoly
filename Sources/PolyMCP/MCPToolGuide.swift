@@ -57,7 +57,7 @@ enum MCPToolGuide {
 
     private static let looks: Set<String> = [
         "session_status", "session_wait", "session_say", "tools_find", "build_commands", "script_wait", "script_guide",
-        "inspect_blend", "convert_blend", "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
+        "inspect_blend", "convert_blend", "scene_examples", "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
@@ -127,6 +127,7 @@ enum MCPToolGuide {
     private static let nicknames: [String: Set<String>] = [
         "composite_graph": ["look", "looks", "cinema", "cinematic", "noir", "dreamy", "crisp", "glow", "grade", "grading", "finish", "filter", "style", "mood", "vignette", "shot", "film"],
         "make_realistic": ["look", "looks", "surfaces", "surface", "details"],
+        "scene_examples": ["gallery", "browse", "featured", "learn", "studies", "examples"],
         "scene_open": ["example", "examples", "sample", "demo", "library", "project", "file", "load"],
         "weather": ["rain", "raining", "rainy", "snow", "snowing", "snowfall", "snowflakes", "storm", "stormy", "thunderstorm", "blizzard", "downpour", "drizzle", "shower", "wet", "street", "ground", "winter", "sunny", "fair"],
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
@@ -384,7 +385,7 @@ enum MCPToolGuide {
     /// The areas of the map, in the words of a person. A tool belongs to the first area that has its name, or its first words.
     private static let areas: [(title: String, tools: [String])] = [
         ("Work with the person", ["session_"]), ("Find and run tools", ["tools_", "build_", "script_", "automation_", "action_adjust"]),
-        ("Open, save and restore a project", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
+        ("Open, save and restore a project", ["scene_examples", "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
         ("Look at the scene, count and check", ["scene_inspect", "scene_summary_stats", "scene_health_audit", "scene_validate", "scene_audit", "scene_analyze", "scene_blender", "scene_v7", "scene_v8", "scene_print", "scene_purge"]),
         ("Lighting, lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "weather", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
         ("Camera and views", ["match_video", "object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
@@ -470,7 +471,7 @@ enum MCPToolGuide {
         let examples = named == nil ? ExampleDescriptions.names(for: title.joined(separator: " ")).prefix(3).map {
             ExampleDescriptions.entry(for: $0).title
         } : []
-        let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
+        let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("Use scene_open with a title as path. Check optional local projects with scene_examples.")]
         var found = search(query)
         if examples.count == 1, words.contains("open") || words.contains("load"), let opener = byName["scene_open"] {
             found.removeAll { $0.name == opener.name }

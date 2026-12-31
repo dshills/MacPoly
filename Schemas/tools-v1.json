@@ -14757,6 +14757,29 @@
     },
     {
       "changes" : false,
+      "name" : "scene_examples",
+      "settings" : {
+        "properties" : {
+          "collection" : {
+            "description" : "Limit results to one collection.",
+            "enum" : [
+              "featured",
+              "learn",
+              "studies"
+            ],
+            "type" : "string"
+          },
+          "query" : {
+            "description" : "Words in a title or description.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Browse installed gallery projects. Open a title with scene_open."
+    },
+    {
+      "changes" : false,
       "name" : "scene_inspect",
       "settings" : {
         "properties" : {

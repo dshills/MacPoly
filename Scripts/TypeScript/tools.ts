@@ -3775,6 +3775,13 @@ export interface CollectionExportAllTool {
   readonly outputDirectory?: string;
 }
 
+export interface SceneExamplesTool {
+  /** Limit results to one collection. */
+  readonly collection?: "featured" | "learn" | "studies";
+  /** Words in a title or description. */
+  readonly query?: string;
+}
+
 export interface SceneInspectTool {
   /** Most objects to return (1-200, default 40). */
   readonly limit?: number;
@@ -9658,6 +9665,11 @@ export class Tools {
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
+  }
+
+  /** Browse installed gallery projects. Open a title with scene_open. */
+  sceneExamples(settings: SceneExamplesTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_examples", settings);
   }
 
   /** See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full. */

@@ -278,23 +278,7 @@ public struct HelpTutorialView: View {
 
     private var gallery: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 215))], spacing: 15) {
-                ForEach(ExampleDescriptions.all.keys.sorted(), id: \.self) { key in
-                    let item = ExampleDescriptions.entry(for: key)
-                    Button {
-                        if let url = HelpManual.resolve("/Examples/\(key).macpoly", on: route) { _ = open(url) }
-                    } label: {
-                        VStack(alignment: .leading) {
-                            if let path = Bundle.main.url(forResource: key, withExtension: "webp", subdirectory: "Docs/studio/thumbs"),
-                               let image = NSImage(contentsOf: path) {
-                                Image(nsImage: image).resizable().scaledToFit()
-                            }
-                            Text(item.title).font(.headline)
-                            Text(item.detail).lineLimit(3).foregroundStyle(.secondary)
-                        }
-                    }.buttonStyle(.plain).accessibilityHint("Open example")
-                }
-            }.padding()
+            ExampleGalleryView(search: "", open: openExample).padding()
         }
     }
 

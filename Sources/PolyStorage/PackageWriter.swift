@@ -401,8 +401,10 @@ public struct PackageWriter: Sendable {
     }
 
     private func inspect(_ destinationURL: URL, snapshot: DocumentSnapshot, options: PackageWriteOptions) throws -> DestinationState {
-        if destinationURL.isInsideAnApp {
-            throw StorageError.readOnlyDocument(reason: "This place is inside an application. Save the project in a folder of your own.")
+        if destinationURL.isProtectedExample {
+            throw StorageError.readOnlyDocument(reason: destinationURL.isInsideAnApp
+                ? "This place is inside an application. Save the project in a folder of your own."
+                : "This gallery example is read-only. Save a copy in a folder of your own.")
         }
         let limits = options.limits
         if fileSystem.itemExists(at: destinationURL) {

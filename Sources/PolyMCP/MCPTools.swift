@@ -140,7 +140,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_open",
-            description: "Open a .macpoly project or bundled example by name.",
+            description: "Open a .macpoly project or installed example by name.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "path": MCPSchemaBuilder.string("Project path or example name.")
@@ -156,7 +156,7 @@ internal struct MCPToolRegistry: Sendable {
                 "saveCopy": MCPSchemaBuilder.boolean("Save a separate copy with a document ID of its own.")
             ])
         ),
-        sceneInspectSchema,
+        examplesSchema, sceneInspectSchema,
         MCPToolSchema(
             name: "scene_validate",
             description: "Run full topology, modifier stack, material/image resource, and animation validation on the scene.",
@@ -4637,6 +4637,7 @@ internal struct MCPToolRegistry: Sendable {
             case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
             case "build_commands": return try Self.describeBuildCommands(arguments)
+            case "scene_examples": return try listExamples(arguments)
             case "scene_inspect": return await handleSceneInspect(arguments)
             case "scene_validate": return await handleSceneValidate()
             case "scene_diff": return await handleSceneDiff(arguments)
@@ -5305,7 +5306,7 @@ internal struct MCPToolRegistry: Sendable {
             "requiresRepair": .bool(loaded.requiresRepair),
             "semanticHash": .string(current.comparisonHash()),
             "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
-        ].merging(url.isInsideAnApp ? ["note": .string("This example is part of MacPoly. To keep changes, give scene_save a path of your own.")] : [:]) { a, _ in a }))
+        ].merging(url.isProtectedExample ? ["note": .string("This example is read-only. To keep changes, give scene_save a path of your own.")] : [:]) { a, _ in a }))
     }
 
     private func handleSceneSave(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

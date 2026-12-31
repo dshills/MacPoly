@@ -8,6 +8,14 @@ New here? **Help > MacPoly Help** starts with seven small steps for your first d
 
 ---
 
+## Explore the gallery
+
+Choose **Library → Examples** or the gallery in Help. **Featured** opens with finished scenes. **Learn** groups exercises for modeling, lighting and animation. Search in the Library looks across collections. Click a card and use **File → Save As…** for your version.
+
+The standard set contains eight featured projects and sixteen lessons. The [earlier examples](../Examples/README.md#earlier-projects) still open by path or by name through automation. Optional local projects appear only when present. **Studies** contains works in progress and stays hidden until a study is available.
+
+For the same catalog through MCP, call `scene_examples` with optional `collection` (`featured`, `learn` or `studies`) and `query`. Pass a returned title as `path` to `scene_open`. In Python request `tools.run` and use `scene.tools.scene_examples(collection="learn")`. Start a script on a copy with `macpoly script run edit.py --example Windmill --preview`. Use `--output` with a new location instead of `--preview` to keep edits.
+
 ## 1. Getting Started
 
 A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing. New projects start with a wider sun, which gives soft shadows in Realistic, and a gentle glow around bright things. Change them in **Effects** and in the **Softness** of a light. Projects you already have keep their look.

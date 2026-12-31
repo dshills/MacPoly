@@ -112,3 +112,43 @@ extension PlainWordsTests {
         }
     }
 }
+
+extension PlainWordsTests {
+    func testGalleryRetiresCardsWithoutInvalidatingOldNames() throws {
+        let examples = root.appending(path: "Examples")
+        let empty = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let entries = ExampleGallery.entries(folders: [examples, examples], local: empty)
+        XCTAssertEqual(entries.count, 24)
+        XCTAssertEqual(entries.filter { $0.shelf == .featured }.map(\.id),
+                       ["RainyLibrary", "HypercarStudioReveal", "Hummingbird", "PerfumeBottle",
+                        "LeafKnight", "TurtleReef", "SlowMorning", "CanyonBuggy"])
+        XCTAssertEqual(entries.filter { $0.shelf == .learn }.count, 16)
+        XCTAssertEqual(Set(ExampleDescriptions.all.keys).subtracting(entries.map(\.id)).count, 49)
+        XCTAssertEqual(ExampleDescriptions.names(for: "Chess by Candlelight"), ["GrandChessAtelier"])
+        XCTAssertFalse(entries.contains { $0.id == "GrandChessAtelier" })
+        XCTAssertTrue(entries.allSatisfy { $0.previewURL != nil })
+        XCTAssertEqual(entries.filter { $0.matches("windmill") }.map(\.id), ["Windmill"])
+    }
+
+    func testGalleryLocalProjectsAreOrderedAndOptional() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? fm.removeItem(at: folder) }
+        let keys = ExampleGallery.Shelf.allCases.flatMap(\.names)
+        XCTAssertEqual(Set(keys).count, 34)
+        XCTAssertEqual(Set(keys).subtracting(ExampleDescriptions.all.keys), Set(ExampleGallery.localDetails.keys))
+        for name in ExampleGallery.localDetails.keys {
+            XCTAssertEqual(ExampleDescriptions.names(for: name), [name])
+        }
+        for name in ["Last Train", "The Observatory", "Windmill", "Unrelated"] {
+            let project = folder.appending(path: name + ".macpoly")
+            try fm.createDirectory(at: project, withIntermediateDirectories: true)
+            try Data().write(to: project.appending(path: "manifest.json"))
+            if name != "The Observatory" { try Data().write(to: project.appending(path: "scene.json")) }
+        }
+        let visible = ExampleGallery.entries(folders: [], local: folder)
+        XCTAssertEqual(visible.map(\.id), ["Last Train"])
+        XCTAssertEqual(visible.first?.shelf, .featured)
+        XCTAssertTrue(try XCTUnwrap(visible.first).matches("UMBRELLA street"))
+    }
+}

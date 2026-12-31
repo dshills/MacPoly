@@ -15,11 +15,14 @@ summary{font-weight:600}details{padding:.65em 0;border-top:1px solid #435359}out
 <header><small>MacPoly &nbsp; / &nbsp; Studio guide</small><h1>Find your next scene.</h1>
 <p>In MacPoly, choose <b>Library → Examples</b> and search for the title. Use <b>File → Save As…</b> before editing. Play a motion preview here or choose the clip in <b>Animate</b>. Full images and project files open on GitHub.</p></header>
 <form role="search"><input type="search" aria-label="Search scenes" placeholder="Try lantern, glass or orbit">
+<select name="collection" aria-label="Collection"><option value="">All collections</option></select>
 <select name="level" aria-label="Difficulty"><option value="">All levels</option></select>
 <select name="subject" aria-label="Subject"><option value="">All subjects</option></select>
 <select name="skill" aria-label="Technique"><option value="">All techniques</option></select>
 <label><input type="checkbox"> Motion</label><button type="reset">Reset</button></form>
 <output aria-live="polite"></output><main><!-- scenes --></main>
+<footer id="earlier-projects"><h2>Earlier projects</h2>
+<p>Older scenes still open by file or by name. See the <a href="https://github.com/dshills/MacPoly/blob/main/Examples/README.md#earlier-projects">earlier project index</a> for the full list.</p></footer>
 <script>
 const form=document.querySelector('form'), scenes=Array.from(document.querySelectorAll('article'));
 const filters=Array.from(form.querySelectorAll('select'));

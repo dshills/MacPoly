@@ -128,7 +128,7 @@ public final class MacPolyDocument: NSDocument {
 
     /// An example that comes with the app is opened from inside it, and the panel would start there.
     private func startOutsideTheApp(_ panel: NSSavePanel) {
-        guard fileURL?.isInsideAnApp == true else { return }
+        guard fileURL?.isProtectedExample == true else { return }
         panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     }
 
@@ -172,7 +172,7 @@ public final class MacPolyDocument: NSDocument {
                 if let view {
                     self.editorState.editorCamera = view
                     self.editorState.reevaluateScene()
-                } else if !url.isInsideAnApp, let view = LastViews.camera(of: loadResult.snapshot.documentID) {
+                } else if !url.isProtectedExample, let view = LastViews.camera(of: loadResult.snapshot.documentID) {
                     // The examples in the app always open on their own shot.
                     self.editorState.resume(view)
                 } else { self.editorState.adoptOpeningView() }
@@ -446,7 +446,7 @@ public final class MacPolyDocument: NSDocument {
     public override func save(withDelegate delegate: Any?, didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
         afterMaterialEdits {
             // An example gets a place of its own the first time, also when Save comes from closing its window.
-            if self.fileURL?.isInsideAnApp == true {
+            if self.fileURL?.isProtectedExample == true {
                 self.runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
             } else {
                 super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)

@@ -4,7 +4,7 @@ import Foundation
 public enum ExampleDescriptions {
     public typealias Entry = (title: String, detail: String)
 
-    public static func entry(for name: String) -> Entry { all[name] ?? (name, "An example project") }
+    public static func entry(for name: String) -> Entry { all[name] ?? (name, ExampleGallery.localDetails[name] ?? "An example project") }
 
     private static let small: Set<String> = ["the", "a", "an", "of", "in", "on", "at", "with", "and", "my", "example", "project", "scene", "macpoly"]
     private static func parts(_ text: String) -> [String] {
@@ -25,6 +25,9 @@ public enum ExampleDescriptions {
         let wanted = parts(words)
         guard !wanted.isEmpty else { return [] }
         let joined = wanted.joined()
+        // Keep old partial-name matches stable when an optional pack is added.
+        let local = ExampleGallery.localDetails.keys.filter { parts($0) == wanted || parts($0).joined() == joined }
+        if !local.isEmpty { return local.sorted() }
         let same = known.filter { $0.title == wanted || $0.file == wanted || $0.file.joined() == joined }
         if !same.isEmpty { return same.map(\.name) }
         func fits(_ word: String, _ other: String) -> Bool { word == other || word + "s" == other || word == other + "s" }
@@ -106,4 +109,99 @@ public enum ExampleDescriptions {
         "VillageGameSet": ("Floating Village, Low Poly", "Timbered houses, a windmill, a well and a stone bridge on a small floating island, all made as separate game parts"),
         "Windmill": ("Turning Windmill", "A small windmill whose four red, white and blue blades turn. Good for a first look at animation")
     ]
+}
+
+/// Gallery membership is independent of legacy project lookup. The guide generator
+/// reads these ordered lists as well. Only explicitly named local projects are shown.
+public enum ExampleGallery {
+    public enum Shelf: String, CaseIterable, Sendable {
+        case featured, learn, studies
+
+        public var title: String { rawValue.capitalized }
+        public var names: [String] {
+            switch self {
+            case .featured: ExampleGallery.featured
+            case .learn: ExampleGallery.learn
+            case .studies: ExampleGallery.studies
+            }
+        }
+    }
+
+    public static let featured = [
+        "Last Train", "Tidal Mechanics", "The Red Thread", "RainyLibrary",
+        "HypercarStudioReveal", "The Last Crossing", "Hummingbird", "PerfumeBottle",
+        "LeafKnight", "TurtleReef", "SlowMorning", "CanyonBuggy"
+    ]
+    public static let learn = [
+        "Windmill", "StarterProp", "LowPolyIsland", "SculptedVaseStudio",
+        "ArticulatedRobot", "MarbleRun", "LanternExplorer", "EmberDragon",
+        "BlacksmithForge", "CinematicWatchMacro", "MidCenturyLounge", "KineticOrreryTrackedCameraStudio",
+        "NonDestructiveModifierAtelier", "PhysicsDominoDrop", "CrystalDungeonKit", "MoonlitDuel"
+    ]
+    public static let studies = [
+        "The Watchmaker", "After the Storm", "The Glasshouse",
+        "Velocity", "The Observatory", "Midnight Express"
+    ]
+    public static let localDetails = [
+        "Last Train": "A red umbrella under neon signs in a rain-soaked street at night",
+        "Tidal Mechanics": "Two clockwork koi circle a pearl in blue enamel and gold",
+        "The Red Thread": "Two dancers woven from red and ivory fibers",
+        "The Last Crossing": "A traveler carries a lantern across a misty gorge",
+        "The Watchmaker": "Watch repair under a warm bench light",
+        "After the Storm": "Sunlight breaks through over a Scandinavian fishing village",
+        "The Glasshouse": "A Victorian conservatory reclaimed by plants",
+        "Velocity": "A racing motorcycle with exposed mechanical details",
+        "The Observatory": "An astronomical instrument above the clouds",
+        "Midnight Express": "A railway carriage at night"
+    ]
+
+    public struct Entry: Identifiable, Sendable {
+        public let id: String
+        public let shelf: Shelf
+        public let title: String
+        public let detail: String
+        public let packageURL: URL
+        public let previewURL: URL?
+
+        public func matches(_ query: String) -> Bool {
+            "\(title) \(detail) \(id)".hasWords(of: query)
+        }
+    }
+
+    public static var localFolder: URL {
+        URL.applicationSupportDirectory.appending(path: "MacPoly/Gallery", directoryHint: .isDirectory)
+    }
+
+    /// Where the examples can be: in the application this code runs in or belongs to, or in the folder it was started from.
+    public static func folders(of program: URL? = Bundle.main.executableURL, startedIn folder: String = FileManager.default.currentDirectoryPath) -> [URL] {
+        var places: [URL] = []
+        var place = program?.resolvingSymlinksInPath()
+        while let now = place, now.pathComponents.count > 1 {
+            if now.pathExtension == "app" { places.append(now.appending(path: "Contents/Resources/Examples")) }
+            place = now.deletingLastPathComponent()
+        }
+        return places + [URL(fileURLWithPath: folder).appending(path: "Examples")]
+    }
+
+    /// A local pack never shadows a bundled example or exposes unrelated files.
+    public static func entries(folders: [URL] = folders(), local: URL = localFolder) -> [Entry] {
+        let fm = FileManager.default
+        return Shelf.allCases.flatMap { shelf in
+            shelf.names.compactMap { name -> Entry? in
+                let detail = localDetails[name]
+                let roots = detail == nil ? folders : [local]
+                for folder in roots {
+                    let package = folder.appending(path: name + ".macpoly", directoryHint: .isDirectory)
+                    guard fm.isReadableFile(atPath: package.appending(path: "manifest.json").path),
+                          fm.isReadableFile(atPath: package.appending(path: "scene.json").path) else { continue }
+                    let preview = ["jpg", "png"].map { folder.appending(path: name + "." + $0) }
+                        .first { fm.isReadableFile(atPath: $0.path) }
+                    let info = ExampleDescriptions.entry(for: name)
+                    return Entry(id: name, shelf: shelf, title: detail == nil ? info.title : name,
+                                 detail: detail ?? info.detail, packageURL: package, previewURL: preview)
+                }
+                return nil
+            }
+        }
+    }
 }

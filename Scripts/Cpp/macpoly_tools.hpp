@@ -345,6 +345,8 @@ public:
     mp_tool_reply mesh_points(mp_tool_mesh_points_settings settings) const { auto reply = mp_tool_mesh_points(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
+    /// Browse installed gallery projects. Open a title with scene_open.
+    mp_tool_reply scene_examples(mp_tool_scene_examples_settings settings = {}) const { auto reply = mp_tool_scene_examples(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.
     mp_tool_reply scene_inspect(mp_tool_scene_inspect_settings settings = {}) const { auto reply = mp_tool_scene_inspect(raw, settings); check(raw); return reply; }
     /// Run full topology, modifier stack, material/image resource, and animation validation on the scene.

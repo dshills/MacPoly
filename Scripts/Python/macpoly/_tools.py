@@ -2631,6 +2631,14 @@ class Tools:
         """
         return self._run('collection_export_all', {"recipe": recipe, "allowLoss": allow_loss, "outputDirectory": output_directory})
 
+    def scene_examples(self, *, collection: Literal["featured", "learn", "studies"] | None = None, query: str | None = None) -> Any:
+        """Browse installed gallery projects. Open a title with scene_open.
+
+        collection: Limit results to one collection.
+        query: Words in a title or description.
+        """
+        return self._run('scene_examples', {"collection": collection, "query": query})
+
     def scene_inspect(self, *, limit: int | None = None, match: str | None = None, offset: int | None = None) -> Any:
         """See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.
 

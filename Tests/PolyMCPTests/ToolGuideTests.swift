@@ -434,3 +434,20 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertEqual(page.reply["matching"]?.intValue, 11)
     }
 }
+
+extension ToolGuideTests {
+    func testGalleryMatchesLibraryAndRejectsInvalidFilter() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        let entries = ExampleGallery.entries()
+        let found = try await call(server, "scene_examples", [:])
+        XCTAssertFalse(found.isError)
+        XCTAssertEqual(found.reply["examples"]?.arrayValue?.compactMap { $0["id"]?.stringValue }, entries.map(\.id))
+        let search = try await call(server, "scene_examples", ["collection": .string("learn"), "query": .string("windmill")])
+        XCTAssertEqual(search.reply["examples"]?.arrayValue?.compactMap { $0["id"]?.stringValue },
+                       entries.filter { $0.shelf == .learn && $0.matches("windmill") }.map(\.id))
+        let invalid = try await call(server, "scene_examples", ["collection": .string("retired")])
+        XCTAssertTrue(invalid.isError)
+        XCTAssertTrue(MCPToolGuide.onlyLooks("scene_examples"))
+        XCTAssertTrue(MCPToolGuide.search("browse gallery examples").contains { $0.name == "scene_examples" })
+    }
+}

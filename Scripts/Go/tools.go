@@ -5488,6 +5488,19 @@ func (t Tools) CollectionExportAll(settings CollectionExportAllTool) (*ToolReply
 	return t.scene.Tool("collection_export_all", settings)
 }
 
+// SceneExamplesTool holds the settings of Tools.SceneExamples.
+type SceneExamplesTool struct {
+	// Limit results to one collection. One of: featured, learn, studies.
+	Collection *string `json:"collection,omitempty"`
+	// Words in a title or description.
+	Query *string `json:"query,omitempty"`
+}
+
+// SceneExamples: Browse installed gallery projects. Open a title with scene_open.
+func (t Tools) SceneExamples(settings SceneExamplesTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_examples", settings)
+}
+
 // SceneInspectTool holds the settings of Tools.SceneInspect.
 type SceneInspectTool struct {
 	// Most objects to return (1-200, default 40).

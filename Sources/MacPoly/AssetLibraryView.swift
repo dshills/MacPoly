@@ -37,7 +37,7 @@ struct AssetLibraryView: View {
         }
         var hint: String {
             switch self {
-            case .examples: "Finished projects. Click one to open it in a new window."
+            case .examples: "Open an example, then use File → Save As… to keep your edits."
             case .assets: "Your own things and MacPoly’s, ready for every project. Click or drag one."
             case .online: "Download an asset, then click or drag it into the scene."
             case .props: "Click a model to add it, or drag it to where it should stand."
@@ -377,67 +377,10 @@ struct AssetLibraryView: View {
 
     // MARK: - Examples
 
-    private struct ExampleGalleryEntry: Identifiable {
-        let id: String
-        let title: String
-        let detail: String
-        let packageURL: URL
-        let previewURL: URL?
-    }
-
-    /// The bundled scenes do not change while the app runs, so searching never rescans the folder.
-    private static let installedExamples = discoverExamples()
-
-    private static func discoverExamples() -> [ExampleGalleryEntry] {
-        let fm = FileManager.default
-        var candidateDirs: [URL] = []
-        if let resURL = Bundle.main.resourceURL {
-            candidateDirs.append(resURL.appendingPathComponent("Examples", isDirectory: true))
-        }
-        candidateDirs.append(URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("Examples", isDirectory: true))
-
-        var seen = Set<String>()
-        var results: [ExampleGalleryEntry] = []
-        for dir in candidateDirs where fm.fileExists(atPath: dir.path) {
-            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
-            for url in items where url.pathExtension == "macpoly" {
-                let stem = url.deletingPathExtension().lastPathComponent
-                guard seen.insert(stem).inserted else { continue }
-                // The app has small copies. The repository has the full pictures.
-                let preview = ["jpg", "png"].map { dir.appendingPathComponent("\(stem).\($0)") }.first { fm.fileExists(atPath: $0.path) }
-                let meta = ExampleDescriptions.entry(for: stem)
-                results.append(ExampleGalleryEntry(id: stem, title: meta.title, detail: meta.detail, packageURL: url, previewURL: preview))
-            }
-        }
-        let preferredOrder = [
-            "LeafKnight", "CrystalDungeonKit", "RuneArmory", "MossGolem", "CanyonBuggy", "TurtleReef", "SkyWhale", "EmberDragon", "MoonlitDuel", "Hummingbird", "LanternExplorer", "PirateCoveGameSet", "VillageGameSet", "GoldenHourStreet", "SnowFox", "RainyLibrary", "BlacksmithForge", "SlowMorning", "PerfumeBottle", "MarbleRun",
-            "BoraBoraCoralAtollBungalows", "NeuschwansteinWinterFairytale", "KyotoSakuraTeahouseKoiBridge", "PetraRoseCityTreasuryCanyon", "MachuPicchuAndeanCondorTemple", "VenetianCarnivalGondolaPiazza", "CyberRainStormSkyline", "DutchWindmillTulipCanals", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "MidCenturyLounge", "VenetianCanalBridge", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", 
-            "LowPolyIsland", "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
-            "PhysicsDominoDrop", "Windmill", "StarterProp"
-        ]
-        return results.sorted { a, b in
-            let ia = preferredOrder.firstIndex(of: a.id) ?? 999
-            let ib = preferredOrder.firstIndex(of: b.id) ?? 999
-            return ia != ib ? ia < ib : a.title < b.title
-        }
-    }
-
     private var examplesGalleryGrid: some View {
-        let entries = Self.installedExamples.filter { matches($0.title, $0.detail) }
-        return Group {
-            if entries.isEmpty {
-                Text(search.isEmpty ? "No example projects are installed." : "No example matches “\(search)”.")
-                    .font(.callout).foregroundStyle(.secondary).padding(.vertical, 24)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 16) {
-                    ForEach(entries) { entry in
-                        ExampleCard(title: entry.title, detail: entry.detail, picture: entry.previewURL) {
-                            NSDocumentController.shared.openDocument(withContentsOf: entry.packageURL, display: true) { _, _, _ in }
-                            close()
-                        }
-                    }
-                }
-            }
+        ExampleGalleryView(search: search) { url in
+            NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, _ in }
+            close()
         }
     }
 
@@ -582,6 +525,56 @@ struct AssetLibraryView: View {
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], skinBinding: binding))
         )
         _ = editorState.commit(.addObject(object: obj, mesh: cyl, meshName: "RiggedArmMesh"))
+    }
+}
+
+/// Shared between the Library and Help. Search includes every visible collection.
+struct ExampleGalleryView: View {
+    var search: String
+    let open: (URL) -> Void
+    @State private var shelf = ExampleGallery.Shelf.featured
+    @State private var entries: [ExampleGallery.Entry] = []
+
+    var body: some View {
+        let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shelves = ExampleGallery.Shelf.allCases.filter { section in entries.contains { $0.shelf == section } }
+        let visible = entries.filter { searching ? $0.matches(search) : $0.shelf == shelf }
+        VStack(alignment: .leading, spacing: 14) {
+            if searching {
+                Text("Results across collections").font(.headline)
+            } else if !shelves.isEmpty {
+                Picker("Collection", selection: $shelf) {
+                    ForEach(shelves, id: \.self) { section in
+                        Text(section.title).tag(section)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 340)
+                .accessibilityIdentifier("macpoly.examples.collection")
+                if shelf == .studies {
+                    Text("Works in progress. Choose File → Save As… to try your own edits.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if visible.isEmpty {
+                Text(searching ? "No example matches “\(search)”." : "No example projects are installed.")
+                    .font(.callout).foregroundStyle(.secondary).padding(.vertical, 24)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 16)], spacing: 20) {
+                    ForEach(visible) { entry in
+                        ExampleCard(title: entry.title, detail: entry.detail, picture: entry.previewURL) {
+                            open(entry.packageURL)
+                        }
+                        .accessibilityIdentifier("macpoly.example." + entry.id)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            entries = ExampleGallery.entries()
+            if !entries.contains(where: { $0.shelf == shelf }) {
+                shelf = entries.first?.shelf ?? .featured
+            }
+        }
     }
 }
 

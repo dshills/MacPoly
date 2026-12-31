@@ -6398,6 +6398,21 @@ impl Fields for CollectionExportAllTool<'_> {
     }
 }
 
+/// The settings of `Tools::scene_examples`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneExamplesTool<'a> {
+    /// Limit results to one collection. One of: featured, learn, studies.
+    pub collection: Option<&'a str>,
+    /// Words in a title or description.
+    pub query: Option<&'a str>,
+}
+impl Fields for SceneExamplesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collection", &self.collection);
+        out.optional("query", &self.query);
+    }
+}
+
 /// The settings of `Tools::scene_inspect`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneInspectTool<'a> {
@@ -16028,6 +16043,11 @@ impl Tools<'_> {
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
+    }
+
+    /// Browse installed gallery projects. Open a title with scene_open.
+    pub fn scene_examples(&self, settings: SceneExamplesTool) -> Result<ToolReply> {
+        self.0.tool("scene_examples", &settings)
     }
 
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.

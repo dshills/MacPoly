@@ -1,5 +1,6 @@
 """Build the GitHub gallery and filterable offline companion from the app's example catalog."""
 from html import escape as h
+import json
 import re
 from media import ROOT, STUDIO, clip_for
 
@@ -30,8 +31,25 @@ def projects():
         raise ValueError(f'Example catalog changed: {seen ^ set(names)}')
 
 
+def gallery_rows():
+    """Public pages only include projects available from this checkout."""
+    swift = (ROOT/'Sources/PolyCore/ExampleDescriptions.swift').read_text()
+    lookup = {row[0]:row for row in projects()}
+    seen = set()
+    for shelf in ('featured', 'learn'):
+        body = re.search(rf'public static let {shelf} = (\[.*?\])', swift, re.S)
+        for name in json.loads(body.group(1)):
+            if name in seen:
+                raise ValueError(f'Duplicate gallery project {name}')
+            seen.add(name)
+            if name in lookup:
+                yield shelf.title(), lookup[name]
+            elif f'"{name}": "' not in swift:
+                raise ValueError(f'Unknown gallery project {name}')
+
+
 def outputs():
-    items = list(projects())
+    items = list(gallery_rows())
     intro = ('Choose **Library → Examples**, search for the title and open the scene. '
              'Use **File → Save As…** to keep your version. From a checkout, open the whole '
              '\u0060.macpoly\u0060 package. In **Animate**, select the named clip and press **Space**.')
@@ -39,14 +57,15 @@ def outputs():
           f'[Studio guide](../docs/README.md) · [First scene](../docs/studio/start.md) · {len(items)} editable projects',
           intro, 'For search, filters and AI prompts, open [gallery.html](../docs/studio/gallery.html) in a browser from a local checkout.']
     cards = []
-    for i,(name,title,detail,level,subject,skill,task,ref,clip) in enumerate(items):
+    for i,(shelf,row) in enumerate(items):
+        name,title,detail,level,subject,skill,task,ref,clip = row
         motion = f'motion/{name}.mp4'
         movie = (STUDIO/motion).is_file()
         play = f" · {clip['name']}" if clip else ''
         if i % 2 == 0:
             md.append('<table><tr>' if i == 0 else '<tr>')
         md.append(f'<td width="50%" valign="top"><a href="{name}.macpoly"><img src="../docs/studio/thumbs/{name}.webp" alt="{h(detail)}"></a><br>'
-                  f'<strong>{h(title)}</strong> · {level}<br>{h(task)}<br>'
+                  f'<strong>{h(title)}</strong> · {shelf} · {level}<br>{h(task)}<br>'
                   f'<a href="{name}.png">Full image</a> · <a href="{name}.macpoly">Project</a> · <a href="../docs/{ref}">{skill}</a>'
                   + (f' · <a href="../docs/studio/{motion}">Watch {h(clip["name"])}</a>' if movie else h(play)) + '</td>')
         if i % 2 or i == len(items)-1:
@@ -54,12 +73,17 @@ def outputs():
         art = f'<img loading="lazy" src="thumbs/{name}.webp" alt="{h(detail)}">'
         if movie:
             art = f'<video preload="none" playsinline muted controls poster="thumbs/{name}.webp" src="{motion}" aria-label="{h(title)} motion preview"></video>'
-        cards.append(f'''<article data-level="{level}" data-subject="{subject}" data-skill="{skill}" id="{name}">
-{art}<div><small>{level} · {subject}</small><h2>{h(title)}</h2><p>{h(task)}</p>
+        cards.append(f'''<article data-collection="{shelf}" data-level="{level}" data-subject="{subject}" data-skill="{skill}" id="{name}">
+{art}<div><small>{shelf} · {level} · {subject}</small><h2>{h(title)}</h2><p>{h(task)}</p>
 <p class="links"><a href="{BASE}blob/main/Examples/{name}.png">Full image</a> · <a href="{BASE}tree/main/Examples/{name}.macpoly">Project</a> · <a href="{BASE}blob/main/docs/{ref}" data-guide="{ref}">{skill}</a></p>
 <details><summary>Try with AI</summary>Open “{h(title)}” from Examples. Show me the original view. {h(task)} Show me both pictures before saving.</details>
 {f'<small>Clip{h(play)}</small>' if play else ''}</div></article>''')
     md.append('</table>')
+    listed = {row[0] for _,row in items}
+    archive = sorted((row[1],row[0]) for row in projects() if row[0] not in listed)
+    md.append('\n## Earlier projects\n')
+    md.append(f'These {len(archive)} projects are outside the gallery. Existing links and names still work.\n')
+    md.extend(f'- [{title}]({key}.macpoly) · [Image]({key}.png)' for title,key in archive)
     # Avoid blank lines in raw table HTML on GitHub.
     table = md.index('<table><tr>')
     yield ROOT/'Examples/README.md', '\n\n'.join(md[:table])+'\n\n'+'\n'.join(md[table:])+'\n'

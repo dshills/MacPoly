@@ -18,7 +18,7 @@
   <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
   <a href="https://dshills.github.io/MacPoly/">Studio guide</a> &nbsp; · &nbsp;
   <a href="https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf">Printable book</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">73 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">24 gallery projects</a> &nbsp; · &nbsp;
   <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
   <a href="docs/MCP.md#2-connect-an-agent">Connect your AI</a>
 </p>
@@ -111,7 +111,7 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
   </tr>
 </table>
 
-Find all six in **Library → Examples**. Browse [all 73 projects](Examples/README.md) for the full-size pictures and editable `.macpoly` files.
+Find all six in **Library → Examples**. Browse the [24 gallery projects](Examples/README.md) or open [49 earlier projects](Examples/README.md#earlier-projects).
 
 ## Recut a short film in MacPoly
 

@@ -45,3 +45,12 @@ final class InsideAnAppTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: own, recoveryAvailable: false).snapshot.objects.count, scene.objects.count)
     }
 }
+
+extension InsideAnAppTests {
+    func testLocalGalleryMastersRequireSaveAs() {
+        let cover = "Last Train.macpoly"
+        XCTAssertTrue(ExampleGallery.localFolder.appending(path: cover).isProtectedExample)
+        XCTAssertFalse(folder.appending(path: cover).isProtectedExample)
+        XCTAssertFalse(ExampleGallery.localFolder.appending(path: "My version.macpoly").isProtectedExample)
+    }
+}

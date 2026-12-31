@@ -10,7 +10,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 from edition import BOOK, DOCS, VERSION, WEB
-from gallery import outputs, projects
+from gallery import gallery_rows, outputs, projects
 from media import ROOT, STUDIO
 
 
@@ -96,7 +96,9 @@ def check_gallery():
         require(found==expected, f'{folder}: catalog mismatch {sorted(found ^ expected)}')
     for path,expected in outputs():
         require(path.read_text()==expected, f'{path} is stale. Run python3 Scripts/Guides/gallery.py')
-    require(f'>{len(names)} editable examples<' in (ROOT/'README.md').read_text(), 'Update the README example count')
+    visible = list(gallery_rows())
+    require(len({row[0] for _,row in visible}) == 24, 'Check Featured and Learn membership')
+    require(f'>{len(visible)} gallery projects<' in (ROOT/'README.md').read_text(), 'Update the README example count')
     shots = list((STUDIO/'shots').glob('*.webp'))
     sources = '\n'.join(p.read_text() for p in STUDIO.rglob('*.md'))
     for shot in shots:

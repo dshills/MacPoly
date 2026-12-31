@@ -11,7 +11,7 @@ import PolyMetal
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
-    Usage: macpoly script run <script> [--project <package.macpoly> | --template <portrait>] (--output <new.macpoly> | --preview)
+    Usage: macpoly script run <script> [--project <package.macpoly> | --example <title> | --template <portrait>] (--output <new.macpoly> | --preview)
                    [--allow <permission,...>] [--files <folder>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
            macpoly script describe [--tools]
 
@@ -19,9 +19,10 @@ struct ScriptOptions: Sendable, Equatable {
     as a new project only if the script finishes without an error.
 
     Options:
+      --example <title>      Start from an installed gallery project.
       --project <package>    Project to work on. It is never changed.
       --template <portrait>  Start from kenji, evan, amara or priya in the local app.
-                             Legacy kits also support iona. With neither option
+                             Legacy kits also support iona. With no starting project
                              the script starts with an empty project.
       --output <package>     New project to write.
       --preview              Run the script without saving anything.
@@ -79,7 +80,7 @@ struct ScriptOptions: Sendable, Equatable {
             guard token.hasPrefix("--") else { files.append(token); continue }
             guard values[token] == nil else { throw usage("\(token) is given twice.") }
             if ["--json", "--preview"].contains(token) { values[token] = ""; continue }
-            guard ["--project", "--template", "--output", "--allow", "--files", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
+            guard ["--project", "--example", "--template", "--output", "--allow", "--files", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
             guard let value = rest.next(), !value.isEmpty, !value.hasPrefix("--") else { throw usage("\(token) needs a value.") }
             values[token] = value
         }
@@ -87,6 +88,16 @@ struct ScriptOptions: Sendable, Equatable {
         guard (values["--output"] != nil) != (values["--preview"] != nil) else { throw usage("Use either --output or --preview.") }
         script = URL(fileURLWithPath: files[0])
         project = values["--project"].map { URL(fileURLWithPath: $0) }
+        if let title = values["--example"] {
+            guard project == nil, values["--template"] == nil else {
+                throw usage("Choose one of --example, --project and --template.")
+            }
+            let matches = ExampleDescriptions.names(for: title)
+            guard matches.count == 1, let entry = ExampleGallery.entries().first(where: { $0.id == matches[0] }) else {
+                throw usage("Use the full title of an installed gallery project.")
+            }
+            project = entry.packageURL
+        }
         if let template = values["--template"] {
             guard project == nil, let starter = StudioStarter(rawValue: template.lowercased()) else {
                 throw usage("Use one local portrait template (kenji, evan, amara, priya) or --project, separately.")
