@@ -1,4 +1,23 @@
-# MacPoly 9.6.0 · Release evidence and known limitations
+# MacPoly 9.7.0 · Release evidence and known limitations
+
+## Release candidate 2 (build 971)
+
+**Full qualification is incomplete.** This candidate includes fixes to hat fitting, scene renaming, rig controls and Metal shadows behind cutouts. It also keeps the default MCP tool list compact while retaining full schemas and examples through search.
+
+The following checks ran on an M1 Mac mini during development. Each result applies to the revision shown. The combined candidate also includes newer distributed rendering work.
+
+| Revision | Check | Result |
+|---|---|---|
+| `f78bf8f52` | UI, including the seven previously failing interactions | 97 passed, 3 skipped for unavailable camera fixtures |
+| `4bfca2795` | Exchange, including the original constrained rig export digest | 900 passed, 6 skipped |
+| `aba5a93e9` | Paint in Release and with AddressSanitizer | 54 passed and 2 timing checks skipped in each configuration |
+| `44b4c9c93` | Metal strand hits, shadows, overlapping surfaces and cached tiles | 29 passed |
+| `2f3ca847b` | MCP discovery, input schemas and permission hints | 21 passed |
+| `02fd10959` | Sculpt strokes and masks in Release and with AddressSanitizer | 29 passed in each configuration |
+
+The earlier full sanitizer run reported invalid reads in paint and sculpt tests. The corrected test cases passed in the focused reruns above. The remaining qualification queue was canceled. A clean full sanitizer run, complete regression pass and distribution checks remain unverified for the combined candidate.
+
+## Historical 9.6.0 evidence
 
 **Release qualification remains open.** The [comparison with Blender 5.3.0](BLENDER_COMPARISON.md) describes the audited source revision `ab760e8`. The associated [measurements](BLENDER_COMPARISON.json) were collected on an Apple M4 Pro with 64 GiB. Recheck a later build using its own executable digests and source revision.
 
