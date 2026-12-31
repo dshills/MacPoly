@@ -117,3 +117,20 @@ refusal to the coordinator. Restore capacity and explicitly resume the job.
 The startup comparison is a minimal per-launch check. Use the
 [qualification report](../../docs/DISTRIBUTED_PROOF.md) to distinguish the
 tested hardware and settings from experimental standalone replays.
+
+## Compare optimized and reference builds
+
+Run on an idle GPU with an exported scene and two trusted local binaries.
+Use the qualified revision 2 build as the reference. The optional original
+binary is a timing control that predates the parity fixes.
+
+```sh
+python3 Workers/Portable/benchmark.py "$scene" "$reference" "$candidate" \
+  --original "$original" --runs 6 > timings.json
+```
+
+The checker verifies scene, format, size, receipt and film digest after
+every run. It rejects any difference between the candidate and reference,
+including warm-up. Each timed run starts a new process with the driver
+already initialized. The optimized build retains tracer revision 2. Pair
+its new executable digest and review the assignment before dispatch.

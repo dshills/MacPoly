@@ -104,11 +104,27 @@ The SwiftUI panel, native service, MCP stdio and generated Python script publish
 
 At four samples, the 12-bit linear texture grid removed three dark-blue failures against the M1 Pro. Matching camera arithmetic and accounting for competing opaque primitives inside the Float32 rounding footprint cleared the remaining regions. The two Metal controls themselves exceeded the regional threshold in two regions at four samples. Single pixels still differ, especially near edges. The new GPU tests cover the full sRGB ramp, interpolation, a shared edge and unambiguous surfaces.
 
-### Cost and motion
+### Cost and motion before optimization
 
 On the RTX host, each executable ran once to warm up, then four measured times per input in alternating order with the CUDA driver initialized. Each build repeated its own film hash. Median standalone wall time including process startup and film write increased from 0.321 to 0.345 s at four samples and from 0.844 to 1.157 s at 64 samples. The extra primary-ray queries cost more at high sample counts. These measurements exclude network transfer, coordinator resolve and movie encoding.
 
 The repeated 640 × 360 sequence matched all 48 M1 scene digests. The checker verified 96 films and 100 published files. Frame 26 had the largest frame and regional RMS (0.02005% and 0.10343% across 2,880 regions). Alpha matched exactly. All 47 transitions passed with worst residual RMS 0.0002012 at 35 → 36. Both RTX ProRes movies decoded to 24 frames at 24 fps.
+
+### Optimized revision 2
+
+The RTX 5070 Ti on driver 580.126.09 ran the original renderer, the qualified revision 2 renderer and the optimized revision 2 build from `e678e6421` (Linux executable SHA-256 `a3bc4a308f3f89acab16ae036613e0a52888c14c576f928af004b17f6bd83fb2`). The [benchmark](../Workers/Portable/benchmark.py) held the CUDA driver open, warmed each program once, then used each of the six possible program orders once. Times are median wall seconds for a new process, including startup, tracing, validation, film write and receipt generation. They exclude the network and coordinator.
+
+| UHD case | Original | Revision 2 | Optimized | Time saved vs revision 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 64 samples, 52 triangles | 0.839 | 1.126 | 0.703 | 37.5% |
+| 4 samples, 52 triangles | 0.324 | 0.343 | 0.279 | 18.7% |
+| 64 samples, 268 triangles, all probes | 0.843 | 1.131 | 0.847 | 25.2% |
+
+At 64 samples the optimized build took 16.2% less time than the original on the standard still. The visibility test covered 29,588 of 32,400 tiles. The last case added 18 off-camera cube instances to exceed the mask work limit. Its median was within 0.5% of the original. That case tests the fallback and does not predict performance on complex production scenes.
+
+All timed films matched the qualified revision 2 hashes for their respective scenes, including the fallback. The original renderer served only as a timing control. The optimized renderer also matched all 48 saved animation films and the chart's beauty, albedo, normal and ID films byte for byte. A separate diagnostic build retraced the skipped corners on both stills and all 48 frames, checking for a miss or a different nearest primitive. None disagreed.
+
+Both optimized UHD films returned over pinned mutual TLS with the same hashes as the corresponding revision 2 films above. Single-run render and polling times were 0.896 s at 64 samples and 0.417 s at four. The raw film returns took 6.168 s and 3.941 s respectively. Transfer remains the dominant cost on this LAN.
 
 ### Reproduction and limits
 

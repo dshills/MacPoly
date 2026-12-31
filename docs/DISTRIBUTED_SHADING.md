@@ -35,8 +35,23 @@ normalized device coordinate axis (under 0.0005 pixel per axis at UHD).
 Give the original path half the weight. Each corner contributes one eighth,
 reusing the original for a miss or the same primitive. Shade a competing
 primitive using the same path random draws. Center coverage determines alpha
-and primary misses remain unchanged. This costs four extra visibility queries
-per primary hit, plus additional shading at ambiguous boundaries.
+and primary misses remain unchanged. Ambiguous boundaries can require four
+additional visibility queries and shading for competing primitives.
+
+The optimized worker always traces the center. For beauty renders at four
+samples or more, [Visibility.hpp](../Workers/Portable/Visibility.hpp) can
+skip the corner queries when one triangle covers an expanded 16 × 16 tile
+and remains closer than every potential occluder. It bounds the projected
+edge functions and pairwise inverse-depth differences over the whole tile.
+Checking just its corners could miss a narrow blocker. The expansion includes
+one pixel on each side and an allowance for Float32 rounding.
+
+The worker retains all four probes for uncertain tiles, clipping or
+conditioning risks, unavailable mask storage, more than 256 instanced
+triangles or over four million tile-triangle pairs. OptiX hit objects
+provide the closest primitive for probes. Only shadow rays stop at the
+first blocker. Batching parameter uploads preserves individual launches,
+absolute sample indices and the existing Float32 reduction order.
 
 The revision travels alongside `surface-1` in the worker advertisement and
 transfer receipt. The coordinator includes it in the delivery profile so
