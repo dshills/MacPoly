@@ -430,6 +430,21 @@ final class ScriptToolsTests: XCTestCase {
         }
     }
 
+    func testGallerySearchRequiresAnUnconfinedScript() throws {
+        let filter = #"{"collection":"learn","query":"windmill"}"#
+        let confined = MCPScriptTools(folder: nil, isConfined: true)
+        XCTAssertThrowsError(try confined.prepare("scene_examples", settings: Data(filter.utf8))) {
+            XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted)
+        }
+
+        var regular = try session(.makeEmpty())
+        let reply = try tool(&regular, "scene_examples", filter)
+        let result = try XCTUnwrap(reply["result"] as? [String: Any])
+        let entries = try XCTUnwrap(result["examples"] as? [[String: Any]])
+        let matches = ExampleGallery.entries().filter { $0.shelf == .learn && $0.matches("windmill") }
+        XCTAssertEqual(entries.compactMap { $0["id"] as? String }, matches.map(\.id))
+    }
+
     func testAConfinedScriptGetsNoFileTools() throws {
         let names = Set(MCPScriptTools.schemas.map(\.name))
         XCTAssertEqual(names.subtracting(ConfinedTools.allowed).subtracting(ConfinedTools.refused), [], "Decide whether a confined script can use these.")

@@ -71,10 +71,12 @@ enum ConfinedTools {
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none,
-    /// and `clipboard_use` can bring in what was copied there.
+    /// `scene_examples` checks which local projects are installed, and
+    /// `clipboard_use` can bring in what was copied there.
     static let refused = Set("""
         character_studio_export character_studio_open character_studio_save
         cad_link_load cad_link_refresh cad_link_return
+        scene_examples
         asset_library clipboard_use collection_export_all compositor_apply_graph deliver_asset_package deliver_shots export_glb export_obj export_stl export_usdz game_asset_export import_fbx import_scene import_stl import_usdz inspect_blend convert_blend match_video
         render_workers render_dispatch render_jobs
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz

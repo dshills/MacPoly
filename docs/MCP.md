@@ -1,7 +1,12 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (464 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (465 Native MCP Tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
+
+Browse **Library → Examples** with `scene_examples` in MCP or
+`scene.tools.scene_examples(collection="learn")` in a regular Python script
+with `tools.run`. Confined scripts cannot list the gallery because it checks
+for projects on disk. See [Explore the gallery](HELP.md#explore-the-gallery).
 
 The [Render Network guide](DISTRIBUTED_RENDERING.md) covers `render_workers`, `render_dispatch` and `render_jobs`, including owner approval and queue recovery.
 
