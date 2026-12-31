@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One opt-in transfer to a pre-paired worker. The Swift coordinator owns the lease."""
 import argparse
+from contextlib import closing, contextmanager
 import hashlib
 import http.client
 import json
@@ -12,8 +13,10 @@ import ssl
 import subprocess
 import sys
 import time
+import traceback
 
 CHUNK = 4 << 20
+STREAM_BLOCK = 512 << 10
 BACKENDS = ("metal", "cudaOptix")
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
@@ -44,22 +47,92 @@ class Connection:
         self.tls.load_cert_chain(config["cert"], config["key"])
         self.peer = ssl.PEM_cert_to_DER_cert(peer.decode("ascii"))
 
-    def request(self, method, path, data=None, binary=False):
+    @contextmanager
+    def response(self, method, path, data=None):
         conn = http.client.HTTPSConnection(self.config["host"], self.config["port"], context=self.tls, timeout=15)
         try:
-            conn.connect()
+            try:
+                conn.connect()
+            except KeyboardInterrupt as error:
+                # A SIGTERM during socket.create_connection can leave the new
+                # socket owned solely by its traceback. Drop it before the
+                # single-client worker can receive our cancel and release.
+                traceback.clear_frames(error.__traceback__)
+                raise
             require(conn.sock.getpeercert(binary_form=True) == self.peer, "Worker certificate changed")
             conn.request(method, "/v1/" + path, body=data, headers={"X-MacPoly-Epoch": self.epoch})
-            reply = conn.getresponse()
+            with conn.getresponse() as reply:
+                require(reply.status == 200, f"Worker refused operation ({reply.status})")
+                yield reply
+        finally:
+            conn.close()
+
+    def request(self, method, path, data=None, binary=False):
+        with self.response(method, path, data) as reply:
             maximum = CHUNK if binary else 1 << 20
             body = reply.read(maximum + 1)
-            require(reply.status == 200, f"Worker refused operation ({reply.status})")
             require(0 < len(body) <= maximum, "Invalid reply length")
             if self.heartbeat:
                 Path(self.heartbeat).touch(mode=0o600)
             return body if binary else json.loads(body)
-        finally:
-            conn.close()
+
+    def film_blocks(self, path, size, encoding):
+        if encoding == "chunks":
+            for offset in range(0, size, CHUNK):
+                chunk = self.request("GET", path + f"film/{offset}", binary=True)
+                require(len(chunk) == min(CHUNK, size - offset), "Incomplete result")
+                yield chunk
+            return
+
+        opaque = encoding == "rgb32f-opaque"
+        wire = size // 16 * 12 if opaque else size
+        with self.response("GET", path + "film") as reply:
+            require(reply.headers.get_all("Content-Length") == [str(wire)] and
+                    reply.headers.get_all("Content-Type") == ["application/octet-stream"] and
+                    "Transfer-Encoding" not in reply.headers and "Content-Encoding" not in reply.headers,
+                    "Invalid film response")
+            next_beat = 0
+            for offset in range(0, size, STREAM_BLOCK):
+                count = min(STREAM_BLOCK, size - offset)
+                needed = count // 16 * 12 if opaque else count
+                chunk = bytearray()
+                while len(chunk) < needed:
+                    part = reply.read1(needed - len(chunk))
+                    require(part, "Incomplete result")
+                    chunk.extend(part)
+                    if self.heartbeat and time.monotonic() >= next_beat:
+                        Path(self.heartbeat).touch(mode=0o600)
+                        next_beat = time.monotonic() + 0.5
+                if opaque:
+                    # Copy bytes, including signed zero, without float conversion.
+                    pixels = bytearray(b"\x00" * 14 + b"\x80\x3f") * (count // 16)
+                    for i in range(12):
+                        pixels[i::16] = chunk[i::12]
+                    yield pixels
+                else:
+                    yield chunk
+
+    def download(self, path, status, size, output):
+        require(type(size) is int and 0 < size <= 4096**2 * 16 and size % 16 == 0
+                and status["filmBytes"] == size, "Incorrect film size")
+        encoding = "chunks"
+        if "filmStream" in status:
+            encoding = status["filmStream"]
+            require(encoding in ("rgba32f", "rgb32f-opaque"), "Unsupported film stream")
+        sha = hashlib.sha256()
+        with output.open("xb") as stream:
+            try:
+                with closing(self.film_blocks(path, size, encoding)) as blocks:
+                    for chunk in blocks:
+                        sha.update(chunk)
+                        stream.write(chunk)
+                require(stream.tell() == size and status["filmSHA256"] == sha.hexdigest(), "Incorrect film digest")
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                output.unlink(missing_ok=True)
+                raise
+        return dict(transport=encoding, wireBytes=size // 16 * 12 if encoding == "rgb32f-opaque" else size)
 
     def info(self):
         info = self.request("GET", "info")
@@ -131,27 +204,12 @@ class Connection:
                 require(status["state"] == "running", "Worker failed to render")
                 time.sleep(min(2, 0.1 + (time.monotonic() - tracing) / 20))
             returning = time.monotonic()
-            require(status["filmBytes"] == size, "Incorrect film size")
-            sha = hashlib.sha256()
-            output = Path(args.output)
-            with output.open("xb") as stream:
-                try:
-                    for offset in range(0, size, CHUNK):
-                        chunk = self.request("GET", path + f"film/{offset}", binary=True)
-                        require(len(chunk) == min(CHUNK, size - offset), "Incomplete result")
-                        sha.update(chunk)
-                        stream.write(chunk)
-                    require(status["filmSHA256"] == sha.hexdigest(), "Incorrect film digest")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                except BaseException:
-                    output.unlink(missing_ok=True)
-                    raise
+            transport = self.download(path, status, size, Path(args.output))
             done = True
-            receipt = dict(sha256=sha.hexdigest(), scene=args.digest, workerID=info["workerID"],
+            receipt = dict(sha256=status["filmSHA256"], scene=args.digest, workerID=info["workerID"],
                            backend=info["backend"], epoch=args.epoch, attempt=args.attempt, uploaded=uploaded, returned=size,
                            prepareSeconds=tracing-start, renderSeconds=returning-tracing,
-                           returnSeconds=time.monotonic()-returning)
+                           returnSeconds=time.monotonic()-returning, **transport)
             if "tracerRevision" in info:
                 receipt["tracerRevision"] = info["tracerRevision"]
             return receipt

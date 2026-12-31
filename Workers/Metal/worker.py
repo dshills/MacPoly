@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in, single-device Metal or CUDA/OptiX worker. No listener is installed by MacPoly."""
 import argparse
+import array
 import fcntl
 import hashlib
 import http.server
@@ -20,6 +21,7 @@ import threading
 import time
 
 CHUNK = 4 << 20
+STREAM_BLOCK = 512 << 10
 MANIFEST = 8 << 20
 LEASE = 30
 CACHE_TTL = 120
@@ -44,6 +46,50 @@ def digest(path):
         for chunk in iter(lambda: stream.read(CHUNK), b""):
             checksum.update(chunk)
     return checksum.hexdigest()
+
+
+def inspect_film(path):
+    """Hash the original bytes and check for exactly +1.0 in every alpha lane."""
+    checksum = hashlib.sha256()
+    opaque = True
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(STREAM_BLOCK), b""):
+            checksum.update(chunk)
+            if opaque:
+                opaque = len(chunk) % 16 == 0 and all(
+                    chunk[12+i::16] == bytes([value]) * (len(chunk) // 16)
+                    for i, value in enumerate(b"\x00\x00\x80\x3f"))
+    return checksum.hexdigest(), "rgb32f-opaque" if opaque else "rgba32f"
+
+
+class FilmStream:
+    """Stream a ready lease without holding its lock during socket writes."""
+    def __init__(self, device, key):
+        self.device = device
+        self.key = key
+        self.size = device.inventory["filmBytes"]
+        self.opaque = device.encoding == "rgb32f-opaque"
+        self.length = self.size // 16 * 12 if self.opaque else self.size
+
+    def write(self, output):
+        device = self.device
+        with device.film.open("rb") as source:
+            for offset in range(0, self.size, STREAM_BLOCK):
+                with device.lock:
+                    device.update()
+                    if device.active != self.key or device.state != "ready":
+                        return
+                    device.deadline = time.monotonic() + LEASE
+                count = min(STREAM_BLOCK, self.size - offset)
+                data = source.read(count)
+                if len(data) != count:
+                    return  # Client rejects a truncated response.
+                if self.opaque:
+                    # Move words without converting or rounding float payloads.
+                    words = array.array("I", data)
+                    del words[3::4]
+                    data = words.tobytes()
+                output.write(data)
 
 
 def executable_id(cli):
@@ -145,7 +191,7 @@ class Device:
             self.state = "failed"
             if (code == 0 and self.film.is_file() and not self.film.is_symlink()
                     and self.film.stat().st_size == self.inventory["filmBytes"]):
-                self.film_hash = digest(self.film)
+                self.film_hash, self.encoding = inspect_film(self.film)
                 self.state = "ready"
 
     def inspect(self, data):
@@ -279,11 +325,15 @@ class Device:
                             progress=1 if self.state == "ready" else 0)
             if self.state == "ready":
                 response["filmSHA256"] = self.film_hash
+                response["filmStream"] = self.encoding
             if self.state == "failed":
                 if self.out_of_memory:
                     response.update(code="NO_CAPACITY", exitCode=75, error="CUDA device memory exhausted")
                 else:
                     response["error"] = "Replay failed"
+        elif method == "GET" and action == "film":
+            require(self.state == "ready", "Film unavailable", 409)
+            response = FilmStream(self, key)
         elif method == "GET" and film:
             offset = int(film[1])
             require(self.state == "ready" and offset < self.inventory["filmBytes"], "Film unavailable", 409)
@@ -326,14 +376,17 @@ class Request(http.server.BaseHTTPRequestHandler):
             code, reply = error.code, dict(error=str(error))
         except OSError:
             code, reply = 500, dict(error="Worker I/O failure")
-        is_binary = isinstance(reply, bytes)
+        is_binary = isinstance(reply, (bytes, FilmStream))
         payload = reply if is_binary else json.dumps(reply).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/octet-stream" if is_binary else "application/json")
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Length", str(payload.length if isinstance(payload, FilmStream) else len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(payload)
+        if isinstance(payload, FilmStream):
+            payload.write(self.wfile)
+        else:
+            self.wfile.write(payload)
 
     do_POST = do_PUT = do_GET
 

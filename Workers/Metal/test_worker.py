@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,14 +32,16 @@ if sys.argv[1:] == ["--self-test"]:
     sys.exit(0)
 assert sys.argv[1] == "distributed"
 path = Path(sys.argv[3])
+scene = (path if sys.argv[2] == "inspect" else path / "scene.json").read_bytes()
+fixture = Path(__file__).with_name(scene.decode() + ".rgba") if scene in (b"opaque", b"almost", b"signed") else None
 if sys.argv[2] == "inspect":
     assert len(sys.argv) == 4
-    print(json.dumps(dict(scene=hashlib.sha256(path.read_bytes()).hexdigest(),
-                          filmBytes={len(FILM)}, blobs={{{NAME!r}: {len(BLOB)}}})))
+    size = fixture.stat().st_size if fixture else {len(FILM)}
+    print(json.dumps(dict(scene=hashlib.sha256(scene).hexdigest(),
+                          filmBytes=size, blobs={{{NAME!r}: {len(BLOB)}}})))
 else:
     assert sys.argv[2] == "replay" and len(sys.argv) == 5
     assert (path / "blobs" / {NAME!r}).read_bytes() == {BLOB!r}
-    scene = (path / "scene.json").read_bytes()
     if scene in (b"cuda-oom", b"metal-oom"):
         if scene == b"cuda-oom":
             assert os.getenv("MACPOLY_WORKER_PID") == str(os.getppid())
@@ -49,7 +52,7 @@ else:
         sys.exit(1)
     if scene == b"slow":
         time.sleep(120)
-    Path(sys.argv[4]).write_bytes({FILM!r})
+    Path(sys.argv[4]).write_bytes(fixture.read_bytes() if fixture else {FILM!r})
 """
 
 
@@ -221,6 +224,7 @@ class Proof(unittest.TestCase):
     def transfer(self, backend):
         self.certificates()
         args = self.device.args
+        args.cache_mib = 8  # includes the 601 × 601 RGBA transfer fixtures
         args.bind, args.port, args.tls_extension = "127.0.0.1", 0, None
         args.cert, args.key, args.peer = (str(self.root / name) for name in ("worker.pem", "worker.key", "client.pem"))
         server = worker.Server(self.device)
@@ -282,7 +286,11 @@ class Proof(unittest.TestCase):
         if backend == "cudaOptix":
             invoke("info", *checked, refusal="Reviewed backend changed")
             checked += ["--expected-backend", backend]
-        for attempt, uploaded in [("cold", len(BLOB)), ("warm", 0)]:
+        for attempt, uploaded in [("cold", len(BLOB)), ("warm", 0), ("opaque", 0), ("signed", 0)]:
+            expected = FILM
+            if attempt in ("opaque", "signed"):
+                expected, _ = self.stream_fixture(attempt, 1.0 if attempt == "opaque" else -0.0)
+                (package / "scene.json").write_text(attempt)
             film = self.root / attempt
             receipt = invoke("transfer", *checked, "--attempt", attempt, "--cli", args.cli,
                              "--digest", worker.digest(package / "scene.json"), "--package", package,
@@ -293,8 +301,12 @@ class Proof(unittest.TestCase):
             else:
                 self.assertNotIn("tracerRevision", receipt)
             self.assertEqual(receipt["uploaded"], uploaded)
+            self.assertEqual(receipt["returned"], len(expected))
+            opaque = attempt == "opaque"
+            self.assertEqual(receipt["transport"], "rgb32f-opaque" if opaque else "rgba32f")
+            self.assertEqual(receipt["wireBytes"], len(expected) * 3 // 4 if opaque else len(expected))
             self.assertEqual(receipt["sha256"], worker.digest(film))
-            self.assertEqual(film.read_bytes(), FILM)
+            self.assertTrue(film.read_bytes() == expected, f"{attempt} did not reconstruct RGBA bytes")
             self.assertTrue(heartbeat.is_file())
             self.assertIsNone(self.device.active)
         # Only CUDA exit 75 should become a retryable capacity exclusion.
@@ -334,6 +346,59 @@ class Proof(unittest.TestCase):
                     transfer.kill()
         self.assertEqual(invoke("purge")["state"], "purged")
 
+    def stream_fixture(self, name, last_alpha):
+        # Both formats span multiple 4 MiB chunks with a partial tail. Use
+        # nonidentical RGB channels, HDR and signed zero to check raw bytes.
+        row = [struct.pack("<3f", i / 256, (600 - i) / 256, -0.0) for i in range(601)]
+        rgb = b"".join(row) * 601
+        rgba = b"".join(pixel + struct.pack("<f", 1.0) for pixel in row) * 601
+        if last_alpha != 1.0:
+            rgba = rgba[:-16] + struct.pack("<4f", 0, 0, 0, last_alpha)
+        (self.root / (name + ".rgba")).write_bytes(rgba)
+        return rgba, rgb
+
+    def check_film_streams(self, conn):
+        def request(method, suffix, body=b"", expected=200):
+            conn.request(method, BASE + name + "/" + suffix, body, {"X-MacPoly-Epoch": "one"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, expected, suffix)
+            return response
+
+        def check_body(suffix, expected):
+            response = request("GET", suffix)
+            self.assertEqual(response.getheader("Content-Type"), "application/octet-stream")
+            self.assertEqual(response.headers.get_all("Content-Length"), [str(len(expected))])
+            self.assertNotIn("Transfer-Encoding", response.headers)
+            self.assertNotIn("Content-Encoding", response.headers)
+            self.assertTrue(response.read() == expected, f"{name} {suffix} bytes differ")
+
+        # A single final alpha one Float32 step below 1 must disable packing.
+        for name, alpha in [("opaque", 1.0), ("almost", 1 - 2**-24), ("signed", -0.0)]:
+            with self.subTest(film=name):
+                rgba, rgb = self.stream_fixture(name, alpha)
+                offer = json.load(request("PUT", "scene", name.encode()))
+                self.assertEqual(offer["filmBytes"], len(rgba))
+                request("GET", "film", expected=409).read()
+                for blob in offer["missing"]:
+                    self.assertEqual(blob, NAME)
+                    request("PUT", f"blobs/{blob}/0", BLOB).read()
+                request("POST", "start").read()
+                deadline = time.monotonic() + 5
+                status = json.load(request("GET", "status"))
+                while status["state"] == "running" and time.monotonic() < deadline:
+                    time.sleep(.02)
+                    status = json.load(request("GET", "status"))
+                self.assertEqual(status["state"], "ready")
+                self.assertEqual(status["filmBytes"], len(rgba))
+                self.assertEqual(status["filmSHA256"], hashlib.sha256(rgba).hexdigest())
+                self.assertEqual(status["filmStream"], "rgb32f-opaque" if name == "opaque" else "rgba32f")
+                check_body("film", rgb if name == "opaque" else rgba)
+                chunk = 4 << 20
+                check_body("film/0", rgba[:chunk])
+                check_body(f"film/{chunk}", rgba[chunk:])
+                request("POST", "release").read()
+                request("GET", "film", expected=409).read()
+
     def check_tls(self, python, *options):
         self.certificates()
         command = [python, str(Path(worker.__file__).resolve()), *options, "--id", "test", "--build", "cpu",
@@ -369,7 +434,10 @@ class Proof(unittest.TestCase):
                 for suffix, body in [(f"blobs/{NAME}/0", BLOB), ("start", b""), ("release", b"")]:
                     method = "PUT" if body else "POST"
                     conn.request(method, BASE + "a/" + suffix, body, {"X-MacPoly-Epoch": "one"})
-                    self.assertEqual(conn.getresponse().status, 200)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    response.read()
+                self.check_film_streams(conn)
                 conn.close()
                 old = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 old.maximum_version = ssl.TLSVersion.TLSv1_2
