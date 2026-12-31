@@ -1,7 +1,7 @@
 """The Watchmaker, movement study. One scene unit is a pocket watch radius."""
-from math import cos, sin, tau, exp, sqrt
+from math import cos, sin, tau
 from random import Random
-from kit import Mesh, noise, sphere, torus, cylinder, lathe, tube, box
+from kit import Mesh, sphere, torus, cylinder, lathe, tube, box
 from scenes.parts_product import (
     wheel, meshing, arm, plate, circle, knurl, screw, light, camera, round_text
 )
@@ -98,9 +98,6 @@ def compose(s):
     s.mesh("Balance", balance, [gold, steel], (-.145, .284, .435))
 
     # A screw held just clear of its seat in a pair of long, tapered jaws.
-    skin = s.material("Fingertip", (.54, .216, .121), .53, subsurface=.27, subsurfaceColor=[.93, .24, .12])
-    nail = s.material("Nail bed", (.64, .297, .208), .33, subsurface=.17, subsurfaceColor=[.92, .52, .39])
-    crescent = s.material("Nail tip", (.76, .54, .38), .42)
     tarnish = s.material("Forceps patina", (.211,.245,.264), .36,.87)
     tool = s.material("Forged nickel",(.58,.64,.67),.224,.918,
                       surfacePattern="brushedMetal",patternScale=37)
@@ -111,15 +108,14 @@ def compose(s):
         # Fine serrations along the upper jaw and isolated nicks on the polished steel.
         for j in range(19):
             dist = .486 + j*.024
-            jaw.join(box(.058, .001, .0037), (sign*(.127+.038*(dist-.486)), .0375, -dist),slot=4)
+            jaw.join(box(.058, .001, .0037), (sign*(.127+.038*(dist-.486)), .0375, -dist),slot=1)
         for j in range(48):
             dist = grain.uniform(.116,.63)
             x = .044+.143*dist+grain.uniform(-.018,.018)
             jaw.join(box(grain.uniform(.007,.025), .0008, .001),
-                     (sign*x,.0376,-dist),(0,grain.uniform(-83,84),0),slot=4)
+                     (sign*x,.0376,-dist),(0,grain.uniform(-83,84),0),slot=1)
         jaw.bend(lambda x, y, z: (x, y-.5*z, z))
-        jaw.join(fingertip(sign))
-        s.mesh(f"Forceps {sign}", jaw, [tool, skin, nail, crescent, tarnish], (.355, .554, -.12), (0, -62, 0))
+        s.mesh(f"Forceps {sign}", jaw, [tool, tarnish], (.355, .554, -.12), (0, -62, 0))
     s.mesh("Suspended fastener", screw(.037, .026, dark=1), [blue, slate], (.355, .558, -.12))
     s.mesh("Thread", knurl(.016, .042, 18, .003, .002), steel, (.355, .516, -.12))
     for i, (x,z,r) in enumerate(((1.33, .285, 1), (1.185, .72, .71), (-1.165, .614, .85))):
@@ -148,38 +144,6 @@ def compose(s):
     light(s, "Reflector", (.12, 2.25, 2.1), (0, 0, 0), (2.8, .58), (1, .87, .72), 5.5)
     light(s, "Edge of the lamp", (1.05, 1.84, 1.36), (1, .936, -.39), (.118, .693), (1,.83,.72), 1.52)
     camera(s, "The last screw", (.53, 3.28, 3.4), (0, .245, .02), 49, .62, 4.28)
-
-
-def fingertip(sign):
-    """Distal pad and nail in a local frame along each jaw. Travel with its animation."""
-    m = Mesh()
-    def place(d, a, lifted=0):
-        cap = sqrt(max(0, 1 - min(1, max(0, 1-d/.229))**2))
-        skin = .0008*noise(d*105, 30*cos(a), 30*sin(a)) + .0007*sin(460*d + 12*cos(a))
-        crease = sum(exp(-((d-x-.025*cos(2*a))/.006)**2) for x in (.52,.543,.566,.61))
-        r = cap*(.217 + .019*sin(8*d) - .012*crease + skin) + lifted
-        u = .383 + .68*max(0, d-.255)**1.5 + r*cos(a)
-        if u < .214:
-            u = .181 + .033*exp((u-.214)/.033)
-        h = r*1.18*sin(a)
-        along = (.657 if sign == 1 else .578) + .89*d
-        return (sign*u, .015 + .5*along + .894*h, -along+.447*h)
-    rows = [[place(i*.005, j*tau/100) for j in range(100)] for i in range(250)]
-    m.grid(rows, True, slot=1, flip=sign == 1)
-    # Slightly flared edges and a pale sliver of free nail at the tip.
-    def shell(t,v):
-        d = .045 + .049*v**4 + t*(.387-.113*v**4)
-        a = .27 + .572*v*(.9+.1*sin(3.14*t))
-        return place(d, a, .003 + .009*(1-v*v)*sin(t*3.14) + .0007*sin(v*63))
-    m.grid([[shell(i/36,j/20) for j in range(-20,21)] for i in range(37)],
-           slot=2, flip=sign == 1)
-    # The first two rows of faces mark the pale free edge.
-    start = len(m.slots) - 36*40
-    m.slots[start:start+80] = [3]*80
-    edge = [shell(i/30,1) for i in range(31)] + [shell(1,j/16) for j in range(15,-17,-1)]
-    edge.extend(shell(i/30,-1) for i in range(29,-1,-1))
-    m.join(tube(edge,.006,8),slot=1)
-    return m
 
 
 def bench_detail(s,gold,steel,satin,slate):

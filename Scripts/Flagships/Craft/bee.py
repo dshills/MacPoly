@@ -1,4 +1,4 @@
-"""The Last Bee. A honeybee crouches in the dry space beneath a poppy."""
+"""The Last Bee. A rain impact at the edge of a poppy’s shelter."""
 from math import cos, sin, pi, tau, sqrt
 from random import Random
 from kit import Mesh, sphere, tube, add, sub, mul, unit, mix, frame, rotate, noise, lathe
@@ -73,7 +73,7 @@ def compose(s):
              rng.choice((0,1,2,3)) if y>.1 or n[0]<-.75 else 3)
         if rng.random() < .025: dust(local(add(p,mul(n,.025))),rng.uniform(.0045,.012))
     s.mesh("Face fringe",brow,coat,head,face_turn)
-    eye = s.material("Eye facets",(.004,.011,.014),.15,.32,clearcoat=.91,clearcoatRoughness=.086)
+    eye = s.material("Eye facets",(.004,.011,.014),.083,.45,clearcoat=.91,clearcoatRoughness=.086)
     facets = s.material("Eye facets blue",(.012,.023,.024),.19,.27,clearcoat=.61)
     for sign in (-1,1):
         loc = (-.041,.008,.209*sign)
@@ -143,6 +143,7 @@ def compose(s):
     legs(s,ink,bronze,comb,coat,dust,droplet,rng)
     wings(s,bronze,droplet)
     garden(s,Random(257),water,droplet,dust)
+    impact(s,water,droplet)
     s.mesh("Beaded water",beads,water)
     s.mesh("Grains",grains,[pollen,crystal])
     s.tool("environment_set", preset="studio",ambientIntensity=.032,exposureStops=-.71)
@@ -150,7 +151,12 @@ def compose(s):
     light(s,"Skylight",(1.59,.395,-.91),(.458,.15,0),(.75,.65),(.41,.78,1),47)
     light(s,"Open sky",(-1.55,1.32,2.45),(-.4,0,.1),(1.42,1.27),(.91,.947,1),14)
     light(s,"Sun glint",(-1.58,.27,1.71),(-.5,0,0),(.48,.28),(1,.86,.64),11)
-    camera(s,"Shelter",(-.725,.853,5.21),(-.046,-.037,0),62,.81,4.936)
+    light(s,"Water rim",(-.52,.36,-1.02),(-1.45,-.32,.01),(.092,.83),(.44,.88,1),76)
+    light(s,"Storm break",(.73,.55,-.25),(-.65,.095,.1),(.25,.36),(1,.39,.086),101)
+    light(s,"Low reflection",(-2.3,.14,.37),(-.64,.054,.084),(.34,.12),(.87,.95,1),8)
+    light(s,"Blade of sun",(-1.76,.35,1.5),(-.475,.03,.335),(.141,.265),(1,.88,.68),21)
+    light(s,"Silver lining",(-.87,.324,-.6),(-1.405,-.33,-.039),(.56,.055),(.62,.96,1),47)
+    camera(s,"Impact",(-3.51,.615,2.58),(-.885,-.121,.092),56,1.32,3.555)
 
 
 def leaf_y(x,z):
@@ -215,10 +221,10 @@ def wings(s,bronze,droplet):
         sheet,veins = Mesh(),Mesh()
         for front in (True,False):
             def pos(t,u):
-                r = (.158 if front else .085)*(.36+t)*sin(pi*t)**.44
+                r = (.178 if front else .085)*(.36+t)*sin(pi*t)**.44
                 v = r*u
                 return (-.126+(1.126 if front else .821)*t,
-                        .166+(.258 if front else .131)*t*(1 if side>0 else .91)+.055*sin(pi*t)+.815*v,
+                        .166+(.463 if front else .211)*t*(1 if side>0 else .91)+.055*sin(pi*t)+.815*v,
                         -.003+side*(.159+.105*t-.615*v-.016*u*u*sin(pi*t))-.104*t)
             sheet.grid([[pos(.002+.996*i/58,j/8) for i in range(59)] for j in range(-8,9)])
             for direction in (1,-1):
@@ -253,7 +259,7 @@ def garden(s,rng,water,droplet,dust):
                steps=[{"op":"material.texture","materialID":material,"channel":channel,
                        "imageID":material+" veins","settings":{"wrap":"clampToEdge"}}])
 
-    sky = s.material("Rainforest",(0,0,0),1,1,emissive=[.164,.392,.983],ior=1)
+    sky = s.material("Rainforest",(0,0,0),1,1,emissive=[.134,.321,1.24],ior=1)
     pattern(sky,"emissive",garden_picture,768,384)
     put(s,"Distant foliage",garden_dome(),sky,rot=(0,-5,0))
     # The canopy scatters some of the distant backlight into out-of-focus glints.
@@ -262,7 +268,7 @@ def garden(s,rng,water,droplet,dust):
     glimmers = Mesh()
     mist_rng = Random(74)
     for _ in range(38):
-        c = mist_rng.choice([(-1.41,-.72,-5.1),(-2.18,0,-5.87),(2.46,-.49,-4.82),(.84,0,-9.01)])
+        c = mist_rng.choice([(-1.41,-.72,-5.1),(1.04,-.2,-3.23),(2.46,-.49,-4.82),(3.42,.2,-2.28)])
         x,y,z = [mist_rng.gauss(v,sigma) for v,sigma in zip(c,(.54,.53,.70))]
         size = mist_rng.uniform(.022,.083)
         glimmers.join(sphere(1,20,8),(x,y,z),scale=(size,size,size*.23),slot=int(x<0))
@@ -283,7 +289,10 @@ def garden(s,rng,water,droplet,dust):
         t,u = rng.uniform(.14,.877),rng.uniform(-.95,.96)
         r = .003+.065*rng.random()**5
         x,y,z = place(t,u)
+        # Do not grow a water bead through a foot or the crown.
         if abs(x)<.85 and abs(z)<.53: r *= .32
+        if (-.42 < x < -.1 and .42 < z < .66) or (x+1.405)**2+(z+.039)**2 < .33**2:
+            r *= .16
         if r < .011:
             droplet((x,y+r*.31,z),r)
         else:
@@ -325,7 +334,7 @@ def garden(s,rng,water,droplet,dust):
         put(s,f"Canopy {k}",veil,poppy)
         for _ in range(52):
             droplet(petal(rng.uniform(.66,1),rng.uniform(-.73,.74)),rng.uniform(.004,.028))
-        for u,r in [[(.238,.118),(.591,.033)],[(-.08,.022),(.249,.014)],[(-.221,.065),(.178,.026)]][k]:
+        for u,r in [[(.238,.029),(.591,.033)],[(-.08,.022),(.249,.014)],[(-.221,.065),(.178,.026)]][k]:
             x,y,z = petal(1,u)
             # A liquid bridge, pinched under gravity, opens onto the underside of the petal.
             profile = [(0,-2.79),(.36,-2.727),(.697,-2.52),(.915,-2.18),(.962,-1.81),
@@ -339,7 +348,67 @@ def garden(s,rng,water,droplet,dust):
     mist = s.material("Mist",(.14,.208,.316),.53,emissive=[.08,.219,.34])
     ray = s.material("Glint",(.35,.37,.25),.38,emissive=[.46,.645,.614])
     for i in range(470):
-        x,y,z = rng.uniform(-3.3,3.3),rng.uniform(-1.9,1.95),rng.uniform(-6.3,-1.4)
+        x,y,z = rng.uniform(-2.6,6.5),rng.uniform(-1.9,1.95),rng.uniform(-5.4,-1.34)
         h = rng.uniform(.084,.637)
         stream.join(tube([(x,y,z),(x-.176*h,y+h,z)],rng.uniform(.0011,.004),4),slot=rng.choice([0,0,0,1]))
     s.mesh("Rain beyond the petal",stream,[mist,ray])
+
+
+def impact(s,water,droplet):
+    # A thin, continuous annular sheet rises out of a shallow pool. Each jet
+    # carries a bead on its rim and sheds smaller drops along the same tangent.
+    rng = Random(355)
+    x,z = -1.405,-.039
+    y = leaf_y(x,z)
+    jets = [(tau*(i+.19*rng.random())/15, rng.uniform(.04,.169),rng.uniform(.047,.113))
+            for i in range(15)]
+    def rim(a,t):
+        sharp = sum(h*max(0,1-abs((a-angle+pi)%tau-pi)/(3*width))**4 for angle,h,width in jets)
+        r = .206+.069*t*t+.03*t*sin(4*a)+.02*cos(3*a)+.64*sharp*t**4
+        xx,zz = x+r*cos(a)+.035*t, z+r*sin(a)
+        base = leaf_y(xx,zz)-.012
+        height = (.175+.042*sin(3*a+.5)+.026*cos(5*a))*t+sharp*t**4
+        return xx,base+height,zz
+    wall = Mesh()
+    lines = []
+    for k in range(16):
+        t = k/15
+        lines.append([rim(tau*i/288,t) for i in range(288)])
+    for k in range(15,-1,-1):
+        t = k/15
+        line = []
+        for i,(xx,yy,zz) in enumerate(lines[k]):
+            a = tau*i/288
+            w = .005+.018*(1-t)**2
+            line.append((xx-w*cos(a),yy,zz-w*sin(a)))
+        lines.append(line)
+    ids = wall.grid(lines,closed_u=True,flip=True)
+    for i in range(len(ids[0])):
+        j = (i+1)%len(ids[0])
+        wall.face((ids[0][i],ids[0][j],ids[-1][j],ids[-1][i]))
+    for a,h,_ in jets:
+        pt = rim(a,1)
+        droplet(pt,.011+rng.random()*.012)
+        for j in range(rng.randint(2,5)):
+            d = .084+j*.056+rng.uniform(-.04,.04)
+            droplet(add(pt,(d*cos(a),d*(.92+h*3.4)-.76*d*d,d*sin(a))),rng.uniform(.005,.022))
+    for j in range(72):
+        a,r = rng.uniform(0,tau),rng.uniform(.21,.54)
+        droplet((x+r*cos(a),y+r*rng.uniform(.65,1.46),z+r*sin(a)),rng.uniform(.002,.009))
+    # A rebound jet rises through the broken annulus.
+    stream = [(.0,0),(.119,.006),(.103,.025),(.081,.033),(.048,.072),(.032,.121),
+              (.022,.17),(.018,.208),(.026,.242),(.032,.261),(.029,.276),(.012,.29),(0,.292)]
+    spire = lathe(spline(stream,3),48).bend(lambda u,v,w:(u+.062*v,v,w+.086*v))
+    wall.join(spire,(x,y-.01,z))
+    droplet((x+.021,y+.357,z+.032),.041)
+    droplet((x+.034,y+.426,z+.038),.008)
+    s.mesh("Crown",wall,water)
+    pool = Mesh()
+    for j in range(3):
+        p = []
+        for i in range(128):
+            a = tau*i/128
+            xx,zz = x+(.324+j*.058)*cos(a),z+(.324+j*.058)*sin(a)
+            p.append((xx,leaf_y(xx,zz)-.003,zz))
+        pool.join(tube(p,.012-.002*j,8,closed=True))
+    s.mesh("Outrunning ripples",pool,water)

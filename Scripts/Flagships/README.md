@@ -16,10 +16,10 @@ output. Places keeps a numbered backup.
 
 | Study | What to inspect |
 | --- | --- |
-| The Watchmaker | Animated fingers, forceps, fastener and watch movement |
-| The Last Bee | Pollen, wing veins, hairs and rain on the leaf |
+| The Watchmaker | Animated forceps, fastener and watch movement |
+| The Last Bee | A raindrop splashes beside the bee in a close view of its face |
 | The Glasshouse | Maple canopy, monarchs, water and moss on the fountain |
-| The Cathedral Below | Submerged Gothic arches, stained glass and the diver’s light |
+| The Cathedral Below | Torchlit reliquary, a moray, submerged Gothic arches and stained glass |
 | The Observatory | A cloaked astronomer and a transit circle framing an eclipse |
 | The Dragon’s Library | A sleeping dragon, its folded wings and a reader by candlelight |
 
