@@ -28,6 +28,29 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertEqual(all["tools"]?.arrayValue?.count, MCPToolRegistry.allSchemas.count)
     }
 
+    func testShortListKeepsEveryInputAndSearchReturnsTheWorkedExample() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
+        let listed = try await ask(server, "tools/list")
+        let full = try await ask(MacPolyMCPServer(host: InMemoryMCPDocumentHost(), listsAllTools: true), "tools/list")
+        let tools = try XCTUnwrap(listed["tools"]?.arrayValue)
+        let catalog = try XCTUnwrap(full["tools"]?.arrayValue)
+        for tool in tools {
+            let name = try XCTUnwrap(tool["name"]?.stringValue)
+            let original = try XCTUnwrap(catalog.first { $0["name"] == .string(name) })
+            XCTAssertEqual(tool["inputSchema"], original["inputSchema"], name)
+            for key in ["readOnlyHint", "destructiveHint", "openWorldHint"] {
+                XCTAssertEqual(tool["annotations"]?[key], original["annotations"]?[key], "\(name) \(key)")
+            }
+        }
+        let brief = try XCTUnwrap(tools.first { $0["name"] == .string("build_steps") }?["description"]?.stringValue)
+        let found = try await call(server, "tools_find", ["query": .string("build_steps")])
+        XCTAssertFalse(found.isError)
+        let expanded = try XCTUnwrap(found.reply["tools"]?.arrayValue?.first?["description"]?.stringValue)
+        XCTAssertEqual(expanded, MCPToolGuide.byName["build_steps"]?.description)
+        XCTAssertTrue(expanded.contains("material.assign"))
+        XCTAssertLessThan(brief.count, expanded.count)
+    }
+
     func testPortraitStartersAreDiscoverableAndUnknownNamesPreserveTheScene() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)
