@@ -106,9 +106,12 @@ def check_gallery():
     files = [*shots, *(STUDIO/'thumbs').glob('*.webp'), *(STUDIO/'motion').glob('*.mp4'),
              *(examples/f'{name}.png' for name in names), DOCS/'milestones/Clockwork.mp4',
              DOCS/'assets/Theo-wink.png', DOCS/'assets/Theo-wink.mp4',
-             *(p for p in (DOCS/'assets').glob('*.webp') if p.name!='macpoly-showcase.webp')]
+             *(DOCS/'assets').glob('*.webp'), DOCS/'assets/night-shift/Poster.webp',
+             DOCS/'assets/night-shift/NightShift.mp4']
     with ThreadPoolExecutor(max_workers=4) as pool:
         durations = dict(zip(files,pool.map(media,files)))
+    require(abs(durations[DOCS/'assets/night-shift/NightShift.mp4']-32)<0.05,
+            'Check the Night Shift runtime in the README')
     for name,clip in clips.items():
         expected = min(4,(clip['endFrame']-clip['startFrame']+1)/clip['fps'])
         actual = durations[STUDIO/f'motion/{name}.mp4']

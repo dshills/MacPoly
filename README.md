@@ -1,17 +1,17 @@
 <h1 align="center">MacPoly · Make Beautiful Things Move</h1>
 
 <p align="center">
-  <a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">
+  <a href="https://dshills.github.io/MacPoly/motion/NightShift.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/reel/Poster.webp">
-      <img width="100%" src="docs/assets/reel/MacPoly.webp" alt="Watch the MacPoly reel. Clockwork koi circle a pearl, a traveler crosses a thread between cliffs, two dancers turn in a sweep of fibers and a red umbrella catches neon light in the rain.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/night-shift/Poster.webp">
+      <img width="100%" src="docs/assets/night-shift/Preview.webp" alt="Watch Night Shift. Pip, a little orange robot, sends a spark from an open palm toward a closed flower.">
     </picture>
   </a>
 </p>
 
 <p align="center">
   <strong><a href="https://macpoly.org/">macpoly.org</a></strong> &nbsp; · &nbsp;
-  <strong><a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">Watch the reel with sound</a></strong> &nbsp; · &nbsp; 28 seconds &nbsp; · &nbsp; <a href="#inside-the-reel">Inside the reel</a>
+  <strong><a href="https://dshills.github.io/MacPoly/motion/NightShift.mp4">Watch Night Shift with sound</a></strong> &nbsp; · &nbsp; 32 seconds &nbsp; · &nbsp; <a href="#night-shift">Open the project</a>
 </p>
 
 <p align="center">
@@ -28,23 +28,13 @@
 
 [Make your first picture in five minutes](docs/studio/start.md) · [Illustrated reference](docs/studio/reference/README.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](https://macpoly.org/gallery/)
 
-## Inside the reel
+## Night Shift
 
-At six seconds, the watch gives way to a second set of gears tucked into the blue koi’s scales.
+Pip has one bar left. On the way home across a moon of sleeping flowers, the little maintenance robot stops beside a single closed bud.
 
-The film pairs six animated examples with camera moves across four MacPoly stills. View the full renders on [macpoly.org](https://macpoly.org/) by selecting a thumbnail and clicking its title.
+[**Download the 3D project**](https://raw.githubusercontent.com/dshills/MacPoly/main/docs/assets/night-shift/NightShift-Scene.zip) · [Download the timeline, footage and sound](https://raw.githubusercontent.com/dshills/MacPoly/main/docs/assets/night-shift/NightShift-Edit.zip)
 
-[**Tidal Mechanics**](https://macpoly.org/hero/tidal-mechanics.webp) · [**The Last Crossing**](https://macpoly.org/hero/last-crossing.webp) · [**The Red Thread**](https://macpoly.org/hero/red-thread.webp) · [**Last Train**](https://macpoly.org/hero/last-train.webp)
-
-### Try the six animated examples
-
-[Hummingbird](Examples/Hummingbird.macpoly) · [Watch](Examples/CinematicWatchMacro.macpoly) · [Sea turtle](Examples/TurtleReef.macpoly) · [Lantern explorer](Examples/LanternExplorer.macpoly) · [Dragon](Examples/EmberDragon.macpoly) · [Sky whale](Examples/SkyWhale.macpoly)
-
-Open **Library → Examples → Hummingbird at a Flower**. In **Animate**, step through the first **15 frames** of *Hover*. That’s one wingbeat. Play the whole three-second loop and watch the bird’s bill stay close to the flower through six beats.
-
-Now try the shot from the flower’s point of view. Orbit into position, choose **Add → Camera** and use **Set Focus** on the bird’s eye. Choose **Render → Movie** and **Realistic** to see the garden fall out of focus.
-
-[Open the project](Examples/Hummingbird.macpoly) · [See how the wings move](Scripts/examples/scenes/Hummingbird.py) · [Pull focus during a shot](docs/HELP.md#frame-a-shot-with-a-camera)
+Open `NightShift.macpoly` and step through frames **264–306**. Watch the light leave Pip’s hand and catch the edges of the petals. To hear what carries the story, open `NightShift.mpsequence` in the [sequencer](docs/PARITY_SEQUENCER.md) and mute **Score**. The wheels, warning chirps and power cut have their own track.
 
 ## Six studies in light
 
@@ -157,22 +147,23 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
 
 Find all six in **Library → Examples**. Browse the [24 gallery projects](Examples/README.md) or open [49 earlier projects](Examples/README.md#earlier-projects).
 
-## Recut a short film in MacPoly
+## Inside the reel
 
-<p align="center">
-  <a href="docs/milestones/P16-Showcase.mp4">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/milestones/P16-Slate.png">
-      <img width="100%" src="docs/assets/macpoly-showcase.webp" alt="The MacPoly clapperboard opens a reel featuring a film projector, Hazel the hedgehog, mountain cable cars and a clockwork solar system.">
-    </picture>
-  </a>
-</p>
+[**Watch the 28-second MacPoly reel**](https://dshills.github.io/MacPoly/motion/MacPoly.mp4). At six seconds, the watch gives way to a second set of gears tucked into the blue koi’s scales.
 
-[Watch the original 24-second showcase with sound](docs/milestones/P16-Showcase.mp4). Its 16 shots come with the footage, score and editable timeline.
+The film pairs six animated examples with camera moves across four MacPoly stills. View the full renders on [macpoly.org](https://macpoly.org/) by selecting a thumbnail and clicking its title.
 
-At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
+[**Tidal Mechanics**](https://macpoly.org/hero/tidal-mechanics.webp) · [**The Last Crossing**](https://macpoly.org/hero/last-crossing.webp) · [**The Red Thread**](https://macpoly.org/hero/red-thread.webp) · [**Last Train**](https://macpoly.org/hero/last-train.webp)
 
-To [recut the film](docs/PARITY_SEQUENCER.md), go to **Render → Finish the Footage → Edit Video and Audio…** and choose **Open…**. Load [the original sequence](docs/milestones/P16-Showcase.mpsequence) from the [folder with its footage and score](docs/milestones/).
+### Try the six animated examples
+
+[Hummingbird](Examples/Hummingbird.macpoly) · [Watch](Examples/CinematicWatchMacro.macpoly) · [Sea turtle](Examples/TurtleReef.macpoly) · [Lantern explorer](Examples/LanternExplorer.macpoly) · [Dragon](Examples/EmberDragon.macpoly) · [Sky whale](Examples/SkyWhale.macpoly)
+
+Open **Library → Examples → Hummingbird at a Flower**. In **Animate**, step through the first **15 frames** of *Hover*. That’s one wingbeat. Play the whole three-second loop and watch the bird’s bill stay close to the flower through six beats.
+
+Now try the shot from the flower’s point of view. Orbit into position, choose **Add → Camera** and use **Set Focus** on the bird’s eye. Choose **Render → Movie** and **Realistic** to see the garden fall out of focus.
+
+[Open the project](Examples/Hummingbird.macpoly) · [See how the wings move](Scripts/examples/scenes/Hummingbird.py) · [Pull focus during a shot](docs/HELP.md#frame-a-shot-with-a-camera)
 
 ## Bring a MacCad assembly into the studio
 

@@ -44,9 +44,9 @@ def build(out):
             if asset.suffix in {'.webp','.mp4'}:
                 files[asset] = folder + '/' + asset.name
     for asset in (DOCS/'assets').glob('*.webp'):
-        if asset.name != 'macpoly-showcase.webp':
-            files[asset] = 'assets/' + asset.name
+        files[asset] = 'assets/' + asset.name
     files[DOCS/'milestones/Clockwork.mp4'] = 'motion/Clockwork.mp4'
+    files[DOCS/'assets/night-shift/NightShift.mp4'] = 'motion/NightShift.mp4'
     files[DOCS/'assets/reel/MacPoly.mp4'] = 'motion/MacPoly.mp4'
     files[DOCS/'assets/Theo-wink.png'] = 'assets/Theo-wink.png'
     files[DOCS/'assets/Theo-wink.mp4'] = 'motion/Theo-wink.mp4'
