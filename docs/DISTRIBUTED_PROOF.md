@@ -86,7 +86,12 @@ All rows use the same 3840 × 2160 still, four bounces, unprocessed linear Float
 | --- | ---: | ---: | ---: | ---: | ---: |
 | M1 Pro | 4 | 0.04776% | 0.87354% | 0 | 0.26076 |
 | M4 Pro | 4 | 0.04288% | 0.64667% | 0 | 0.23670 |
+| M1 Pro | 64 | 0.01175% | 0.21600% | 0 | 0.01946 |
 | M4 Pro | 64 | 0.01155% | 0.21617% | 0 | 0.04219 |
+
+The M1 Pro rendered the 64-sample reference in 63.828 s. The coordinator received the original 132,710,400-byte film over pinned mutual TLS and verified SHA-256 `aabddd3f5534604c36ab9d685b46aa30be81bc3179dd6814e9ad8d7a4c76466b`. The UHD scene digest matched the revision 2 LAN receipt.
+
+Against that M1 Pro reference, the original RTX build also passed at 64 samples with 0.02100% frame RMS and 0.24411% worst regional RMS. Revision 2 reduced frame RMS by 44.0%. The worst region began at (3072, 896) on both builds. The revision 2 peak was in red at (2924, 630). Comparing M4 Pro with M1 Pro at 64 samples gave 0.00677% frame RMS and 0.12270% worst regional RMS. All three comparisons passed every region with exact alpha.
 
 Both LAN films matched their respective direct RTX replays byte for byte. Each returned 132,710,400 bytes.
 
@@ -97,7 +102,7 @@ Both LAN films matched their respective direct RTX replays byte for byte. Each r
 
 The SwiftUI panel, native service, MCP stdio and generated Python script published identical PNGs for two shots of two frames each at four samples and UHD. The service, MCP and script rejected three samples before delivery. The run also checked permission and stale review refusals, pause, cancellation, resume, receipts, revocation and unchanged source packages. The panel used a fixed test file choice.
 
-The 12-bit linear texture grid removed three dark-blue failures against the M1 Pro. Matching camera arithmetic and accounting for competing opaque primitives inside the Float32 rounding footprint cleared the remaining regions. The two Metal controls themselves disagreed at the regional threshold. Single pixels still differ, especially near edges. The new GPU tests cover the full sRGB ramp, interpolation, a shared edge and unambiguous surfaces.
+At four samples, the 12-bit linear texture grid removed three dark-blue failures against the M1 Pro. Matching camera arithmetic and accounting for competing opaque primitives inside the Float32 rounding footprint cleared the remaining regions. The two Metal controls themselves exceeded the regional threshold in two regions at four samples. Single pixels still differ, especially near edges. The new GPU tests cover the full sRGB ramp, interpolation, a shared edge and unambiguous surfaces.
 
 ### Cost and motion
 
@@ -108,7 +113,5 @@ The repeated 640 × 360 sequence matched all 48 M1 scene digests. The checker ve
 ### Reproduction and limits
 
 Run the [hardware tests](../Workers/Portable/README.md) and [studio checks](DISTRIBUTED_RENDERING.md). Compare sealed proof directories with `python3 Scripts/Distributed/check-sequence.py "$M1" "$RTX" --report metrics.json`. Use `python3 Scripts/Distributed/compare.py reference.rgba candidate.rgba 3840 2160 --gate cross` for a matched UHD pair. For beauty, invoke `macpoly-portable distributed replay SCENE OUTPUT.rgba`. The two-argument form produces an albedo diagnostic. At 8,294,400 pixels or more, dispatch requires at least four samples for revision 2 and 64 for legacy workers.
-
-The M1 Pro separately rendered the 64-sample UHD input in 63.828 s. Its reported film digest was `aabddd3f5534604c36ab9d685b46aa30be81bc3179dd6814e9ad8d7a4c76466b`. The return transfer was blocked by automatic approval review. This run has no verified numerical comparison.
 
 The pilot supports the documented surface-1 subset with a worker pinned per shot. Startup checks a small chart and does not certify an arbitrary GPU, scene or future driver. A real power loss, device removal, driver reset and full-device OOM remain untested. Separate Apple and Linux builds, timing conditions and coordinator revisions preclude a controlled acceleration claim.
