@@ -4,6 +4,7 @@
 
 #ifdef MACPOLY_OPTIX
 #include "Embedded.h"
+#include <future>
 #endif
 
 namespace portable {
@@ -70,12 +71,18 @@ inline void replay(const char* folder, const char* output, unsigned mode) {
     auto doc = parse(bytes);
     Scene scene(root, doc.get());
     auto film = trace(scene, mode);
+    // Both consumers only read the validated immutable film. Join before
+    // issuing the receipt and avoid thread creation on small frames.
+    const auto bytesOut = std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(film.data()), film.size() * 4);
+    auto hash = std::async(bytesOut.size() >= (16u << 20) ?
+                          std::launch::async | std::launch::deferred : std::launch::deferred,
+                          [bytesOut] { return digest(bytesOut); });
     File::writeFilm(output, film);
     std::cout << "{\"version\":1,\"scene\":\"" << digest(bytes)
               << "\",\"width\":" << scene.width << ",\"height\":" << scene.height
               << ",\"encoding\":\"" << (mode ? "diagnostic" : "linear-premultiplied-rgba32f-le")
               << "\",\"bytes\":" << film.size() * 4 << ",\"sha256\":\""
-              << digest({reinterpret_cast<const uint8_t*>(film.data()), 4 * film.size()}) << "\"}\n";
+              << hash.get() << "\"}\n";
 }
 #endif
 

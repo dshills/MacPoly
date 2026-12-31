@@ -391,29 +391,42 @@ std::vector<float> renderGPU(const Scene& scene, unsigned mode, std::string_view
 
     Buffer film(storage.budget, pixels * sizeof(float4));
     params.film = reinterpret_cast<float4*>(film.address);
-    cudaCheck(cuMemsetD8(film.address, 0, film.size), "Clear CUDA film");
-    Buffer arguments(storage.budget, sizeof(params));
-    // Keep individual launches bounded even for a 4K film. The kernel updates
-    // its running mean using the absolute starting sample, never a block seed.
+    // Keep exactly the same running-mean blocks and launch order. Batch only
+    // their parameter uploads. The default stream serializes film updates.
     const unsigned samples = mode == 0 ? scene.samples : 1;
     const unsigned block = unsigned(std::clamp<size_t>((8U << 20) / pixels, 1, 16));
-    for (unsigned start = 0; start < samples; start += block) {
-        params.sampleStart = start;
-        params.sampleCount = std::min(block, samples - start);
-        cudaCheck(cuMemcpyHtoD(arguments.address, &params, arguments.size), "Upload launch parameters");
-        optixCheck(optixLaunch(render.pipeline, nullptr, arguments.address, arguments.size, &sbt,
-                               params.width, params.height, 1), "optixLaunch");
+    const unsigned launches = (samples + block - 1) / block;
+    std::array<mp::Params, 16> args;
+    // Keep the one-launch path available even at the storage budget limit.
+    const size_t available = (storage.budget.limit - storage.budget.live) / sizeof(params);
+    const unsigned batch = unsigned(std::clamp<size_t>(available, 1, std::min<size_t>(args.size(), launches)));
+    Buffer arguments(storage.budget, sizeof(params) * batch);
+    std::vector<float> result;
+    for (unsigned base = 0; base < launches; base += batch) {
+        const unsigned count = std::min(batch, launches - base);
+        for (unsigned i = 0; i < count; ++i) {
+            args[i] = params;
+            args[i].sampleStart = (base + i) * block;
+            args[i].sampleCount = std::min(block, samples - args[i].sampleStart);
+        }
+        cudaCheck(cuMemcpyHtoD(arguments.address, args.data(), count * sizeof(params)), "Upload launch parameters");
+        for (unsigned i = 0; i < count; ++i) {
+            optixCheck(optixLaunch(render.pipeline, nullptr, arguments.address + i * sizeof(params),
+                                   sizeof(params), &sbt, params.width, params.height, 1), "optixLaunch");
+        }
+        // Prepare host pages while the first launches are in flight. Sample
+        // zero overwrites each GPU pixel before any subsequent film read.
+        if (base == 0) result.resize(pixels * 4);
         cudaCheck(cuCtxSynchronize(), "CUDA ray tracing");
     }
-    std::vector<float> result(pixels * 4);
     cudaCheck(cuMemcpyDtoH(result.data(), film.address, film.size), "Read CUDA film");
-    for (size_t i = 0; i < result.size(); ++i) {
-        require(std::isfinite(result[i]), "Nonfinite CUDA film component");
-        if (mode == 0 && i % 4 == 3)
-            require(result[i] >= 0 && result[i] <= 1, "Invalid CUDA coverage");
+    for (size_t i = 0; i < result.size(); i += 4) {
+        require(std::isfinite(result[i]) && std::isfinite(result[i+1]) &&
+                std::isfinite(result[i+2]) && std::isfinite(result[i+3]), "Nonfinite CUDA film component");
+        if (mode == 0) require(result[i+3] >= 0 && result[i+3] <= 1, "Invalid CUDA coverage");
     }
     const auto& budget = storage.budget;
-    std::cerr << "OptiX SDK=" << OPTIX_VERSION << " launches=" << (samples + block - 1) / block
+    std::cerr << "OptiX SDK=" << OPTIX_VERSION << " launches=" << launches
               << " initialFreeBytes=" << budget.available << " totalDeviceBytes=" << budget.total
               << " peakExplicitAllocationBytes=" << budget.peak << '\n';
     return result;
