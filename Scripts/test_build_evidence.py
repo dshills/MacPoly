@@ -7,11 +7,40 @@ import unittest
 from unittest.mock import patch
 
 from Scripts.build_identity import ROOT, configured_version, product_identity, swift_source, digest
-from Scripts.gate_evidence import record_cases, supplemental_report
+from Scripts.gate_evidence import bundle_summary, record_cases, supplemental_report
 from Scripts.reliability import examine, METHOD
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_skips_do_not_hide_the_bundle_failure_or_select_a_smaller_suite(self):
+        log = ("Test Suite 'LastClass' passed at 16:28.\n"
+               "\t Executed 3 tests, with 0 failures (0 unexpected)\n"
+               "Test Suite 'PolyExchangeTests.xctest' failed at 16:28.\n"
+               "\t Executed 906 tests, with 6 tests skipped and 1 failure (0 unexpected)\n"
+               "Test Suite 'All tests' failed at 16:28.\n"
+               "\t Executed 906 tests, with 6 tests skipped and 1 failure (0 unexpected)\n")
+        for code in (0, 1):
+            self.assertEqual(bundle_summary("PolyExchangeTests", log, code),
+                             dict(executed=906, skipped=6, failed=1, status="fail", exitCode=code))
+
+    def test_xctest_counts_with_and_without_skips(self):
+        header = "Test Suite 'Core.xctest' passed at 16:28.\n"
+        for body, total, skips in (("1 test, with 0 failures", 1, 0),
+                                   ("2 tests, with 1 test skipped and 0 failures", 2, 1),
+                                   ("1596 tests, with 3 tests skipped and 0 failures", 1596, 3)):
+            log = header + "\t Executed " + body + " (0 unexpected)\n"
+            self.assertEqual(bundle_summary("Core", log, 0),
+                             dict(executed=total, skipped=skips, failed=0, status="pass", exitCode=0))
+            self.assertEqual(bundle_summary("Core", log, 1)["status"], "fail")
+
+    def test_incomplete_ambiguous_and_empty_runs_cannot_pass(self):
+        header = "Test Suite 'Core.xctest' passed at 16:28.\n"
+        log = header + "Executed 1 test, with 0 failures\n"
+        for bad in (header, log + log, log.replace("Core", "Other"), log.replace("passed", "failed"),
+                    header + "Executed 0 tests, with 0 failures\n",
+                    header + "Executed 1 test, with 1 test skipped and 0 failures\n"):
+            self.assertEqual(bundle_summary("Core", bad, 0)["status"], "fail")
+
     def test_reliability_requires_a_real_workload_and_zero_leaks(self):
         run = f"Test Case '-[Tests {METHOD}]' passed\nExecuted 1 test, with 0 failures\n"
         summary = "Process 12: 0 leaks for 0 total leaked bytes.\n"

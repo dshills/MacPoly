@@ -74,7 +74,7 @@ run_xctest_bundles() {
     for bundle in "$@"; do
         local bundle_path="$products_dir/${bundle}.xctest"
         local log_file="$LOGS_DIR/${gate_name}-${bundle}.log"
-        local start_ts end_ts duration status rc
+        local start_ts end_ts duration rc
         start_ts="$(python3 -c 'import time; print(f"{time.time():.6f}")')"
 
         if [ ! -d "$bundle_path" ]; then
@@ -91,6 +91,7 @@ print(json.dumps({
     "durationSeconds": float(sys.argv[3]),
     "reason": "bundle_missing",
     "executed": 0,
+    "skipped": 0,
     "failed": 0
 }))
 PY
@@ -107,42 +108,28 @@ PY
         end_ts="$(python3 -c 'import time; print(f"{time.time():.6f}")')"
         duration="$(python3 -c "print(round($end_ts - $start_ts, 4))")"
 
-        if [ "$rc" -eq 0 ]; then
-            status="pass"
+        if python3 -B - "$bundle" "$bundle_path" "$rc" "$duration" "$log_file" <<'PY' >> "$results_ndjson"
+import json, sys
+from pathlib import Path
+from Scripts.gate_evidence import bundle_summary
+bundle, bpath, rc, dur, log_path = sys.argv[1:]
+try:
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+except OSError as exc:
+    print(exc, file=sys.stderr)
+    text = ""
+result = bundle_summary(bundle, text, int(rc))
+result.update(bundle=bundle, path=bpath, durationSeconds=float(dur), logPath=log_path)
+print(json.dumps(result))
+sys.exit(result["status"] != "pass")
+PY
+        then
             echo "     [PASS] $bundle (${duration}s)"
         else
-            status="fail"
             overall_rc=1
             echo "     [FAIL] $bundle (exit $rc, ${duration}s) — see $log_file" >&2
             tail -n 30 "$log_file" >&2 || true
         fi
-
-        python3 - "$bundle" "$bundle_path" "$status" "$rc" "$duration" "$log_file" <<'PY' >> "$results_ndjson"
-import json, re, sys
-bundle, bpath, status, rc, dur, log_path = sys.argv[1:7]
-executed = 0
-failed = 0
-try:
-    text = open(log_path, "r", encoding="utf-8", errors="replace").read()
-    # Match XCTest summary lines: "Executed N tests, with M failures..."
-    matches = re.findall(r"Executed\s+(\d+)\s+tests?,\s+with\s+(\d+)\s+failures?", text)
-    if matches:
-        # Take the last overall suite summary or sum per-suite if distinct; last line is bundle total
-        executed = int(matches[-1][0])
-        failed = int(matches[-1][1])
-except OSError:
-    pass
-print(json.dumps({
-    "bundle": bundle,
-    "path": bpath,
-    "status": status,
-    "exitCode": int(rc),
-    "durationSeconds": float(dur),
-    "executed": executed,
-    "failed": failed,
-    "logPath": log_path
-}))
-PY
     done
 
     python3 - "$gate_name" "$overall_rc" "$results_ndjson" "$json_out" <<'PY'
@@ -159,6 +146,7 @@ payload = {
     "status": "pass" if int(rc_str) == 0 else "fail",
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "totalExecuted": sum(b.get("executed", 0) for b in bundles),
+    "totalSkipped": sum(b.get("skipped", 0) for b in bundles),
     "totalFailed": sum(b.get("failed", 0) for b in bundles),
     "durationSeconds": round(sum(b.get("durationSeconds", 0.0) for b in bundles), 4),
     "bundles": bundles,
@@ -195,7 +183,8 @@ PY
 cmd_unit() {
     echo "=== MacPoly Check: unit ==="
     local inventory_log="$LOGS_DIR/unit-inventory.log"
-    if ! (python3 -B Scripts/Parity/catalogue_tests.py &&
+    if ! (python3 -B -m unittest Scripts.test_build_evidence &&
+          python3 -B Scripts/Parity/catalogue_tests.py &&
           python3 -B Scripts/Parity/inventory_delta_tests.py) >"$inventory_log" 2>&1; then
         cat "$inventory_log" >&2
         write_failed_gate_json "unit" "inventory_failed" "$inventory_log" "$REPORTS_DIR/unit.json"
@@ -466,8 +455,15 @@ run_direct_sanitizer() (
     for name in "${bundles[@]}"; do
         local log="$LOGS_DIR/asan-$name.log"
         cat "$log"
-        grep -Fq "Test Suite '$name.xctest' passed" "$log" || result=1
-        grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures?' "$log" || result=1
+        python3 -B - "$name" "$log" <<'PY' || result=1
+import sys
+from pathlib import Path
+from Scripts.gate_evidence import bundle_summary
+name, log = sys.argv[1:]
+text = Path(log).read_text(encoding="utf-8", errors="replace")
+# A nonzero runner exit already failed the wait loop above.
+sys.exit(bundle_summary(name, text, 0)["status"] != "pass")
+PY
     done
     exit "$result"
 )

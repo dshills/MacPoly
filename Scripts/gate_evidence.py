@@ -5,6 +5,26 @@ import re
 from Scripts.build_identity import configured_version, digest, ROOT
 
 
+def bundle_summary(bundle, text, exit_code):
+    """Read the named XCTest bundle, never a nested test class or a repeated All tests total."""
+    result = dict(status="fail", executed=0, skipped=0, failed=0, exitCode=exit_code)
+    header = re.compile(r"^Test Suite '" + re.escape(bundle) + r"\.xctest' (passed|failed)\b.*$", re.M)
+    endings = list(header.finditer(text))
+    if len(endings) != 1:
+        return dict(result, reason="missing_or_repeated_bundle")
+    summary = re.match(
+        r"\n[ \t]*Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?\b",
+        text[endings[0].end():],
+    )
+    if not summary:
+        return dict(result, reason="missing_bundle_counts")
+    executed, skipped, failed = map(int, summary.groups("0"))
+    result.update(executed=executed, skipped=skipped, failed=failed)
+    if exit_code == 0 and endings[0][1] == "passed" and executed > skipped and failed == 0:
+        result["status"] = "pass"
+    return result
+
+
 def source_identity():
     """Match supplemental runs to the tested inputs even in a dirty checkout."""
     h = hashlib.sha256()
